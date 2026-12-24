@@ -595,9 +595,9 @@ internal sealed class DesignReads(NodeClient? client, string who, Action redraw)
 /// <summary>The words of what could not be read of another node's designs: each names the node and says what to do.</summary>
 internal static class DesignNodeReads
 {
-    public static string NoGrant(NodeMark node) => $"{node.Name} is watched, not commanded: Connect to {node.Name} to read its designs";
+    public static string NoGrant(NodeMark node) => $"{node.Name} is not paired with this machine: pair with {node.Name} to read its designs";
 
-    public static string Refused(NodeMark node) => $"{node.Name} refused the grant: Connect to {node.Name} again to read its designs";
+    public static string Refused(NodeMark node) => $"{node.Name} no longer lets this machine in: pair with {node.Name} again to read its designs";
 
     public static string TooOld(NodeMark node) => $"{node.Name} has to be updated: it does not know this command of designs";
 

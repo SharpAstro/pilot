@@ -45,7 +45,8 @@ public sealed partial class NodeState
     /// <summary>
     /// Starts <paramref name="sink"/> on the stream: first the deltas after <paramref name="since"/> when the node still
     /// holds them all and <paramref name="stream"/> (when given) is its own, else a snapshot; then every delta as it is
-    /// made. Done under the lock, so nothing made in between is missed or sent twice.
+    /// made. Done under the lock, so nothing made in between is missed or sent twice. A sink whose reader is on another machine
+    /// (<see cref="INodeEventSink.Elsewhere"/>) gets no card that is shown on this one only, in none of the three.
     /// </summary>
     /// <param name="scope"><see cref="SnapshotScopes.InPlay"/> sends a snapshot of what is in play only (<see cref="InPlaySnapshotLocked"/>); anything else the whole of a client's.</param>
     /// <param name="kind">The client's kind (<see cref="ClientKinds"/>), named in the log line of its snapshot.</param>
@@ -54,7 +55,7 @@ public sealed partial class NodeState
     {
         lock (_gate)
         {
-            if (DeltasSince(since, stream, sink.Capacity) is { } deltas)
+            if (DeltasSince(since, stream, sink) is { } deltas)
             {
                 foreach (var json in deltas)
                 {
@@ -68,7 +69,7 @@ public sealed partial class NodeState
                 // A client's snapshot holds what a client can show (ClientSnapshotLocked), not the node's whole history.
                 var building = System.Diagnostics.Stopwatch.StartNew();
                 var inPlay = scope == SnapshotScopes.InPlay;
-                var snapshot = inPlay ? InPlaySnapshotLocked() : ClientSnapshotLocked();
+                var snapshot = inPlay ? InPlaySnapshotLocked(sink.Elsewhere) : ClientSnapshotLocked(sink.Elsewhere);
                 var builtMs = building.Elapsed.TotalMilliseconds;
                 sink.TryWriteSnapshot(snapshot);
                 StageLog?.Invoke($"client snapshot built in {builtMs:0.#} ms under the lock, client {ClientKinds.Parse(kind)}, scope {(inPlay ? SnapshotScopes.InPlay : SnapshotScopes.Full)}: {snapshot.Sessions?.Length ?? 0} sessions, {snapshot.Flights?.Length ?? 0} flights, {snapshot.Cards?.Length ?? 0} cards, {snapshot.Jobs?.Length ?? 0} jobs");
@@ -80,7 +81,7 @@ public sealed partial class NodeState
     }
 
     /// <summary>The held deltas after <paramref name="since"/>, or null when a snapshot is what the client needs.</summary>
-    private List<byte[]>? DeltasSince(long? since, string? stream, int capacity)
+    private List<byte[]>? DeltasSince(long? since, string? stream, INodeEventSink sink)
     {
         // A number from another stream, from the future, or older than the oldest delta held means nothing here.
         if (since is not { } after || stream is { Length: > 0 } && stream != Stream || after < 0 || after > _seq)
@@ -94,17 +95,37 @@ public sealed partial class NodeState
         }
 
         var deltas = new List<byte[]>();
-        foreach (var (seq, json) in _held)
+        foreach (var (seq, json, elsewhere) in _held)
         {
             if (seq > after)
             {
-                deltas.Add(json);
+                deltas.Add(sink.Elsewhere ? elsewhere ?? json : json);
             }
         }
 
         // More than the client's queue holds would overflow it before its sender starts: a snapshot is smaller.
-        return deltas.Count < capacity ? deltas : null;
+        return deltas.Count < sink.Capacity ? deltas : null;
     }
+
+    /// <summary>
+    /// What a client on another machine is sent in the place of a change that is about a card shown on this one only (<see cref="CardRow.ThisMachineOnly"/>): that the card is gone, or that none is
+    /// for what was decided on it and what came of a command on it, under the same number, so that its numbers run on without a gap. Null for every other change, which all clients are sent as it is.
+    /// </summary>
+    private byte[]? ForElsewhere(NodeEvent delta)
+    {
+        string[]? gone = delta switch
+        {
+            CardAddedEvent { Card: { ThisMachineOnly: true } added } => [added.Id],
+            CardChangedEvent { Card: { ThisMachineOnly: true } changed } => [changed.Id],
+            DecisionEvent { Decision.ThisMachineOnly: true } => [],
+            // A refusal names what the card offers.
+            CommandResultEvent { Result.Target: var target } when CardOfThisMachineOnly(target) is not null => [],
+            _ => null,
+        };
+        return gone is null ? null : Serialize(new CardsRemovedEvent { Seq = delta.Seq, At = delta.At, Ids = gone });
+    }
+
+    private static bool IsShown(CardRow card, bool elsewhere) => !elsewhere || !card.ThisMachineOnly;
 
     /// <summary>Numbers, journals, applies, holds and queues one delta. Under the lock.</summary>
     /// <remarks>
@@ -126,8 +147,9 @@ public sealed partial class NodeState
         };
         ApplyToState(delta);
         _seq = delta.Seq;
-        Hold(delta.Seq, json);
-        WriteToSinks(json);
+        var elsewhere = ForElsewhere(delta);
+        Hold(delta.Seq, json, elsewhere);
+        WriteToSinks(json, elsewhere);
         ReportSnapshotOutcome();
         if (closedNow is not null && _deferredCloses is { } deferred)
         {
@@ -143,13 +165,13 @@ public sealed partial class NodeState
         }
     }
 
-    /// <summary>Writes one serialized event to every live client; one that cannot keep up is dropped and told. Under the lock.</summary>
-    private void WriteToSinks(byte[] json)
+    /// <summary>Writes one serialized event to every live client, <paramref name="elsewhere"/> instead to those on other machines when there is one; one that cannot keep up is dropped and told. Under the lock.</summary>
+    private void WriteToSinks(byte[] json, byte[]? elsewhere = null)
     {
         for (var i = _sinks.Count - 1; i >= 0; i--)
         {
             var sink = _sinks[i];
-            if (!sink.TryWrite(json))
+            if (!sink.TryWrite(sink.Elsewhere ? elsewhere ?? json : json))
             {
                 _sinks.RemoveAt(i);
                 sink.Overflowed();
@@ -157,9 +179,9 @@ public sealed partial class NodeState
         }
     }
 
-    private void Hold(long seq, byte[] json)
+    private void Hold(long seq, byte[] json, byte[]? elsewhere)
     {
-        _held.Enqueue((seq, json));
+        _held.Enqueue((seq, json, elsewhere));
         while (_held.Count > _retainedDeltas)
         {
             _held.Dequeue();
@@ -369,8 +391,8 @@ public sealed partial class NodeState
 
     // With a since, only the cards and jobs a client shows are copied (the open and queued ones, and those ended at or after it); the rest
     // are never copied at all. Building the whole and filtering it copied every card and job there ever was under the lock, at every connect (pilot #1716).
-    private SnapshotEvent SnapshotLocked(DateTimeOffset? since) => SnapshotLocked(
-        since is { } cardsFrom ? c => c.State == CardState.Open || (c.ClosedAt ?? c.At) >= cardsFrom : null,
+    private SnapshotEvent SnapshotLocked(DateTimeOffset? since, bool elsewhere = false) => SnapshotLocked(
+        since is { } cardsFrom ? c => IsShown(c, elsewhere) && (c.State == CardState.Open || (c.ClosedAt ?? c.At) >= cardsFrom) : null,
         since is { } jobsFrom ? j => j.State is JobState.Queued or JobState.Running || (j.EndedAt ?? j.StartedAt) >= jobsFrom : null,
         sessionKept: null);
 
@@ -416,7 +438,7 @@ public sealed partial class NodeState
     // snapshot's 43 MB, which a window held in memory and a peer read whole every five seconds for its fleet view. The open
     // ones and the recent ones are what a window shows; older history stays in the store and the journal, and pilot cards --all
     // reads it from the node (pilot #1443). The journal's own snapshot is SnapshotLocked, whole.
-    private SnapshotEvent ClientSnapshotLocked() => SnapshotLocked(_time.GetUtcNow() - ClientHistory);
+    private SnapshotEvent ClientSnapshotLocked(bool elsewhere) => SnapshotLocked(_time.GetUtcNow() - ClientHistory, elsewhere);
 
     // The in-play rule, one place (the windows are InPlayWindows, which the GUI's In play reads too). A session is in play unless it ended
     // or failed, and then still when it is archived (In play keeps those), belongs to a flight not landed (the Flights page reads its
@@ -434,11 +456,11 @@ public sealed partial class NodeState
     private HashSet<string> UnlandedFlightCodesLocked() => [.. _flights.Values.Where(f => f.State != FlightState.Landed).Select(f => f.Code)];
 
     // What a client shows of what moves: the default snapshot (ClientSnapshotLocked) less the history, which comes when asked (SendHistory).
-    private SnapshotEvent InPlaySnapshotLocked()
+    private SnapshotEvent InPlaySnapshotLocked(bool elsewhere)
     {
         var now = _time.GetUtcNow();
         var flights = UnlandedFlightCodesLocked();
-        return SnapshotLocked(c => CardInPlay(c, now), j => JobInPlay(j, now), r => SessionInPlay(r, now, flights));
+        return SnapshotLocked(c => IsShown(c, elsewhere) && CardInPlay(c, now), j => JobInPlay(j, now), r => SessionInPlay(r, now, flights));
     }
 
     /// <summary>The rows in one page of history: a bound so no message is tens of MB (a session row is the biggest, a few KB).</summary>
@@ -465,7 +487,7 @@ public sealed partial class NodeState
             {
                 lock (_gate)
                 {
-                    pages = HistoryPagesLocked(out seq);
+                    pages = HistoryPagesLocked(sink.Elsewhere, out seq);
                     WritePagesLocked(sink, pages);
                     return;
                 }
@@ -473,7 +495,7 @@ public sealed partial class NodeState
 
             lock (_gate)
             {
-                var copy = HistoryRowsLocked(out seq, out var now);
+                var copy = HistoryRowsLocked(sink.Elsewhere, out seq, out var now);
                 pages = [];
                 Spool(copy, seq, now, pages);
             }
@@ -494,9 +516,9 @@ public sealed partial class NodeState
     /// <summary>Called between the copy of the history's rows and the write of its pages, outside the lock: where a test makes a delta that must not be undone.</summary>
     public Action? HistoryCopied { get; set; }
 
-    private List<SnapshotHistoryEvent> HistoryPagesLocked(out long seq)
+    private List<SnapshotHistoryEvent> HistoryPagesLocked(bool elsewhere, out long seq)
     {
-        var copy = HistoryRowsLocked(out seq, out var now);
+        var copy = HistoryRowsLocked(elsewhere, out seq, out var now);
         var pages = new List<SnapshotHistoryEvent>();
         Spool(copy, seq, now, pages);
         return pages;
@@ -518,7 +540,7 @@ public sealed partial class NodeState
         StageLog?.Invoke($"client history sent: {serialised.Count} pages");
     }
 
-    private (SessionRow[] Sessions, CardRow[] Cards, JobRow[] Jobs) HistoryRowsLocked(out long seq, out DateTimeOffset now)
+    private (SessionRow[] Sessions, CardRow[] Cards, JobRow[] Jobs) HistoryRowsLocked(bool elsewhere, out long seq, out DateTimeOffset now)
     {
         now = _time.GetUtcNow();
         seq = _seq;
@@ -526,7 +548,7 @@ public sealed partial class NodeState
         var from = now - ClientHistory;
         var at = now;
         return ([.. _sessions.Values.Where(r => !SessionInPlay(r, at, flights))],
-            [.. _cards.Values.Where(c => !CardInPlay(c, at) && (c.ClosedAt ?? c.At) >= from)],
+            [.. _cards.Values.Where(c => IsShown(c, elsewhere) && !CardInPlay(c, at) && (c.ClosedAt ?? c.At) >= from)],
             [.. _jobs.Values.Where(j => !JobInPlay(j, at) && (j.EndedAt ?? j.StartedAt) >= from)]);
     }
 

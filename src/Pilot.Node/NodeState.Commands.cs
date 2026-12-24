@@ -163,7 +163,8 @@ public sealed partial class NodeState
     /// Records a decision: a <see cref="DecisionEvent"/> on the stream, kept whole by the journal. Under the lock, as
     /// <see cref="Complete"/> is.
     /// </summary>
-    public DecisionRow RecordDecision(string subject, string kind, string question, string[] options, string choice, string by, string byKind, string reason)
+    /// <param name="thisMachineOnly">Whether no other machine is sent it (<see cref="DecisionRow.ThisMachineOnly"/>).</param>
+    public DecisionRow RecordDecision(string subject, string kind, string question, string[] options, string choice, string by, string byKind, string reason, bool thisMachineOnly = false)
     {
         lock (_gate)
         {
@@ -171,7 +172,7 @@ public sealed partial class NodeState
             var decision = new DecisionRow
             {
                 Subject = subject, Kind = kind, Question = question, Options = options, Choice = choice,
-                By = by, ByKind = byKind, Reason = reason.Trim(), At = at, Seq = _seq + 1,
+                By = by, ByKind = byKind, Reason = reason.Trim(), At = at, Seq = _seq + 1, ThisMachineOnly = thisMachineOnly,
             };
             Publish(new DecisionEvent { Seq = decision.Seq, At = at, Decision = decision });
             return decision;

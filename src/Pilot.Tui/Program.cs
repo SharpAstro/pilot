@@ -55,8 +55,8 @@ const string Who = "tui";
 // No remote is this machine's socket: PILOT_NODE is folded into nodeTarget already, so it is not read again.
 using var client = NodeTargets.Connect(remoteTarget, parsed.GetValue(socketOption), here: remoteTarget is null);
 await using var feed = NodeFeed.For(client, ClientKinds.Tui);
-// The fleet beyond this node: every node heard on the LAN or granted to this user, watched on its own stream, its rows
-// merged into every page.
+// The fleet beyond this node: every node paired with or granted to this user, watched on its own stream, its rows merged into
+// every page; the Fleet page also has a row for each one heard on the LAN that is not.
 await using var fleetWatch = new FleetWatch();
 var fleetKnownAt = DateTimeOffset.MinValue;
 // The grants held, found by a node's machine name (its address only for an old entry), so a node on a new network keeps its grant.
@@ -453,20 +453,20 @@ jobs.OnForceCancel = job => JobVerb(job, Verbs.CancelJob, [Verbs.ForceArg]);
 jobs.OnPause = job => JobVerb(job, Verbs.PauseJob, []);
 jobs.OnResume = job => JobVerb(job, Verbs.ResumeJob, []);
 jobs.OnOpen = location => DashboardCommands.Open(location);
-// The Fleet page: Connect pairs this machine with a node, as pilot connect does; the merged lists then steer it.
+// The Fleet page: Pair pairs this machine with a node, as pilot connect does; the merged lists then show and steer it.
 Task<string?> Connect(string where, string machine) => Task.Run<string?>(async () =>
 {
     fleet.Said = FleetCommands.Pairing(machine, where);
     sessions.SayStatus = fleet.Said;
     Redraw();
     var (granted, said) = await DashboardCommands.TryRunAsync($"connect {where}", nodeArgs, Who, stop.Token);
-    fleet.Said = said.ReplaceLineEndings(" ").Trim();
+    fleet.Said = FleetCommands.Paired(said);
     sessions.SayStatus = fleet.Said;
     Redraw();
     return granted ? null : fleet.Said;
 });
 fleet.OnConnect = line => Connect(line.Where, line.Machine);
-// Rows on a node this user cannot steer are watch-only, with a Connect in place of their actions.
+// Rows on a node this user cannot steer (its grant just went, and its rows go at the next look) have a Pair in place of their actions.
 sessions.CanSteer = clients.CanSteer;
 jobs.CanSteer = clients.CanSteer;
 flights.CanSteer = clients.CanSteer;
@@ -476,25 +476,25 @@ jobs.OnConnect = node => Connect(node.Where, node.Name);
 flights.OnConnect = node => Connect(node.Where, node.Name);
 cards.OnConnect = node => Connect(node.Where, node.Name);
 chrome.Designs.OnConnect = node => Connect(node.Where, node.Name);
-// Forget, from the Settings page's held grant or an unreached Fleet row alike: the token is dropped and the fleet stops
-// watching that endpoint (a node still heard on the LAN is known again at the next look). Its rows turn watch-only on
-// the next draw: the steerable set is read again at once, not at the 5 s look.
-void Forget(string key, string? endpoint = null)
+// Forget, from the Settings page's held grant or an unreached Fleet row alike: what is held is dropped (a machine of the fleet is
+// taken out of it, on every machine) and the fleet stops watching that endpoint (a node still heard on the LAN is known again at
+// the next look, as one to pair with). Its rows go on the next draw: what is held is read again at once, not at the 5 s look.
+Task<(bool Forgotten, string Said)> ForgetAsync(string key, string? endpoint = null) => Task.Run(async () =>
 {
     // The entry goes by its machine name (an old one by its address).
     endpoint ??= held.Entries.FirstOrDefault(e => string.Equals(e.Name, key, StringComparison.OrdinalIgnoreCase))?.Address ?? key;
-    NodeTargets.Forget(key);
-    fleetWatch.Forget(endpoint);
-    fleetKnownAt = DateTimeOffset.MinValue;
-    fleet.Said = $"forgot {key}";
-    sessions.SayStatus = fleet.Said;
+    var (forgotten, said) = await NodeTargets.ForgetAsync(key, client, Who, stop.Token);
+    if (forgotten)
+    {
+        fleetWatch.Forget(endpoint);
+        fleetKnownAt = DateTimeOffset.MinValue;
+    }
+    fleet.Said = said;
+    sessions.SayStatus = said;
     Redraw();
-}
-fleet.OnForget = line =>
-{
-    Forget(line.HeldName ?? line.Where, line.Where);
-    return Task.FromResult<string?>(null);
-};
+    return (forgotten, said);
+});
+fleet.OnForget = async line => await ForgetAsync(line.HeldName ?? line.Where, line.Where) is (false, var why) ? why : null;
 // Maintenance on / off on a row's node: this window's, or a granted one, through the client its grant gives.
 fleet.OnMaintenance = (line, on) => Task.Run<string?>(async () =>
 {
@@ -545,7 +545,7 @@ if (remote is null)
         ? given
         : throw new InvalidOperationException("the node did not send its grants");
     settings.LoadHeld = () => NodeTargets.Held().Entries;
-    settings.Forget = key => Forget(key);
+    settings.Forget = async key => (await ForgetAsync(key)).Said;
     settings.Changed = Redraw;
 }
 feed.Start();

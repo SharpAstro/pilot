@@ -159,8 +159,11 @@ internal sealed class NodeFeed : IAsyncDisposable
         _nodeInfo = nodeInfo;
         _socketPath = socketPath;
         _retry = retry ?? RetryDelay;
-        _view = new View([], [], [], [], [], null, null, $"connecting to the node on {socketPath}", false, null, null, null, []);
+        _view = Nothing($"connecting to the node on {socketPath}");
     }
+
+    // A view with nothing of the node in it yet, or any more.
+    private static View Nothing(string status) => new([], [], [], [], [], null, null, status, false, null, null, null, []);
 
     /// <summary>
     /// A feed on the node's own client, of the in-play scope: its first snapshot holds what is in play, and the history comes when a view
@@ -579,7 +582,14 @@ internal sealed class NodeFeed : IAsyncDisposable
             }
             catch (Exception ex) when (ex is HttpRequestException or System.Net.WebSockets.WebSocketException or System.Net.Sockets.SocketException or IOException or System.Text.Json.JsonException)
             {
-                var refused = SealedRefusedException.In(ex)?.Message;
+                var unpaired = NotPairedException.In(ex);
+                if (unpaired is not null)
+                {
+                    // What a node showed that shows this machine nothing any more is on no page, not even as its last word.
+                    _mirror = new NodeMirror();
+                    ImmutableInterlocked.Update(ref _view, view => Nothing(view.Status) with { DownSince = view.DownSince });
+                }
+                var refused = (SealedRefusedException.In(ex) ?? (Exception?)unpaired)?.Message;
                 SetStatus((refused ?? Problem) is { } problem
                     ? $"no node on {_socketPath}: {problem}; retrying every {_retry.TotalSeconds:0}s"
                     : $"waiting for the node on {_socketPath}; retrying every {_retry.TotalSeconds:0}s", connected: false, refused);
@@ -607,6 +617,11 @@ internal sealed class NodeFeed : IAsyncDisposable
         try
         {
             var info = _nodeInfo is null ? null : await _nodeInfo(cancellationToken).ConfigureAwait(false);
+            if (info is { Unpaired: true })
+            {
+                // It let this machine in and does no more: the stream says so next, and nothing is learnt from an answer that says only who it is.
+                return false;
+            }
             if (info is not null)
             {
                 Volatile.Write(ref _wire, info.WireVersion >= 35 ? 1 : -1);
@@ -634,6 +649,10 @@ internal sealed class NodeFeed : IAsyncDisposable
         try
         {
             var info = await _nodeInfo(cancellationToken).ConfigureAwait(false);
+            if (info.Unpaired == true)
+            {
+                return;
+            }
             ImmutableInterlocked.Update(ref _view, view => view with { NodeVersion = info.Version ?? view.NodeVersion, Node = info });
             Bump();
         }

@@ -526,6 +526,23 @@ public sealed partial class WatchtowerTests : IDisposable
         _said.Count.ShouldBe(2);
     }
 
+    /// <summary>Such a card asks what only the person at this machine's screen can see, and the watchtower's chat is shown on the other machines as well.</summary>
+    [Fact]
+    public async Task ACardThatIsShownOnThisMachineOnlyIsNeitherSaidToItNorInItsBriefNorSomethingToWatch()
+    {
+        Quiet();
+        _state.RaiseCard(CardBin.Ring, CardKinds.PairAsked, Verbs.NodeTarget, "SE1 asks to pair with this node: code 123 456", thisMachineOnly: true);
+        _tower.Watching().ShouldBeNull();
+        _tower.Untold().ShouldBeEmpty();
+
+        _state.RaiseCard(CardBin.Ring, "review-changes", "flight/TIA9", "TIA9's review asks for changes");
+        await _tower.LookAsync(Ct);
+
+        var brief = _workers.Started.Single().Brief;
+        brief.ShouldContain("TIA9's review asks for changes");
+        brief.ShouldNotContain("asks to pair");
+    }
+
     [Fact]
     public async Task AMissingOrGarbledToldFileReadsAsNoneTold()
     {

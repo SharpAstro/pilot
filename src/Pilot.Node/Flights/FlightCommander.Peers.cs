@@ -179,6 +179,10 @@ public sealed partial class FlightCommander
             Copy?.Record(node, load);
             return new PeerRead(node, [.. load.Flights.Where(f => SamePath(f.RepoPath, checkout))], null);
         }
+        catch (NotPairedException refused)
+        {
+            return new PeerRead(NameOf(peer), null, refused.Message);
+        }
         catch (Exception ex) when (ex is HttpRequestException or IOException or TimeoutException or OperationCanceledException or WebSocketException && !caller.IsCancellationRequested)
         {
             Wakes?.NotePeer(NameOf(peer) ?? peer.Name, false);
@@ -344,6 +348,10 @@ public sealed partial class FlightCommander
             var load = await peer.LoadAsync(budget);
             Copy?.Record(node, load);
             return new PeerRead(node, load.Flights, null);
+        }
+        catch (NotPairedException refused)
+        {
+            return new PeerRead(NameOf(peer), null, refused.Message);
         }
         catch (Exception ex) when (ex is HttpRequestException or IOException or TimeoutException or WebSocketException or OperationCanceledException && !caller.IsCancellationRequested)
         {

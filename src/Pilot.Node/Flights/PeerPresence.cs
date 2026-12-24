@@ -218,6 +218,8 @@ public sealed class PresenceFleet(IFleet inner, PeerPresence presence) : IFleet
 
         public Task<NodeInfo> NodeAsync(CancellationToken cancellationToken) => CallAsync(() => peer.NodeAsync(cancellationToken), cancellationToken);
 
+        public Task<FleetWord?> TellFleetAsync(FleetWord word, CancellationToken cancellationToken) => CallAsync(() => peer.TellFleetAsync(word, cancellationToken), cancellationToken);
+
         public Task<RepoInfo[]?> ReposAsync(CancellationToken cancellationToken) => CallAsync(() => peer.ReposAsync(cancellationToken), cancellationToken);
 
         public Task<FleetLoad> LoadAsync(CancellationToken cancellationToken) => CallAsync(() => peer.LoadAsync(cancellationToken), cancellationToken);
@@ -234,6 +236,11 @@ public sealed class PresenceFleet(IFleet inner, PeerPresence presence) : IFleet
                 try
                 {
                     more = await rows.MoveNextAsync().ConfigureAwait(false);
+                }
+                catch (NotPairedException)
+                {
+                    presence.Answered(Name);
+                    throw;
                 }
                 catch (Exception ex) when (FleetAdmission.Unreachable(ex))
                 {
@@ -260,6 +267,11 @@ public sealed class PresenceFleet(IFleet inner, PeerPresence presence) : IFleet
                 try
                 {
                     more = await rows.MoveNextAsync().ConfigureAwait(false);
+                }
+                catch (NotPairedException)
+                {
+                    presence.Answered(Name);
+                    throw;
                 }
                 catch (Exception ex) when (FleetAdmission.Unreachable(ex))
                 {
@@ -315,6 +327,12 @@ public sealed class PresenceFleet(IFleet inner, PeerPresence presence) : IFleet
             catch (PeerAnswerLateException)
             {
                 // A late answer to a write: the peer connected and took it, so it is no failure of the peer and starts no away clock.
+                throw;
+            }
+            catch (NotPairedException)
+            {
+                // It answered, and does not let this machine in any more: no waiting changes that, so no away clock runs.
+                presence.Answered(Name);
                 throw;
             }
             catch (Exception ex) when (FleetAdmission.Unreachable(ex))

@@ -107,7 +107,7 @@ public sealed class Digest(NodeState state, TimeProvider time) : BackgroundServi
     /// </summary>
     public static IReadOnlyList<string> NewsItems(NodeState state, CardRow digest)
     {
-        var cards = state.Cards();
+        var cards = state.CardsForAll();
         var before = cards.Where(c => c.Kind == Kind && c.Id != digest.Id && c.At < digest.At).Select(c => (DateTimeOffset?)c.At).DefaultIfEmpty().Max();
         var since = before ?? digest.At - TimeSpan.FromHours(12);
         var keys = new List<string>();
@@ -215,7 +215,7 @@ public sealed class Digest(NodeState state, TimeProvider time) : BackgroundServi
         var landed = flights.SelectMany(f => f.LandedAt is { } at && at > since && at <= now ? new[] { (f.Code, Title: f.Title ?? f.Item.Noun, Url: f.PullRequestUrl, At: at) } : [])
             .Concat(state.ArchivedFlightRows().SelectMany(a => a.LandedAt is { } at && at > since && at <= now ? new[] { (a.Code, Title: a.Title ?? $"issue #{a.Issue}", Url: a.PullRequestUrl, At: at) } : []))
             .OrderBy(f => f.At).ToList();
-        var cards = state.Cards();
+        var cards = state.CardsForAll();
         var handled = cards.Where(c => c.Bin == CardBin.Handled && c.At > since && c.At <= now).OrderBy(c => c.At).ToList();
         var open = cards.Where(c => c.State == CardState.Open && c.Kind != Kind).ToList();
         var onHold = flights.Where(f => f.State != FlightState.Landed && f.OnHold is not null).ToList();
@@ -293,7 +293,7 @@ public sealed class Digest(NodeState state, TimeProvider time) : BackgroundServi
         {
             return lines;
         }
-        var decisions = state.Decisions(since: since).Where(d => d.At <= now).ToList();
+        var decisions = state.Decisions(since: since).Where(d => d.At <= now && !d.ThisMachineOnly).ToList();
         // A goal verb the watchtower or an investigator ran is recorded by the node's own path (Autopilot.Handled), by the session's name and
         // as the node's rules: it is theirs by who ran it. The sessions' rows (or their names, for a row since gone) say who is who.
         var actors = state.Sessions().Where(s => s.Role is SessionRole.Watchtower or SessionRole.Investigator).Select(s => s.Name).ToHashSet(StringComparer.Ordinal);

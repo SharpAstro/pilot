@@ -126,7 +126,7 @@ public sealed class ButtonFeedbackTests
     }
 
     [Fact]
-    public async Task AWatchOnlyCardsConnectIsWorkingAtOnceTakesNoSecondPressAndSaysARefusalOnTheCard()
+    public async Task AWatchOnlyCardsPairIsWorkingAtOnceTakesNoSecondPressAndSaysARefusalOnTheCard()
     {
         using var renderer = new RgbaImageRenderer(1, 1);
         var chrome = new PilotChrome<RgbaImage>(renderer, new SessionsView<RgbaImage>(renderer)) { FontPath = SessionsCapture.FontPath };
@@ -146,7 +146,7 @@ public sealed class ButtonFeedbackTests
         // Pressed: the pill says it is working on this frame, with no hit, so a second press asks nothing.
         PageButtonFeedbackTests.Click(cards.Tree(screen), connect);
         node.Asked.ShouldBe(["connect DE1"]);
-        PageButtonFeedbackTests.Words(cards.Tree(screen)).ShouldContain("Connect …");
+        PageButtonFeedbackTests.Words(cards.Tree(screen)).ShouldContain("Pair …");
         PageButtonFeedbackTests.Has(cards.Tree(screen), connect).ShouldBeFalse();
 
         // Refused: the node's words on the card, and the pill back to press again.
@@ -257,7 +257,7 @@ public sealed class ButtonFeedbackTests
         }
 
         // The arranging does reach the buttons made through the helper: a PR's Review, a card's Dismiss, and the ones shown only when
-        // their host callback is set (a watch-only Fleet row's Connect, a node's maintenance switch).
+        // their host callback is set (an unpaired Fleet row's Pair, a node's maintenance switch).
         seen.ShouldContain(h => h.EndsWith(":start-review", StringComparison.Ordinal));
         seen.ShouldContain(h => h.StartsWith("card:", StringComparison.Ordinal) && h.EndsWith(":dismiss", StringComparison.Ordinal));
         seen.ShouldContain(h => h.StartsWith("fleet:", StringComparison.Ordinal) && h.EndsWith(":connect", StringComparison.Ordinal));

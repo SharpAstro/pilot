@@ -539,7 +539,7 @@ internal sealed record FleetPages(SessionsScreen Sessions, FlightsScreen Flights
 
 /// <summary>
 /// The client a row's command goes through: this window's own for its node's rows, and for another node's a client of
-/// its own, with the grant saved for it. A node without a grant is read (a transcript, a log) but never commanded.
+/// its own, with the grant saved for it. A node without a grant is never commanded, and shows this machine nothing either.
 /// </summary>
 internal sealed class FleetClients(NodeClient here, Func<string, bool> granted, Func<string, NodeClient>? remote = null, Func<string, string?>? tokenOf = null, Func<string, string?, bool>? grantedByName = null,
     Pilot.Commands.HeldGrants? store = null) : IDisposable
@@ -654,7 +654,7 @@ internal sealed class FleetClients(NodeClient here, Func<string, bool> granted, 
 
     /// <summary>What a command on a node without a grant says instead.</summary>
     public static string WatchOnly(NodeMark? node) =>
-        $"{node?.Name} ({node?.Where}) is watched, not commanded: Connect to {node?.Name} to steer";
+        $"{node?.Name} ({node?.Where}) is not paired with this machine: pair with {node?.Name} to steer";
 
     public void Dispose()
     {

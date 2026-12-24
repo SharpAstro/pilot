@@ -590,7 +590,7 @@ public sealed class NodeSettingsCommands(NodeOptions options, NodeState state, N
 
         List<KeyRow> rows =
         [
-            Row(NodeSettings.LanKey, SettingGroups.Machine, () => ("On the LAN", "Listen on the LAN and announce it: anyone there may watch, a command needs a grant you allow", ["on", "off"]),
+            Row(NodeSettings.LanKey, SettingGroups.Machine, () => ("On the LAN", "Listen on the LAN and announce it: only a machine paired with this one, which you allow, sees anything there or commands it", ["on", "off"]),
                 () => "off"),
             Row(NodeSettings.MaintenanceKey, SettingGroups.Machine, () => ("Maintenance", "While on, this node takes no new flight: a create-flight is refused with the reason; flights in the air, held ones, legs, reviews, landings and jobs carry on", ["on", "off"]),
                 () => "off", live: true),

@@ -16,7 +16,7 @@ namespace Pilot.Gui.Tests;
 
 /// <summary>
 /// The windows and the nodes this machine was paired with: such a node is watched and commanded encrypted, and in no other way, also by a window that was open before the
-/// pairing. The Fleet and Settings pages say which nodes are encrypted, and offer to pair one that is not commanded.
+/// pairing. The Fleet and Settings pages say which nodes are encrypted. One it is not paired with is a row on the Fleet page that offers to pair the two, and nothing else.
 /// </summary>
 public sealed class PairedFleetTests : IDisposable
 {
@@ -33,15 +33,15 @@ public sealed class PairedFleetTests : IDisposable
 
     public void Dispose() => Directory.Delete(_folder, recursive: true);
 
-    private static string PairingWithSomebody()
+    internal static string PairingWithSomebody()
     {
         using var key = LanDeviceKey.Create();
         return PairedNode.Held(key.Public, Live.At);
     }
 
-    private static NodeInfo Info(string prefix, bool? canPair = null) => new()
+    private static NodeInfo Info(string prefix) => new()
     {
-        WireVersion = 1, Version = "2.0.9", MachineName = "DESKTOP-7", MachinePrefix = prefix, ProcessId = 1, StartedAt = Live.At, DataFolder = "/d", SocketPath = "/s", Stream = "s-" + prefix, CanPair = canPair,
+        WireVersion = 1, Version = "2.0.9", MachineName = "DESKTOP-7", MachinePrefix = prefix, ProcessId = 1, StartedAt = Live.At, DataFolder = "/d", SocketPath = "/s", Stream = "s-" + prefix,
     };
 
     private static NodeSummary Here => new() { Connected = true, Status = "live", Stream = "s-DE1", Node = Info("DE1") };
@@ -57,15 +57,30 @@ public sealed class PairedFleetTests : IDisposable
     }
 
     [Fact]
-    public async Task ANodePairedWhileTheWindowIsOpenIsWatchedEncryptedFromThenOnAndInNoOtherWay()
+    public void WhatIsSaidOfAConnectThatIsOverIsWhatCameOfItAndNotWhereItsCardsWere()
+    {
+        FleetCommands.Paired("asked 10.0.0.5:47731 as me: a card rings on SE1\r\npaired both ways: commands go to SE1\r\n").ShouldBe("paired both ways: commands go to SE1");
+        FleetCommands.Paired("refused: another ask waits").ShouldBe("refused: another ask waits");
+        FleetCommands.Paired("").ShouldBe("");
+    }
+
+    [Fact]
+    public async Task ANodePairedWhileTheWindowIsOpenIsWatchedFromThenOnAndUntilItIsForgotten()
     {
         var node = new FakeNode();
-        var (made, ended) = (new List<string?>(), new List<CancellationToken>());
+        var (made, ended) = (new List<string>(), new List<CancellationToken>());
         await using var watch = new FleetWatch((endpoint, held) =>
         {
-            made.Add(held?.Token);
+            if (held is null)
+            {
+                return null;
+            }
+            made.Add(held.Token);
             return new NodeFeed((since, stream, stop) => { ended.Add(stop); return node.Open(since, stream, stop); }, endpoint, TimeSpan.FromMilliseconds(20));
         });
+        var raised = 0;
+        watch.Changed += () => raised++;
+        (string Where, bool Unpaired)[] Rows() => [.. watch.Screen("node.sock", Here, (_, _) => made.Count > 0, [], Live.At).Lines.Skip(1).Select(l => (l.Where, l.Unpaired))];
         void Know(params HeldGrant[] held)
         {
             watch.KnowHeld(new HeldView(held));
@@ -73,46 +88,129 @@ public sealed class PairedFleetTests : IDisposable
         }
 
         Know();
-        await node.Opened(1).WaitAsync(TimeSpan.FromSeconds(10), Ct);
         Know(new HeldGrant("SE1", There, "a-token"));
-        made.ShouldBe([null], "watching needs no token, so one makes no difference to it");
+        made.ShouldBeEmpty("nothing is held for it, and a token from the network is out of use");
+        Rows().ShouldBe([(There, true)]);
+        (raised, watch.Feeds("node.sock", new NodeFeed(node.Open, "node.sock"), Live.At).Count).ShouldBe((1, 1), "its row is drawn once it is known, and it is on no other page");
 
+        var before = watch.Version;
         Know(new HeldGrant("SE1", There, Pairing));
-        await node.Opened(2).WaitAsync(TimeSpan.FromSeconds(10), Ct);
-        made.ShouldBe([null, Pairing]);
-        ended[0].IsCancellationRequested.ShouldBeTrue("what the window sent in the clear until now has ended");
-        watch.Screen("node.sock", Here, (_, _) => true, [], Live.At).Lines.Select(l => l.Where).ShouldBe(["node.sock", There]);
+        await node.Opened(1).WaitAsync(TimeSpan.FromSeconds(10), Ct);
+        made.ShouldBe([Pairing]);
+        Rows().ShouldBe([(There, false)]);
+        (raised, watch.Version).ShouldBe((2, before + 1));
         Know(new HeldGrant("SE1", There, Pairing));
-        made.Count.ShouldBe(2);
+        (made.Count, raised).ShouldBe((1, 2), "a look that finds nothing new changes nothing");
 
         Know();
-        made.ShouldBe([null, Pairing, null], "forgotten, it is watched as anyone on the LAN may watch it");
+        ended.ShouldHaveSingleItem().IsCancellationRequested.ShouldBeTrue("forgotten, it is asked nothing more");
+        Rows().ShouldBe([(There, true)]);
+        watch.Know(HeldView.Known([], []));
+        Rows().ShouldBeEmpty("heard no more, it is none to pair with");
+    }
+
+    /// <summary>The rule itself is the window's own, whatever a test's feeds do: nothing is asked of a node that nothing is held for.</summary>
+    [Fact]
+    public async Task AWindowAsksNothingOfANodeThatNothingIsHeldFor()
+    {
+        await using var stranger = new Stranger();
+        await using var watch = new FleetWatch();
+
+        watch.Know([(stranger.Endpoint, "SE1 DESKTOP-7", "SE1")]);
+
+        var row = watch.Screen("node.sock", Here, (_, _) => throw new InvalidOperationException("no node that is not paired is asked about"), [], Live.At).Lines[^1];
+        (row.Unpaired, row.Machine, row.Where, row.Account, row.State, row.ConnectWord, row.CanForget)
+            .ShouldBe((true, "SE1 · DESKTOP-7", stranger.Endpoint, "not paired", "pair to see and command each other", "Pair", false));
+        row.ToDumpLine().ShouldBe($"SE1 · DESKTOP-7 | {stranger.Endpoint} | not paired: pair to see and command each other");
+        await using var here = new NodeFeed(new FakeNode().Open, "node.sock");
+        watch.Feeds("node.sock", here, Live.At).Select(f => f.Mark.Where).ShouldBe(["node.sock"]);
+        stranger.Heard.ShouldBeEmpty();
     }
 
     [Fact]
-    public async Task ANodeWhoseNameComesOnlyWithItsAnswerIsWatchedEncryptedOnceItIsKnown()
+    public async Task ThePageNeverOffersToPairThisMachineWithItselfNorANodeTwice()
+    {
+        await using var watch = new FleetWatch();
+        string[] Rows(string where, NodeSummary here) => [.. watch.Screen(where, here, (_, _) => false, [], Live.At).Lines.Skip(1).Select(l => l.Where)];
+        var own = $"DE1 {Environment.MachineName}";
+        watch.Know(
+        [
+            ("10.0.0.1:47731", own, "DE1"), ("10.0.0.2:47731", own, "DE1"), ("10.0.0.3:47731", "SE1 DESKTOP-7", "SE1"), ("10.0.0.4:47731", "se1 desktop-7", "SE1"),
+            ("10.0.0.5:47731", "SE2 DESKTOP-7", "SE2"), ("10.0.0.6:47731", $"WS1 {Environment.MachineName}", "WS1"),
+        ]);
+        var here = Here with { Node = Info("DE1") with { MachineName = Environment.MachineName } };
+
+        // A node of its own name on this computer (in WSL, say) is another one, and SE2 only has its computer's name in common with SE1.
+        Rows("node.sock", here).ShouldBe(["10.0.0.3:47731", "10.0.0.5:47731", "10.0.0.6:47731"]);
+        // Before this window's node has said who it is, and in a window on another machine's node, this computer's name is all there is to go by.
+        Rows("node.sock", here with { Node = null }).ShouldBe(["10.0.0.3:47731", "10.0.0.5:47731"]);
+        Rows("10.0.0.3:47731", Here with { Node = Info("SE1") }).ShouldBe(["10.0.0.5:47731"]);
+    }
+
+    /// <summary>What a paired node calls itself has changed: it still lets this machine in, so it stays, and is not dropped and found again at every look.</summary>
+    [Fact]
+    public async Task APairedNodeWithANewNameKeepsItsFeedWhileItLetsThisMachineIn()
     {
         var node = new FakeNode();
-        var feeds = new List<(NodeFeed Feed, string? Held)>();
+        var feeds = new List<NodeFeed>();
         await using var watch = new FleetWatch((endpoint, held) =>
         {
-            feeds.Add((new NodeFeed(node.Open, endpoint, TimeSpan.FromMilliseconds(20), nodeInfo: _ => Task.FromResult(Info("SE1"))), held?.Token));
-            return feeds[^1].Feed;
+            if (held is null)
+            {
+                return null;
+            }
+            feeds.Add(new NodeFeed(node.Open, endpoint, TimeSpan.FromMilliseconds(20), nodeInfo: _ => Task.FromResult(Info("SE9"))));
+            return feeds[^1];
         });
-        // It was paired at another address, and nothing announces who is at this one.
-        watch.KnowHeld(new HeldView([new HeldGrant("SE1", "10.0.0.1:47731", Pairing)]));
-        watch.Know([(There, (string?)null)]);
+        var se1 = new HeldGrant("SE1", There, Pairing);
+        watch.KnowHeld(new HeldView([se1]));
+        watch.Know(HeldView.Known([se1], []));
         await node.Opened(1).WaitAsync(TimeSpan.FromSeconds(10), Ct);
-        await node.SendApplied(Live.Snapshot(1, "s-SE1"));
-        await Until(() => feeds[0].Feed.Node is not null);
+        await node.SendApplied(Live.Snapshot(1, "s-SE9"));
+        await Until(() => feeds[0].Node is not null && feeds[0].Reach.Connected);
 
-        // At every look, before the new feed has heard anything as well as after.
         for (var look = 0; look < 3; look++)
         {
-            watch.Know([(There, (string?)null)]);
+            watch.Know(HeldView.Known([se1], []));
         }
 
-        feeds.Select(f => f.Held).ShouldBe([null, Pairing]);
+        feeds.Count.ShouldBe(1);
+        watch.Screen("node.sock", Here, new HeldView([se1]).Holds, [se1], Live.At).Lines[^1].ToDumpLine().ShouldStartWith("SE9 · DESKTOP-7 | " + There + " | live");
+        watch.KnowHeld(HeldView.None);
+        watch.Know([(There, (string?)null)]);
+        watch.Screen("node.sock", Here, (_, _) => false, [], Live.At).Lines[^1].Unpaired.ShouldBeTrue("and until it is forgotten");
+    }
+
+    /// <summary>A node that takes this machine's grant back shows it nothing from then on: not its last words either.</summary>
+    [Fact]
+    public async Task WhatANodeShowedIsGoneFromEveryPageOnceItLetsThisMachineInNoMore()
+    {
+        var node = new FakeNode();
+        await using var watch = new FleetWatch((endpoint, _) => new NodeFeed(node.Open, endpoint, TimeSpan.FromMilliseconds(20), nodeInfo: _ => Task.FromResult(Info("SE1"))));
+        var se1 = new HeldGrant("SE1", There, Pairing);
+        watch.KnowHeld(new HeldView([se1]));
+        watch.Know(HeldView.Known([se1], []));
+        await using var own = new NodeFeed(new FakeNode().Open, "node.sock");
+        FleetLine Line() => watch.Screen("node.sock", Here, (_, _) => true, [se1], Live.At).Lines[^1];
+        IEnumerable<string> Sessions() => watch.Pages("node.sock", own, new NodeFilter(), Live.At).Sessions.Lines.Select(l => l.Name);
+        await node.Opened(1).WaitAsync(TimeSpan.FromSeconds(10), Ct);
+        await node.SendApplied(Live.Snapshot(1, "s-SE1", Live.Row("a1b2c3d4", "se1-fix", SessionState.Working)));
+        await Until(() => Line().Connected && Line().HeldName is not null);
+        Sessions().ShouldBe(["se1-fix"]);
+
+        // Away for a moment, it keeps its last words.
+        node.Refuse = new IOException("connection refused");
+        node.Close();
+        await Until(() => Line().LastKnown);
+        Sessions().ShouldBe(["se1-fix"]);
+
+        node.Refuse = new System.Net.WebSockets.WebSocketException("the server refused", new NotPairedException("SE1 no longer lets this machine in: pair the two again"));
+        await Until(() => Line().Refused is not null);
+
+        (Line().LastKnown, Line().ConnectWord, Line().CanForget).ShouldBe((false, "Pair again", true));
+        Line().State.ShouldBe("SE1 no longer lets this machine in: pair the two again; retrying every 0s");
+        Line().Machine.ShouldBe(There, "it has said nothing that this window still knows");
+        Sessions().ShouldBeEmpty();
     }
 
     [Fact]
@@ -136,7 +234,7 @@ public sealed class PairedFleetTests : IDisposable
         await Store.Keys.ReadOrMakeAsync(Ct);
         Store.SavePaired("SE1", stranger.Endpoint, Pairing);
         var held = new HeldView(Store.Entries);
-        await using var watch = new FleetWatch((endpoint, grant) => FleetWatch.OfItsOwn(endpoint, grant, Store));
+        await using var watch = new FleetWatch((endpoint, grant) => FleetWatch.OfItsOwn(endpoint, grant.ShouldNotBeNull(), Store));
         watch.KnowHeld(held);
         watch.Know(HeldView.Known(held.Entries, []));
         FleetLine Line() => watch.Screen("node.sock", Here, held.Holds, held.Entries, Live.At).Lines.Single(l => l.Where == stranger.Endpoint);
@@ -158,16 +256,13 @@ public sealed class PairedFleetTests : IDisposable
 
     private static readonly SshNode Vm1 = new("VM1", "me@vm1", 47731, 50123);
 
-    /// <summary>The Fleet page of a window on DE1: a paired node, one held by a token over SSH, and two that are only watched, of which one has an older pilot.</summary>
+    /// <summary>The Fleet page of a window on DE1: a paired node, one held by a token over SSH, and two that it is not paired with.</summary>
     private static async Task<(FleetWatch Watch, FleetScreen Screen)> FleetAsync()
     {
         HeldGrant[] held = [new("SE1", "10.0.0.1:47731", Pairing), new("VM1", Vm1.Local, "tok")];
-        var infos = new Dictionary<string, NodeInfo>
-        {
-            ["10.0.0.1:47731"] = Info("SE1", canPair: true), ["10.0.0.3:47731"] = Info("LE1"), [Vm1.Local] = Info("VM1", canPair: true), ["10.0.0.4:47731"] = Info("NA1", canPair: true),
-        };
+        var infos = new Dictionary<string, NodeInfo> { ["10.0.0.1:47731"] = Info("SE1"), [Vm1.Local] = Info("VM1") };
         var nodes = infos.Keys.ToDictionary(e => e, _ => new FakeNode());
-        var watch = new FleetWatch(e => new NodeFeed(nodes[e].Open, e, TimeSpan.FromMilliseconds(20), nodeInfo: _ => Task.FromResult(infos[e])));
+        var watch = new FleetWatch((e, grant) => grant is null ? null : new NodeFeed(nodes[e].Open, e, TimeSpan.FromMilliseconds(20), nodeInfo: _ => Task.FromResult(infos[e])));
         watch.KnowSsh([Vm1]);
         watch.KnowHeld(new HeldView(held));
         watch.Know(HeldView.Known(held, [new LanNode("10.0.0.3:47731", "LE1 DESKTOP-7", "LE1"), new LanNode("10.0.0.4:47731", "NA1 DESKTOP-7", "NA1")], [Vm1]));
@@ -177,12 +272,12 @@ public sealed class PairedFleetTests : IDisposable
             await node.SendApplied(Live.Snapshot(1, infos[endpoint].Stream));
         }
         FleetScreen Screen() => watch.Screen("node.sock", Here, new HeldView(held).Holds, held, Live.At);
-        await Until(() => Screen().Lines.All(l => l.Connected && l.HeldName is not null || l.Here));
+        await Until(() => Screen().Lines.All(l => l.Connected && l.HeldName is not null || l.Here || l.Unpaired));
         return (watch, Screen());
     }
 
     [Fact]
-    public async Task ARowSaysThatItsNodeIsEncryptedAndOffersToPairOneThatIsOnlyWatched()
+    public async Task ARowSaysThatItsNodeIsEncryptedAndOffersToPairOneThatIsNot()
     {
         var (watch, screen) = await FleetAsync();
         await using var _ = watch;
@@ -191,12 +286,13 @@ public sealed class PairedFleetTests : IDisposable
         [
             ("DE1", null, null),
             ("SE1", "encrypted", null),
-            ("LE1", null, "Connect"),
-            ("NA1", null, "Connect"),
             ("VM1", null, null),
+            ("LE1", null, "Pair"),
+            ("NA1", null, "Pair"),
         ]);
+        screen.Summary.ShouldBe("3 nodes · 3 live · 2 more not paired");
         screen.Lines[1].ToDumpLine().ShouldContain("can command (encrypted)");
-        screen.Lines[4].ToDumpLine().ShouldNotContain("encrypted");
+        screen.Lines[2].ToDumpLine().ShouldNotContain("encrypted");
 
         var asked = new List<string>();
         using var vessel = new RgbaImageRenderer(1, 1);
@@ -253,6 +349,14 @@ public sealed class PairedFleetTests : IDisposable
 
         var arranged = Layout.Engine.Arrange(chrome.Fleet.Tree(screen), new Rect<float>(0, 0, width, height), new PixelMeasureContext<RgbaImage>(renderer, SessionsCapture.FontPath, 1f));
         TextOverlap.Faults(arranged).ShouldBeEmpty();
+        // No line hangs over the edge of its row: a page too narrow for the account column has what it said there under the node's name.
+        var rows = arranged.Where(a => a.Node.Hit is HitResult.ListItemHit).ToList();
+        rows.Count.ShouldBe(screen.Lines.Count);
+        var texts = arranged.Where(a => a.Node is Layout.Node.Leaf { Content: Layout.Content.Text { Value.Length: > 0 } } && a.Bounds.Height > 0f).ToList();
+        foreach (var row in rows)
+        {
+            texts.Where(t => t.Bounds.Y >= row.Bounds.Y && t.Bounds.Y < row.Bounds.Y + row.Bounds.Height).ShouldAllBe(t => t.Bounds.Y + t.Bounds.Height <= row.Bounds.Y + row.Bounds.Height);
+        }
 
         if ((Environment.GetEnvironmentVariable("PILOT_TEST_CAPTURE_DIR") ?? Environment.GetEnvironmentVariable("PILOT_JOB_ARTIFACTS")) is { Length: > 0 } capture)
         {
@@ -292,9 +396,9 @@ public sealed class PairedFleetTests : IDisposable
                     Heard.Enqueue(buffer[..count]);
                     await stream.WriteAsync("HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"u8.ToArray(), _stop.Token);
                 }
-                catch (Exception ex) when (ex is IOException or SocketException or OperationCanceledException)
+                catch (Exception ex) when (ex is IOException or SocketException or OperationCanceledException or ObjectDisposedException)
                 {
-                    // That one is over; the next is told the same.
+                    // That one is over; the next is told the same. The listener is disposed only once this is to end.
                 }
             }
         }

@@ -202,7 +202,7 @@ public sealed class FleetDesignsPageTests
 
     [Theory]
     [MemberData(nameof(Hosts))]
-    public void WithNoGrantTheLineSaysToConnectAndHasTheButton(bool terminal)
+    public void WithNoGrantTheLineSaysToPairAndHasTheButton(bool terminal)
     {
         using var host = new Host(terminal);
         var chrome = host.Make();
@@ -213,7 +213,7 @@ public sealed class FleetDesignsPageTests
             return Task.FromResult<string?>(null);
         };
         var screen = TwoNodes([new DesignNodeNote(De1, DesignNodeReads.NoGrant(De1))]);
-        Said(host.Nodes(chrome, screen)).ShouldContain(t => t.Contains("Connect to DE1", StringComparison.Ordinal));
+        Said(host.Nodes(chrome, screen)).ShouldContain(t => t.Contains("pair with DE1", StringComparison.Ordinal));
 
         host.Hits(chrome, screen).Single(h => h.Action == $"designs:connect:{De1.Where}").Press();
         asked.ShouldBe(De1);

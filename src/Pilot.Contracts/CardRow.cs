@@ -133,6 +133,15 @@ public sealed record CardRow
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? QuestionsAction { get; init; }
 
+    /// <summary>
+    /// Whether the card is shown on the node's own machine only: one that asks what only the person there can see, as whether two screens show the same code
+    /// (<see cref="CardKinds.PairAsked"/>). The node sends it to no other machine, whatever that one may command, takes no command on it from there, and says nothing of it
+    /// where other machines read along (the digest, the summary, what the watchtower is told). A card about it is one too. Written only when it is so; optional, so
+    /// <see cref="NodeWire.Version"/> stays.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool ThisMachineOnly { get; init; }
+
     /// <summary>How many characters of a sha the node and its clients show: the node's CommitRefs and the pages cut to this.</summary>
     public const int ShortShaLength = 9;
 }
@@ -309,6 +318,11 @@ public static class CardKinds
     /// alone, as with <see cref="PairAsked"/>.
     /// </summary>
     public const string PairCode = "pair-code";
+
+    /// <summary>
+    /// The fleet changed by another machine's word: a Handled line for each machine that may command this one now, or may no longer, saying where a person did that.
+    /// </summary>
+    public const string FleetChanged = "fleet-changed";
 
     /// <summary>
     /// The card of a permission prompt or a question the stream watchtower waits on (PIL855). Its detail is the whole tool input, drawn

@@ -122,6 +122,10 @@ public sealed class FleetAdmission(string machine, TimeProvider time)
         {
             return (null, null, PeerPresence.Line(peer.Name, away.Since));
         }
+        catch (NotPairedException refused)
+        {
+            return (null, refused.Message, null);
+        }
         catch (Exception ex) when (Unreachable(ex) && !caller.IsCancellationRequested)
         {
             if (ex is OperationCanceledException && budget.IsCancellationRequested)

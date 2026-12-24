@@ -72,6 +72,20 @@ public sealed class CardChatTests
         node.App.Services.GetService(typeof(Watchtower)).ShouldBeOfType<Watchtower>().ActingForPerson.ShouldBeTrue();
     }
 
+    /// <summary>The other machines show the watchtower's chat too.</summary>
+    [Fact]
+    public async Task ACardThatIsShownOnThisMachineOnlyIsNotPutIntoTheChat()
+    {
+        await using var node = await NodeHarness.StartAsync(Ct);
+        await Watchtower(node);
+        var card = node.State.RaiseCard(CardBin.Ring, CardKinds.PairAsked, Verbs.NodeTarget, "SE2 asks to pair with this node: code 123 456", thisMachineOnly: true);
+
+        var told = (await node.Client.SendAsync(Tell(Verbs.CardTarget(card.Id), "gui", "is", "this", "right?"), Ct)).Response.ShouldNotBeNull();
+
+        told.Error.ShouldNotBeNull().ShouldContain($"Card {card.Id} is shown on this machine only");
+        node.Delivery.Relays.ShouldBeEmpty();
+    }
+
     [Fact]
     public async Task AnUnknownOrClosedCardIsRefusedWithAReason()
     {

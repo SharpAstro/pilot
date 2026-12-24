@@ -1106,7 +1106,7 @@ internal sealed partial class DesignsView<TSurface> : PilotWidgetBase<TSurface>
         _awayWhy = $"{why}: this design is as last read, and nothing can be sent to it";
     }
 
-    // One node that could not be read: what to do, since when, and the Connect button where the cure is a grant. One row height, the text ended in an ellipsis with the whole on hover.
+    // One node that could not be read: what to do, since when, and the Pair button where the cure is a grant. One row height, the text ended in an ellipsis with the whole on hover.
     private Layout.Node NoteLine(DesignNodeNote note)
     {
         var text = $"{note.Why}{(note.Since is { } since ? $" (since {PageTime.Text(since)})" : "")}";
@@ -1117,7 +1117,7 @@ internal sealed partial class DesignsView<TSurface> : PilotWidgetBase<TSurface>
         }
         var hit = $"designs:connect:{note.Node.Where}";
         var button = StartPresses.Button($"connect:{note.Node.Where}", hit,
-            () => Layout.Builder.Button("Connect", Layout.ButtonKind.Standard, () => AskGrant(note.Node, hit), UiThemes.Current, tooltip: $"Pair this machine with {note.Node.Name}, as the Fleet page's Connect does", hit: new HitResult.ButtonHit(hit)),
+            () => Layout.Builder.Button("Pair", Layout.ButtonKind.Standard, () => AskGrant(note.Node, hit), UiThemes.Current, tooltip: $"Pair this machine with {note.Node.Name}, as the Fleet page's Pair does", hit: new HitResult.ButtonHit(hit)),
             _ => CardsView<TSurface>.Dead("asking…"));
         return Layout.Builder.HStack(words, button.WAuto().HFixed(26f)).WithGap(6f).RowH(26f);
     }
@@ -1131,7 +1131,7 @@ internal sealed partial class DesignsView<TSurface> : PilotWidgetBase<TSurface>
         }
     }
 
-    /// <summary>Asks a node for a grant, as the Fleet page's Connect does (PIL1164): the button on the line of a node that is watched and not commanded.</summary>
+    /// <summary>Pairs this machine with a node, as the Fleet page's Pair does (PIL1164): the button on the line of a node that is not commanded.</summary>
     public Func<NodeMark, Task<string?>>? OnConnect { get; set; }
 
     // One waiting idea (PIL1152): its id and title cut with an ellipsis and whole on hover, and the Start its design button, on one row of one height. A refusal sits under it.

@@ -9,7 +9,7 @@ namespace Pilot.Contracts;
 /// node's public key, as <c>paired.&lt;unix seconds&gt;.p384.…</c>. It is no secret and is never sent. It says who has to be at the other end,
 /// and <see cref="NodeClient.Remote(string, string?, string?, DeviceKeys?)"/> then talks to that machine encrypted and to no other.
 /// <para>It takes the token's place so that every place which carries a token carries this too. A pilot from before the pairing that reads the
-/// file keeps the entry, sends the text as a token and is refused, which it says as "Connect again"; an entry without a token it would drop.</para>
+/// file keeps the entry, sends the text as a token and is refused, which it says; an entry without a token it would drop.</para>
 /// <para>The time makes each pairing a text of its own, so a window that was refused sees that the node was connected again.</para>
 /// </summary>
 public static class PairedNode

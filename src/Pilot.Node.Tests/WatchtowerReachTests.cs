@@ -238,7 +238,7 @@ public sealed class WatchtowerReachTests : IDisposable
         var lookout = new Standing(StandingKind.Lookout);
         var assistant = new Standing(StandingKind.Assistant);
 
-        foreach (var verb in new[] { Verbs.Set, Verbs.Setup, Verbs.RevokeGrant, Verbs.AnswerGrant, Verbs.Update, Verbs.RestartWatchtower })
+        foreach (var verb in new[] { Verbs.Set, Verbs.Setup, Verbs.RevokeGrant, Verbs.AnswerGrant, Verbs.GrantPaired, Verbs.Update, Verbs.RestartWatchtower })
         {
             Standing.YourOnlyVerbs.ShouldContain(verb);
             lookout.Refusal(Command(verb, Verbs.NodeTarget, args: ["x"]), _state).ShouldNotBeNull();

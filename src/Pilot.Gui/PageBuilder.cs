@@ -144,7 +144,7 @@ internal sealed class PageBuilder<TSurface>
     /// <summary>Wakes the builder to look again at what moved. Called by the feeds' change signals and by anything that wants a look.</summary>
     public void Wake() => _wake.Writer.TryWrite(true);
 
-    /// <summary>Makes the next build look at the fleet again at once, not at the next five seconds (a grant forgotten, so its rows turn watch-only).</summary>
+    /// <summary>Makes the next build look at the fleet again at once, not at the next five seconds (a grant forgotten, so its rows go).</summary>
     public void LookAgain()
     {
         Volatile.Write(ref _fleetLookedAt, DateTimeOffset.MinValue.UtcTicks);

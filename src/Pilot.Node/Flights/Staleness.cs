@@ -540,9 +540,9 @@ public static class StaleSection
 {
     public const string Heading = "Gone stale";
 
-    /// <summary>What the node holds, read against <paramref name="bounds"/>.</summary>
+    /// <summary>What the node holds, read against <paramref name="bounds"/>: of its cards those that every machine may be told of, as all three of the texts it goes into are read on others too.</summary>
     public static IReadOnlyList<StaleItem> Read(NodeState state, DateTimeOffset now, StaleBounds bounds, TimeZoneInfo? zone = null) =>
-        Staleness.Read(state.Flights(), state.Legs(), state.Cards(), state.Jobs(), state.PullRequests(), now, bounds, zone, state.Slept()).Stale;
+        Staleness.Read(state.Flights(), state.Legs(), state.CardsForAll(), state.Jobs(), state.PullRequests(), now, bounds, zone, state.Slept()).Stale;
 
     /// <summary>One item in a line: its age, what it waits on, the action that moves it and the quoted summary.</summary>
     public static string Line(StaleItem item, IReadOnlyList<FlightRow>? flights = null)

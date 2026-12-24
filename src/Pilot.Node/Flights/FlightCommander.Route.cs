@@ -205,6 +205,10 @@ public sealed partial class FlightCommander
             return (peer, new FleetPeerFacts(name, Reached: true, Granted: true, info.Maintenance, info.AcceptsFleetFlights, checkout,
                 FleetChoice.HeadroomOf(load.Usage, now), load.Flights.Count(f => f.State == FlightState.Flying), load.Usage?.Account?.Email, info.WireVersion, Labels: info.Labels, Taints: info.Taints));
         }
+        catch (NotPairedException)
+        {
+            return (peer, new FleetPeerFacts(name, Reached: true, Granted: false, false, false, null, null, 0));
+        }
         catch (Exception ex) when (ex is HttpRequestException or IOException or TimeoutException or System.Net.WebSockets.WebSocketException)
         {
             var failure = presence?.FailureOf(peer.Name);

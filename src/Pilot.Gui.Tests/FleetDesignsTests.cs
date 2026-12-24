@@ -209,12 +209,12 @@ public sealed class FleetDesignsTests
         reads.AskList(force: true);
         (await fleet.Redrawn.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken)).ShouldBeTrue("the node's read answered");
         (await fleet.Redrawn.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken)).ShouldBeTrue("the node's read answered");
-        reads.Screen("live", T0, null).ShouldNotBeNull().Notes.ShouldHaveSingleItem().Why.ShouldContain("Connect to DE1");
+        reads.Screen("live", T0, null).ShouldNotBeNull().Notes.ShouldHaveSingleItem().Why.ShouldContain("pair with DE1");
 
         fleet = new Fleet { FarAnswer = _ => ResponseEnvelope<CommandResult>.Fail("not authorised", 401) };
         reads = fleet.Reads();
         await fleet.ReadAsync(reads);
-        reads.Screen("live", T0, null).ShouldNotBeNull().Notes.ShouldHaveSingleItem().Why.ShouldContain("refused the grant");
+        reads.Screen("live", T0, null).ShouldNotBeNull().Notes.ShouldHaveSingleItem().Why.ShouldBe("DE1 no longer lets this machine in: pair with DE1 again to read its designs");
 
         fleet = new Fleet { FarAnswer = _ => ResponseEnvelope<CommandResult>.Fail("Unknown verb designs", 400) };
         reads = fleet.Reads();

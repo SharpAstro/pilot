@@ -26,7 +26,7 @@ internal sealed record DesignLine(DesignRow Row, NodeMark? Node)
 /// <param name="Since">Since when it has not answered; null when it never did or the reason is not about answering.</param>
 internal sealed record DesignNodeNote(NodeMark Node, string Why, DateTimeOffset? Since = null)
 {
-    /// <summary>Whether the cure is a grant: the node is watched, not commanded, or refused the grant it was given. The page then offers Connect.</summary>
+    /// <summary>Whether the cure is a grant: nothing is held for the node, or it refused what is. The page then offers Pair.</summary>
     public bool NeedsGrant => Why == DesignNodeReads.NoGrant(Node) || Why == DesignNodeReads.Refused(Node);
 }
 
