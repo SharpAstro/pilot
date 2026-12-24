@@ -68,6 +68,25 @@ internal static class CardsMarkdown
             var said = (whole ? null : ScriptReviewWords.ShownDetail(card.Id, detail)) ?? detail;
             text.AppendLine(string.Join("\\\n", said.Split('\n').Select(l => Markdown.Text(l.TrimEnd('\r'))))).AppendLine();
         }
+        if (whole && card.Decoded is { } decoded)
+        {
+            foreach (var (head, body) in PilotCommand.DecodedParts(decoded))
+            {
+                text.AppendLine(Markdown.Text(head)).AppendLine();
+                if (body.Length == 0)
+                {
+                    continue;
+                }
+                // A fence longer than any run of backticks in the file, so nothing in it ends the block.
+                var fence = new string('`', Math.Max(3, body.Max(LongestBackticks) + 1));
+                text.AppendLine(fence);
+                foreach (var line in body)
+                {
+                    text.AppendLine(line);
+                }
+                text.AppendLine(fence).AppendLine();
+            }
+        }
         if (card.Link is { } link)
         {
             text.AppendLine($"[{Markdown.Text(link)}]({(link.Contains(' ') ? $"<{link}>" : link)})").AppendLine();
@@ -96,5 +115,16 @@ internal static class CardsMarkdown
             }
             text.AppendLine().AppendLine($"or: `pilot dismiss {card.Id}`").AppendLine();
         }
+    }
+
+    private static int LongestBackticks(string line)
+    {
+        var (longest, run) = (0, 0);
+        foreach (var c in line)
+        {
+            run = c == '`' ? run + 1 : 0;
+            longest = Math.Max(longest, run);
+        }
+        return longest;
     }
 }

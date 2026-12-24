@@ -3203,6 +3203,16 @@ append or a value the scan does not know makes it changed, and so does a command
 - **Kept:** a kept verdict for a script with a blob counts only when it was made with the decoded files, so an older one is looked at again; an
   overrule stands. The job's row and `script-reviews.json` hold the files' names and what was not read, never their text, and node.log only how
   many files were decoded and how long it took.
+- **The person sees it too.** The card's detail names, above the script, the decoded files the script runs (with size and the script's line their
+  text stands on), up to 8 others and a count of the rest, and what was not read. Names only: no decoded text is stored. A script card's `card-show`
+  answer carries the files with their text (`CardRow.Decoded`), decoded again from the stored script with the same decoder and limits, off the
+  state's lock; the node keeps the last few in memory only. So a card stored before this shows its files too. A line that changes what it runs is
+  said in words, as the text shown may then not be what runs.
+- **On the card** (window and terminal alike), unfolding a script card's detail asks its node once: the file the script runs is drawn open under
+  the script (40 lines and a count of the rest), the others as one folded list that opens each by a click, what was not read beside a `!`, and a
+  name that leaves its folder is marked. A wait or a failed ask is said in a line. An older node sends no files and the card reads as before.
+- **In words:** `pilot cards` names the files through the card's detail; `pilot job <id>` names them and what was not read, the run ones first and
+  bounded; `pilot card show <id>` prints each file's text after the whole script, under its name, with control characters written as their codes.
 
 ## Who may do what
 

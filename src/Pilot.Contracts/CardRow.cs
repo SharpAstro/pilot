@@ -142,6 +142,13 @@ public sealed record CardRow
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool ThisMachineOnly { get; init; }
 
+    /// <summary>
+    /// The files a script card's encoded text unpacks to (#2127). Set by the node on a <c>card-show</c> answer only and never stored: the card's
+    /// detail holds their names. Null on every other row, for a script with nothing encoded, and from an older node.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public CardDecoded? Decoded { get; init; }
+
     /// <summary>How many characters of a sha the node and its clients show: the node's CommitRefs and the pages cut to this.</summary>
     public const int ShortShaLength = 9;
 }

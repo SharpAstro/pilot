@@ -11,7 +11,25 @@ namespace Pilot.Node.Flights;
 /// <param name="RunOn">The script's lines that run it; empty for a file it does not run.</param>
 /// <param name="Text">Its text; null when it was not read, and in a kept verdict.</param>
 /// <param name="NotRead">Why it has no text.</param>
-public sealed record ScriptDecodedFile(string Name, int Blob, int Line, IReadOnlyList<int> RunOn, string? Text, string? NotRead);
+public sealed record ScriptDecodedFile(string Name, int Blob, int Line, IReadOnlyList<int> RunOn, string? Text, string? NotRead)
+{
+    /// <summary>Its bytes; null in a kept verdict, which holds the name alone.</summary>
+    public long? Size { get; init; }
+
+    /// <summary>Its name leaves the folder it would be unpacked in.</summary>
+    public bool Outside { get; init; }
+
+    /// <summary>The file as a job's row names it.</summary>
+    public string Said()
+    {
+        var about = new[]
+        {
+            Size is { } size ? ScriptReviewWords.Bytes(size) : null,
+            RunOn.Count > 0 ? $"run on line {string.Join(", ", RunOn)}" : null,
+        }.OfType<string>().ToList();
+        return about.Count == 0 ? Name : $"{Name} ({string.Join(", ", about)})";
+    }
+}
 
 /// <summary>A destructive line the node's scan found in a decoded file the script runs.</summary>
 public sealed record ScriptDecodedOperation(string File, DestructiveFinding Finding);
@@ -109,7 +127,8 @@ public sealed partial class ClaudeScriptReviewer
             }
             if (why is not null)
             {
-                return new Decoding(Unread(finding, why, hash, unpacked), unpacked, []);
+                var shown = unpacked with { Files = ShownFiles(reading, blobs, decoded, request.Shell, null) };
+                return new Decoding(Unread(finding, why, hash, shown), shown, []);
             }
         }
         var characters = decoded.Values.Sum(b => b.Files.Sum(f => (long)(f.Text?.Length ?? 0)));
@@ -233,7 +252,45 @@ public sealed partial class ClaudeScriptReviewer
 
     private static List<ScriptDecodedFile> Files(IReadOnlyList<OpaqueBlob> blobs, Dictionary<OpaqueBlob, ScriptBlob> decoded, List<Ran> ran) =>
         [.. blobs.SelectMany((b, i) => decoded[b].Files.Select(f =>
-            new ScriptDecodedFile(f.Name, i + 1, b.Line, [.. ran.Where(r => ReferenceEquals(r.File, f)).Select(r => r.Line).Distinct()], f.Text, f.NotRead)))];
+            new ScriptDecodedFile(f.Name, i + 1, b.Line, [.. ran.Where(r => ReferenceEquals(r.File, f)).Select(r => r.Line).Distinct()], f.Text, f.NotRead)
+            {
+                Size = f.Size,
+                Outside = f.Outside,
+            }))];
+
+    // The files as a person is shown them: a file a line runs is marked so whether or not the review cleared it, and what the person
+    // must not take for granted about it goes into <doubts>.
+    internal static List<ScriptDecodedFile> ShownFiles(
+        OpaqueReading reading, IReadOnlyList<OpaqueBlob> blobs, Dictionary<OpaqueBlob, ScriptBlob> decoded, string shell, List<string>? doubts)
+    {
+        var ran = new List<Ran>();
+        foreach (var finding in reading.Findings)
+        {
+            foreach (var run in finding.Runs)
+            {
+                if (run.Blob is not { } blob || !decoded.TryGetValue(blob, out var read))
+                {
+                    doubts?.Add($"line {finding.Line}: what it runs is not decoded from text the script writes out in full");
+                    continue;
+                }
+                if (!run.Unchanged)
+                {
+                    doubts?.Add($"line {finding.Line}: {Changes}, so what runs may differ from what is shown");
+                }
+                if (run.Unpacks is not null)
+                {
+                    continue;
+                }
+                var file = run.Entry is { } entry ? read.Files.FirstOrDefault(f => f.Name == entry) : read.Files is [var only] ? only : null;
+                if (file is not null)
+                {
+                    ran.Add(new Ran(file, finding.Line, finding.Text, false, true));
+                }
+            }
+        }
+        AddNamed(blobs, decoded, ran, shell);
+        return Files(blobs, decoded, ran);
+    }
 
     // A file that a run one names runs with it, as far as the review can tell: job.ps1 calling ./helper.ps1.
     private static void AddNamed(IReadOnlyList<OpaqueBlob> blobs, Dictionary<OpaqueBlob, ScriptBlob> decoded, List<Ran> ran, string shell)

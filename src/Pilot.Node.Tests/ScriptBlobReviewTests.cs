@@ -261,7 +261,7 @@ public sealed class ScriptBlobReviewTests
         var review = await ReviewAsync(Unpacked(TarGz(("job.ps1", Utf8("Write-Output hush-text\n")))), "pwsh");
 
         var row = review.Result.ToRow();
-        row.Decoded.ShouldBe(["job.ps1"]);
+        row.Decoded.ShouldNotBeNull().ShouldHaveSingleItem().ShouldStartWith("job.ps1 (");
         row.NotRead.ShouldBeNull();
         JsonSerializer.Serialize(row).ShouldNotContain("hush-text");
         var line = review.Log.ShouldHaveSingleItem();

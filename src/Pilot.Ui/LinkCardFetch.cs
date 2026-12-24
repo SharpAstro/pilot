@@ -88,16 +88,19 @@ internal sealed class LinkCardFetch(PilotLink link, TimeProvider clock, string h
         return AskAsync(send, id, deadline);
     }
 
-    private async Task AskAsync(Send send, string id, TimeSpan deadline)
+    private async Task AskAsync(Send send, string id, TimeSpan deadline) => Complete(await LookUpAsync(send, id, deadline).ConfigureAwait(false));
+
+    /// <summary>One <c>card-show</c> of <paramref name="id"/> with a deadline: a node that does not answer is a refusal in words, never a throw.</summary>
+    public static async Task<CardLookup> LookUpAsync(Send send, string id, TimeSpan deadline)
     {
         using var cts = new CancellationTokenSource(deadline);
         try
         {
-            Complete(await send(id, cts.Token).ConfigureAwait(false));
+            return await send(id, cts.Token).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is OperationCanceledException or HttpRequestException or IOException)
         {
-            Complete(new CardLookup(null, $"The node did not answer for card {id}: {ex.Message}", false));
+            return new CardLookup(null, $"The node did not answer for card {id}: {ex.Message}", false);
         }
     }
 

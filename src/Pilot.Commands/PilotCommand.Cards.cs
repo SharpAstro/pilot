@@ -65,6 +65,19 @@ public static partial class PilotCommand
                 text.AppendLine($"      {line}");
             }
         }
+        // pilot card show: what the script's encoded text unpacks to, after the whole script, each file under its name (#2127).
+        if (whole && card.Decoded is { } decoded)
+        {
+            foreach (var (head, body) in DecodedParts(decoded))
+            {
+                text.AppendLine($"      {head}");
+                // Indented past the heads, so no line of a file can pass for the next file's name.
+                foreach (var line in body)
+                {
+                    text.AppendLine($"        {line}");
+                }
+            }
+        }
         if (card.Link is { } link)
         {
             text.AppendLine($"      {link}");
@@ -94,6 +107,38 @@ public static partial class PilotCommand
             text.AppendLine($"      or: pilot dismiss {card.Id}");
         }
     }
+
+    /// <summary>
+    /// The decoded files as <c>pilot card show</c> prints them: each one's head line, then its lines. The text is a stranger's, so a control
+    /// character in it is written as its code and cannot steer the terminal.
+    /// </summary>
+    internal static IEnumerable<(string Head, string[] Body)> DecodedParts(CardDecoded decoded)
+    {
+        foreach (var file in decoded.Files)
+        {
+            var from = file.RunOn.Length > 0 ? ", run by the script" : "";
+            var outside = file.Outside ? ", its name leaves the folder" : "";
+            var head = $"Decoded file {file.Name} ({ScriptReviewWords.Bytes(file.Size)}, from line {file.Line}{from}{outside}):";
+            if (file.Text is not { } text)
+            {
+                yield return ($"{head} not read: {file.NotRead}", []);
+                continue;
+            }
+            yield return (head, [.. text.Replace("\r\n", "\n", StringComparison.Ordinal).TrimEnd('\n').Split('\n').Select(Printable)]);
+        }
+        foreach (var why in decoded.NotRead)
+        {
+            yield return ($"Not read: {why}", []);
+        }
+    }
+
+    private static string Printable(string line) =>
+        line.Any(c => IsSteering(c))
+            ? string.Concat(line.Select(c => IsSteering(c) ? string.Create(CultureInfo.InvariantCulture, $"\\u{(int)c:X4}") : c.ToString()))
+            : line;
+
+    private static bool IsSteering(char c) =>
+        c != '\t' && (char.IsControl(c) || char.GetUnicodeCategory(c) is UnicodeCategory.Format or UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator);
 
     /// <summary>Hands a <c>pilot:</c> link to the desktop, which starts or raises the GUI.</summary>
     internal delegate Task LinkLauncher(string link);

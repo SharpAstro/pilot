@@ -94,7 +94,8 @@ public sealed record ScriptReviewResult(
         Source = Source.ToString().ToLowerInvariant(),
         OverruledBy = OverruledBy,
         OverruledAt = OverruledAt,
-        Decoded = Decoded is { } files ? [.. files.Select(f => f.Name)] : null,
+        // The files the script runs first, each with its size where it is known.
+        Decoded = Decoded is { } files ? [.. files.OrderBy(f => f.RunOn.Count == 0).Select(f => f.Said())] : null,
         NotRead = NotRead is { Count: > 0 } notRead ? [.. notRead] : null,
     };
 }

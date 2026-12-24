@@ -132,6 +132,77 @@ public sealed class ScriptCardCliTests : IAsyncLifetime
         }
     }
 
+    private CardRow RaiseUnpacked(params (string Name, string Text)[] entries)
+    {
+        var blob = Convert.ToBase64String(ScriptBlobDecoderTests.Zip([.. entries.Select(e => (e.Name, System.Text.Encoding.UTF8.GetBytes(e.Text)))]));
+        var script = $"$b = '{blob}'\n[IO.File]::WriteAllBytes('job.zip', [Convert]::FromBase64String($b))\nExpand-Archive job.zip -DestinationPath .\n./job.ps1";
+        var request = new ScriptReviewRequest(script, "pwsh", "/r/orbit", "xy1-orb204-parser");
+        var review = FakeScriptReviewer.Refuse(request, 4, "it cannot be told safe") with
+        {
+            Decoded = [.. entries.Select(e => new ScriptDecodedFile(e.Name, 1, 1, e.Name == "job.ps1" ? [4] : [], e.Text, null) { Size = e.Text.Length })],
+            NotRead = ["blob #1: one thing"],
+        };
+        return _node.State.RaiseCard(CardBin.ForYou, CardKinds.ScriptRefused, "session/x/ab", "A script was refused", ScriptGate.DetailOf(request, review), []);
+    }
+
+    [Theory]
+    [InlineData("plain")]
+    [InlineData("markdown")]
+    public async Task TheListNamesTheDecodedFilesWithTheirSizesAndStaysBounded(string format)
+    {
+        RaiseUnpacked([("job.ps1", "Write-Output 1\n"), .. Enumerable.Range(1, 150).Select(n => ($"file{n}.txt", "hush-inside\n"))]);
+
+        var (exit, said) = await Pilot("cards", "--output-format", format);
+
+        exit.ShouldBe(0, said);
+        said.ShouldContain("job.ps1");
+        said.ShouldContain("15 bytes, from line 1");
+        said.ShouldContain("file8.txt");
+        said.ShouldNotContain("file9.txt");
+        said.ShouldContain("More decoded files: 142");
+        said.ShouldContain("Not read: blob");
+        said.ShouldNotContain("hush-inside");
+        said.Length.ShouldBeLessThan(2500);
+    }
+
+    [Theory]
+    [InlineData("plain")]
+    [InlineData("markdown")]
+    public async Task ShowPrintsEachDecodedFileAfterTheScriptUnderItsName(string format)
+    {
+        var card = RaiseUnpacked(("job.ps1", "Write-Output first\n"), ("other.txt", "second\u001b[2J ``` third\n"));
+
+        var (exit, said) = await Pilot("card", "show", card.Id, "--output-format", format);
+
+        exit.ShouldBe(0, said);
+        var script = said.IndexOf("Expand-Archive", StringComparison.Ordinal);
+        var run = said.IndexOf("Write-Output first", StringComparison.Ordinal);
+        script.ShouldBeGreaterThan(0);
+        run.ShouldBeGreaterThan(script);
+        said.LastIndexOf("job.ps1", run, StringComparison.Ordinal).ShouldBeGreaterThan(script);
+        said.ShouldContain("second\\u001B[2J");
+        said.ShouldNotContain("\u001b");
+    }
+
+    [Fact]
+    public void AJobsReviewNamesTheDecodedFilesAndWhatWasNotReadAndStaysBounded()
+    {
+        var row = new ScriptReviewRow
+        {
+            Verdict = "refuse",
+            Reason = "no",
+            Decoded = [.. Enumerable.Range(1, 100).Select(n => $"file{n}.txt ({n} bytes)")],
+            NotRead = ["blob #1: encrypted"],
+        };
+
+        var lines = ScriptReviewWords.Lines(row);
+
+        lines.ShouldContain("  review decoded: file1.txt (1 bytes)");
+        lines.ShouldContain("  review decoded: and 92 more decoded files");
+        lines.ShouldContain("  review not read: blob #1: encrypted");
+        lines.Count.ShouldBeLessThan(20);
+    }
+
     [Fact]
     public async Task ShowSaysSoForACardThatIsNotThere()
     {

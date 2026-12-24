@@ -183,6 +183,12 @@ public sealed class ScriptGate(NodeState state, IScriptReviewer reviewer, Script
         var what = result.Verdict == ScriptVerdict.Refuse
             ? $"Refused line {result.Line}: {ScriptText.CutLine(result.LineText)}\nReason: {reason}"
             : $"Not reviewed: {reason}";
+        // What the script's encoded text unpacks to (#2127): names and reasons only, never a file's text.
+        var files = (result.Decoded ?? []).Where(f => f.Line > 0).Select(f => (f.Name, f.Size, f.Line, f.RunOn.Count > 0)).ToList();
+        foreach (var line in ScriptReviewWords.DecodedHeader(files, result.NotRead))
+        {
+            what += $"\n{OneLine(line)}";
+        }
         return $"{what}\n\nHanded over by: {request.HandedBy}\nShell: {request.Shell}\nFolder: {request.Cwd}\n\nScript:\n{request.Script}";
     }
 

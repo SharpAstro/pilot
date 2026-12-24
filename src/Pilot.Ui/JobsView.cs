@@ -898,6 +898,14 @@ internal sealed class JobsView<TSurface>(Renderer<TSurface> renderer) : PilotWid
             // One paragraph a line, each wrapped: an evidence line is a line of the script, whose own breaks are kept.
             yield return Layout.Builder.VStack(Label("evidence").Selectable().RowH(20f), WrappedProse.Lines(evidence.Select(ScriptText.Collapse).ToArray(), 12f, Dim).HAuto()).HAuto();
         }
+        if (ScriptReviewWords.Bounded(review.Decoded, ScriptReviewWords.MaxRowFiles, "decoded files").ToArray() is { Length: > 0 } decoded)
+        {
+            yield return Layout.Builder.VStack(Label("decoded").Selectable().RowH(20f), WrappedProse.Lines(decoded, 12f, Body).HAuto()).HAuto();
+        }
+        if (ScriptReviewWords.Bounded(review.NotRead, ScriptReviewWords.MaxNotRead, "things not read").ToArray() is { Length: > 0 } notRead)
+        {
+            yield return Layout.Builder.VStack(Label("not read").Selectable().RowH(20f), WrappedProse.Lines(notRead, 12f, Body).HAuto()).HAuto();
+        }
         if (review.Tokens is { } tokens)
         {
             yield return Fact("tokens", tokens.ToString(System.Globalization.CultureInfo.InvariantCulture), Dim);

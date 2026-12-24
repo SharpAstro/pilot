@@ -17,6 +17,8 @@ internal static class ScriptCodeView
     private const float MarkerWidth = 16f;
     private const float NumberWidth = 34f;
     private const float Size = 11f;
+    // A row that is clicked is a hit target of its own.
+    private const float FoldHeight = 24f;
 
     /// <summary>The ground the code is drawn on.</summary>
     public static RGBAColor32 Ground(Palette p) => p.LogBg;
@@ -63,6 +65,105 @@ internal static class ScriptCodeView
         }
         // The box takes the card's width, so the ground is behind the code and a long line ends in its ellipsis inside it.
         return Layout.Builder.VStack([.. head, Layout.Builder.VStack([.. rows]).Bg(ground).Pad(6f, 4f).WStar().HAuto()]).WStar().HAuto();
+    }
+
+    /// <summary>The most other decoded files listed, and the most things not read said, before a count stands for the rest.</summary>
+    private const int MaxListed = 50;
+
+    private const int MaxSaid = 8;
+
+    /// <summary>The mark before words that warn: beside the words, never colour alone.</summary>
+    public const string Warning = "!";
+
+    /// <summary>
+    /// What the script's encoded text unpacks to (#2127), under the script: each file the script runs, open, with its name and the line it came
+    /// from; the others as one folded list that opens each by a click; and what was not read, in words.
+    /// </summary>
+    /// <param name="open">Whether a fold is open: <c>files</c> for the list, a file's index for one file.</param>
+    /// <param name="toggle">Opens or folds one.</param>
+    public static Layout.Node Decoded(CardDecoded decoded, Palette p, string cardId, Func<string, bool> open, Action<string> toggle)
+    {
+        var ground = Ground(p);
+        var ink = Ink(p, ground);
+        var quiet = Quiet(p, ground);
+        var rows = new List<Layout.Node>();
+        var others = new List<int>();
+        for (var i = 0; i < decoded.Files.Length; i++)
+        {
+            var file = decoded.Files[i];
+            if (file.RunOn.Length == 0)
+            {
+                others.Add(i);
+                continue;
+            }
+            rows.Add(Layout.Builder.Text(file.Name, Size, ink).Selectable().Whole(file.Name).WStar().RowH(RowHeight));
+            rows.Add(WrappedProse.Lines([$"run by the script · {About(file)}"], Size, quiet).HAuto());
+            Body(rows, file, p);
+        }
+        if (others.Count > 0)
+        {
+            var list = open("files");
+            rows.Add(Fold(list, $"{others.Count} {(decoded.Files.Length == others.Count ? "decoded" : "other")} {(others.Count == 1 ? "file" : "files")}", cardId, "files", toggle, p));
+            foreach (var i in list ? others.Take(MaxListed) : [])
+            {
+                var file = decoded.Files[i];
+                var key = i.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                var shown = open(key);
+                rows.Add(Fold(shown, file.Name, cardId, key, toggle, p));
+                rows.Add(WrappedProse.Lines([About(file)], Size, quiet).HAuto());
+                if (shown)
+                {
+                    Body(rows, file, p);
+                }
+            }
+            if (list && others.Count > MaxListed)
+            {
+                rows.Add(Layout.Builder.Text($"… {others.Count - MaxListed} more files", Size, quiet).RowH(RowHeight));
+            }
+        }
+        foreach (var why in decoded.NotRead.Take(MaxSaid))
+        {
+            rows.Add(WrappedProse.Lines([$"{Warning} Not read: {ScriptText.CutLine(why)}"], Size, ink).HAuto());
+        }
+        if (decoded.NotRead.Length > MaxSaid)
+        {
+            rows.Add(Layout.Builder.Text($"{Warning} … {decoded.NotRead.Length - MaxSaid} more things not read", Size, ink).RowH(RowHeight));
+        }
+        return Layout.Builder.VStack([.. rows]).Bg(ground).Pad(6f, 4f).WStar().HAuto();
+    }
+
+    /// <summary>A line of the decoded files' box that says one thing of them: that they are being read, or why they could not be.</summary>
+    public static Layout.Node Status(string said, Palette p) =>
+        WrappedProse.Lines([said], Size, Ink(p, Ground(p))).HAuto().Bg(Ground(p)).Pad(6f, 4f).WStar();
+
+    private static string About(CardDecodedFile file) =>
+        $"from line {file.Line} · {ScriptReviewWords.Bytes(file.Size)}" + (file.Outside ? $" · {Warning} its name leaves the folder" : "");
+
+    private static Layout.Node Fold(bool open, string said, string cardId, string part, Action<string> toggle, Palette p) =>
+        Layout.Builder.Text($"{(open ? "▾" : "▸")} {said}", Size, Ink(p, Ground(p)))
+            .Whole(said)
+            .BgHover(p.CardHover)
+            .Follows(new HitResult.ButtonHit($"card:{cardId}:decoded:{part}"), _ => toggle(part))
+            .WStar()
+            .RowH(FoldHeight);
+
+    // A file's text as code, in the same window as the script with a count of the rest; or why it has none.
+    private static void Body(List<Layout.Node> rows, CardDecodedFile file, Palette p)
+    {
+        if (file.Text is not { } text)
+        {
+            rows.Add(WrappedProse.Lines([$"{Warning} Not read: {file.NotRead}"], Size, Ink(p, Ground(p))).HAuto());
+            return;
+        }
+        var shown = ScriptText.Show(text, null);
+        foreach (var row in shown.Rows)
+        {
+            rows.Add(Row(row.First, ScriptText.CutLine(row.Text.Replace('\t', ' ')), false, p));
+        }
+        if (shown.LinesAfter > 0)
+        {
+            rows.Add(Layout.Builder.Text($"… {shown.LinesAfter} more {(shown.LinesAfter == 1 ? "line" : "lines")}", Size, Quiet(p, Ground(p))).RowH(RowHeight));
+        }
     }
 
     private static Layout.Node Row(int number, string text, bool refused, Palette p)
