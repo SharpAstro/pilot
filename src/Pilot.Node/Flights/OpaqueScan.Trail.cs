@@ -187,7 +187,6 @@ public static partial class OpaqueScan
         private readonly Dictionary<string, Trail?> _marked = new(StringComparer.Ordinal);
         private readonly Dictionary<string, Trail> _entries = new(StringComparer.OrdinalIgnoreCase);
         private readonly List<Seen> _seen = [];
-        private string? _folder;
 
         // How deep in PowerShell's parentheses the command being read stands.
         private int _paren;
@@ -252,7 +251,24 @@ public static partial class OpaqueScan
                     "set-alias" or "new-alias" or "sal" or "nal" => part.Words.Skip(1).Select(w => w.Text),
                     _ => [],
                 };
-            _unfollowed |= names.Any(Relied.Contains);
+            var named = names.ToList();
+            _unfollowed |= named.Any(Relied.Contains);
+            _functions.UnionWith(named.Select(Key));
+            // for d in ... gives d another value.
+            if (first is "for" or "select" && part.Words.Count > 1)
+            {
+                Renew(part.Words[1].Text);
+            }
+            else if (first == "foreach")
+            {
+                foreach (var word in part.Words[0].Subs.Concat(part.Words.Skip(1).SelectMany(w => w.Subs)).SelectMany(sub => sub).SelectMany(p => p.Words.Take(1)))
+                {
+                    foreach (var variable in Expansions(word).ToList())
+                    {
+                        Renew(variable.Groups["name"].Value);
+                    }
+                }
+            }
         }
 
         // PowerShell's calls that may write a file or change an array in place.
@@ -370,7 +386,7 @@ public static partial class OpaqueScan
             {
                 return Peek(inner);
             }
-            var text = new StringBuilder();
+            var text = new StringBuilder(Within(word));
             var at = 0;
             foreach (var variable in Expansions(word))
             {
@@ -380,10 +396,6 @@ public static partial class OpaqueScan
             }
             return text.Append(word.Text, at, word.Text.Length - at).ToString();
         }
-
-        // A file's name as it stands after the folder the script last moved to, in one spelling.
-        private string Placed(string path) =>
-            Normal(_folder is null || path.Length == 0 || path[0] is '/' or UnknownMark || path.Length > 1 && path[1] == ':' ? path : $"{_folder.TrimEnd('/')}/{path}");
 
         private static string Normal(string path)
         {
@@ -411,24 +423,6 @@ public static partial class OpaqueScan
 
         private string Named(Word word) => Placed(FileName(Peek(word)));
 
-        private void Moves(string program, List<Word> args)
-        {
-            if (program is "popd" or "pop-location")
-            {
-                _folder = Unknown(program);
-            }
-            else if (program is "cd" or "chdir" or "pushd" or "set-location" or "sl" or "push-location")
-            {
-                // A bare cd, cd - and ~ go where the script does not say.
-                _folder = args.FirstOrDefault(a => !a.Text.StartsWith('-')) is { } to && !to.Text.StartsWith('~') ? Placed(FileName(Peek(to))) : Unknown(program);
-            }
-        }
-
-        // The entry of an unpacked archive a path runs or reads: the one unpacked to that very place.
-        private Trail? EntryOf(string path) => _entries.GetValueOrDefault(EntryKey(path));
-
-        private bool IsDecodedFile(string path) => _decodedFiles.Contains(path) || EntryOf(path) is not null;
-
         private Trail? FileTrail(Word word)
         {
             if (word.Text.Length == 0 && word.Code.StartsWith('<'))
@@ -438,15 +432,6 @@ public static partial class OpaqueScan
             _taken.Add(word);
             return TrailAt(Named(word));
         }
-
-        private Trail? TrailAt(string path) =>
-            _files.TryGetValue(path, out var trail) ? trail?.Through(FileSlot(path))
-            : EntryOf(path)?.Through(FileSlot(path)) ?? (Known(path) ? null : SameName(path)?.Change());
-
-        // A file named through a folder the scan cannot name may be any tracked one of that name.
-        private Trail? SameName(string path) =>
-            _files.Concat(_entries.Select(e => KeyValuePair.Create(e.Key, (Trail?)e.Value)))
-                .FirstOrDefault(f => f.Value is not null && BaseName(f.Key).Equals(BaseName(path), StringComparison.OrdinalIgnoreCase)).Value;
 
         private void WriteFile(string path, Trail? trail, bool append)
         {
@@ -472,6 +457,7 @@ public static partial class OpaqueScan
             }
             // Written over with what the scan cannot follow, it is still that file, changed, and not one nobody knows.
             _files[path] = trail ?? (_files.GetValueOrDefault(path) ?? EntryOf(path))?.Change();
+            Perhaps(path, trail);
         }
 
         private void Assigned(string key, string value, Trail? trail)
@@ -695,14 +681,15 @@ public static partial class OpaqueScan
         private OpaqueRunner Shell() => _powershell ? OpaqueRunner.Pwsh : OpaqueRunner.Bash;
 
         // tar, unzip, Expand-Archive and ZipFile.ExtractToDirectory of something decoded: its entries are decoded files from here on.
-        // Says whether the archive is one the scan follows.
+        // Says whether the archive is one the scan follows. The folder the script stands in need have no name the scan knows: a run after no
+        // other move is in the same one. A folder the unpacking names must be one it can read.
         private bool Unpack(int line, Trail? archive, bool decoded, string tool, bool understood, string folder)
         {
             if (archive is not { Form: not Form.Encoded } && !decoded)
             {
                 return false;
             }
-            var trail = archive is { Form: Form.Bytes } && understood && Known(folder) ? archive : archive?.Change();
+            var trail = archive is { Form: Form.Bytes } && understood ? archive : archive?.Change();
             const string what = "unpacks decoded data";
             Records(line, what, trail, OpaqueRunner.Unknown, unpacks: tool);
             var blob = trail is { Changed: false } ? Blobs?.Invoke(trail.Blob) : null;
@@ -721,6 +708,8 @@ public static partial class OpaqueScan
                 var entry = trail with { Entry = file.Name, Slots = trail.Slots.Add(FileSlot(key)) };
                 // Over a file already there, which of the two is left is not said.
                 _entries[key] = _entries.ContainsKey(key) || _files.GetValueOrDefault(placed) is not null ? entry.Change() : entry;
+                Perhaps(placed, entry);
+                _perhapsDecoded.UnionWith(Elsewhere(placed).Select(EntryKey));
             }
             return true;
         }
@@ -813,7 +802,7 @@ public static partial class OpaqueScan
             {
                 return lists;
             }
-            var folder = into is null ? Placed(".") : Placed(FileName(Peek(into)));
+            var folder = Into(into, ref understood);
             return Unpack(head.Line, source, stream ? decoded : archive is not null && IsDecodedFile(Named(archive)), "tar", understood, folder);
         }
 
@@ -840,9 +829,10 @@ public static partial class OpaqueScan
                 return decoded;
             }
             var at = args.FindIndex(a => a.Text == "-d");
-            var folder = at >= 0 && at + 1 < args.Count ? Placed(FileName(Peek(args[at + 1]))) : Placed(".");
+            var understood = operands.Count == 1 && flags.All(f => f is "-o" or "-q" or "-qq" or "-d");
+            var folder = Into(at >= 0 && at + 1 < args.Count ? args[at + 1] : null, ref understood);
             // Members named are all that is unpacked, and -n keeps a file that is already there.
-            quiet = Unpack(head.Line, source, decoded, "zip", operands.Count == 1 && flags.All(f => f is "-o" or "-q" or "-qq" or "-d"), folder);
+            quiet = Unpack(head.Line, source, decoded, "zip", understood, folder);
             return false;
         }
 
@@ -858,7 +848,7 @@ public static partial class OpaqueScan
             var to = args.FindIndex(a => a.Text.ToLowerInvariant() == "-destinationpath");
             var into = to >= 0 && to + 1 < args.Count ? args[to + 1] : Operands(args, "-path", "-literalpath", "-destinationpath").FirstOrDefault(a => !ReferenceEquals(a, archive));
             // With no destination it makes a folder of the archive's own name.
-            var folder = into is not null ? Placed(FileName(Peek(into))) : Placed(System.IO.Path.GetFileNameWithoutExtension(FileName(Peek(archive))));
+            var folder = into is not null ? Into(into, ref understood) : Placed(System.IO.Path.GetFileNameWithoutExtension(FileName(Peek(archive))));
             return Unpack(head.Line, FileTrail(archive), IsDecodedFile(Named(archive)), "zip", understood, folder);
         }
 
@@ -872,14 +862,13 @@ public static partial class OpaqueScan
                     var comma = first.Text.IndexOf(',');
                     var archive = comma < 0 ? first : Cut(first, 0, comma);
                     archive.Lines.AddRange(first.Lines);
-                    var path = Named(archive);
+                    // .NET reads a relative name against the process's own folder, which Set-Location does not move.
+                    var path = At(_process, FileName(Peek(archive)));
                     _taken.Add(first);
                     _taken.Add(word);
                     var second = comma >= 0 && comma < first.Text.Length - 1 ? Cut(first, comma + 1, first.Text.Length - comma - 1) : word.Subs[0][0].Words.ElementAtOrDefault(1);
-                    var folder = second is null ? "" : FileName(Peek(second));
-                    // .NET reads a relative folder against the process's own, which Set-Location does not move.
-                    var known = second is not null && (_folder is null || folder.StartsWith('/') || folder.Length > 1 && folder[1] == ':');
-                    if (!Unpack(word.Line, TrailAt(path), IsDecodedFile(path), "zip", known, Normal(folder)))
+                    var folder = second is null ? null : Folder(second);
+                    if (!Unpack(word.Line, TrailAt(path), IsDecodedFile(path), "zip", folder is not null && Known(folder), At(_process, folder ?? Another("folder"))))
                     {
                         Disturb();
                     }
@@ -933,6 +922,7 @@ public static partial class OpaqueScan
             foreach (var arg in args)
             {
                 var name = arg.Text.Split('=', '[')[0];
+                Renew(name);
                 if (_variables.TryGetValue(Key(name), out var held) && held.Trail is { } trail)
                 {
                     _touched.UnionWith(trail.Slots.Add(VariableSlot(Key(name))));

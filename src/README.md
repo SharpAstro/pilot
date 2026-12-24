@@ -3190,8 +3190,13 @@ on disk unchanged. Anything else between the write and the run changes every fil
 redirection or write whose target it cannot name, a PowerShell static or method call that may write or alter an array, `source`, and a run of
 any file. In a script with a loop, a function or a `trap` the order of its lines says nothing, so such a command changes them wherever it
 stands. A script that gives a name the trail relies on another meaning (a function, an alias, `PATH`) is not followed at all. An unpacked file
-is matched by the whole path it was put at: the folder must be one the scan can name, naming members or `unzip -n` is refused, and a file of
-the same name elsewhere is not it.
+is matched by the whole path it was put at: a folder the unpacking names (`-C`, `-d`) must be one the scan can read, naming members or `unzip -n`
+is refused, and a file of the same name elsewhere is not it. Unpacked where the script stands and run from there is one place, whatever it is called.
+
+Where the script stands (`OpaqueScan.Place.cs`) follows `cd` and its kin. A move in bash's `( )`, a pipe or the background is over with it; one in a
+branch, a loop, a function or after `||`, or to a folder a substitution, `~` or `-` names, leaves the folder unknown. Any other may still have failed,
+so the folder before it stays one the script may be in, except for what `&&` ties to the move. A file that may be a decoded one in any of these is
+taken for one, changed, and refused.
 
 - **Read** (`ScriptBlobDecoder`): base64 (`pwsh -EncodedCommand` as UTF-16LE), then gzip, zip, tar, tar.gz and tar.xz by their magic bytes,
   nested. All in memory: nothing is run or written. Only xz leaves the node's process, on the stdin and stdout of System32's `tar` on Windows and

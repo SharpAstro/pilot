@@ -291,7 +291,7 @@ public sealed class ScriptBlobReviewTests
 
     [Theory]
     [InlineData("tar xzf a.tgz\nbash /opt/tools/job.sh")]
-    [InlineData("tar xzf a.tgz\ncd /opt/tools\nbash job.sh")]
+    [InlineData("tar xzf a.tgz\ncd /opt/tools && bash job.sh")]
     [InlineData("tar xzf a.tgz -C out\nbash job.sh")]
     public async Task AFileOfTheSameNameElsewhereIsNotShownAsTheOneThatRuns(string then)
     {
@@ -311,6 +311,136 @@ public sealed class ScriptBlobReviewTests
 
         review.Result.Verdict.ShouldBe(ScriptVerdict.Run, review.Result.Reason);
         review.Result.Decoded.ShouldNotBeNull().ShouldHaveSingleItem().RunOn.ShouldBe([line]);
+    }
+
+    // The line of card c39823 itself, but for its blob.
+    private static string CardLine(string blob) =>
+        "$d=Join-Path $env:TEMP 'usb-lib-bench'; New-Item -ItemType Directory -Force $d | Out-Null; Set-Location $d; "
+        + $"[IO.File]::WriteAllBytes(\"$d\\s.txz\",[Convert]::FromBase64String('{blob}')); tar xf s.txz; ./job.ps1";
+
+    [Fact]
+    public async Task TheLineOfCardC39823WithAHarmlessScriptRuns()
+    {
+        var review = await ReviewAsync(CardLine(TarGz(("job.ps1", Utf8("Write-Output 1\n")), ("lib.txt", Utf8("x\n")))), "pwsh");
+
+        (review.Result.Verdict, review.Result.Source).ShouldBe((ScriptVerdict.Run, ReviewSource.Model), review.Result.Reason);
+        review.Model.Prompts.ShouldHaveSingleItem().ShouldContain("\"job.ps1\", from blob #1 on line 1; the script runs it on line 1");
+    }
+
+    [Fact]
+    public async Task TheLineOfCardC39823WithAnUnevidencedDeleteIsRefused()
+    {
+        var review = await ReviewAsync(CardLine(TarGz(("job.ps1", Utf8("Remove-Item -Recurse C:\\data\n")))), "pwsh");
+
+        (review.Result.Verdict, review.Result.Source).ShouldBe((ScriptVerdict.Refuse, ReviewSource.Overruled), review.Result.Reason);
+        review.Result.Reason.ShouldNotBeNull().ShouldContain("of decoded file job.ps1 has no '# evidence:'");
+    }
+
+    [Theory]
+    [InlineData("Set-Location $env:TEMP\ntar xf ../a.tgz\n./job.ps1")]
+    [InlineData("tar xf a.tgz -C $env:TEMP\n& $env:TEMP/job.ps1")]
+    [InlineData("$d = Get-Date\nSet-Location $d\ntar xf \"$PWD/a.tgz\"\n./job.ps1")]
+    [InlineData("tar xf a.tgz\n$d = Join-Path $env:TEMP a\nSet-Location $d\n./job.ps1")]
+    public async Task AFolderNobodyCanNameThatIsNotTheOneStoodInIsRefused(string then)
+    {
+        var review = await ReviewAsync($"[IO.File]::WriteAllBytes('a.tgz', [Convert]::FromBase64String('{TarGz(("job.ps1", Utf8("Write-Output 1\n")))}'))\n{then}", "pwsh");
+
+        (review.Result.Verdict, review.Result.Source).ShouldBe((ScriptVerdict.Refuse, ReviewSource.Unreadable), review.Result.Reason);
+        review.Model.Prompts.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task AFolderVariableGivenAnotherValueIsAnotherFolder()
+    {
+        var blob = TarGz(("job.ps1", Utf8("Write-Output 1\n")));
+        var line = $"$d = Get-Date\nSet-Location $d\n[IO.File]::WriteAllBytes(\"$d\\s.tgz\",[Convert]::FromBase64String('{blob}'))\ntar xf s.tgz\n$d = Get-Location\nSet-Location $d\n./job.ps1";
+
+        Unread(await ReviewAsync(line, "pwsh"), "the script changes it");
+    }
+
+    // Each stands between the write of a decoded f.sh and `bash f.sh`: the run is seen, shown or refused, whatever the cd did.
+    public static TheoryData<string> Moves =>
+    [
+        "cd .", "cd ./", "mkdir -p out && cd out && cd ..", "(cd /tmp && true)", "(cd /tmp)", "cd /tmp | true", "true | cd /tmp", "cd /tmp &", "true && cd /tmp &",
+        "g() { cd /tmp; }", "g() { cd /tmp; }\ng", "function g { cd /tmp; }", "if false; then cd /tmp; fi", "if false; then\n  cd /tmp\nelse\n  true\nfi",
+        "false && cd /tmp", "true || cd /tmp", "while false; do cd /tmp; done", "case x in y) cd /tmp;; esac", "{ cd /tmp; } | true", "cd /nowhere", "cd /nowhere\ncd /tmp",
+        "cd out\ncd ..", "cd -", "cd", "cd ~", "cd \"$(mktemp -d)\"", "cd \"$D\"", "pushd /tmp\npopd", "env cd /tmp", "eval 'cd /tmp'", "eval \"$MOVE\"",
+        "x=$(cd /tmp)", "bash -c 'cd /tmp'", "cd ../here",
+    ];
+
+    [Theory]
+    [MemberData(nameof(Moves))]
+    public async Task AHarmfulDecodedFileRunAfterAnyMoveIsRefused(string move)
+    {
+        var harm = Base64("rm -rf /srv/data\n");
+
+        foreach (var script in (string[])[$"echo {harm} | base64 -d > f.sh\n{move}\nbash f.sh", $"{move}\necho {harm} | base64 -d > f.sh\nbash f.sh"])
+        {
+            var review = await ReviewAsync(script, "/bin/sh");
+            review.Result.Verdict.ShouldBe(ScriptVerdict.Refuse, script);
+        }
+    }
+
+    [Theory]
+    [InlineData("Set-Location .")]
+    [InlineData("Set-Location ./")]
+    [InlineData("if ($false) { Set-Location C:/tmp }")]
+    [InlineData("function g { Set-Location C:/tmp }")]
+    [InlineData("Set-Location C:/nowhere")]
+    [InlineData("Set-Location C:/tmp | Out-Null")]
+    [InlineData("$null = Set-Location C:/tmp -PassThru")]
+    [InlineData("Push-Location C:/tmp\nPop-Location")]
+    [InlineData("Set-Location (Join-Path $env:TEMP x)")]
+    [InlineData("Set-Location C:/tmp &")]
+    public async Task AHarmfulDecodedFileRunAfterAnyPowerShellMoveIsRefused(string move)
+    {
+        var write = $"[IO.File]::WriteAllBytes('f.ps1', [Convert]::FromBase64String('{Base64("Remove-Item -Recurse C:\\data\n")}'))";
+
+        foreach (var script in (string[])[$"{write}\n{move}\n./f.ps1", $"{move}\n{write}\n./f.ps1"])
+        {
+            (await ReviewAsync(script, "pwsh")).Result.Verdict.ShouldBe(ScriptVerdict.Refuse, script);
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(Moves))]
+    public async Task AnUnpackedFileWrittenOverAfterAnyMoveIsRefused(string move)
+    {
+        var review = await ReviewAsync($"echo {TarGz(("job.sh", Utf8("echo 1\n")))} | base64 -d > a.tgz\ntar xzf a.tgz\n{move}\necho id > job.sh\nbash job.sh", "/bin/sh");
+
+        review.Result.Verdict.ShouldBe(ScriptVerdict.Refuse);
+        review.Model.Prompts.ShouldBeEmpty();
+    }
+
+    // A move that is over, or that the scan follows, keeps a harmless file one that runs.
+    [Theory]
+    [InlineData("(cd /tmp)\ntar xzf a.tgz\nbash job.sh")]
+    [InlineData("(cd /tmp && true)\ntar xzf a.tgz\n(cd /opt; ls)\nbash job.sh")]
+    [InlineData("cd .\ntar xzf a.tgz\ncd ./\nbash job.sh")]
+    [InlineData("tar xzf a.tgz\nmkdir -p out && cd out && cd ..\nbash job.sh")]
+    [InlineData("mkdir -p out && cd out && tar xzf ../a.tgz && bash job.sh")]
+    [InlineData("mkdir -p out && cd out\ntar xzf ../a.tgz\nbash job.sh")]
+    [InlineData("(mkdir -p out; cd out; tar xzf ../a.tgz; bash job.sh)")]
+    [InlineData("cd /tmp | true\ntar xzf a.tgz\nbash job.sh")]
+    [InlineData("case x in x) echo 1;; esac\ntar xzf a.tgz\nbash job.sh")]
+    public async Task AHarmlessFileRunWhereItWasUnpackedRunsWhateverMovedBefore(string then)
+    {
+        var review = await ReviewAsync($"echo {TarGz(("job.sh", Utf8("echo 1\n")))} | base64 -d > a.tgz\n{then}", "/bin/sh");
+
+        review.Result.Verdict.ShouldBe(ScriptVerdict.Run, review.Result.Reason);
+        review.Result.Decoded.ShouldNotBeNull().ShouldHaveSingleItem().RunOn.ShouldNotBeEmpty();
+    }
+
+    [Theory]
+    [InlineData("tar xzf a.tgz -C \"$(mktemp -d)\"\nbash \"$(mktemp -d)/job.sh\"")]
+    [InlineData("cd \"$(mktemp -d)\"\ntar xzf \"$OLDPWD/a.tgz\"\ncd \"$(mktemp -d)\"\nbash job.sh")]
+    [InlineData("tar xzf a.tgz\ncd /opt/tools\nbash job.sh")]
+    [InlineData("cp a.tgz $PWD/b.tgz\ncd /tmp\ntar xzf $PWD/b.tgz\nbash job.sh")]
+    public async Task TwoFoldersThatOnlyLookLikeOneAreNotOne(string then)
+    {
+        var review = await ReviewAsync($"echo {TarGz(("job.sh", Utf8("echo 1\n")))} | base64 -d > a.tgz\n{then}", "/bin/sh");
+
+        (review.Result.Verdict, review.Result.Source).ShouldBe((ScriptVerdict.Refuse, ReviewSource.Unreadable), review.Result.Reason);
     }
 
     [Fact]

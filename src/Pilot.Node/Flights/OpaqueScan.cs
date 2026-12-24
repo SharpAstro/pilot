@@ -169,9 +169,12 @@ public static partial class OpaqueScan
     private const char DecodedMark = '\uFDD1';
     private const char MarkEnd = '\uFDD2';
 
+    // Before the number of one value among those a variable or a folder had in turn: the same name is not the same file once it changed.
+    private const char MarkVersion = '\uFDD3';
+
     private static string Unknown(string name) => $"{UnknownMark}{name}{MarkEnd}";
 
-    [GeneratedRegex("[\uFDD0\uFDD1]([^\uFDD2]*)\uFDD2")]
+    [GeneratedRegex("[\uFDD0\uFDD1]([^\uFDD2\uFDD3]*)[^\uFDD2]*\uFDD2")]
     private static partial Regex Marked();
 
     [GeneratedRegex("^\uFDD1[^\uFDD2]*\uFDD2$")]
@@ -256,17 +259,20 @@ public static partial class OpaqueScan
             Trail? flowing = null;
             // The { ...; } groups open here: what each takes in, and whether a command in it gave out something decoded.
             var groups = new Stack<(bool Input, bool Output)>();
+            var walk = new Walk(_place);
             for (var i = 0; i < parts.Count; i++)
             {
                 var part = parts[i];
+                Enter(walk, part);
+                var stood = _place;
                 foreach (var sub in part.Words.SelectMany(w => w.Subs))
                 {
-                    var folder = _folder;
+                    var place = _place;
                     _paren += powershell ? 1 : 0;
                     Script(sub, powershell, depth);
                     _paren -= powershell ? 1 : 0;
                     // A cd in bash's substitution stays in it.
-                    _folder = powershell ? _folder : folder;
+                    _place = powershell ? _place : place;
                 }
                 var input = TakesOutput(part) && flow || groups.TryPeek(out var around) && around.Input;
                 var command = part;
@@ -297,6 +303,7 @@ public static partial class OpaqueScan
                 flow = Command(command, input, piped, powershell, depth, out var printed, out var gave, out var expression);
                 gave = grouped ? gave?.Change() : gave;
                 _gave[part] = flowing = gave;
+                Leave(walk, part, i + 1 < parts.Count ? parts[i + 1] : null, stood);
                 if (printed)
                 {
                     _printed.Add(part);
@@ -317,6 +324,7 @@ public static partial class OpaqueScan
                     groups.Push((top.Input, true));
                 }
             }
+            Finish(walk);
             (_powershell, _taker) = (outer, taker);
             return prints;
         }
@@ -327,13 +335,14 @@ public static partial class OpaqueScan
         // Reads a script that a child process runs and says whether it prints something decoded. What it sets changes nothing here.
         private bool Child(List<Word> words, List<Part> parts, bool powershell, int depth)
         {
-            var (own, outer, folder) = (_variables, _powershell, _folder);
+            var (own, outer, place, process) = (_variables, _powershell, _place, _process);
+            _process = _place.Folder;
             _variables = new(Environment(powershell), StringComparer.Ordinal);
             var prints = Script(parts, powershell, depth);
             // Read in order, a function's body prints a variable before it is set: a decoded one the text names anywhere counts as printed.
             _powershell = powershell;
             prints |= words.Any(IsDecoded);
-            (_variables, _powershell, _folder) = (own, outer, folder);
+            (_variables, _powershell, _place, _process) = (own, outer, place, process);
             return prints;
         }
 
@@ -378,7 +387,7 @@ public static partial class OpaqueScan
         {
             foreach (var file in files.Where(f => f is not ("" or "/dev/null" or "nul") && !f.Equals(Unknown("null"), StringComparison.OrdinalIgnoreCase)))
             {
-                _decodedFiles.Add(file);
+                MarkDecoded(file);
             }
         }
 
@@ -573,16 +582,26 @@ public static partial class OpaqueScan
                 output = true;
                 given = null;
             }
-            Moves(program, args);
+            Moves(program, args, words[..from].Any(w => MergeGuard.Name(w.Text) is not ("command" or "builtin" or "time") and var wrapper && MergeGuard.Wrappers.Contains(wrapper)));
             Mentions(program, args, words);
             // After what it runs: anything not known to write nothing may have rewritten every file the script made.
             if (program is "source" or ".")
             {
                 Disturb(variables: true);
+                Lost();
             }
             else if (!quiet && !expression && !WritesNothing(program, args) && !(_read && !_ranFile))
             {
                 Disturb();
+                // What runs in this shell may have moved it.
+                if (program is "eval" or "iex" or "invoke-expression" || powershell && (_ranFile && !IsExpression(head) || part.Called))
+                {
+                    Lost();
+                }
+            }
+            if (_functions.Contains(program))
+            {
+                Lost();
             }
 
             if (output)
@@ -599,8 +618,8 @@ public static partial class OpaqueScan
             return output && !filed;
         }
 
-        // A PowerShell value: a string, a variable, an expression or a ( ... ).
-        private static bool IsExpression(Word word) => word.Code.Length == 0 || word.Code[0] is '$' or '[';
+        // A PowerShell value: a string (alone, or first of a list), a variable, an expression or a ( ... ).
+        private static bool IsExpression(Word word) => word.Code.Length == 0 || word.Code[0] is '$' or '[' or ',';
 
         // Finds what the command runs, and says whether a script it was given as text prints something decoded.
         private bool Run(Part part, Word head, List<Word> args, string program, bool input, Trail? stdin, List<Word> reads, List<Word> fed, bool powershell, int depth)
@@ -634,6 +653,9 @@ public static partial class OpaqueScan
                     if (args.Any(a => a.Subs.Count > 0 || Peek(a).Contains(UnknownMark, StringComparison.Ordinal)))
                     {
                         Disturb(variables: true);
+                        var printed = Inner(args, powershell, depth, child: false);
+                        Lost();
+                        return printed;
                     }
                     return Inner(args, powershell, depth, child: false);
                 }
@@ -1035,6 +1057,11 @@ public static partial class OpaqueScan
                 if (values is [var head, .. var args])
                 {
                     var command = MergeGuard.Name(head.Text).ToLowerInvariant();
+                    Moves(command, args, wrapped: false);
+                    if (_functions.Contains(command))
+                    {
+                        Lost();
+                    }
                     Mentions(command, args, values);
                     if (!IsExpression(head) && !WritesNothing(command, args))
                     {
@@ -1091,7 +1118,7 @@ public static partial class OpaqueScan
             {
                 Assigned(Key(variable), value ?? "?", trail);
             }
-            _variables[Key(variable)] = new(name, append || value is null ? Unknown(name) : value, decoded || append && before is { Decoded: true }, trail);
+            _variables[Key(variable)] = new(name, append || value is null ? nothing ? Unknown(name) : Another(name) : value, decoded || append && before is { Decoded: true }, trail);
         }
 
         // ${s:=other} gives s the other where s is empty.
@@ -1167,7 +1194,7 @@ public static partial class OpaqueScan
             {
                 return Path(last);
             }
-            return FileName(Expand(word));
+            return FileName(Within(word) + Expand(word));
         }
 
         // One spelling of a file's name, the one _decodedFiles keeps.
@@ -1278,7 +1305,7 @@ public static partial class OpaqueScan
             }
             if (input || values.Any(IsDecoded))
             {
-                _decodedFiles.Add(Placed(Path(path)));
+                MarkDecoded(Placed(Path(path)));
             }
             var trail = values switch
             {
@@ -1323,7 +1350,8 @@ public static partial class OpaqueScan
                     // WriteAllBytes takes bytes, WriteAllText a string.
                     trail = trail is not null && (trail.Form == Form.Bytes) != bytes ? trail.Change() : trail;
                     var decoded = call.Words.Any(IsDecoded) || comma >= 0 && IsDecoded(first);
-                    var path = Placed(Path(comma < 0 ? first : Cut(first, 0, comma)));
+                    // .NET reads a relative name against the process's own folder, which Set-Location does not move.
+                    var path = At(_process, Path(comma < 0 ? first : Cut(first, 0, comma)));
                     if (!decoded && trail is null)
                     {
                         // Other text written over a file.
@@ -1336,7 +1364,7 @@ public static partial class OpaqueScan
                     WriteFile(path, trail, append: false);
                     if (decoded)
                     {
-                        _decodedFiles.Add(path);
+                        MarkDecoded(path);
                         wrote = true;
                     }
                 }
@@ -1370,9 +1398,9 @@ public static partial class OpaqueScan
             {
                 Ran(head.Line, "runs a file that cannot be named after unpacking decoded data", null, runner);
             }
-            else if (!Known(placed) && SameName(placed) is { } may)
+            else if (IsDecodedFile(placed))
             {
-                Ran(head.Line, $"runs {path}, which may be a file this script made from decoded data", may.Change(), runner);
+                Ran(head.Line, $"runs {path}, which may be a file this script made from decoded data", TrailAt(placed)?.Change(), runner);
             }
         }
 

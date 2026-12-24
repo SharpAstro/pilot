@@ -64,6 +64,17 @@ public static partial class MergeGuard
 
         /// <summary>Whether it begins in a bash <c>case</c> pattern or inside <c>[[ ... ]]</c>: words to match, no command.</summary>
         public bool Pattern { get; set; }
+
+        /// <summary>Whether <c>&amp;&amp;</c> stands before it, or <c>||</c>.</summary>
+        public bool And { get; set; }
+
+        public bool Or { get; set; }
+
+        /// <summary>Whether a single <c>&amp;</c> after it puts it in the background, with the commands <c>&amp;&amp;</c> and <c>||</c> tie it to.</summary>
+        public bool Background { get; set; }
+
+        /// <summary>The bash <c>( ... )</c> or PowerShell <c>{ ... }</c> it stands in, outermost first, each by a number of its own.</summary>
+        public IReadOnlyList<int> Scopes { get; set; } = [];
     }
 
     // What Tokenize tells a trace, beside the parts it makes for Parse.
@@ -82,6 +93,22 @@ public static partial class MergeGuard
         private bool _pattern;
         private int _extglob;
         private bool _condition;
+
+        // The ( or { open here, and how many were ever opened.
+        private readonly List<int> _scopes = [];
+        private int _opened;
+
+        private void Scope(bool opens)
+        {
+            if (opens)
+            {
+                _scopes.Add(++_opened);
+            }
+            else if (_scopes.Count > 0)
+            {
+                _scopes.RemoveAt(_scopes.Count - 1);
+            }
+        }
 
         private int LineAt(int at) => line(command.AsSpan(0, Math.Min(at, command.Length)).Count('\n') + 1);
 
@@ -166,6 +193,7 @@ public static partial class MergeGuard
             if (_part.Words.Count > 0 || _part.Heredocs.Count > 0)
             {
                 _part.Element = _array;
+                _part.Scopes = [.. _scopes];
                 Parts.Add(_part);
                 _part = new ShellPart();
             }
@@ -191,6 +219,7 @@ public static partial class MergeGuard
             _array = opens && (_array || array);
             if (!_pattern)
             {
+                Scope(opens);
                 return;
             }
             // @( !( ?( *( +( open a group inside the pattern; the ( a pattern may start with is closed by the pattern's own ).
@@ -212,6 +241,23 @@ public static partial class MergeGuard
         {
             var c = text[at];
             var before = at > 0 ? text[at - 1] : '\0';
+            if (powershell && c is '{' or '}')
+            {
+                Scope(c == '{');
+            }
+            if (c is '|' or '&' && before == c)
+            {
+                (_part.And, _part.Or) = (c == '&', c == '|');
+            }
+            else if (c == ';')
+            {
+                (_part.And, _part.Or) = (false, false);
+            }
+            else if (c == '&' && before != '|' && !(at + 1 < text.Length && text[at + 1] == '&') && Parts.Count > 0
+                && text.AsSpan(0, at).TrimEnd([' ', '\t']) is [.., var last] && last is not ('\n' or '\r' or ';' or '|' or '&' or '{' or '(' or '=' or ','))
+            {
+                Parts[^1].Background = true;
+            }
             if (c == '|')
             {
                 _part.Piped = before != '|' && !(at + 1 < text.Length && text[at + 1] == '|');

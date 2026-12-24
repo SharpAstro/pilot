@@ -43,7 +43,7 @@ public static partial class MergeGuard
     /// <summary>Runs git in a folder and gives its trimmed output, or null when it failed; a test replaces it.</summary>
     public delegate string? GitQuery(string folder, IReadOnlyList<string> args);
 
-    private static readonly string[] Wrappers = ["sudo", "command", "env", "time", "nohup", "exec", "builtin", "nice", "timeout", "xargs"];
+    internal static readonly string[] Wrappers = ["sudo", "command", "env", "time", "nohup", "exec", "builtin", "nice", "timeout", "xargs"];
 
     /// <summary>The words of shell syntax that can stand in front of a command (<c>if gh pr checks 1; then gh pr merge 1; fi</c>, <c>! cmd</c>, <c>{ cmd; }</c>) and are not the program.</summary>
     private static readonly string[] Keywords = ["if", "then", "else", "elif", "while", "until", "do", "!", "{"];
