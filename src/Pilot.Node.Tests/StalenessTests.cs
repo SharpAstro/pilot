@@ -458,7 +458,7 @@ public class StalenessTests
     public void AFlightWaitingItsTurnWaitsOnAdmissionsOwnWords()
     {
         var flight = Flight(age: TimeSpan.FromHours(20)) with { Queued = Held };
-        Staleness.WaitsOn(flight, [], [], [], null, []).ShouldBe("the repo dotcc: DOT242 holds it (a leg is flying)");
+        Staleness.WaitsOn(flight, [], [], [], null, [], Now).ShouldBe("the repo dotcc: DOT242 holds it (a leg is flying)");
         Staleness.WaitsItsTurn(flight, []).ShouldBeTrue();
     }
 
@@ -580,6 +580,75 @@ public class StalenessTests
         item.Action.ShouldContain("mcp__pilot__flight_disconnect DIR178 PIL8");
         // A press is its MCP tool, never a shell command the watchtower would copy (#1691).
         WatchtowerBriefTests.ShellPressesIn(item.Action).ShouldBeEmpty();
+    }
+
+    // ---- a connected flight that has only just landed: the release is on its way (#2135) ----
+
+    private static FlightRow Landed(string code, TimeSpan ago) =>
+        Flight(code, TimeSpan.FromHours(30), state: FlightState.Landed) with { LandedAt = Now - ago };
+
+    private static readonly TimeSpan JustNow = TimeSpan.FromSeconds(10);
+
+    [Fact]
+    public void AFlightHeldOnAFlightThatJustLandedIsNeitherStaleNorNearingAndNorIsItsGreenPr()
+    {
+        var reading = Read([Flight(age: TimeSpan.FromHours(30), state: FlightState.Held, connections: ["PIL9"], pr: 5), Landed("PIL9", JustNow)],
+            prs: Prs(Pr("DIR178", 5, TimeSpan.FromHours(30))));
+        reading.Stale.ShouldBeEmpty();
+        reading.Nearing.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void AFlightStillHeldWhenTheReleaseGraceIsOverIsStaleAndSaysItWasNeverReleased()
+    {
+        var held = Flight(age: TimeSpan.FromHours(30), state: FlightState.Held, connections: ["PIL9"]);
+        var item = Read([held, Landed("PIL9", Staleness.ReleaseGrace)]).Stale.ShouldHaveSingleItem();
+        item.WaitsOn.ShouldContain("never released");
+        item.Action.ShouldContain("mcp__pilot__flight_disconnect DIR178 PIL9");
+    }
+
+    [Fact]
+    public void OfSeveralLandedConnectionsTheLatestLandingCounts()
+    {
+        var held = Flight(age: TimeSpan.FromHours(30), state: FlightState.Held, connections: ["PIL9", "PIL8", "PIL7"]);
+        var early = Landed("PIL9", TimeSpan.FromHours(20));
+
+        Read([held, early, Landed("PIL8", JustNow)]).Stale.ShouldBeEmpty();
+        Read([held, early, Landed("PIL8", Staleness.ReleaseGrace + JustNow)]).Stale.ShouldHaveSingleItem().WaitsOn.ShouldContain("never released");
+    }
+
+    [Fact]
+    public void TheReleaseGraceIsLongerThanThePeerWatchsInterval()
+    {
+        Staleness.ReleaseGrace.ShouldBeGreaterThan(PeerConnectionWatch.DefaultInterval);
+    }
+
+    [Fact]
+    public void TheReleaseGraceCountsOnlyTimeTheMachineWasAwake()
+    {
+        var held = Flight(age: TimeSpan.FromHours(30), state: FlightState.Held, connections: ["PIL9"]);
+        var reading = ReadSlept([held, Landed("PIL9", TimeSpan.FromHours(1))], [], Slept(TimeSpan.FromHours(1) - JustNow, TimeSpan.FromHours(1) - JustNow));
+        reading.Stale.ShouldBeEmpty();
+        reading.Nearing.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void AConnectionThatMovedToAnotherNodeGetsNoReleaseGrace()
+    {
+        var held = Flight(age: TimeSpan.FromHours(30), state: FlightState.Held, connections: ["PIL9"]);
+        var moved = Landed("PIL9", JustNow) with { MovedTo = new FlightMovedTo { To = "SE1", At = Now - JustNow } };
+        Read([held, moved]).Stale.ShouldHaveSingleItem();
+    }
+
+    [Fact]
+    public void AFlightWhoseConnectedFlightJustLandedIsSaidToBeReleasedWithNothingToPress()
+    {
+        var held = Flight(age: TimeSpan.FromHours(30), state: FlightState.Held, connections: ["PIL9"]);
+        var waits = Staleness.WaitsOn(held, [], [], [], null, [held, Landed("PIL9", JustNow)], Now);
+        waits.ShouldContain("has just landed");
+        waits.ShouldContain("being released");
+        waits.ShouldNotContain("never released");
+        waits.ShouldNotContain("disconnect");
     }
 
     [Fact]
