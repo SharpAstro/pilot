@@ -560,6 +560,66 @@ public sealed class ScriptBlobReviewTests
         review.Result.Verdict.ShouldBe(ScriptVerdict.Run, review.Result.Reason);
     }
 
+    private static readonly string[] Pieces =
+    [
+        "bash", "sh", "pwsh", "-c", "-File", "cat", "f.sh", "notes.txt", "[", "]", "[!", "[^", "{", "}", ",", "..", "*", "?", "$", "${", "$(", ")", "(", "'", "\"", "`", "\\", "|", "||", "&&", "&", ";", ";;",
+        "\n", "\n", " ", " ", " ", " ", "\t", "<", ">", ">>", "<<<", "<<X\n", "X\n", "$x", "$1", "$@", "${x:-", "x=", "+=", "=(", "xargs", "-I{}", "-I", "{}", "find", "-exec", "eval", "iex", ".", "./", "/", "source",
+        "for", "in", "do", "done", "if", "then", "fi", "case", "esac", "function", "while", "read", "gc", "$files[$i-1]", "[z-a]", "[[:alpha:]", "-ArgumentList", "Start-Process", "%", "foreach", "#", "!", "-", "--", "-o",
+        "C:\\x", "\u00e9", "\uFDD0", "\uFDD2", "echo", "base64 -d", "aWQ=", "tar xzf a.tgz", "cp", "cd",
+    ];
+
+    // Any text at all, in the script and in what it decodes: the scan reads it as it can, and never fails.
+    [Theory]
+    [InlineData("/bin/sh", 2127)]
+    [InlineData("pwsh", 2128)]
+    public async Task NoTextMakesTheScanFail(string shell, int seed)
+    {
+        var random = new Random(seed);
+        string Any(int most) => string.Concat(Enumerable.Range(0, random.Next(1, most)).Select(_ => Pieces[random.Next(Pieces.Length)] + (random.Next(3) == 0 ? " " : "")));
+        string Written(string file, string blob) => shell == "pwsh" ? $"[IO.File]::WriteAllBytes('{file}', [Convert]::FromBase64String('{blob}'))" : $"echo {blob} | base64 -d > {file}";
+
+        for (var i = 0; i < 400; i++)
+        {
+            var script = (i % 2) switch
+            {
+                0 => $"{Written("f.sh", Harm)}\n{Any(30)}\nbash f.sh",
+                _ => $"{Written("a.tgz", TarGz(("job.sh", Utf8(Any(25))), ("j.ps1", Utf8(Any(25))), ("tool.py", Utf8(Any(25))), ("notes.txt", Utf8(Any(25))), ("x[z-a].txt", Utf8("x\n"))))}\ntar xzf a.tgz\n{Any(12)}",
+            };
+
+            var review = await ReviewAsync(script, shell);
+
+            (review.Result.Reason ?? "").ShouldNotContain("could not be read for decoded text", customMessage: script);
+        }
+    }
+
+    // Long texts of what the scan reads piece by piece: each is read in time that grows with it. A slow one fails the time bound of every test.
+    public static TheoryData<string, string> Long => new()
+    {
+        { "lists that do not close", string.Concat(Enumerable.Repeat("cat {{{{{{{{{{{{a,b}\n", 1500)) },
+        { "one long word", "cat " + new string('{', 30_000) },
+        { "lists of lists", string.Concat(Enumerable.Repeat("cat {a,b}{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}\n", 600)) },
+        { "patterns", string.Concat(Enumerable.Repeat("cat *a*a*a*a*a*a*a*a*a*a*a*a*b\n", 1000)) },
+        { "groups piped to a shell", string.Concat(Enumerable.Repeat("(a)|bash\n", 3000)) },
+        { "one group piped on and on", "(" + string.Concat(Enumerable.Repeat("a b c;", 1500)) + ")" + string.Concat(Enumerable.Repeat("|bash", 1500)) },
+        { "groups in groups", string.Concat(Enumerable.Repeat("{ ", 1500)) + "cat x" + string.Concat(Enumerable.Repeat("; } | b", 1500)) },
+        { "variables set by variables", string.Concat(Enumerable.Range(0, 1000).Select(i => $"a{i}=$a{i + 1}\nbash $a{i}\n")) },
+        { "commands in quotes", string.Concat(Enumerable.Repeat("bash -c 'bash x y'\n", 1500)) },
+    };
+
+    [Theory]
+    [MemberData(nameof(Long))]
+    public async Task ALongTextIsReadToo(string what, string text)
+    {
+        var others = Enumerable.Range(0, 100).Select(i => ($"{new string('a', 30)}{i}.txt", Utf8("x\n"))).ToArray();
+
+        foreach (var script in (string[])[Unpack("bash job.sh", [.. others, ("job.sh", Utf8(text))]), Unpack("bash job.sh", [.. others, ("job.sh", Utf8("echo 1\n")), ("tool.py", Utf8(text))]), Unpack(text, others)])
+        {
+            var review = await ReviewAsync(script, "/bin/sh");
+
+            (review.Result.Reason ?? "").ShouldNotContain("could not be read for decoded text", customMessage: what);
+        }
+    }
+
     // The folder the script starts in, by its full name or by a way back to it, is the one it stands in.
     [Theory]
     [InlineData("cd /c/work/pil2127 && bash job.sh")]
@@ -725,6 +785,8 @@ public sealed class ScriptBlobReviewTests
         "f=notes.txt\nsetsid bash \"$f\"", "f=notes.txt; g=$f; setsid bash \"./$g\"", "files=(a.txt notes.txt)\nsetsid bash \"${files[1]}\"", "cmd=(bash notes.txt)\n\"${cmd[@]}\"",
         "c='bash notes.txt'\neval \"$c\"", "ls *.txt | while read f; do setsid bash $f; done", "run() { setsid bash \"$1\"; }\nrun notes.txt", "function run { setsid bash notes.txt; }\nrun",
         "setsid bash <(cat notes.txt)", "setsid bash -c \"$(cat notes.txt)\"", "eval \"$(cat notes.txt)\"", ". ./notes.txt", "chmod +x notes.txt && ./notes.txt",
+        "cat notes.txt | setsid bash -c 'exec bash'", "x=a.txt; X=notes.txt\nsetsid bash \"$x\"; setsid bash \"$X\"", "cat notes.txt | setsid sh other.txt | setsid bash",
+        "(echo 1; cat notes.txt; (echo 2 | bash)) | setsid bash",
         "setsid -w ./notes.txt", "coproc . ./notes.txt", "c=$(cat notes.txt)\nsetsid bash -c \"$c\"", "setsid bash \\\n  notes.txt", "cat notes.txt |\n  setsid bash", "cat > g.sh <<'X'\nbash notes.txt\nX\nsetsid bash g.sh", "echo 'bash notes.txt' > g.sh; setsid bash g.sh",
         "python -c \"import os; os.system('bash notes.txt')\"", "setsid bash [m-o]otes.txt", "setsid bash ${1:-notes.txt}",
     ];

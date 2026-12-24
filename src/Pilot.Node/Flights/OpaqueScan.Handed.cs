@@ -93,10 +93,33 @@ public static partial class OpaqueScan
 
             private readonly List<Seen> _commands = [];
 
-            public void Read(List<Part> parts, bool powershell, int depth, List<string>? stdin = null)
+            // How deep each text read as a script already stood: a word may flow into many shells.
+            private readonly Dictionary<(string Text, bool PowerShell), int> _read = [];
+
+            // A stretch of a text's words that was handed on whole. A pipe of many commands hands each word once.
+            private sealed class Passed
+            {
+                private int _from;
+                private int _to;
+
+                public List<string> New(List<string> all, int from, int to)
+                {
+                    if (from >= to)
+                    {
+                        return [];
+                    }
+                    var apart = from > _to || to < _from;
+                    var made = apart ? all[from..to] : [.. all[from..Math.Max(from, _from)], .. all[Math.Max(from, Math.Min(_to, to))..to]];
+                    (_from, _to) = apart ? (from, to) : (Math.Min(from, _from), Math.Max(to, _to));
+                    return made;
+                }
+            }
+
+            public void Read(List<Part> parts, bool powershell, int depth)
             {
                 // Every word so far, and where in it the pipe that flows into the next command starts.
-                var all = new List<string>(stdin ?? []);
+                var all = new List<string>();
+                var (toShell, given) = (new Passed(), new Passed());
                 var start = 0;
                 // Where each ( ... ), PowerShell { ... } and bash compound command began: all of it flows into a pipe after it.
                 var scopes = new Dictionary<int, int>();
@@ -107,7 +130,7 @@ public static partial class OpaqueScan
                     var part = parts[i];
                     if (!Reader.TakesOutput(part))
                     {
-                        start = i == 0 ? 0 : all.Count;
+                        start = all.Count;
                     }
                     else if (around.Count > part.Scopes.Count)
                     {
@@ -122,7 +145,7 @@ public static partial class OpaqueScan
                     {
                         Opens(part, start, blocks);
                     }
-                    var writes = Command(part, all, start, powershell, depth, out var texts);
+                    var writes = Command(part, all, start, toShell, given, powershell, depth, out var texts);
                     if (!powershell && part.Words is [{ Code: "}" or "done" or "fi" or "esac" }, ..])
                     {
                         start = blocks.TryPop(out var began) ? began : 0;
@@ -151,7 +174,7 @@ public static partial class OpaqueScan
             }
 
             // Reads one command, and says whether what it prints goes into a file; <printed> is then what may be a script.
-            private bool Command(Part part, List<string> all, int start, bool powershell, int depth, out List<string> printed)
+            private bool Command(Part part, List<string> all, int start, Passed toShell, Passed given, bool powershell, int depth, out List<string> printed)
             {
                 var began = all.Count;
                 all.AddRange(part.Words.SelectMany(Deep));
@@ -215,8 +238,14 @@ public static partial class OpaqueScan
                     return false;
                 }
                 var args = words[(at + 1)..];
-                var stdin = all[start..began].Concat(reads.SelectMany(Deep)).ToList();
                 var shell = Program(words[at]);
+                // What comes in is a script, or, behind xargs, the names of some.
+                List<string> TakeIn()
+                {
+                    List<string> stdin = [.. toShell.New(all, start, began), .. reads.SelectMany(Deep)];
+                    Handed.AddRange(stdin);
+                    return stdin;
+                }
                 var pwsh = shell is "pwsh" or "powershell" || !ShellNames.Contains(shell) && powershell;
                 if (program is "start-process" or "saps" or "start")
                 {
@@ -225,45 +254,48 @@ public static partial class OpaqueScan
                 }
                 if (evaluates)
                 {
-                    Evaluated(args, pwsh, depth, []);
-                    Handed.AddRange(stdin);
-                    Inner(stdin, pwsh, depth);
+                    Evaluated(args, pwsh, depth);
+                    Inner(TakeIn(), pwsh, depth);
                     return false;
                 }
-                if ((sources ? args.Count > 0 ? 0 : -1 : pwsh ? PowerShellFile(args, depth, stdin) : ShellFile(args, depth, stdin)) is not { } file)
+                if ((sources ? args.Count > 0 ? 0 : -1 : pwsh ? PowerShellFile(args, depth) : ShellFile(args, depth)) is not { } file)
                 {
+                    // A shell started by the command it is given reads what comes in here.
+                    if (args.Any(a => NamesAShell().IsMatch(a.Text)))
+                    {
+                        Inner(TakeIn(), pwsh, depth);
+                    }
                     return false;
                 }
                 if (file < 0 || args[file].Text is "-" or "/dev/stdin")
                 {
-                    // Its script is what comes in, or, behind xargs, what the names that come in say.
-                    Handed.AddRange(stdin);
-                    Inner([.. stdin, .. part.Heredocs.Select(h => h.Body.Text)], pwsh, depth, always: true);
+                    Inner([.. TakeIn(), .. part.Heredocs.Select(h => h.Body.Text)], pwsh, depth, always: true);
                     return false;
                 }
-                var given = args[file];
-                Handed.AddRange(Deep(given));
-                Given.AddRange(words[..from].Concat(args[(file + 1)..]).SelectMany(Deep).Concat(stdin));
+                var script = args[file];
+                Handed.AddRange(Deep(script));
+                Given.AddRange(words[..from].Concat(args[(file + 1)..]).SelectMany(Deep).Concat(given.New(all, start, began)));
                 // find -exec bash {} and xargs -I F bash F: any word before it may be what is put there.
-                if (given.Text.Contains("{}", StringComparison.Ordinal) || words[..at].Any(w => w.Text.Length > 0 && (w.Text == given.Text || w.Text == "-I" + given.Text)))
+                if (script.Text.Contains("{}", StringComparison.Ordinal) || words[..at].Any(w => w.Text.Length > 0 && (w.Text == script.Text || w.Text == "-I" + script.Text)))
                 {
-                    Handed.AddRange(words[..at].SelectMany(Deep).Concat(stdin));
+                    Handed.AddRange(words[..at].SelectMany(Deep));
+                    TakeIn();
                 }
-                Inner(part.Words.Except([given]).Select(w => w.Text), powershell, depth);
+                Inner(part.Words.Except([script]).Select(w => w.Text), powershell, depth);
                 return false;
             }
 
             // The words are a command themselves, what their substitutions print included.
-            private void Evaluated(List<Word> words, bool powershell, int depth, List<string> stdin)
+            private void Evaluated(List<Word> words, bool powershell, int depth)
             {
                 Handed.AddRange(words.SelectMany(w => w.Subs).SelectMany(s => s).SelectMany(p => p.Words).SelectMany(Deep));
                 // A variable alone, which may hold a file's text.
                 Handed.AddRange(words.Select(w => w.Text).Where(t => t.StartsWith('$') && !t.Any(char.IsWhiteSpace)));
-                Inner([string.Join(' ', words.Select(w => w.Text))], powershell, depth, always: true, stdin);
+                Inner([string.Join(' ', words.Select(w => w.Text))], powershell, depth, always: true);
             }
 
             // Which word of a POSIX shell's is its script; -1 where it reads its stdin, null where it is given a command, which is read here.
-            private int? ShellFile(List<Word> args, int depth, List<string> stdin)
+            private int? ShellFile(List<Word> args, int depth)
             {
                 // Start-Process bash -ArgumentList x.sh.
                 var skip = args.TakeWhile(a => a.Text.ToLowerInvariant() is "-argumentlist" or "-args").Count();
@@ -271,14 +303,14 @@ public static partial class OpaqueScan
                 at += skip;
                 if (command)
                 {
-                    Evaluated(args[Math.Min(at, args.Count)..Math.Min(at + 1, args.Count)], powershell: false, depth, stdin);
+                    Evaluated(args[Math.Min(at, args.Count)..Math.Min(at + 1, args.Count)], powershell: false, depth);
                     Given.AddRange(args.Skip(at + 1).SelectMany(Deep));
                     return null;
                 }
                 return reads || at >= args.Count ? -1 : at;
             }
 
-            private int? PowerShellFile(List<Word> args, int depth, List<string> stdin)
+            private int? PowerShellFile(List<Word> args, int depth)
             {
                 for (var i = 0; i < args.Count; i++)
                 {
@@ -286,7 +318,7 @@ public static partial class OpaqueScan
                     if (!args[i].Text.StartsWith('-') || flag.Length == 0)
                     {
                         // A script to pwsh, a command to Windows PowerShell.
-                        Evaluated(args[i..], powershell: true, depth, stdin);
+                        Evaluated(args[i..], powershell: true, depth);
                         return i;
                     }
                     if ("file".StartsWith(flag, StringComparison.Ordinal))
@@ -297,7 +329,7 @@ public static partial class OpaqueScan
                     {
                         if (args[(i + 1)..] is not [{ Text: "-" }])
                         {
-                            Evaluated(args[(i + 1)..], powershell: true, depth, stdin);
+                            Evaluated(args[(i + 1)..], powershell: true, depth);
                             return null;
                         }
                         return -1;
@@ -308,11 +340,17 @@ public static partial class OpaqueScan
             }
 
             // Texts that may be scripts of their own: trap 'bash x' EXIT, a heredoc. Without <always>, only one that names a shell among other words is read.
-            private void Inner(IEnumerable<string> texts, bool powershell, int depth, bool always = false, List<string>? stdin = null)
+            private void Inner(IEnumerable<string> texts, bool powershell, int depth, bool always = false)
             {
                 foreach (var text in texts.Where(t => depth < Depth && t.Length > 0 && (always || t.AsSpan().IndexOfAny(' ', '\t', '\n') > 0 && NamesAShell().IsMatch(t))))
                 {
-                    Read(MergeGuard.Trace(text, powershell, n => n), powershell, depth + 1, stdin);
+                    // One that stood deeper was read less far.
+                    if (_read.TryGetValue((text, powershell), out var before) && before <= depth)
+                    {
+                        continue;
+                    }
+                    _read[(text, powershell)] = depth;
+                    Read(MergeGuard.Trace(text, powershell, n => n), powershell, depth + 1);
                 }
             }
 
@@ -326,7 +364,8 @@ public static partial class OpaqueScan
                 outside = false;
                 var made = new HashSet<string>(words, StringComparer.Ordinal);
                 var left = new Queue<string>(made);
-                var known = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                var known = new HashSet<string>(powershell ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+                var sets = Settings(powershell);
                 while (left.TryDequeue(out var word))
                 {
                     if (BaseName(word.Replace('\\', '/')).AsSpan().IndexOfAny('$', '}') < 0)
@@ -341,7 +380,7 @@ public static partial class OpaqueScan
                         {
                             continue;
                         }
-                        var setters = _commands.Where(c => Sets(c, name, powershell)).ToList();
+                        var setters = sets.GetValueOrDefault(name, []);
                         // $0 is the script itself.
                         outside |= setters.Count == 0 && name != "0";
                         foreach (var other in setters.SelectMany(c => c.WithFlow).Append(variable.Groups["other"].Value).Where(o => o.Length > 0 && made.Add(o)))
@@ -353,12 +392,26 @@ public static partial class OpaqueScan
                 return made;
             }
 
-            private static bool Sets(Seen command, string name, bool powershell) =>
-                powershell
-                    ? name == "_" ? command.Program is "%" or "foreach-object" or "where-object" or "?"
-                        : command.Words.FirstOrDefault() is { } first && PowerShellVariable().Matches(first).Any(m => m.Groups["name"].Value.Equals(name, StringComparison.OrdinalIgnoreCase))
-                    : command.Words.Any(w => w.StartsWith(name + "=", StringComparison.Ordinal) || w.StartsWith(name + "+=", StringComparison.Ordinal))
-                        || Setters.Contains(command.Program) && command.Words.Contains(name);
+            // The commands that give each variable a value.
+            private Dictionary<string, List<Seen>> Settings(bool powershell)
+            {
+                var made = new Dictionary<string, List<Seen>>(powershell ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+                foreach (var command in _commands)
+                {
+                    var names = powershell
+                        ? command.Program is "%" or "foreach-object" or "where-object" or "?" ? ["_"] : PowerShellVariable().Matches(command.Words.FirstOrDefault() ?? "").Select(m => m.Groups["name"].Value)
+                        : command.Words.SelectMany(w => Assignment().Match(w) is { Success: true } assigned ? [assigned.Groups[1].Value] : Setters.Contains(command.Program) ? [w] : Array.Empty<string>());
+                    foreach (var name in names.Distinct(made.Comparer))
+                    {
+                        if (!made.TryGetValue(name, out var list))
+                        {
+                            made[name] = list = [];
+                        }
+                        list.Add(command);
+                    }
+                }
+                return made;
+            }
         }
     }
 }
