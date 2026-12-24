@@ -200,6 +200,7 @@ internal static class CardKindCatalog
         new("pr-marks-refused", "Handled", [LegPlanners, "Flights/PrMarks.cs", PrReviewsStatus, PrReviewsSweep], "PrMarksTests.AWriteGitHubRefusesIsACardAndNeverFailsTheReviewOrLosesTheVerdict"),
         new("node-label-refused", "Handled", [Move, LegOpenPr, "Flights/RepoSetup.cs", FlightCommanderCreate, FlightCommanderAdopt], "PrMarksTests.ANodeLabelGitHubRefusesOnTheNewPrIsACardNotAFailedPr"),
         new("second-flight-made", "Handled", [FlightCommanderCreate], "DuplicateFlightTests.AnywayWithAWhyMakesTheSecondAndKeepsTheWhyOnAHandledCard"),
+        new("create-cut-off", "ForYou", ["Flights/FlightCommander.CutOff.cs"], "CutOffCreateTests.ANodeStartedAfterACutOffCreateRemovesWhatItLeftAndItsCardMakesTheFlight"),
         new("duplicate-flights", "ForYou", [FlightCommanderCreate], "WithdrawFlightTests.ADuplicateMadeAnywayRaisesOneCardOfferingToWithdrawTheNewer"),
         new("withdrawn", "Handled", ["Flights/FlightCommander.Withdraw.cs"], "WithdrawFlightTests.AFreshFlightIsWithdrawnItsRowIsGoneItsCodeIsFreeAndAHandledCardSaysWhoAndWhy"),
         new("design-oversize", "ForYou", ["Designs/DesignRecord.cs"], "DesignRepoFilesTests.AnOversizedRenderIsNotCommittedTheSectionSaysSoAndOneCardIsRaisedNotOnePerPush"),

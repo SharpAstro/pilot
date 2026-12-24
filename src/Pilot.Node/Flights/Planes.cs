@@ -268,7 +268,7 @@ public sealed class GitCli(NodeTraffic? traffic = null, TimeSpan? budget = null)
 }
 
 /// <summary>A worktree git lists: its folder, its branch (null when detached) and whether its folder is gone (prunable).</summary>
-public sealed record WorktreeEntry(string Path, string? Branch, bool Prunable);
+public sealed record WorktreeEntry(string Path, string? Branch, bool Prunable, string? Head = null);
 
 /// <summary>A plane as made: its repo's main checkout, its branch and worktree, and what the branch was made from.</summary>
 public sealed record Plane(string RepoPath, string Branch, string Worktree, string Base);
@@ -361,7 +361,7 @@ public sealed partial class Planes(IGit git, RemovalQueue? queue = null)
     public static string BranchOf(string code, WorkItem? item = null) => $"flight/{code.ToLowerInvariant()}{item?.BranchSuffix}";
 
     /// <summary>Makes the plane for <paramref name="code"/> in <paramref name="repoPath"/>, or throws with git's words.</summary>
-    public async Task<Plane> MakeAsync(string repoPath, string code, CancellationToken cancellationToken, WorkItem? item = null)
+    public async Task<Plane> MakeAsync(string repoPath, string code, CancellationToken cancellationToken, WorkItem? item = null, Action<PlaneStart>? beforeAdd = null)
     {
         var baseRef = await RemoteBaseAsync(repoPath, cancellationToken);
 
@@ -369,6 +369,10 @@ public sealed partial class Planes(IGit git, RemovalQueue? queue = null)
         var name = code.ToLowerInvariant();
         var branch = BranchOf(code, item);
         var worktree = Path.Combine(repoPath, ".claude", "worktrees", name);
+        if (beforeAdd is not null && await StartOfAsync(repoPath, worktree, branch, baseRef, cancellationToken) is { } start)
+        {
+            beforeAdd(start);
+        }
         var add = await git.RunAsync(["worktree", "add", "--no-track", "-b", branch, worktree, baseRef], repoPath, cancellationToken);
         if (!add.Ok)
         {
@@ -461,7 +465,8 @@ public sealed partial class Planes(IGit git, RemovalQueue? queue = null)
             var branch = lines.FirstOrDefault(l => l.StartsWith("branch ", StringComparison.Ordinal)) is { } b ? b["branch ".Length..].Trim() : null;
             entries.Add(new WorktreeEntry(head["worktree ".Length..].Trim(),
                 branch is not null && branch.StartsWith("refs/heads/", StringComparison.Ordinal) ? branch["refs/heads/".Length..] : branch,
-                lines.Any(l => l.StartsWith("prunable", StringComparison.Ordinal))));
+                lines.Any(l => l.StartsWith("prunable", StringComparison.Ordinal)),
+                lines.FirstOrDefault(l => l.StartsWith("HEAD ", StringComparison.Ordinal)) is { } h ? h["HEAD ".Length..].Trim() : null));
         }
         return entries;
     }

@@ -431,6 +431,17 @@ each such folder with its owner, when it was queued, its starts and the process 
 files under it, else `handle.exe` when on PATH, else "holder unknown"). The card is kept, not raised again, while such
 folders stand, and closes when none is left. A new pin at a held queued path is made beside it.
 
+**A create-flight cut off by a restart or a crash** leaves nothing behind (#2126). Before it asks git for the plane, and only
+when neither the folder nor the branch is there yet, the create writes a note in `pending-creates.json` in the data folder:
+the code, repo, folder, branch, the commit the branch is made from, when, and the whole command. The note is dropped once
+the flight is written. The next start reads the notes in the background while holding the create lock (a create sent early
+waits its turn): a note whose flight exists is dropped; otherwise the noted folder is removed (unlocked first; git's entry
+must be on the noted branch), git's record of it too, and the branch when it has no commit past the noted one, and a For-you
+card (kind `create-cut-off`) says what was removed or kept and offers the same create again. A create on that item that makes
+a flight closes the card. A part still held keeps its note, to be tried at the next start and before the next create of
+that code. A create whose git fails or runs past its budget in a live node is cleared at once, with no card. A flight
+received or adopted from another node writes no note.
+
 ### Where a flight is
 
 One function, `FlightPlaces.Of` (`Pilot.Contracts`), says where a flight is, and every surface (`pilot status`, the digest, the watchtower's briefs, the Flights page, the map, Home and the Fleet line) takes its words from it (#1891). A flight whose legs none flies is never *flying*.
