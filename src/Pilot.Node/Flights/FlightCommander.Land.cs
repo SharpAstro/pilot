@@ -379,6 +379,39 @@ public sealed partial class FlightCommander
             MoveFailure = null,
             MoveUnknown = null,
         }) ?? flight;
+
+        // Flights that waited for it may leave now. A folded flight's issue is the other flight's work and has not landed, so
+        // those that waited for it wait for the other flight instead (not for themselves, not twice, not in a cycle).
+        // It comes first, with no await after the row is written Landed (#2135): a waiting flight must not wait on a slow GitHub,
+        // and DeleteLandedBranchesAsync lets the lock go, so a release after it could be beaten by the sweep
+        // (ReleaseLandedConnectionsAsync), which adds no PackageWaits and leaves this loop nothing to add them to.
+        foreach (var waitingRow in state.Flights().Where(f => f.State != FlightState.Landed && f.Connections.Contains(flight.Code, StringComparer.Ordinal)).ToList())
+        {
+            var waiting = waitingRow;
+            if (foldedInto is not null)
+            {
+                var target = state.Flights().FirstOrDefault(f => string.Equals(f.Code, foldedInto, StringComparison.OrdinalIgnoreCase));
+                var connections = waiting.Connections.Where(c => c != flight.Code).ToList();
+                if (target is not null && target.Code != waiting.Code && !connections.Contains(target.Code, StringComparer.Ordinal) && !WaitsFor(state, target, waiting.Code))
+                {
+                    connections.Add(target.Code);
+                }
+                waiting = waiting with { Connections = [.. connections] };
+            }
+            else if (released.Length > 0)
+            {
+                // Landed with a release it uses: it flies once the package can be fetched, not before.
+                var uses = released.Where(r => !waiting.PackageWaits.Any(w => w.Id == r.Id && w.Producer == r.Producer) && consumed.Contains((waiting.Code, r.Id, r.Producer))).ToList();
+                waiting = waiting with { PackageWaits = [.. waiting.PackageWaits, .. uses] };
+            }
+            if (foldedInto is null)
+            {
+                ReleaseConnection(waiting, flight.Code);
+                continue;
+            }
+            state.PutFlight(Settle(waiting));
+        }
+
         // No leg of a landed flight is left flying: a landing by hand, or a fold, does not go by the legs' states as a merge's does.
         state.EndFlyingLegsOfLanded(flight.Code);
         state.CloseCardsAbout(Verbs.FlightTarget(flight.Code), $"{flight.Code} landed", LegCommander.MoveFailedKind);
@@ -461,35 +494,6 @@ public sealed partial class FlightCommander
                 var (commit, _) = await MergeOfAsync(flight, cancellationToken);
                 await record.LandedAsync(flight, merged, commit is { Length: > 0 } ? CommitRefs.Short(commit) : CommitRefs.Short(landedHead ?? mergedHead ?? ""), cancellationToken, commit is { Length: > 0 } ? commit : null);
             }
-        }
-
-        // Flights that waited for it may leave now. A folded flight's issue is the other flight's work and has not landed, so
-        // those that waited for it wait for the other flight instead (not for themselves, not twice, not in a cycle).
-        foreach (var waitingRow in state.Flights().Where(f => f.State != FlightState.Landed && f.Connections.Contains(flight.Code, StringComparer.Ordinal)).ToList())
-        {
-            var waiting = waitingRow;
-            if (foldedInto is not null)
-            {
-                var target = state.Flights().FirstOrDefault(f => string.Equals(f.Code, foldedInto, StringComparison.OrdinalIgnoreCase));
-                var connections = waiting.Connections.Where(c => c != flight.Code).ToList();
-                if (target is not null && target.Code != waiting.Code && !connections.Contains(target.Code, StringComparer.Ordinal) && !WaitsFor(state, target, waiting.Code))
-                {
-                    connections.Add(target.Code);
-                }
-                waiting = waiting with { Connections = [.. connections] };
-            }
-            else if (released.Length > 0)
-            {
-                // Landed with a release it uses: it flies once the package can be fetched, not before.
-                var uses = released.Where(r => !waiting.PackageWaits.Any(w => w.Id == r.Id && w.Producer == r.Producer) && consumed.Contains((waiting.Code, r.Id, r.Producer))).ToList();
-                waiting = waiting with { PackageWaits = [.. waiting.PackageWaits, .. uses] };
-            }
-            if (foldedInto is null)
-            {
-                ReleaseConnection(waiting, flight.Code);
-                continue;
-            }
-            state.PutFlight(Settle(waiting));
         }
 
         // A follow-up only a peer can make (not cloned here, or another node's label): made there now that this flight has landed.
