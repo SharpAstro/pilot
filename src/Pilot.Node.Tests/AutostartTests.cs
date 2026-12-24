@@ -453,7 +453,7 @@ public sealed class AutostartTests
     {
         var (restarter, lifetime, started) = Restarter("/home/ada/pilot-node", systemd: true);
 
-        restarter.Request("a setting").ShouldBeNull();
+        restarter.Request("a setting").ShouldBe(new NodeRestarter.Outcome());
 
         lifetime.Stopped.ShouldBeTrue();
         started.ShouldBeEmpty();
@@ -464,7 +464,7 @@ public sealed class AutostartTests
     {
         var (restarter, lifetime, started) = Restarter("/home/ada/pilot-node", systemd: false);
 
-        restarter.Request("a setting").ShouldBeNull();
+        restarter.Request("a setting").ShouldBe(new NodeRestarter.Outcome());
 
         lifetime.Stopped.ShouldBeTrue();
         started.ShouldBe(["/home/ada/pilot-node"]);
@@ -476,7 +476,7 @@ public sealed class AutostartTests
         NodeRestarter.UnderSystemdUnit("/usr/bin/dotnet").ShouldBeFalse();
         var (restarter, lifetime, started) = Restarter("/usr/bin/dotnet", systemd: false);
 
-        restarter.Request("a setting").ShouldNotBeNull().ShouldContain("does not restart itself");
+        restarter.Request("a setting").Refused.ShouldNotBeNull().ShouldContain("does not restart itself");
 
         lifetime.Stopped.ShouldBeFalse();
         started.ShouldBeEmpty();

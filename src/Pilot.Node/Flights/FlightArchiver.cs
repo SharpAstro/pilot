@@ -76,10 +76,14 @@ public sealed class FlightArchiver(NodeState state, RemovalQueue? removals = nul
     private CommandResult ReadOne(CommandRequest command)
     {
         var code = CodeOf(command);
-        var whole = state.ArchivedRow(code) is { } row ? state.Archive?.Read(row.Code) : null;
-        return whole is null
-            ? state.Complete(command, $"{code} is not archived")
-            : state.Complete(command, null) with { ArchivedFlight = whole };
+        if (state.ArchivedRow(code) is not { } row)
+        {
+            return state.Complete(command, ArchiveWords.NotArchived(code));
+        }
+        // Archived and not read is a failed lookup, never "no flight" (#2126).
+        return state.Archive?.Read(row.Code) is { } whole
+            ? state.Complete(command, null) with { ArchivedFlight = whole }
+            : state.Complete(command, $"{row.Code} is archived, but its archive file could not be read (the node's log says why)");
     }
 
     /// <summary>

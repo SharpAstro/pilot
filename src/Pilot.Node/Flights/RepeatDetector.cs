@@ -60,6 +60,8 @@ public sealed class RepeatDetector(NodeState state, FailureLedger failures, Time
         "watchtower-down", "watchtower-refused", "push-unsent", "watchtower-churning", "watchtower-still-full", "store", "designer-say-failed",
         "node-down", "node-in-job", "node-restart-loop", "busy-process", "stray-process", "poller-caller", "toasts-broken",
         "job-idle", "job-long", "job-told-unanswered", "job-untold",
+        // A create cut off by a restart or a crash, or a successor node that did not start: neither is scheduled, so twice on one subject is a cause that came back (#2126).
+        FlightCommander.CutOffCreateKind, NodeRestarter.FailedKind,
         // An idea's pictures GitHub refused, and refused again when they were sent once more.
         CardKinds.IdeaPictures,
         // The script review could not be made (no claude, a timeout, an unreadable answer): the same cause twice is one to find (#224).

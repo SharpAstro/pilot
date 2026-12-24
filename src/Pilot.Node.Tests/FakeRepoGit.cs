@@ -783,6 +783,11 @@ internal sealed class FakeRepoGit : IGit
     /// <summary><c>git update-ref &lt;ref&gt; &lt;commit&gt;</c>: sets a ref of the repo the folder is in (of the origin when it is a bare one's folder), as a fake gh does for refs/pull/&lt;n&gt;/head.</summary>
     private GitRun UpdateRef(List<string> a, Worktree? wt)
     {
+        // update-ref -d <ref> <old>: the ref goes only while it is still at old.
+        if (a is ["-d", var gone, var old] && wt is not null)
+        {
+            return Refs.TryGetValue(gone, out var at) && at == old && Refs.Remove(gone) ? Ok("") : Fail($"error: cannot lock ref '{gone}': is at another commit", 1);
+        }
         if (a is not [var name, var target] || name.StartsWith('-') || target.StartsWith('-'))
         {
             throw new NotSupportedException("update-ref form");

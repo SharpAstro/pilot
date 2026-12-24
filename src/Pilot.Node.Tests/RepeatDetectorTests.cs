@@ -70,6 +70,7 @@ public sealed class RepeatDetectorTests
     }
 
     [Fact]
+    [Trait("Category", InvariantTraitTests.Invariant)]
     public void EveryRingAndForYouKindIsClassedOnce()
     {
         // #1411: the kinds a Ring or For-you card can have, by the card catalog; a kind raised only as Handled is never counted, so needs no class.

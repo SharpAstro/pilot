@@ -44,7 +44,7 @@ public static class PhonePush
             ["watchtower"]),
         new(PhoneVerdict.AtOpen, "a failure or a stop that only the person can decide: a cap, a conflict, a loop, an override, a refusal, work that would be lost",
             ["leg-failed", "conflict-decision", "go-around-cap", "review-loop", "review-notes-cap", "notes-unmade", "holding-timeout", "pr-review-design",
-             "pr-fix-capped", "pr-review-no-fixer", "not-landed", "closed-with-work", "push-blocked", "move-failed", "watchtower-refused", "update"]),
+             "pr-fix-capped", "pr-review-no-fixer", "not-landed", "closed-with-work", "push-blocked", "move-failed", "watchtower-refused", "update", "restart-failed"]),
         new(PhoneVerdict.AtOpen, "the person's own machine or money: a process, a budget, a stop that did not take, the node's store",
             ["busy-process", "poller-caller", "over-budget", "stop-unconfirmed", "store", "investigator-ring", "investigator-bound"]),
         new(PhoneVerdict.AtRetell, "a ring the watchtower may settle first (a nudge, a go-around, a resume, a fold, a re-run): the person hears of it only if it is still open at its retell",

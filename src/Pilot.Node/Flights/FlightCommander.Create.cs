@@ -229,6 +229,7 @@ public sealed partial class FlightCommander
             }
             var (routed, routedWay, routedOn) = await RouteAsync(TakePlacement(command.Args ?? []).Others, command, item, plan, localReason, cancellationToken);
             steps.Mark($"route {routedOn}");
+            CloseCutOffCards(named, item, routed);
             return (routed, routedWay, SayUnread(routed, routedOn, unread));
         }
 
@@ -323,7 +324,37 @@ public sealed partial class FlightCommander
         }
 
         steps.Mark("title");
-        var plane = await planes.MakeAsync(repoPath, code, cancellationToken, item);
+        // What an earlier create of this code left is cleared first, so a held folder is tried again before the plane is made in it.
+        foreach (var left in CutOffNotes?.All().Where(n => string.Equals(n.Code, code, StringComparison.OrdinalIgnoreCase)).ToList() ?? [])
+        {
+            await ClearCutOffAsync(left, card: true, cancellationToken);
+        }
+        // Noted before git is asked (#2126): cut off from here, the next start removes what was half made.
+        CreateNote? note = null;
+        Plane plane;
+        try
+        {
+            plane = await planes.MakeAsync(repoPath, code, cancellationToken, item, CutOffNotes is not { } notes ? null : start =>
+            {
+                note = new CreateNote(code, repoPath, start.Worktree, start.Branch, start.Base, time.GetUtcNow(), repo, item.Tracker, item.Id,
+                    command.Target, command.Args ?? [], command.Why, command.Who);
+                notes.Add(note);
+            });
+        }
+        // The node lives on and the caller is told, so what was half made goes now; a node that is stopping leaves it to the next start.
+        catch (Exception ex) when (note is not null && !cancellationToken.IsCancellationRequested)
+        {
+            if (ex.Message.Contains("already exists", StringComparison.Ordinal))
+            {
+                // Git found another program's folder or branch there since the look: it is not this create's to remove.
+                CutOffNotes?.Remove(note.Code, note.RepoPath);
+            }
+            else
+            {
+                await ClearCutOffAsync(note, card: false, cancellationToken);
+            }
+            throw;
+        }
         steps.Mark("plane");
         // The flight to wait for may have been withdrawn while the plane was made (the lock is let go for git): a code that is gone is nothing to wait for,
         // else the new flight would stay held on it.
@@ -350,6 +381,8 @@ public sealed partial class FlightCommander
             PeerConnections = afterPeer is null ? [] : [afterPeer],
             Placement = PlacementOf(plan, placed),
         }));
+        CutOffNotes?.Remove(code, repoPath);
+        CloseCutOffCards(repo, item, code);
         if (unblocks is not null)
         {
             await HoldForUnblockerAsync(code, unblocks, cancellationToken);

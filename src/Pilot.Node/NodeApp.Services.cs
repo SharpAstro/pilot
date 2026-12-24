@@ -252,6 +252,7 @@ public static partial class NodeApp
             flights.Machine = options.Machine;
             flights.RebootFolder = RebootPrep.FolderIn(options.DataFolder);
             flights.Attachments = services.GetRequiredService<Attachments>();
+            flights.CutOffNotes = new CreateNotes(CreateNotes.FileIn(options.DataFolder)) { Error = services.GetRequiredService<LogWriter>() };
             flights.Repos = services.GetRequiredService<RepoCatalog>();
             flights.DesignRecord = services.GetRequiredService<Pilot.Node.Designs.DesignRecord>();
             flights.Ledger = services.GetRequiredService<SessionLedger>();
@@ -273,6 +274,13 @@ public static partial class NodeApp
             // The last copy of each peer's flights and legs, so a flight of a node that went down can still be read (#894).
             flights.Copy = services.GetRequiredService<FleetCopy>();
             return flights;
+        });
+        // What a create cut off by a restart left is cleared at the start, off the start's way (#2126).
+        builder.Services.AddHostedService(services =>
+        {
+            var commander = services.GetRequiredService<FlightCommander>();
+            commander.Error = services.GetRequiredService<LogWriter>();
+            return new CutOffCreateStart(commander, services.GetRequiredService<IHostApplicationLifetime>());
         });
         builder.Services.AddSingleton(services => new PeerPresence(services.GetRequiredService<TimeProvider>(),
             () => TimeSpan.FromHours(services.GetRequiredService<RoleModels>().Stale.UnreachableHours),
@@ -718,6 +726,8 @@ public static partial class NodeApp
     private static void AddSettings(WebApplicationBuilder builder, NodeOptions options)
     {
         // The Settings page: a saved setting restarts the node to run with it, and the setup checklist's fixes.
+        builder.Services.AddSingleton<RunningCommands>();
+        builder.Services.AddHostedService(services => new CutOffCommands(services.GetRequiredService<RunningCommands>(), services.GetRequiredService<NodeState>(), services.GetRequiredService<IHostApplicationLifetime>()));
         builder.Services.AddSingleton(sp => { var x = ActivatorUtilities.CreateInstance<NodeRestarter>(sp); x.Exit = NodeExitRecord.For(options.DataFolder); return x; });
         builder.Services.AddSingleton(services => new NodeSetup(options, Environment.ProcessPath ?? "pilot-node",
             services.GetRequiredService<SessionTrackerOptions>().Profile.Root)

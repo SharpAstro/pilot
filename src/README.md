@@ -225,7 +225,7 @@ A node stop (an update's handover, a restart) must not leave a worker stopped (P
 
 - **A resume in flight finishes before the handover.** Once a say has begun stopping an idle background session to resume
   it, the stop and the resume run to their end on their own time bounds, not on the caller's token, so the node's shutdown
-  does not kill the `claude stop` or `claude --bg --resume` child. The node's stop (`ResumeDrain`) waits up to 20 s for the
+  does not kill the `claude stop` or `claude --bg --resume` child. The node's stop (`ResumeDrain`) waits until 20 s after it began for the
   resumes still in flight before it exits.
 - **A session left stopped mid-resume is the node's interruption, not an end.** The session ledger keeps a mark
   (`SessionLedgerEntry.ResumeMark`: when, the sender and the say's text) from just before the stop until the resume. A node
@@ -289,6 +289,27 @@ successor (`--after <its pid>`) and stops, with the restart's caller and the job
 node`) on a Handled card and in the answer. It is your-only like an update (a flight's session is refused, an assistant is
 sorted by the node's rules), and refused, with nothing stopped, when the node's binary is not `pilot-node` or the
 successor does not start.
+
+**Jobs are not waited for; running commands are** (#2126). An update, `pilot node restart` and a setting that restarts
+the node wait until the commands running are done, 2 minutes at most, so a `flight create` that is making its worktree
+finishes first; the log names what is waited for and, at the limit, what is given up on, and a command that arrives during
+the wait is run as usual and waited for inside the same 2 minutes. An update waits after the release is in and before the
+successor starts (the successor waits 2 minutes for this node, so that wait must not run out first). A restart answers
+at once (`the node restarts for …; once create-flight … is done, 2 minutes at most`) and stops off the reply; a successor
+that then does not start is a `restart-failed` card. Not waited for: `finish-leg` (its check is carried to the next node),
+`merge` (a waiting one drops its entry with a word), and `update` and `restart-node` themselves. Only one stop is under
+way at a time: a second is told `the node is restarting already`.
+
+A setting saved while another stop is under way is applied by that one, or by a restart of its own if that stop does not happen.
+
+**A command the stop cuts off is said so** (#2126). A stopping node gives the commands still running 3 s more, and one that
+has begun to resume a session (a `say`, a card's answer that says something) until 20 s after the stop began, as
+`ResumeDrain` does. One that ends by then answers with its own result; any other is answered (503) and recorded as
+`the node restarted while <verb> <target> ran, so it was cut off: run it again`, one answered "still running" or queued
+behind a lock before the stop too. A `finish-leg` whose check rerun is open is told the next node carries the check on, and
+a `say` whose resume outlasts the stop that its words still reach the session, so it is not sent twice (a compaction is not
+retried by the next node, so it is told to run again).
+`pilot status <code>` of a code that is no flight says `there is no flight <code> on <node>` and exits 1.
 `pilot update` installs the latest now, whatever the policy; `pilot update --check` only says. An install downloads the
 runtime's zip into `update/` beside the binaries, checks it against the SHA-256 GitHub lists, runs the staged
 `pilot-node --version`, then renames each file it replaces (and each of the old release's the new one lacks) to
@@ -420,6 +441,17 @@ or that has outlasted more than 3 starts, rings once on a For-you card (kind `re
 each such folder with its owner, when it was queued, its starts and the process holding it (Restart Manager over the
 files under it, else `handle.exe` when on PATH, else "holder unknown"). The card is kept, not raised again, while such
 folders stand, and closes when none is left. A new pin at a held queued path is made beside it.
+
+**A create-flight cut off by a restart or a crash** leaves nothing behind (#2126). Before it asks git for the plane, and only
+when neither the folder nor the branch is there yet, the create writes a note in `pending-creates.json` in the data folder:
+the code, repo, folder, branch, the commit the branch is made from, when, and the whole command. The note is dropped once
+the flight is written. The next start reads the notes in the background while holding the create lock (a create sent early
+waits its turn): a note whose flight exists is dropped; otherwise the noted folder is removed (unlocked first; git's entry
+must be on the noted branch), git's record of it too, and the branch when it has no commit past the noted one, and a For-you
+card (kind `create-cut-off`) says what was removed or kept and offers the same create again. A create on that item that makes
+a flight closes the card. A part still held keeps its note, to be tried at the next start and before the next create of
+that code. A create whose git fails or runs past its budget in a live node is cleared at once, with no card. A flight
+received or adopted from another node writes no note.
 
 ### Where a flight is
 
@@ -1381,7 +1413,7 @@ pilot summary [<code>] [--fresh] [--fleet]     # the kept summary (Needs you, Wh
 pilot summarise [<code>]                       # makes a new summary of the flights in play (or one flight) now, with one call of the summary model, never the watchtower; keeps and prints the answer
 pilot review-cost [--since <date>] [--until <date>] [--repo <repo>]   # per landed flight: its reviewer sessions (round, model, head) and their tokens, with totals and an average; pilot-node review-cost reads the data folder with no node
 pilot update [--check] [--adopt]               # the latest release, installed where the node runs from (see Install and update)
-pilot node restart [why…]                      # the node restarts in place: its successor starts, jobs carry on and are counted in the answer
+pilot node restart [why…]                      # the node restarts in place once running commands are done (2 minutes at most); jobs carry on and are counted
 pilot archive <session> | --ended [--undo]      # put ended sessions away, out of the lists (or back)
 pilot run [--timeout 90m] [--cwd <folder>] -- <command…>  # a long run handed to the node as a job (see Jobs)
 pilot test [<name>...] [--fail-fast] [--whole-suite <why>]  # CI's test commands for this plane, one job per test project (see Jobs)
@@ -2990,7 +3022,8 @@ sweep (`LegCommander.AdvanceAsync`, the minute's `AdvanceAllAsync`, and the mome
   sweep does not retry a failed move by itself; the flight's PR and review go on here as they do anywhere. Once the flight goes on
   here again (the node is out of maintenance and its next step ran) the failure and its card are dropped.
 
-Any other setting's change restarts the node to run with it at once, whatever jobs run or wait (a job runs detached
+Any other setting's change restarts the node to run with it at once, whatever jobs run or wait, once the running commands
+are done, 2 minutes at most (see Install and update; a job runs detached
 from the node and the next node follows it again, and the answer says how many carry on: ` (2 jobs carry on under the
 next node)`, as an update's says `; 2 jobs carry on`): the node starts its successor with its own arguments and
 `--after <its pid>`, and stops, as a self-update does (under its systemd unit it only stops, and the unit restarts it), so flights, sessions and the watchtower carry on and clients

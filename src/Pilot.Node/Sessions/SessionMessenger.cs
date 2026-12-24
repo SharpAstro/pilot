@@ -941,7 +941,9 @@ public sealed class SessionMessenger(NodeState state, SessionTracker tracker, IS
         // From here a stop and a resume run to their end on their own bounds (each delivery step keeps its limit), not on the caller's
         // token: a node stop cancelling it would kill the claude child halfway and leave the worker stopped (PIL1543).
         var started = Clock.GetUtcNow();
-        var task = Task.Run(() => ResumeToEndAsync(row, text, who, said, senderRetries, compact));
+        // The command that asked is waited for with it (#2126). A compaction is not retried by the next node, so its words are not kept.
+        using var resuming = Commands?.Resuming(() => !compact && ledger?.LeftMidResume(LedgerIds(row)) == true);
+        var task = Task.Run(() => ResumeToEndAsync(row, text, who, said, senderRetries, compact, resuming));
         var key = new object();
         _resuming[key] = (row.Name ?? row.Id, started, task);
         try
@@ -988,9 +990,14 @@ public sealed class SessionMessenger(NodeState state, SessionTracker tracker, IS
         await log.FlushAsync(CancellationToken.None);
     }
 
-    private async Task<string?> ResumeToEndAsync(SessionRow row, string text, string who, string said, bool senderRetries, bool compact)
+    /// <summary>The commands running, told of each resume one of them begins; null (a test's messenger) tells none.</summary>
+    public RunningCommands? Commands { get; init; }
+
+    private static string[] LedgerIds(SessionRow row) => [row.SessionId, row.Id, .. row.EarlierSessionIds ?? []];
+
+    private async Task<string?> ResumeToEndAsync(SessionRow row, string text, string who, string said, bool senderRetries, bool compact, RunningCommands.Resume? resuming)
     {
-        var ids = new[] { row.SessionId, row.Id }.Concat(row.EarlierSessionIds ?? []).ToArray();
+        var ids = LedgerIds(row);
         // The mark stays from just before the stop until the resume (ledger.Resumed clears it): a node that dies or gives up in between
         // leaves it, and the next node knows the session as interrupted, not ended (PIL1543). A failure this say reports clears it.
         ledger?.ResumeBegun(ids, who, said, senderRetries, compact);
@@ -1003,6 +1010,7 @@ public sealed class SessionMessenger(NodeState state, SessionTracker tracker, IS
             }
             else
             {
+                resuming?.Delivered();
                 // Inside the drained task, so a node that exits right after the resume leaves no mark on a session that was resumed.
                 ledger?.Resumed(ids, compact ? SessionStartReasons.Compaction : "say");
             }
