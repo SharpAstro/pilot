@@ -19,6 +19,7 @@ internal static class ScriptCodeView
     private const float Size = 11f;
     // A row that is clicked is a hit target of its own.
     private const float FoldHeight = 24f;
+    private const float Indent = 14f;
 
     /// <summary>The ground the code is drawn on.</summary>
     public static RGBAColor32 Ground(Palette p) => p.LogBg;
@@ -110,7 +111,8 @@ internal static class ScriptCodeView
                 var key = i.ToString(System.Globalization.CultureInfo.InvariantCulture);
                 var shown = open(key);
                 rows.Add(Fold(shown, file.Name, cardId, key, toggle, p));
-                rows.Add(WrappedProse.Lines([About(file)], Size, quiet).HAuto());
+                // Set in under its fold's name, so it is read as that file's and not the next one's.
+                rows.Add(WrappedProse.Lines([About(file)], Size, quiet).HAuto().Pad(Indent, 0f));
                 if (shown)
                 {
                     Body(rows, file, p);
@@ -120,6 +122,11 @@ internal static class ScriptCodeView
             {
                 rows.Add(Layout.Builder.Text($"… {others.Count - MaxListed} more files", Size, quiet).RowH(RowHeight));
             }
+        }
+        // What was not read is the whole blob's, not the last file's.
+        if (decoded.NotRead.Length > 0 && decoded.Files.Length > 0)
+        {
+            rows.Add(Layout.Builder.Spacer().RowH(8f));
         }
         foreach (var why in decoded.NotRead.Take(MaxSaid))
         {
