@@ -105,7 +105,7 @@ public sealed class DecodedCardViewTests
         texts.ShouldContain("Write-Output step1");
         texts.ShouldContain("Write-Output step40");
         texts.ShouldNotContain("Write-Output step41");
-        texts.ShouldContain("… 20 more lines");
+        texts.ShouldContain("… 20 more lines: pilot card show c900");
         texts.ShouldContain("▸ 2 other files");
         // Folded: no row of its own yet (the name is a word of the "Not read" sentence below).
         texts.ShouldNotContain(t => t.StartsWith("▸ ../out.txt", StringComparison.Ordinal) || t.StartsWith("▸ " + LongName, StringComparison.Ordinal));
