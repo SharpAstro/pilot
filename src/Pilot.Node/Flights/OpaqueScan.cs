@@ -538,7 +538,8 @@ public static partial class OpaqueScan
             else
             {
                 output |= powershell && words.Any(IsDecoded);
-                given = output ? (stdin ?? Tainted(args))?.Change() : null;
+                // The head too: in ($s -replace 'a','b') it is the value that is changed.
+                given = output ? (stdin ?? Tainted(args.Prepend(head)))?.Change() : null;
             }
 
             if (Run(part, head, args, program, input, stdin, reads, fed, powershell, depth))
@@ -1289,6 +1290,11 @@ public static partial class OpaqueScan
             var path = Path(file);
             _taken.Add(file);
             var placed = Placed(path);
+            // PowerShell reads a .ps1 it starts as a script, as pwsh -File does.
+            if (runner == OpaqueRunner.ExecutedByPwsh && path.EndsWith(".ps1", StringComparison.OrdinalIgnoreCase))
+            {
+                (runner, fromFile) = (OpaqueRunner.Pwsh, true);
+            }
             var written = _decodedFiles.Contains(path);
             if (written || EntryOf(placed) is not null)
             {

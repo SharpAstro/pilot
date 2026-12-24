@@ -100,6 +100,13 @@ public static class ScriptText
         return new ScriptShown(window, window[0].First - 1, lines.Length - window[^1].Last, hidden);
     }
 
+    /// <summary>The marker of one encoded run of a script, numbered so that another part of a text can name it (#2127).</summary>
+    public static string Numbered(string run, int number)
+    {
+        var marker = Marker(string.Concat(run.Where(c => !char.IsWhiteSpace(c))));
+        return string.Create(CultureInfo.InvariantCulture, $"{marker[..^1]} #{number}›");
+    }
+
     private static (int Start, int End)? MarkerAround(string line, int at)
     {
         var open = line.LastIndexOf('‹', at - 1);

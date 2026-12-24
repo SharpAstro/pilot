@@ -104,7 +104,7 @@ public sealed class RunAnywayTests : IAsyncLifetime
     [Fact]
     public async Task AHeldDecodedScriptRunsByOverruleAndRunAndTheSameTextRunsFromThenOn()
     {
-        const string Encoded = "echo ZWNobyBoaQ== | base64 -d | bash";
+        const string Encoded = "base64 -d x.b64 | bash";
         var reviewer = new ClaudeScriptReviewer(new Syntax(), new Model(), Node.App.Services.GetRequiredService<ScriptReviewCache>(), TimeProvider.System,
             Path.Combine(_root, "never-created-review"));
         Node.Reviewer.Decide = r => reviewer.ReviewAsync(r, Ct).GetAwaiter().GetResult();

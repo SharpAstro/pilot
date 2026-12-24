@@ -489,6 +489,12 @@ public sealed record ScriptReviewRow
 
     /// <summary>When it was overruled.</summary>
     public DateTimeOffset? OverruledAt { get; init; }
+
+    /// <summary>The names of the files the script's encoded text unpacks to (#2127), never their text; null for a script with none.</summary>
+    public string[]? Decoded { get; init; }
+
+    /// <summary>What of the encoded text was not read, and why.</summary>
+    public string[]? NotRead { get; init; }
 }
 
 /// <summary>The end of a job's output, as the Background tasks page shows it: the whole is in <see cref="JobRow.LogPath"/>.</summary>

@@ -14,7 +14,8 @@ public static partial class NodeApp
         builder.Services.AddSingleton<IScriptModel, ClaudeScriptModel>();
         builder.Services.AddSingleton<IScriptReviewer>(services => new ClaudeScriptReviewer(
             services.GetRequiredService<IShellSyntax>(), services.GetRequiredService<IScriptModel>(), services.GetRequiredService<ScriptReviewCache>(),
-            services.GetRequiredService<TimeProvider>(), Path.Combine(options.DataFolder, "script-review"))
+            services.GetRequiredService<TimeProvider>(), Path.Combine(options.DataFolder, "script-review"),
+            new ScriptBlobDecoder(new ProcessXzReader(services.GetRequiredService<TimeProvider>()), services.GetRequiredService<TimeProvider>()))
         {
             Ledger = services.GetRequiredService<SpendLedger>(),
             Log = line => logWriter.WriteLine(line),

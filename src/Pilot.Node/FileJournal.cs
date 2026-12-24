@@ -168,6 +168,7 @@ public sealed class FileJournal : INodeJournal, IDisposable
     /// Not bumped for <c>queuePlace</c> on a flight (pilot #260): nullable, and an older node that drops it only loses the person's order inside a level; flights then go by level and age as before.
     /// Not bumped for <c>gitHubUrl</c> on a leg's artifact: nullable, and an older node that drops it only leaves the PR's captures as they were.
     /// Not bumped for <c>failing</c> on the repos row (#2090): nullable, and an older node that drops it only loses the line saying why the repos read is old, which a failing read says again.
+    /// Not bumped for <c>decoded</c> and <c>notRead</c> on a job row's script review (pilot #2127): nullable, and an older node that drops them only loses the names of the decoded files and what was not read.
     /// </remarks>
     public const int StoreContract = 20;
 

@@ -37,7 +37,7 @@ public sealed class ScriptBlobDecoderTests
 
     private static byte[] Utf8(string text) => Encoding.UTF8.GetBytes(text);
 
-    private static byte[] Gzip(byte[] data)
+    internal static byte[] Gzip(byte[] data)
     {
         var all = new MemoryStream();
         using (var gzip = new GZipStream(all, CompressionLevel.Optimal, leaveOpen: true))
@@ -47,7 +47,7 @@ public sealed class ScriptBlobDecoderTests
         return all.ToArray();
     }
 
-    private static byte[] Zip(params (string Name, byte[] Data)[] entries) => Zip(CompressionLevel.Optimal, 0, entries);
+    internal static byte[] Zip(params (string Name, byte[] Data)[] entries) => Zip(CompressionLevel.Optimal, 0, entries);
 
     private static byte[] Zip(CompressionLevel level, int attributes, params (string Name, byte[] Data)[] entries)
     {
@@ -80,7 +80,7 @@ public sealed class ScriptBlobDecoderTests
         return all.ToArray();
     }
 
-    private static byte[] Tar(params (string Name, byte[] Data)[] entries) => Tar([.. entries.Select(e => (TarEntry)TarFile(e.Name, e.Data))]);
+    internal static byte[] Tar(params (string Name, byte[] Data)[] entries) => Tar([.. entries.Select(e => (TarEntry)TarFile(e.Name, e.Data))]);
 
     private static ScriptBlobFile Only(ScriptBlob blob) => blob.Files.ShouldHaveSingleItem();
 
@@ -358,6 +358,26 @@ public sealed class ScriptBlobDecoderTests
         var blob = await DecodeAsync(Tar(new PaxGlobalExtendedAttributesTarEntry([new("path", "other")]), TarFile("a", Utf8("1"))));
 
         NotWhole(blob, "global header");
+    }
+
+    [Fact]
+    public async Task WhatWasUndoneOnTheWayIsSaid()
+    {
+        var text = await DecodeAsync(Utf8("a"));
+        (text.Listed, text.Layers.Count, Only(text).Encoding, Only(text).Packed).ShouldBe((true, 0, "utf-8", false));
+
+        var encoded = await DecodeAsync(Convert.ToBase64String(Encoding.Unicode.GetBytes("a")), ScriptBlobEncoding.EncodedCommand);
+        Only(encoded).Encoding.ShouldBe("utf-16le");
+
+        var tar = await DecodeAsync(Gzip(Tar(("a.sh", Utf8("one")))));
+        tar.Layers.ShouldBe(["gzip", "tar"]);
+        Only(tar).Packed.ShouldBeFalse();
+
+        // A compressed entry is read, and said to be compressed: what runs it gets the bytes, not the text.
+        var packed = Only(await DecodeAsync(Tar(("a.gz", Gzip(Utf8("one"))))));
+        (packed.Text, packed.Packed).ShouldBe(("one", true));
+
+        (await DecodeAsync("!!!", ScriptBlobEncoding.Base64)).Listed.ShouldBeFalse();
     }
 
     [Fact]

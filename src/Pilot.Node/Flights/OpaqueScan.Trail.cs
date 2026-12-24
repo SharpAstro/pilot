@@ -323,7 +323,8 @@ public static partial class OpaqueScan
             {
                 contents.Add(trail?.Content ?? "?");
             }
-            _files[path] = trail;
+            // Written over with what the scan cannot follow, it is still that file, changed, and not one nobody knows.
+            _files[path] = trail ?? (_files.GetValueOrDefault(path) ?? EntryOf(path))?.Change();
         }
 
         private void Assigned(string key, string value, Trail? trail)

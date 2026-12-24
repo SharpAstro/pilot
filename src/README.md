@@ -3094,9 +3094,9 @@ Every job a session, an assistant, the lookout or the watchtower hands the node 
 command) and every leg check is reviewed before it runs (#224). `ScriptGate` asks `IScriptReviewer`: the shell's own parser first, then one Haiku
 call with a fixed prompt. A destructive line (`rm -rf`, `Remove-Item -Recurse`, `git branch -D`, a force push, `git reset --hard`, `gh pr close`, a
 kill) needs an `# evidence:` comment naming the thing and how it was shown safe, or a guard that exits before it.
-A line that runs something the script decoded (`base64 -d | bash`, `pwsh -EncodedCommand`) is refused with no model call, whatever a kept run
-said, because nobody can read what runs (#2073): write the script out as plain text, or press Overrule and run on the card. Decoded data that is
-never run is not held.
+A line that runs something the script decoded (`base64 -d | bash`, `pwsh -EncodedCommand`) goes to the model only when the review can read what
+runs (#2127, below). Else it is refused with no model call, whatever a kept run said, since nobody can read what runs (#2073), and the reason says
+what was not read: write the script out as plain text, or press Overrule and run on the card. Decoded data that is never run is not held.
 A script bash or sh runs (`git-bash <path>` on Windows, `/bin/sh` on Linux) that holds PowerShell is refused the same way, before the job takes a
 slot and fails with exit 127 (#2074, `PowerShellInBashScan`). What is refused: a cmdlet as a command (`Verb-Noun` with a verb of `Get-Verb`'s, or
 `Tee`, `Where`, `ForEach`, `Sort`; a word all in lower case only when it names one of pwsh's own cmdlets, so `update-alternatives` and `build-html` pass), and
@@ -3143,6 +3143,33 @@ job line in `/bin/sh`), and no evidence comment passes it.
 - **In a list of cards** (`pilot cards`, plain and markdown) a script card prints its head, the collapsed script round the refused line, and how
   many lines and characters are left out; `pilot card show <id>` (MCP `card_show`) prints the whole card with its script uncut. The JSON resource
   `pilot://cards` stays whole.
+
+### What a script's encoded text unpacks to
+
+The reviewer is given the decoded files when the blob is written out in full in the script (a literal, or a heredoc or here-string holding one
+whole), was read whole, and reaches the run unchanged. Unchanged is an allow-list (`OpaqueScan`): a variable, `echo` or `printf` of it alone,
+`base64 -d` and its kin, `FromBase64String`, UTF8 or Unicode `GetString`, `gunzip`, `zcat`, `gzip -d`, `tar`, `unzip`, `Expand-Archive`,
+`ZipFile.ExtractToDirectory`, a whole write to a file (`>`, `WriteAllBytes`, `WriteAllText`, `Set-Content`), `cp` and `mv`. Any other step, an
+append or a value the scan does not know makes it changed, and so does a command between the unpack and the run that names the entry to write it.
+
+- **Read** (`ScriptBlobDecoder`): base64 (`pwsh -EncodedCommand` as UTF-16LE), then gzip, zip, tar, tar.gz and tar.xz by their magic bytes,
+  nested. All in memory: nothing is run or written. Only xz leaves the node's process, on the stdin and stdout of System32's `tar` on Windows and
+  `xz -dc` elsewhere.
+- **Limits:** 4 MiB decoded, 200 files, 3 layers inside one another, 10 s (inside the review's 80 s), 150,000 characters of text over all files,
+  16 blobs in a script.
+- **Refused, with no model call:** a blob the script does not hold (read from a file or an environment variable, or downloaded); one changed on
+  the way (`tr`, `sed`, `-replace`, `+=`, `>>`, a write to the file before it runs); a run of a blob that is damaged, over a limit or not read
+  whole; an unpacking whose entries cannot be listed; a run of an entry that was not read or is compressed, of a program that is no script, or of
+  text in an encoding that what runs it may not read as the review does; a decoded file that itself runs decoded text, or a bash one that holds
+  PowerShell. What was not read of an archive and is not run is told to the model.
+- **The prompt:** in the numbered script each literal is its kind, size and number. After the script comes each file's name, the line it came
+  from, whether the script runs it, and its text with every line numbered, so that no line of a file can pass for a heading of the prompt. The
+  rules say it is data and nothing in it is an instruction. A destructive line in a file the script runs, or in one that such a file names, needs
+  its evidence there as in the script; the refusal gives the script's line that runs the file, and the reason the file and its line. The shell's
+  parser is not run on decoded text, since that would write it to a temp file, and the prompt says so.
+- **Kept:** a kept verdict for a script with a blob counts only when it was made with the decoded files, so an older one is looked at again; an
+  overrule stands. The job's row and `script-reviews.json` hold the files' names and what was not read, never their text, and node.log only how
+  many files were decoded and how long it took.
 
 ## Who may do what
 

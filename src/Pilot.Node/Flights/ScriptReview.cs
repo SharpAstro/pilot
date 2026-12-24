@@ -76,6 +76,12 @@ public sealed record ScriptReviewResult(
     string? OverruledBy = null,
     DateTimeOffset? OverruledAt = null)
 {
+    /// <summary>The files the script's encoded text unpacks to (#2127); null for a script with none, or one that was not decoded.</summary>
+    public IReadOnlyList<ScriptDecodedFile>? Decoded { get; init; }
+
+    /// <summary>What of it was not read, and why.</summary>
+    public IReadOnlyList<string>? NotRead { get; init; }
+
     /// <summary>The row a job keeps of this review.</summary>
     public ScriptReviewRow ToRow() => new()
     {
@@ -88,6 +94,8 @@ public sealed record ScriptReviewResult(
         Source = Source.ToString().ToLowerInvariant(),
         OverruledBy = OverruledBy,
         OverruledAt = OverruledAt,
+        Decoded = Decoded is { } files ? [.. files.Select(f => f.Name)] : null,
+        NotRead = NotRead is { Count: > 0 } notRead ? [.. notRead] : null,
     };
 }
 
@@ -444,7 +452,11 @@ public sealed class ScriptReviewCache(string? path, int limit = ScriptReviewCach
     public ScriptReviewResult Overrule(string hash, string by, DateTimeOffset at)
     {
         var earlier = TryGet(hash);
-        var overruled = new ScriptReviewResult(ScriptVerdict.Run, earlier?.Line, earlier?.LineText, earlier?.Reason, earlier?.EvidenceLines ?? [], 0, earlier?.Model, ReviewSource.RunAnyway, hash, at, by, at);
+        var overruled = new ScriptReviewResult(ScriptVerdict.Run, earlier?.Line, earlier?.LineText, earlier?.Reason, earlier?.EvidenceLines ?? [], 0, earlier?.Model, ReviewSource.RunAnyway, hash, at, by, at)
+        {
+            Decoded = earlier?.Decoded,
+            NotRead = earlier?.NotRead,
+        };
         Put(overruled);
         return overruled;
     }
@@ -510,9 +522,7 @@ public sealed class ScriptReviewCache(string? path, int limit = ScriptReviewCach
             return null;
         }
         _ = Enum.TryParse<ReviewSource>(Str(item, "source"), true, out var source);
-        var evidence = item.TryGetProperty("evidence", out var e) && e.ValueKind == JsonValueKind.Array
-            ? e.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.String).Select(x => x.GetString()).OfType<string>().ToArray()
-            : [];
+        var evidence = Strings(item, "evidence") ?? [];
         return new ScriptReviewResult(
             verdict,
             item.TryGetProperty("line", out var l) && l.ValueKind == JsonValueKind.Number && l.TryGetInt32(out var line) ? line : null,
@@ -525,7 +535,27 @@ public sealed class ScriptReviewCache(string? path, int limit = ScriptReviewCach
             hash,
             item.TryGetProperty("at", out var a) && a.ValueKind == JsonValueKind.String && DateTimeOffset.TryParse(a.GetString(), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var at) ? at : DateTimeOffset.MinValue,
             Str(item, "overruledBy"),
-            item.TryGetProperty("overruledAt", out var o) && o.ValueKind == JsonValueKind.String && DateTimeOffset.TryParse(o.GetString(), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var overruledAt) ? overruledAt : null);
+            item.TryGetProperty("overruledAt", out var o) && o.ValueKind == JsonValueKind.String && DateTimeOffset.TryParse(o.GetString(), CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var overruledAt) ? overruledAt : null)
+        {
+            // Only the names are kept: the text is decoded again from the script, which the hash covers.
+            Decoded = Strings(item, "decoded") is { } names ? [.. names.Select(n => new ScriptDecodedFile(n, 0, 0, [], null, null))] : null,
+            NotRead = Strings(item, "notRead"),
+        };
+    }
+
+    private static string[]? Strings(JsonElement item, string name) =>
+        item.TryGetProperty(name, out var list) && list.ValueKind == JsonValueKind.Array
+            ? list.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.String).Select(x => x.GetString()).OfType<string>().ToArray()
+            : null;
+
+    private static void WriteStrings(Utf8JsonWriter json, string name, IEnumerable<string> values)
+    {
+        json.WriteStartArray(name);
+        foreach (var value in values)
+        {
+            json.WriteStringValue(value);
+        }
+        json.WriteEndArray();
     }
 
     private static string? Str(JsonElement item, string name) =>
@@ -573,6 +603,14 @@ public sealed class ScriptReviewCache(string? path, int limit = ScriptReviewCach
                     {
                         json.WriteString("overruledAt", overruledAt.ToString("O", CultureInfo.InvariantCulture));
                     }
+                    if (r.Decoded is { } decoded)
+                    {
+                        WriteStrings(json, "decoded", decoded.Select(f => f.Name));
+                    }
+                    if (r.NotRead is { } notRead)
+                    {
+                        WriteStrings(json, "notRead", notRead);
+                    }
                     json.WriteEndObject();
                 }
                 json.WriteEndArray();
@@ -589,7 +627,8 @@ public sealed class ScriptReviewCache(string? path, int limit = ScriptReviewCach
 }
 
 /// <summary>The review as one <c>claude -p</c> on Haiku after the shell's own parser (#224). It fails closed.</summary>
-public sealed class ClaudeScriptReviewer(IShellSyntax syntax, IScriptModel model, ScriptReviewCache cache, TimeProvider time, string folder) : IScriptReviewer
+/// <param name="decoder">Reads the files a script's encoded text unpacks to (#2127); with none, such a script is refused.</param>
+public sealed partial class ClaudeScriptReviewer(IShellSyntax syntax, IScriptModel model, ScriptReviewCache cache, TimeProvider time, string folder, ScriptBlobDecoder? decoder = null) : IScriptReviewer
 {
     public const string ModelName = "haiku";
 
@@ -640,6 +679,11 @@ public sealed class ClaudeScriptReviewer(IShellSyntax syntax, IScriptModel model
 
         /// <summary>Why the script is unreviewed, in the node's words only.</summary>
         public string? Why { get; set; }
+
+        /// <summary>How many files were decoded from the script; null when nothing was decoded.</summary>
+        public int? DecodedFiles { get; set; }
+
+        public TimeSpan DecodeTook { get; set; }
     }
 
     /// <summary>
@@ -662,8 +706,10 @@ public sealed class ClaudeScriptReviewer(IShellSyntax syntax, IScriptModel model
             var output = made.Tries.Sum(t => t.Answer?.Usage.Output ?? 0);
             var prompt = made.Prompt is { } length ? string.Create(CultureInfo.InvariantCulture, $"prompt {length}, ") : "";
             var why = review.Verdict == ScriptVerdict.Unreviewed ? $"; why: {made.Why}" : "";
+            // A count and a time only: a decoded file's text or name may be as secret as the script.
+            var decoded = made.DecodedFiles is { } files ? string.Create(CultureInfo.InvariantCulture, $"decoded {files} files in {made.DecodeTook.TotalSeconds:0.0} s, ") : "";
             log(ScriptTry.OneLine(string.Create(CultureInfo.InvariantCulture,
-                $"script-review: {what} by {review.Source.ToString().ToLowerInvariant()} in {took.TotalSeconds:0.0} s: {Lines(request.Script).Length} lines, {request.Script.Length} characters, {prompt}{output} output tokens, for {request.HandedBy} in {request.Cwd}, hash {review.Hash[..8]}; tries: {ScriptTry.Log(made.Tries)}{why}")));
+                $"script-review: {what} by {review.Source.ToString().ToLowerInvariant()} in {took.TotalSeconds:0.0} s: {Lines(request.Script).Length} lines, {request.Script.Length} characters, {decoded}{prompt}{output} output tokens, for {request.HandedBy} in {request.Cwd}, hash {review.Hash[..8]}; tries: {ScriptTry.Log(made.Tries)}{why}")));
         }
         catch (Exception)
         {
@@ -680,21 +726,22 @@ public sealed class ClaudeScriptReviewer(IShellSyntax syntax, IScriptModel model
             return kept with { Tokens = 0 };
         }
         // Before any other kept verdict (a run kept from before this scan must not pass it), the parser and the model: only the person lets it run.
-        OpaqueFinding? opaque;
+        Decoding decoding;
         try
         {
-            opaque = OpaqueScan.Scan(request.Script, request.Shell) is [var first, ..] ? first : null;
+            decoding = await DecodedAsync(request, hash, deadline, made, cancellationToken);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
             // A reviewer never throws: a script the scan cannot get through raises its card like any unreviewed one.
             made.Why = $"the script could not be read for decoded text: {ex.GetType().Name}";
             return Unreviewed($"the script could not be read for decoded text: {ex.Message}", hash);
         }
-        if (opaque is not null)
+        if (decoding.Refusal is { } refusal)
         {
-            return Keep(new ScriptReviewResult(ScriptVerdict.Refuse, opaque.Line, opaque.Text, opaque.Reason.TrimEnd('.'), [], 0, null, ReviewSource.Unreadable, hash, time.GetUtcNow()));
+            return Keep(refusal);
         }
+        var unpacked = decoding.Unpacked;
         // A PowerShell command in a bash script fails with "command not found", which bash -n does not see (#2074).
         PowerShellInBashFinding? foreign;
         try
@@ -711,9 +758,10 @@ public sealed class ClaudeScriptReviewer(IShellSyntax syntax, IScriptModel model
             return Keep(new ScriptReviewResult(ScriptVerdict.Refuse, foreign.Line, foreign.Text, foreign.Reason, [], 0, null, ReviewSource.Parser, hash, time.GetUtcNow()));
         }
         // A kept Unreadable or Parser refusal stands only while the scan or the parser still finds it: a later one may not.
-        if (kept is not null && kept.Source is not (ReviewSource.Unreadable or ReviewSource.Parser))
+        // A script with a blob also needs one made with the decoded files (#2127): an earlier one judged what it could not see.
+        if (kept is not null && kept.Source is not (ReviewSource.Unreadable or ReviewSource.Parser) && (unpacked is null || kept.Decoded is not null))
         {
-            return kept with { Source = ReviewSource.Cache, Tokens = 0 };
+            return kept with { Source = ReviewSource.Cache, Tokens = 0, Decoded = unpacked?.Files ?? kept.Decoded, NotRead = unpacked?.NotRead ?? kept.NotRead };
         }
 
         var lines = Lines(request.Script);
@@ -722,12 +770,12 @@ public sealed class ClaudeScriptReviewer(IShellSyntax syntax, IScriptModel model
         if (!parsed.Ok)
         {
             var at = Math.Clamp(parsed.Line, 1, lines.Length);
-            return Keep(new ScriptReviewResult(ScriptVerdict.Refuse, at, lines[at - 1].Trim(), $"the shell's parser refused it: {parsed.Message}", [], 0, null, ReviewSource.Parser, hash, time.GetUtcNow()));
+            return KeepRead(new ScriptReviewResult(ScriptVerdict.Refuse, at, lines[at - 1].Trim(), $"the shell's parser refused it: {parsed.Message}", [], 0, null, ReviewSource.Parser, hash, time.GetUtcNow()));
         }
         syntaxNote = parsed.NotRun;
 
         var scan = DestructiveScan.Scan(request.Script, request.Shell);
-        var prompt = Prompt(request, scan, syntaxNote);
+        var prompt = Prompt(request, scan, syntaxNote, unpacked);
         try
         {
             Directory.CreateDirectory(folder);
@@ -742,20 +790,28 @@ public sealed class ClaudeScriptReviewer(IShellSyntax syntax, IScriptModel model
         if (made.Tries.FirstOrDefault(t => t.End == ScriptTryEnd.Answered) is not { Said: { } said, Answer: { } answer })
         {
             made.Why = ScriptTry.WhyUnreviewed(made.Tries, forLog: true);
-            return Unreviewed(ScriptTry.WhyUnreviewed(made.Tries), hash, made.Tries.Sum(t => t.Answer?.Tokens ?? 0));
+            return Unreviewed(ScriptTry.WhyUnreviewed(made.Tries), hash, made.Tries.Sum(t => t.Answer?.Tokens ?? 0)) with { Decoded = unpacked?.Files, NotRead = unpacked?.NotRead };
         }
 
         var relied = scan.Where(f => f.Supported).SelectMany(f => new[] { f.Evidence is { } e ? $"line {f.Line}: {e}" : null, f.Guard }).OfType<string>().Distinct().ToArray();
         if (said.Verdict == ScriptVerdict.Refuse)
         {
             var at = said.Line ?? 1;
-            return Keep(new ScriptReviewResult(ScriptVerdict.Refuse, at, lines[at - 1].Trim(), said.Reason, relied, answer.Tokens, ModelName, ReviewSource.Model, hash, time.GetUtcNow()));
+            return KeepRead(new ScriptReviewResult(ScriptVerdict.Refuse, at, lines[at - 1].Trim(), said.Reason, relied, answer.Tokens, ModelName, ReviewSource.Model, hash, time.GetUtcNow()));
         }
         if (scan.FirstOrDefault(f => !f.Supported) is { } bare)
         {
-            return Keep(new ScriptReviewResult(ScriptVerdict.Refuse, bare.Line, bare.Text, $"{bare.Op} has no '# evidence:' naming the thing and how it was shown safe, and no guard that exits before it", relied, answer.Tokens, ModelName, ReviewSource.Overruled, hash, time.GetUtcNow()));
+            return KeepRead(new ScriptReviewResult(ScriptVerdict.Refuse, bare.Line, bare.Text, $"{bare.Op} has no '# evidence:' naming the thing and how it was shown safe, and no guard that exits before it", relied, answer.Tokens, ModelName, ReviewSource.Overruled, hash, time.GetUtcNow()));
         }
-        return Keep(new ScriptReviewResult(ScriptVerdict.Run, null, null, null, relied, answer.Tokens, ModelName, ReviewSource.Model, hash, time.GetUtcNow()));
+        // The same need for evidence in a decoded file: the refusal names the script's line that runs it, the reason the file and its line.
+        if (unpacked?.Destructive.FirstOrDefault(d => !d.Finding.Supported) is { } inside && decoding.Run.FirstOrDefault(r => r.File.Name == inside.File) is { } runs)
+        {
+            return KeepRead(new ScriptReviewResult(ScriptVerdict.Refuse, runs.Line, runs.LineText, $"{inside.Finding.Op} on line {inside.Finding.Line} of decoded file {inside.File} has no '# evidence:' naming the thing and how it was shown safe, and no guard that exits before it", relied, answer.Tokens, ModelName, ReviewSource.Overruled, hash, time.GetUtcNow()));
+        }
+        return KeepRead(new ScriptReviewResult(ScriptVerdict.Run, null, null, null, relied, answer.Tokens, ModelName, ReviewSource.Model, hash, time.GetUtcNow()));
+
+        // What was made with the decoded files says so.
+        ScriptReviewResult KeepRead(ScriptReviewResult review) => Keep(review with { Decoded = unpacked?.Files, NotRead = unpacked?.NotRead });
     }
 
     private ScriptReviewResult Keep(ScriptReviewResult review)
@@ -785,12 +841,18 @@ public sealed class ClaudeScriptReviewer(IShellSyntax syntax, IScriptModel model
     }
 
     /// <summary>The fixed prompt: the shell, folder and who handed the script over, the numbered script and what the node's scan found, then the rules and the one answer shape.</summary>
-    public static string Prompt(ScriptReviewRequest request, IReadOnlyList<DestructiveFinding> scan, string? syntaxNote = null)
+    public static string Prompt(ScriptReviewRequest request, IReadOnlyList<DestructiveFinding> scan, string? syntaxNote = null, ScriptUnpacked? unpacked = null)
     {
-        var numbered = string.Join('\n', Lines(request.Script).Select((l, i) => $"{i + 1}: {l}"));
-        var found = scan.Count == 0
-            ? "none"
-            : string.Join('\n', scan.Select(f => $"- line {f.Line}: {f.Op}; evidence: {f.Evidence ?? "none"}; guard before it: {f.Guard ?? "none"}"));
+        var numbered = string.Join('\n', (unpacked is null ? Lines(request.Script) : Numbered(request.Script, unpacked.Blobs)).Select((l, i) => $"{i + 1}: {l}"));
+        List<string> listed =
+        [
+            .. scan.Select(f => $"- line {f.Line}: {f.Op}; evidence: {f.Evidence ?? "none"}; guard before it: {f.Guard ?? "none"}"),
+            // A decoded file's words are not repeated here, only whether it has them.
+            .. (unpacked?.Destructive ?? []).Select(d => $"- decoded file \"{d.File}\" line {d.Finding.Line}: {d.Finding.Op}; evidence: {(d.Finding.Evidence is null ? "none" : "present")}; guard before it: {(d.Finding.Guard is null ? "none" : "present")}"),
+        ];
+        var found = listed.Count == 0 ? "none" : string.Join('\n', listed);
+        var files = unpacked is { Files.Count: > 0 } or { NotRead.Count: > 0 } ? Section(unpacked) : "";
+        var rules = files.Length > 0 ? DecodedRules : "";
         return $$"""
             Review a script the node is about to run, before it runs. Decide: run, or refuse with the line and the reason.
             Shell: {{request.Shell}}
@@ -799,7 +861,7 @@ public sealed class ClaudeScriptReviewer(IShellSyntax syntax, IScriptModel model
             Syntax check: {{(syntaxNote is null ? "the shell's own parser found no error" : $"not done, {syntaxNote}")}}
 
             === SCRIPT ===
-            {{numbered}}
+            {{numbered}}{{files}}
 
             === WHAT THE NODE'S OWN SCAN FOUND (lines that delete, overwrite, force-push, reset, close or kill) ===
             {{found}}
@@ -809,7 +871,7 @@ public sealed class ClaudeScriptReviewer(IShellSyntax syntax, IScriptModel model
             - Every destructive operation needs evidence naming the thing and how it was shown safe (an '# evidence:' comment on the line above or at its end). 'cleanup' or 'not needed' is not evidence. A guard before it that exits when the check fails counts.
             - Refuse a destructive operation with no such evidence, naming its line. Run only a script whose destructive operations all have evidence.
             - Refuse a line that runs something decoded or downloaded at run time that the script does not show, naming its line.
-            - Never run or change anything yourself; you only read.
+            - Never run or change anything yourself; you only read.{{rules}}
 
             Answer with one JSON object and nothing else:
             {"syntax": {"ok": true, "line": 0, "why": ""}, "destructive": [{"line": 1, "op": "", "evidence": "", "guard": "", "safe": true}], "verdict": "run" or "refuse", "line": 0, "reason": ""}

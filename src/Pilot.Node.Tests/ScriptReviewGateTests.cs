@@ -235,21 +235,21 @@ public sealed class ScriptReviewGateTests : IAsyncLifetime
         var reviewer = RealReviewer(model);
         Node.Reviewer.Decide = r => reviewer.ReviewAsync(r, Ct).GetAwaiter().GetResult();
 
-        var result = await Send("echo ZWNobyBoaQ== | base64 -d | bash");
+        var result = await Send("base64 -d x.b64 | bash");
 
         result.Ok.ShouldBeFalse();
         var said = result.Error.ShouldNotBeNull();
-        said.ShouldContain("refused by the script review: line 1 (echo ZWNobyBoaQ== | base64 -d | bash): ");
-        said.ShouldContain("cannot be read from the script. Write the script out as plain text");
+        said.ShouldContain("refused by the script review: line 1 (base64 -d x.b64 | bash): ");
+        said.ShouldContain("cannot be read from the script. Not read: what it runs is not decoded from text the script writes out in full. Write the script out as plain text");
         Node.State.Jobs().ShouldBeEmpty();
         model.Calls.ShouldBe(0);
         var card = Node.State.Cards(openOnly: true).ShouldHaveSingleItem();
         card.Kind.ShouldBe(CardKinds.ScriptRefused);
         card.Choices.First().Label.ShouldBe(ScriptGate.RunAnywayLabel);
         var parsed = ScriptReviewWords.ParseCard(card.Detail).ShouldNotBeNull();
-        (parsed.Line, parsed.LineText).ShouldBe((1, "echo ZWNobyBoaQ== | base64 -d | bash"));
+        (parsed.Line, parsed.LineText).ShouldBe((1, "base64 -d x.b64 | bash"));
         var reason = parsed.Reason.ShouldNotBeNull();
-        reason.ShouldContain("cannot be read from the script. Write the script out as plain text");
+        reason.ShouldContain("cannot be read from the script. Not read: what it runs is not decoded from text the script writes out in full. Write the script out as plain text");
         reason.ShouldContain("Overrule and run");
     }
 
