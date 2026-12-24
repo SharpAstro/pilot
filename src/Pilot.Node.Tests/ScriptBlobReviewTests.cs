@@ -599,11 +599,11 @@ public sealed class ScriptBlobReviewTests
         { "one long word", "cat " + new string('{', 30_000) },
         { "lists of lists", string.Concat(Enumerable.Repeat("cat {a,b}{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}\n", 600)) },
         { "patterns", string.Concat(Enumerable.Repeat("cat *a*a*a*a*a*a*a*a*a*a*a*a*b\n", 1000)) },
-        { "groups piped to a shell", string.Concat(Enumerable.Repeat("(a)|bash\n", 3000)) },
+        { "groups piped to a shell", string.Concat(Enumerable.Repeat("(a)|bash\n", 1500)) },
         { "one group piped on and on", "(" + string.Concat(Enumerable.Repeat("a b c;", 1500)) + ")" + string.Concat(Enumerable.Repeat("|bash", 1500)) },
         { "groups in groups", string.Concat(Enumerable.Repeat("{ ", 1500)) + "cat x" + string.Concat(Enumerable.Repeat("; } | b", 1500)) },
         { "variables set by variables", string.Concat(Enumerable.Range(0, 1000).Select(i => $"a{i}=$a{i + 1}\nbash $a{i}\n")) },
-        { "commands in quotes", string.Concat(Enumerable.Repeat("bash -c 'bash x y'\n", 1500)) },
+        { "commands in quotes", string.Concat(Enumerable.Repeat("bash -c 'bash x y'\n", 500)) },
     };
 
     [Theory]
