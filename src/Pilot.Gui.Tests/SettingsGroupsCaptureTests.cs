@@ -9,7 +9,7 @@ namespace Pilot.Gui.Tests;
 
 /// <summary>
 /// PIL1896: the grouped Settings page in the states a person meets, at 760 and 1600 wide in Standard and Night. The PNGs go to
-/// PILOT_TEST_CAPTURE_DIR when it is set (the flight copies them to docs/captures/pil1896/), else nowhere.
+/// PILOT_TEST_CAPTURE_DIR when it is set, else nowhere.
 /// </summary>
 public sealed class SettingsGroupsCaptureTests
 {

@@ -196,7 +196,7 @@ public sealed partial class ChatFrameTests
     /// <summary>
     /// The Chat page on a transcript of two thousand entries, with the reply in progress and two lines queued, as PNGs at a narrow (760x640) and a
     /// wide (1600x900) window: following the end, and scrolled up (the Jump to end pill). They go to the folder in PILOT_CHAT_CAPTURES
-    /// (docs/captures, for the PR), else to a folder that goes with the test.
+    /// (outside the repo), else to a folder that goes with the test.
     /// </summary>
     [Fact]
     public async Task ALongTranscriptIsCapturedAtANarrowAndAWideWindow()

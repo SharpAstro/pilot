@@ -133,6 +133,8 @@ public sealed partial class LegCommander
         Record(flight.Code, f => f with { Base = repaired.Base, PullRequest = pr.Number, PullRequestUrl = pr.Url, MergedHead = mergedBase ? null : f.MergedHead, Title = f.Title is { Length: > 0 } ? f.Title : repaired.Title });
         EndHoldPastReview(beforeOpen, pr.Head, "flight pr");
         await TellDesignsAsync(FlightOf(Verbs.FlightTarget(flight.Code)), cancellationToken);
+        // Before the review starts, so the reviewer finds the captures in the PR.
+        await ShowCapturesAsync(FlightOf(Verbs.FlightTarget(flight.Code)), pr.Number, cancellationToken);
         // The PR opened, so a conflict that held its opening is resolved.
         _conflictOpenTried.TryRemove(flight.Code, out _);
         if (mergedBase)

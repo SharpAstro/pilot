@@ -617,6 +617,172 @@ public sealed class LongJobRingTests : JobTestsBase
         (card.Detail ?? "").ShouldContain(bench);
     }
 
+    // PIL2120: under max-jobs auto a wait for cores makes a running job a holder only when the cores would be there without it.
+    // 16 cores less the 2 of margin; outside load is a percent of the machine, so 78.75 is 12.6 cores and 31.25 is 5.
+    private const long Gb = 1L << 30;
+    private double _outside;
+    private readonly Dictionary<string, double> _booked = [];
+    private int _history;
+
+    private (JobRunner Jobs, Clock Clock) AutoHeld(Func<long?>? freeMemory = null)
+    {
+        UseFake();
+        var (jobs, clock, _, _) = Idle(outsideCpu: () => _outside, freeMemory: freeMemory ?? (() => 40 * Gb));
+        jobs.MaxRunning = 4;
+        jobs.JobsPerRepo = 4;
+        jobs.SiblingsOf = _ => [];
+        jobs.AutoJobs = true;
+        jobs.LoadRead = id => _booked.TryGetValue(id, out var cores) ? new JobRunner.JobLoad(cores, 0, cores) : null;
+        _state.PutMachine(new MachineRow { SampledAt = DateTimeOffset.UtcNow, CpuPercent = 10, Cores = 16, MemoryUsed = 4 * Gb, MemoryTotal = 32 * Gb });
+        return (jobs, clock);
+    }
+
+    /// <summary>Hands over a light command whose past runs averaged <paramref name="cores"/>; once it runs it is booked at those.</summary>
+    private string HandSized(JobRunner jobs, string command, double cores)
+    {
+        var past = $"h{++_history}";
+        _state.PutJob(new JobRow
+        {
+            Id = past, Command = command, Cwd = _root, State = JobState.Succeeded, ExitCode = 0, LogPath = Path.Combine(_root, past + ".log"),
+            Timeout = JobRunner.DefaultTimeout, StartedAt = DateTimeOffset.UtcNow.AddHours(-2), EndedAt = DateTimeOffset.UtcNow.AddHours(-1), Told = true,
+            MemoryKey = JobKey.Of(command, _root).ToString(), MemoryMedian = Gb, MemoryPeak = Gb, CoresAverage = cores, CoresPeak = cores,
+        });
+        var id = Hand(jobs, command);
+        _booked[id] = cores;
+        return id;
+    }
+
+    private JobRow Row(string id) => _state.Jobs().Single(j => j.Id == id);
+
+    private void PastTheWindow(JobRunner jobs, Clock clock)
+    {
+        clock.Advance(TimeSpan.FromMinutes(21));
+        Look(jobs);
+        Look(jobs);
+    }
+
+    [Fact]
+    public void AWaitThatOnlyLoadOutsidePilotCausesRingsNoRunningJob()
+    {
+        var (jobs, clock) = AutoHeld();
+        _outside = 78.75;
+        var first = HandSized(jobs, "tool-a run", 1);
+        var waiter = HandSized(jobs, "tool-b run", 5.2);
+        PastTheWindow(jobs, clock);
+
+        jobs.IsRunning(first).ShouldBeTrue();
+        Row(waiter).Step.ShouldNotBeNull().ShouldContain("outside pilot");
+        LongCards(openOnly: false).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void AJobRingsOnceItsOwnCoresHoldTheWaiterAfterTheLoadOutsidePilotFalls()
+    {
+        var (jobs, clock) = AutoHeld();
+        _outside = 78.75;
+        var first = HandSized(jobs, "tool-a run", 9);
+        HandSized(jobs, "tool-b run", 5.2);
+        PastTheWindow(jobs, clock);
+        LongCards(openOnly: false).ShouldBeEmpty();
+
+        // 14 - 9 = 5 cores free, still short of 5.2, and now it is the running job's booking that is short.
+        _outside = 0;
+        Look(jobs);
+        Look(jobs);
+
+        var card = LongCards().ShouldHaveSingleItem();
+        card.Subject.ShouldBe(Verbs.JobTarget(first));
+        (card.Detail ?? "").ShouldNotContain("outside pilot");
+    }
+
+    [Fact]
+    public void AWaiterShortOfCoresOnlyBecauseOfTheRunningJobRingsIt()
+    {
+        var (jobs, clock) = AutoHeld();
+        var first = HandSized(jobs, "tool-a run", 10);
+        HandSized(jobs, "tool-b run", 5.2);
+        PastTheWindow(jobs, clock);
+
+        var card = LongCards().ShouldHaveSingleItem();
+        card.Subject.ShouldBe(Verbs.JobTarget(first));
+        (card.Detail ?? "").ShouldNotContain("outside pilot");
+    }
+
+    [Fact]
+    public void TheCardNamesTheLoadOutsidePilotWhenItIsPartOfTheWait()
+    {
+        var (jobs, clock) = AutoHeld();
+        _outside = 31.25;
+        var first = HandSized(jobs, "tool-a run", 6);
+        HandSized(jobs, "tool-b run", 5.2);
+        PastTheWindow(jobs, clock);
+
+        var card = LongCards().ShouldHaveSingleItem();
+        card.Subject.ShouldBe(Verbs.JobTarget(first));
+        (card.Detail ?? "").ShouldContain("Work outside pilot uses ~5 cores and is part of that wait.");
+    }
+
+    [Fact]
+    public void TheCardOfAJobBehindTheHeadNamesTheLoadOutsidePilotOfTheHeadsWait()
+    {
+        var (jobs, clock) = AutoHeld();
+        _outside = 31.25;
+        var first = HandSized(jobs, "tool-a run", 6);
+        HandSized(jobs, "tool-b run", 5.2);
+        clock.Advance(TimeSpan.FromMinutes(5));
+        var later = HandSized(jobs, "tool-c run", 0.2);
+        PastTheWindow(jobs, clock);
+
+        Row(later).State.ShouldBe(JobState.Queued);
+        var card = LongCards().ShouldHaveSingleItem();
+        card.Subject.ShouldBe(Verbs.JobTarget(first));
+        (card.Detail ?? "").ShouldContain(later);
+        (card.Detail ?? "").ShouldContain("Work outside pilot uses ~5 cores");
+    }
+
+    [Fact]
+    public void OfTwoRunningJobsOnlyTheOneWhoseCoresWouldLetTheWaiterInRings()
+    {
+        var (jobs, clock) = AutoHeld();
+        var quiet = HandSized(jobs, "tool-a run", 1);
+        var big = HandSized(jobs, "tool-b run", 12);
+        HandSized(jobs, "tool-c run", 5.2);
+        PastTheWindow(jobs, clock);
+
+        jobs.IsRunning(quiet).ShouldBeTrue();
+        jobs.IsRunning(big).ShouldBeTrue();
+        LongCards(openOnly: false).Select(c => c.Subject).ShouldBe([Verbs.JobTarget(big)]);
+    }
+
+    [Fact]
+    public void AWaiterBehindAHeadThatOnlyLoadOutsidePilotHoldsRingsNoRunningJob()
+    {
+        var (jobs, clock) = AutoHeld();
+        _outside = 78.75;
+        var first = HandSized(jobs, "tool-a run", 1);
+        var head = HandSized(jobs, "tool-b run", 5.2);
+        var later = HandSized(jobs, "tool-c run", 0.2);
+        PastTheWindow(jobs, clock);
+
+        jobs.IsRunning(first).ShouldBeTrue();
+        Row(head).State.ShouldBe(JobState.Queued);
+        Row(later).State.ShouldBe(JobState.Queued);
+        LongCards(openOnly: false).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void AWaiterShortOfMemoryUnderAutoRingsTheRunningJobWhateverTheLoadOutsidePilot()
+    {
+        var (jobs, clock) = AutoHeld(freeMemory: () => 1);
+        _outside = 78.75;
+        var first = HandSized(jobs, "tool-a run", 1);
+        var waiter = HandSized(jobs, "tool-b run", 5.2);
+        PastTheWindow(jobs, clock);
+
+        Row(waiter).Step.ShouldNotBeNull().ShouldContain("GB free");
+        LongCards().ShouldHaveSingleItem().Subject.ShouldBe(Verbs.JobTarget(first));
+    }
+
     // Clones by the marker in the command: A is the running job's and the head's, B the head's and the later job's.
     private static string[] ClonesByMarker(JobRow job)
     {

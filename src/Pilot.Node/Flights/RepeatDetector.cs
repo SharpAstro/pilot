@@ -60,6 +60,8 @@ public sealed class RepeatDetector(NodeState state, FailureLedger failures, Time
         "watchtower-down", "watchtower-refused", "push-unsent", "watchtower-churning", "watchtower-still-full", "store", "designer-say-failed",
         "node-down", "node-in-job", "node-restart-loop", "busy-process", "stray-process", "poller-caller", "toasts-broken",
         "job-idle", "job-long", "job-told-unanswered", "job-untold",
+        // An idea's pictures GitHub refused, and refused again when they were sent once more.
+        CardKinds.IdeaPictures,
         // The script review could not be made (no claude, a timeout, an unreadable answer): the same cause twice is one to find (#224).
         CardKinds.ScriptUnreviewed,
         // A repo or a design out of its limits.

@@ -1050,6 +1050,9 @@ public static class Verbs
     /// </summary>
     public const string EditIdea = "edit-idea";
 
+    /// <summary>The one argument of <see cref="EditIdea"/> that writes no text: it uploads the pictures the idea's text on GitHub still names by marker.</summary>
+    public const string UploadPicturesArg = "--upload-pictures";
+
     /// <summary>
     /// <c>tidy-idea idea/&lt;repo&gt;/I&lt;n&gt;</c>: Claude formats the idea as short Markdown and fills obvious gaps. Nothing is written: the result's
     /// <see cref="CommandResult.Tidy"/> carries the proposal and the <c>updated_at</c> it was made from.

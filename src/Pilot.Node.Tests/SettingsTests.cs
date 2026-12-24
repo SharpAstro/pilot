@@ -808,9 +808,9 @@ public sealed class SettingsTests : IDisposable
             text.ShouldContain($"no rule {NodeSetup.DiscoveryRule}");
             text.ShouldContain("1 firewall rules for programs that no longer exist (worktree builds)");
         }
-        // Every program it ran only reads: netsh's show, gh's status, dotnet's SDK list and pwsh's Defender query.
+        // Every program it ran only reads: netsh's show, gh's status and version, dotnet's SDK list and pwsh's Defender query.
         runs.ShouldNotBeEmpty();
-        runs.ShouldAllBe(r => r.StartsWith("netsh advfirewall firewall show rule ") || r.StartsWith("gh auth status") || r == "dotnet --list-sdks" || r.StartsWith("pwsh -NoLogo -NoProfile -NonInteractive -EncodedCommand "));
+        runs.ShouldAllBe(r => r.StartsWith("netsh advfirewall firewall show rule ") || r.StartsWith("gh auth status") || r == "gh --version" || r == "dotnet --list-sdks" || r.StartsWith("pwsh -NoLogo -NoProfile -NonInteractive -EncodedCommand "));
         (elevations, windows).ShouldBe((0, 0));
         File.ReadAllText(settingsFile).ShouldBe(saved, "--check writes no settings");
         File.Exists(claudeSettings).ShouldBeFalse("--check installs no hooks");

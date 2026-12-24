@@ -16,7 +16,7 @@ namespace Pilot.Gui.Tests;
 /// (each card's own frame separates it from the next), so the space a header rule would keep from the first card is zero, and a border
 /// the head declares lands on the card's frame. Here: no border a header, the panel's edge or the foot declares lies within one card gap
 /// (zero: touches or overlaps) of a card's frame (the foot is arranged too, CanTell on), in design units and in cells alike.
-/// PILOT_CARDS_CAPTURES names a folder the captures (docs/captures/pil1094-*) are written to.
+/// PILOT_CARDS_CAPTURES names a folder, outside the repo, the captures (pil1094-*) are written to.
 /// </summary>
 public sealed class CardsPanelEdgesTests
 {
@@ -156,7 +156,7 @@ public sealed class CardsPanelEdgesTests
         return sb.ToString();
     }
 
-    /// <summary>Writes the captures when PILOT_CARDS_CAPTURES names a folder; docs/captures/pil1094-*-{before,after} are these files.</summary>
+    /// <summary>Writes the captures when PILOT_CARDS_CAPTURES names a folder, as pil1094-*-{before,after}.</summary>
     [Fact]
     public void CapturesOfThePanelsHeadAgainstTheFirstCard()
     {

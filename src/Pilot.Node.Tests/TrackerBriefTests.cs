@@ -74,7 +74,7 @@ public class TrackerBriefTests
     }
 
     [Fact]
-    public void TheWorkerValidatorAndReviewerBriefsSayAPrBodyNamesAnArtifactAndPointAtPilotAttachments()
+    public void TheWorkerValidatorAndReviewerBriefsSayTheNodePutsPicturesInThePrAndPointAtPilotAttachments()
     {
         var flight = Row(TrackerKind.GitHub);
 
@@ -86,7 +86,8 @@ public class TrackerBriefTests
         ];
         foreach (var brief in briefs)
         {
-            brief.ShouldContain("GitHub takes no image from gh");
+            brief.ShouldContain("The node puts the pictures a leg records into the flight's PR: attach none yourself.");
+            brief.ShouldContain("The PR may be public: record no picture that shows an account");
             brief.ShouldContain("pilot attachments <code>");
         }
     }

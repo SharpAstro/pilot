@@ -47,12 +47,22 @@ internal sealed class AttachmentPictures(Func<AttachmentRef, CancellationToken, 
     /// <summary>True once a copy has been fetched and could not be decoded (or fetched): it will never have a picture.</summary>
     public bool Failed(AttachmentRef copy) => _slots.TryGetValue(copy.Id, out var slot) && slot.Failed;
 
-    /// <summary>The picture of <paramref name="bytes"/> by its <paramref name="ext"/>, or null for a format with no decoder here or data that does not decode.</summary>
+    // What the bytes are, for a picture whose name does not say (one attached on GitHub, whose link has no extension); empty for one with no decoder here.
+    private static string KindOf(ReadOnlySpan<byte> bytes) =>
+        bytes.StartsWith((ReadOnlySpan<byte>)[0x89, 0x50, 0x4E, 0x47]) ? "png"
+        : bytes.StartsWith((ReadOnlySpan<byte>)[0xFF, 0xD8, 0xFF]) ? "jpg"
+        : bytes.Length > 12 && bytes.StartsWith("RIFF"u8) && bytes[8..].StartsWith("WEBP"u8) ? "webp"
+        : "";
+
+    /// <summary>
+    /// The picture of <paramref name="bytes"/> by its <paramref name="ext"/> (by the bytes themselves for <c>img</c>, a name that says no more than that it is one), or null
+    /// for a format with no decoder here or data that does not decode.
+    /// </summary>
     internal static AttachmentPicture? Decode(string ext, byte[] bytes)
     {
         try
         {
-            switch (ext.ToLowerInvariant())
+            switch (ext == "img" ? KindOf(bytes) : ext.ToLowerInvariant())
             {
                 case "png" when PngImageDecoder.TryDecodeRgba8(bytes, out var rgba, out var width, out var height):
                     return new AttachmentPicture(width, height, rgba);

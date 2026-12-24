@@ -51,7 +51,7 @@ public sealed class MergeWaitCaptureTests
     [Fact]
     public void CapturesOfEachStateAtTheNarrowestAndAWidePanel()
     {
-        // Written only when a person asks (PILOT_CARD_CAPTURES names the folder): docs/captures, for the PR.
+        // Written only when a person asks (PILOT_CARD_CAPTURES names the folder, outside the repo).
         if (Environment.GetEnvironmentVariable("PILOT_CARD_CAPTURES") is not { Length: > 0 } folder)
         {
             return;

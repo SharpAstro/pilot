@@ -340,4 +340,21 @@ public sealed partial class NodeState
             Publish(new SummaryChangedEvent { Seq = _seq + 1, At = _time.GetUtcNow(), Summary = summary });
         }
     }
+
+    /// <summary>
+    /// Closes each idea-pictures card of <paramref name="repo"/> whose idea, as read since the card was raised, has no picture left to send: its text was
+    /// edited, or it was closed, on GitHub. A read older than the card says nothing.
+    /// </summary>
+    public void ClosePictureCardsNothingIsLeftFor(string repo, IReadOnlyCollection<IdeaRow> read)
+    {
+        foreach (var card in Cards(openOnly: true).Where(c => c.Kind == CardKinds.IdeaPictures))
+        {
+            if (IdeaIds.ReadTarget(card.Subject) is var (of, number) && string.Equals(of, repo, StringComparison.OrdinalIgnoreCase)
+                && read.FirstOrDefault(i => i.Id == IdeaIds.Id(number)) is { } row && row.UpdatedAt > card.At
+                && (row.State == IdeaState.Dropped || !IdeaImages.MarkLeftNames(row.Body).Contains(IdeaImages.Scheme, StringComparison.OrdinalIgnoreCase)))
+            {
+                CloseCardsAbout(card.Subject, "nothing is left to send", CardKinds.IdeaPictures);
+            }
+        }
+    }
 }

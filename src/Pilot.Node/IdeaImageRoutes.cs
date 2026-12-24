@@ -5,7 +5,7 @@ namespace Pilot.Node;
 
 /// <summary>
 /// The idea images' routes: a client uploads an image it pasted into an idea (<c>POST /api/v1/attachments?ext=</c>), and the
-/// node serves one by its id, from its own copy or, for one only GitHub holds, from the repo's <see cref="IdeaImages.Branch"/> branch.
+/// node serves one by its id, from its own copy or, for one only GitHub holds, from the idea's issue, once.
 /// </summary>
 internal static class IdeaImageRoutes
 {
@@ -59,16 +59,16 @@ internal static class IdeaImageRoutes
         {
             foreach (var image in idea.Images.Where(i => i.Copy == id))
             {
-                if (IdeaImages.CopyOf(image.Url) is not { } copy || IdeaImages.MarkerIn(image.Url) is not null || Attachments.IdeaImageExtension(copy.Ext) is not { } ext
+                if (IdeaImages.AssetOf(image.Url) is null
                     || repos.Repos().FirstOrDefault(r => string.Equals(r.Name, idea.Repo, StringComparison.OrdinalIgnoreCase)) is not { } repo)
                 {
                     continue;
                 }
                 try
                 {
-                    if (await github.IdeaImageAsync(repo.Path, id, ext, cancellationToken) is { } bytes)
+                    if (await github.IssuePictureAsync(repo.Path, idea.Number, id, cancellationToken) is { } picture && Attachments.IdeaImageExtension(picture.Ext) is { } ext)
                     {
-                        attachments.SaveIdeaImage(id, ext, bytes);
+                        attachments.SaveIdeaImage(id, ext, picture.Bytes);
                         return Results.File(attachments.PathOf(Attachments.IdeaOwner, id, ext), Attachments.ContentType(ext));
                     }
                 }

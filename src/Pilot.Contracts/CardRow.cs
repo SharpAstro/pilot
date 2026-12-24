@@ -342,6 +342,12 @@ public static class CardKinds
     /// </summary>
     public const string IdeaRepo = "idea-repo";
 
+    /// <summary>
+    /// An idea is saved, but GitHub did not get every picture of it: its subject is the idea's target, and its choice saves the idea again, which uploads
+    /// the ones that are missing. As a Handled line: that choice was pressed on what is no longer an open idea, so nothing was sent.
+    /// </summary>
+    public const string IdeaPictures = "idea-pictures";
+
     /// <summary>What the node did for an assistant, as a Handled line: the session, what it did, and the message it acted on.</summary>
     public const string NodeRan = "autopilot-ran";
 

@@ -260,7 +260,7 @@ public sealed class AdmissionViewsTests
         // The newest flight is a priority one too, so a mark is on the first row of the list capture and first card of the grid capture (the canvas draws the map, not cards).
         var (flights, legs, admission) = Queue(8, newestPriority: true);
         var screen = Screens(flights, legs, admission);
-        // Where the captures go (docs/captures, for the PR) when a person asks for them; else a folder that goes with the test.
+        // Where the captures go (a folder outside the repo) when a person asks for them; else a folder that goes with the test.
         var given = Environment.GetEnvironmentVariable("PILOT_ADMISSION_CAPTURES");
         var folder = given is { Length: > 0 } ? Directory.CreateDirectory(given) : Directory.CreateTempSubdirectory("pilot-admission-");
         try
