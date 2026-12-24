@@ -342,8 +342,20 @@ public static partial class PilotCommand
                     historyIf: asked is { Length: > 0 } ? s => s.Flights.FirstOrDefault(f => string.Equals(f.Code, asked, StringComparison.OrdinalIgnoreCase)) is not { State: not FlightState.Landed } : null);
                 if (asked is { Length: > 0 } && !snapshot.Flights.Any(f => string.Equals(f.Code, asked, StringComparison.OrdinalIgnoreCase)))
                 {
-                    var read = await client.SendAsync(new CommandRequest { Verb = Verbs.ArchivedFlight, Target = Verbs.FlightTarget(asked.ToUpperInvariant()), Who = who }, ct);
-                    if (read is { Success: true, Response: { Ok: true, ArchivedFlight: { } whole } })
+                    var code = asked.ToUpperInvariant();
+                    CommandResult? looked = null;
+                    string? failed = null;
+                    try
+                    {
+                        var read = await client.SendAsync(new CommandRequest { Verb = Verbs.ArchivedFlight, Target = Verbs.FlightTarget(code), Who = who }, ct);
+                        looked = read.Response;
+                        failed = looked?.Error ?? read.Error;
+                    }
+                    catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException && !ct.IsCancellationRequested)
+                    {
+                        failed = ex.Message;
+                    }
+                    if (looked is { Ok: true, ArchivedFlight: { } whole })
                     {
                         var shown = snapshot with { Flights = [whole.Flight], Legs = whole.Legs };
                         var mark = $"archived {Date(whole.Row.ArchivedAt)}, landed {(whole.Row.LandedAt is { } landedAt ? Date(landedAt) : "(not stamped)")}; pilot flight archive {whole.Row.Code} --undo brings it back";
@@ -351,6 +363,27 @@ public static partial class PilotCommand
                             links => $"_archived: {mark}_\n\n" + StatusMarkdown.Build(shown, all: true, code: whole.Row.Code, links: links, node: OtherNode(parseResult)));
                         return 0;
                     }
+                    // Not in the snapshot and, as the node answered, not archived either: no flight. Any other answer says nothing about it (#2126).
+                    if (looked is not { Ok: false } || looked.Error != ArchiveWords.NotArchived(code))
+                    {
+                        await output.WriteLineAsync($"refused: status {asked}: there is no flight {code} in what the node holds, and its archive could not be read: {failed ?? "no answer"}");
+                        return 1;
+                    }
+                    var on = OtherNode(parseResult);
+                    if (on is null)
+                    {
+                        try
+                        {
+                            var self = await client.GetNodeAsync(ct);
+                            on = self.MachinePrefix.Length > 0 ? self.MachinePrefix : self.MachineName;
+                        }
+                        catch (HttpRequestException)
+                        {
+                            // Its name is for the sentence only.
+                        }
+                    }
+                    await output.WriteLineAsync($"refused: status {asked}: there is no flight {code} on {on ?? "this node"}");
+                    return 1;
                 }
                 var maintenance = false;
                 string? reboot = null;

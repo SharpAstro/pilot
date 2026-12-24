@@ -8,11 +8,18 @@ namespace Pilot.Node;
 /// Restarts the node to run with what changed under it (a saved setting): it starts a new <c>pilot-node</c> with its own
 /// arguments and <c>--after &lt;its pid&gt;</c>, and stops; the new one waits for it to exit and takes the socket, as a
 /// self-update's successor does. At once, whatever jobs run or wait: a job runs detached from the node and the next node
-/// follows it again, so a restart says how many carry on instead of waiting for them. Under a systemd unit it starts no
+/// follows it again, so a restart says how many carry on instead of waiting for them. Only the commands running are waited
+/// for, 2 minutes at most (<see cref="RunningCommands"/>): the restart then answers at once and happens off the reply. Under a systemd unit it starts no
 /// successor: the node only stops, and the unit's <c>Restart=always</c> starts it again on the binaries now in place.
 /// </summary>
-public sealed class NodeRestarter(IHostApplicationLifetime lifetime, ILogger<NodeRestarter> logger)
+public sealed class NodeRestarter(IHostApplicationLifetime lifetime, ILogger<NodeRestarter> logger, RunningCommands? running = null, NodeState? state = null)
 {
+    /// <summary>The kind of the card a restart raises when its successor does not start after the reply has gone.</summary>
+    public const string FailedKind = "restart-failed";
+
+    /// <summary>What the second of two stops is told.</summary>
+    public const string AlreadyRestarting = "the node is restarting already";
+
     /// <summary>The run record a restart gives its reason to; null gives a restart no record (the node registers its own).</summary>
     internal NodeExitRecord? Exit { get; set; }
 
@@ -74,39 +81,116 @@ public sealed class NodeRestarter(IHostApplicationLifetime lifetime, ILogger<Nod
     }
 
     /// <summary>
-    /// Restarts the node for <paramref name="why"/> now. Returns what became of it: null when it is stopping for its
-    /// successor, else a line saying why it cannot.
+    /// What became of a restart: <paramref name="Refused"/> says why it cannot; <paramref name="After"/> what it waits for first
+    /// (<c>once create-flight repo is done, 2 minutes at most</c>); <paramref name="Already"/> that another stop is under way.
+    /// With none of them the node is stopping.
     /// </summary>
-    public string? Request(string why) => Restart(why,
+    public sealed record Outcome(string? Refused = null, string? After = null, bool Already = false);
+
+    /// <summary>
+    /// Restarts the node for <paramref name="why"/>, a saved setting. With another stop under way that one applies it; should that stop
+    /// not happen after all (an update that could not go in), this restart is made then.
+    /// </summary>
+    public Outcome Request(string why) => RequestSaved(why, () => RequestAfterFailedStop(why));
+
+    private Outcome RequestSaved(string why, Action? ifOtherStopFails) => Restart(why,
         $"saved; it applies at the node's next start ({Path.GetFileName(NodePath)} is not pilot-node, so it does not restart itself)",
-        $"saved, but {NodePath} did not start; it applies at the node's next start");
+        $"saved, but {NodePath} did not start; it applies at the node's next start",
+        null, ifOtherStopFails);
+
+    private void RequestAfterFailedStop(string why)
+    {
+        logger.LogInformation("restart: for {Why}, as the stop it was left to did not happen", why);
+        // Its command was answered long ago, so a refusal is a card. Asked once: a stop that has begun meanwhile applies it.
+        if (RequestSaved(why, null).Refused is { } refused)
+        {
+            RaiseFailed($"A restart for {why} was left to another stop, which did not happen: {refused}.");
+        }
+    }
+
+    private void RaiseFailed(string detail) =>
+        state?.RaiseCard(CardBin.Ring, FailedKind, Verbs.NodeTarget, $"the node did not restart: {NodePath} did not start", detail,
+            [new CardChoice { Label = "Restart the node again", Verb = Verbs.RestartNode, Target = Verbs.NodeTarget }]);
 
     /// <summary>
     /// Restarts the node because someone asked (<c>pilot node restart</c>): as <see cref="Request"/>, but the refusals say
     /// nothing was saved. <paramref name="beforeStop"/> runs once the successor has started and before this node stops, so what
     /// it records is there for the next node.
     /// </summary>
-    public string? Restart(string why, Action? beforeStop = null) => Restart(why,
+    public Outcome Restart(string why, Action? beforeStop = null) => Restart(why,
         $"the node did not restart: {Path.GetFileName(NodePath)} is not pilot-node, so it cannot start a successor of itself",
         $"the node did not restart: {NodePath} did not start, so this node runs on",
         beforeStop);
 
-    private string? Restart(string why, string notNode, string notStarted, Action? beforeStop = null)
+    private Outcome Restart(string why, string notNode, string notStarted, Action? beforeStop, Action? ifOtherStopFails = null)
     {
         if (!IsNode(NodePath))
         {
-            return notNode;
+            return new(Refused: notNode);
         }
+        if (running is null)
+        {
+            return HandOver(why, beforeStop) ? new() : new(Refused: notStarted);
+        }
+        if (!running.TryClaimStop(ifOtherStopFails))
+        {
+            return new(Already: true);
+        }
+        if (running.Waiting() is { } waiting)
+        {
+            _ = HandOverWhenDoneAsync(running, why, beforeStop);
+            return new(After: $"once {waiting} is done, {running.LimitWords}");
+        }
+        if (HandOver(why, beforeStop))
+        {
+            return new();
+        }
+        running.ReleaseStop();
+        return new(Refused: notStarted);
+    }
+
+    // Starts the successor and stops this node; false, and nothing stopped, if it did not start.
+    private bool HandOver(string why, Action? beforeStop)
+    {
         // A clean stop (exit 0) is one Restart=always restarts: the unit starts the node again after RestartSec.
         if (!RestartedBySystemd(NodePath) && !StartSuccessor(NodePath))
         {
-            return notStarted;
+            return false;
         }
         logger.LogInformation("restart: for {Why}", why);
         Exit?.Planned($"restart: {why}");
+        // An earlier restart's card that says it did not start is answered by this one, whichever way it was asked for.
+        state?.CloseCardsAbout(Verbs.NodeTarget, $"restarted for {why}", FailedKind);
         beforeStop?.Invoke();
         lifetime.StopApplication();
-        return null;
+        return true;
+    }
+
+    // The restart of a command that has been answered already: a successor that does not start is a card, as there is no reply left to say it.
+    private async Task HandOverWhenDoneAsync(RunningCommands commands, string why, Action? beforeStop)
+    {
+        // Off the reply, whatever has ended meanwhile.
+        await Task.Yield();
+        try
+        {
+            await commands.WaitAsync($"restart: for {why}", lifetime.ApplicationStopping);
+            if (HandOver(why, beforeStop))
+            {
+                return;
+            }
+            commands.ReleaseStop();
+            RaiseFailed($"The restart for {why} waited for the running commands, and then the new node did not start. This node runs on until it is restarted.");
+            logger.LogWarning("restart: {Node} did not start, so this node runs on", NodePath);
+        }
+        catch (OperationCanceledException) when (lifetime.ApplicationStopping.IsCancellationRequested)
+        {
+            // The node is stopping for something else.
+        }
+        catch (Exception ex)
+        {
+            commands.ReleaseStop();
+            logger.LogError(ex, "restart: for {Why} failed; this node runs on", why);
+        }
     }
 
     /// <summary>The jobs running or waiting their turn, in words, or null when there are none: the next node carries them on.</summary>

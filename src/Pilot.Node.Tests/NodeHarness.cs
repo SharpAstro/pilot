@@ -104,7 +104,8 @@ internal sealed class NodeHarness : IAsyncDisposable
     /// <param name="jobLauncher">What starts the node's jobs in place of real shells: an in-memory <c>FakeJobLauncher</c> (#933).</param>
     /// <param name="time">The node's clock in place of <c>TimeProvider.System</c>: a test pinning an instant so no minute or midnight edge splits its windows (#2003).</param>
     /// <param name="onTheNetwork">Has the node of <paramref name="lanPort"/> rule on grants as one on the network does, which gives and takes no tokens; it still listens on loopback only.</param>
-    public static async Task<NodeHarness> StartAsync(CancellationToken cancellationToken, int retainedDeltas = NodeState.DefaultRetainedDeltas, bool holdFirstListing = false, bool watchtower = false, int? lanPort = null, bool localOnly = false, string? folder = null, NodeTraffic? traffic = null, string? machine = null, INodeJournal? journal = null, Pilot.Node.Flights.IJobLauncher? jobLauncher = null, Pilot.Node.Flights.IGit? git = null, Pilot.Node.Flights.JobPriority? jobPriority = null, int? olderWire = null, IReadOnlyList<string>? repoRoots = null, NodeSettings? saved = null, JobLimit? maxJobs = null, ITunnelLauncher? tunnelLauncher = null, TunnelProbe? tunnelProbe = null, bool lanAnnounce = false, TimeProvider? time = null, bool onTheNetwork = false)
+    /// <param name="services">Registrations made after every other, so they win: a test's own restarter or updater.</param>
+    public static async Task<NodeHarness> StartAsync(CancellationToken cancellationToken, int retainedDeltas = NodeState.DefaultRetainedDeltas, bool holdFirstListing = false, bool watchtower = false, int? lanPort = null, bool localOnly = false, string? folder = null, NodeTraffic? traffic = null, string? machine = null, INodeJournal? journal = null, Pilot.Node.Flights.IJobLauncher? jobLauncher = null, Pilot.Node.Flights.IGit? git = null, Pilot.Node.Flights.JobPriority? jobPriority = null, int? olderWire = null, IReadOnlyList<string>? repoRoots = null, NodeSettings? saved = null, JobLimit? maxJobs = null, ITunnelLauncher? tunnelLauncher = null, TunnelProbe? tunnelProbe = null, bool lanAnnounce = false, TimeProvider? time = null, bool onTheNetwork = false, Action<IServiceCollection>? services = null)
     {
         // Short: a socket path must fit in 107 bytes, and the temp folder on Windows is already long.
         // An existing folder is a restart: the node starts on the data an earlier one left (see StopKeepingFolderAsync).
@@ -235,6 +236,7 @@ internal sealed class NodeHarness : IAsyncDisposable
                     TimeSpan.FromMilliseconds(100),
                     TimeSpan.FromMilliseconds(100),
                     SessionTrackerOptions.DefaultEndedRetention));
+                services?.Invoke(builder.Services);
             });
             // The PR loop looks once at start and then on a clock only a test moves: its 30 s look on a slow runner
             // landed a merged flight before the leg a test put after start reached it (pilot #427).
