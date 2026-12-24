@@ -27,19 +27,24 @@ public static partial class OpaqueScan
 {
     public static IReadOnlyList<OpaqueFinding> Scan(string script, string shell) => Read(script, shell, null).Findings;
 
-    /// <summary><see cref="Scan"/>, with the decoded files of the blobs by <paramref name="blobs"/>: what is unpacked from one is decoded too.</summary>
-    public static OpaqueReading Read(string script, string shell, Func<OpaqueBlob, ScriptBlob?>? blobs)
+    /// <summary>
+    /// <see cref="Scan"/>, with the decoded files of the blobs by <paramref name="blobs"/>: what is unpacked from one is decoded too.
+    /// <paramref name="cwd"/> is the folder the script starts in, so that its full name is known for it.
+    /// </summary>
+    public static OpaqueReading Read(string script, string shell, Func<OpaqueBlob, ScriptBlob?>? blobs, string cwd = "")
     {
         var text = script.Replace("\r\n", "\n", StringComparison.Ordinal);
         var powershell = shell.StartsWith("pwsh", StringComparison.OrdinalIgnoreCase);
         var found = new SortedDictionary<int, OpaqueFinding>();
         var runs = new Dictionary<int, List<OpaqueRun>>();
         var unpacked = new List<OpaqueRun>();
+        var own = new SortedSet<int>();
+        var (writes, starts) = (new HashSet<string>(StringComparer.OrdinalIgnoreCase), new HashSet<string>(StringComparer.OrdinalIgnoreCase));
         // Two things only the run knows, so read the script once each way: whether ${s:-other} is s or the other, and whether a name the
         // script has not used yet came from outside it or is set by the inner shell's text that holds it.
         foreach (var (others, outside) in ((bool, bool)[])[(false, false), (true, false), (false, true), (true, true)])
         {
-            var reader = new Reader(text.Split('\n'), others, outside) { Blobs = blobs };
+            var reader = new Reader(text.Split('\n'), others, outside) { Blobs = blobs, Cwd = cwd.Replace('\\', '/').TrimEnd('/') };
             reader.Script(MergeGuard.Trace(text, powershell, n => n), powershell, depth: 0);
             var (seen, silent) = reader.Resolve();
             foreach (var (line, finding) in reader.Found)
@@ -55,10 +60,18 @@ public static partial class OpaqueScan
                 all.AddRange(list);
             }
             unpacked.AddRange(silent);
+            own.UnionWith(reader.Own);
+            writes.UnionWith(reader.Writes);
+            starts.UnionWith(reader.Starts);
         }
         return new OpaqueReading(
             [.. found.Values.Select(f => f with { Runs = [.. runs.GetValueOrDefault(f.Line, []).Distinct()] })],
-            [.. unpacked.Distinct()]);
+            [.. unpacked.Distinct()])
+        {
+            Own = [.. own],
+            Writes = [.. writes],
+            Starts = [.. starts],
+        };
     }
 
     /// <summary>How deep a script in a script is read, as <see cref="MergeGuard"/> does.</summary>
@@ -387,7 +400,7 @@ public static partial class OpaqueScan
         {
             foreach (var file in files.Where(f => f is not ("" or "/dev/null" or "nul") && !f.Equals(Unknown("null"), StringComparison.OrdinalIgnoreCase)))
             {
-                MarkDecoded(file);
+                _decodedFiles.Add(file);
             }
         }
 
@@ -401,6 +414,10 @@ public static partial class OpaqueScan
             expression = false;
             Definitions(part);
             Calls(part.Words);
+            foreach (var argument in part.Words.Where(w => w.Code.Contains("::FromBase64String", StringComparison.OrdinalIgnoreCase)).SelectMany(w => w.Subs).SelectMany(s => s).SelectMany(p => p.Words))
+            {
+                Owns(Literal(argument) ?? Tainted(argument));
+            }
             (_read, _ranFile) = (false, false);
             part.Words.ForEach(SetEmpty);
             var words = new List<Word>();
@@ -488,6 +505,7 @@ public static partial class OpaqueScan
                 quiet = true;
                 output = true;
                 given = Unencoded(program, args, stdin);
+                Owns(given);
                 if (outFile.Length > 0)
                 {
                     writes.Add(Placed(outFile));
@@ -582,7 +600,8 @@ public static partial class OpaqueScan
                 output = true;
                 given = null;
             }
-            Moves(program, args, words[..from].Any(w => MergeGuard.Name(w.Text) is not ("command" or "builtin" or "time") and var wrapper && MergeGuard.Wrappers.Contains(wrapper)));
+            // What follows a move behind a ! goes on when it failed.
+            Moves(program, args, words[..from].Any(w => w.Text == "!" || MergeGuard.Name(w.Text) is not ("command" or "builtin" or "time") and var wrapper && MergeGuard.Wrappers.Contains(wrapper)));
             Mentions(program, args, words);
             // After what it runs: anything not known to write nothing may have rewritten every file the script made.
             if (program is "source" or ".")
@@ -1305,7 +1324,7 @@ public static partial class OpaqueScan
             }
             if (input || values.Any(IsDecoded))
             {
-                MarkDecoded(Placed(Path(path)));
+                _decodedFiles.Add(Placed(Path(path)));
             }
             var trail = values switch
             {
@@ -1364,7 +1383,7 @@ public static partial class OpaqueScan
                     WriteFile(path, trail, append: false);
                     if (decoded)
                     {
-                        MarkDecoded(path);
+                        _decodedFiles.Add(path);
                         wrote = true;
                     }
                 }
@@ -1379,6 +1398,7 @@ public static partial class OpaqueScan
             _taken.Add(file);
             var placed = Placed(path);
             _ranFile = true;
+            Starts.Add(BaseName(placed));
             // PowerShell reads a .ps1 it starts as a script, as pwsh -File does.
             if (runner == OpaqueRunner.ExecutedByPwsh && path.EndsWith(".ps1", StringComparison.OrdinalIgnoreCase))
             {
@@ -1401,6 +1421,15 @@ public static partial class OpaqueScan
             else if (IsDecodedFile(placed))
             {
                 Ran(head.Line, $"runs {path}, which may be a file this script made from decoded data", TrailAt(placed)?.Change(), runner);
+            }
+        }
+
+        // Something decoded that came from a literal of the script's own.
+        private void Owns(Trail? given)
+        {
+            if (given is not null)
+            {
+                Own.Add(given.Blob.Line);
             }
         }
 

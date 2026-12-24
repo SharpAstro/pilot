@@ -19,7 +19,7 @@ public sealed class ScriptCardDecoder(ScriptBlobDecoder decoder, TimeProvider ti
     /// <summary>The decoded files of <paramref name="request"/>'s script; null for one with nothing encoded that it runs or unpacks.</summary>
     public async Task<CardDecoded?> OfAsync(ScriptReviewRequest request, CancellationToken cancellationToken)
     {
-        var key = ScriptReviewCache.HashOf(request.Shell, "", request.Script);
+        var key = ScriptReviewCache.HashOf(request.Shell, request.Cwd, request.Script);
         lock (_kept)
         {
             var at = _kept.FindIndex(k => k.Key == key);
@@ -48,7 +48,7 @@ public sealed class ScriptCardDecoder(ScriptBlobDecoder decoder, TimeProvider ti
 
     private async Task<(CardDecoded? Decoded, bool Whole)> DecodeAsync(ScriptReviewRequest request, CancellationToken cancellationToken)
     {
-        var first = OpaqueScan.Read(request.Script, request.Shell, null);
+        var first = OpaqueScan.Read(request.Script, request.Shell, null, request.Cwd);
         var all = first.Findings.SelectMany(f => f.Runs).Concat(first.Unpacked).Select(r => r.Blob).OfType<OpaqueBlob>().Distinct().OrderBy(b => b.Line).ToList();
         var notRead = new List<string>();
         var blobs = all.Take(ClaudeScriptReviewer.MaxBlobs).ToList();
@@ -78,7 +78,7 @@ public sealed class ScriptCardDecoder(ScriptBlobDecoder decoder, TimeProvider ti
         blobs = [.. blobs.Where(read.ContainsKey)];
         notRead.AddRange(blobs.SelectMany((b, i) => read[b].Reasons.Select(r => $"blob #{i + 1}: {r}")));
 
-        var reading = OpaqueScan.Read(request.Script, request.Shell, b => read.GetValueOrDefault(b));
+        var reading = OpaqueScan.Read(request.Script, request.Shell, b => read.GetValueOrDefault(b), request.Cwd);
         var files = ClaudeScriptReviewer.ShownFiles(reading, blobs, read, request.Shell, notRead);
         if (files.Count == 0 && notRead.Count == 0)
         {

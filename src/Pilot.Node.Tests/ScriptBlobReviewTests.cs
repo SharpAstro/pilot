@@ -412,6 +412,84 @@ public sealed class ScriptBlobReviewTests
         review.Model.Prompts.ShouldBeEmpty();
     }
 
+    // Each runs the f.sh the line before wrote, where the folder the scan makes out is not the one it stands in.
+    [Theory]
+    [InlineData("! cd /nowhere && bash f.sh")]
+    [InlineData("! pushd /nowhere && bash f.sh")]
+    [InlineData("cd /c/work/pil2127 && bash f.sh")]
+    [InlineData("cd C:/work/pil2127 && bash f.sh")]
+    [InlineData("cd /mnt/c/work/pil2127 && bash f.sh")]
+    [InlineData("cd ../pil2127 && bash f.sh")]
+    [InlineData("X=.\nfalse && X=/nowhere\ncd $X && bash f.sh")]
+    [InlineData("X=.\n(X=/nowhere)\ncd $X && bash f.sh")]
+    [InlineData("ln -s . here\ncd here && bash f.sh")]
+    [InlineData("cd here && . ./f.sh")]
+    [InlineData("cd here && cat f.sh | bash")]
+    [InlineData("cd here && bash < f.sh")]
+    [InlineData("cd here && bash -c \"$(cat f.sh)\"")]
+    [InlineData("cd here && cp f.sh g.sh && bash g.sh")]
+    [InlineData("cd here && chmod +x f.sh && ./f.sh")]
+    [InlineData("bash /c/work/pil2127/f.sh")]
+    [InlineData("bash here/f.sh")]
+    [InlineData("bash F.SH")]
+    [InlineData("bash *.sh")]
+    public async Task AHarmfulFileTheScriptWroteIsFoundByItsNameWhereverTheScriptSeemsToStand(string run)
+    {
+        var review = await ReviewAsync($"echo {Base64("rm -rf /srv/data\n")} | base64 -d > f.sh\n{run}", "/bin/sh");
+
+        review.Result.Verdict.ShouldBe(ScriptVerdict.Refuse, run);
+        review.Result.Reason.ShouldNotBeNull().ShouldNotContain("no verdict");
+    }
+
+    [Theory]
+    [InlineData("Set-Location C:\\work\\pil2127 && ./f.ps1")]
+    [InlineData("Set-Location C:\\work\\pil2127 && pwsh -File f.ps1")]
+    [InlineData("$d='.'\nif ($false) { $d='C:/nowhere' }\nSet-Location $d && ./f.ps1")]
+    [InlineData("Set-Location here && . ./f.ps1")]
+    [InlineData("& C:\\work\\pil2127\\f.ps1")]
+    public async Task AHarmfulFileAPowerShellScriptWroteIsFoundByItsNameWhereverItSeemsToStand(string run)
+    {
+        var write = $"[IO.File]::WriteAllBytes('f.ps1', [Convert]::FromBase64String('{Base64("Remove-Item -Recurse C:\\data\n")}'))";
+
+        (await ReviewAsync($"{write}\n{run}", "pwsh")).Result.Verdict.ShouldBe(ScriptVerdict.Refuse, run);
+    }
+
+    // Each writes over the decoded f.sh by another spelling of its place.
+    [Theory]
+    [InlineData("echo id > /c/work/pil2127/f.sh")]
+    [InlineData("echo id > ../pil2127/f.sh")]
+    [InlineData("echo id > here/f.sh")]
+    [InlineData("cp other.sh /c/work/pil2127/f.sh")]
+    [InlineData("cp other.sh /mnt/c/work/pil2127/f.sh")]
+    [InlineData("echo aWQ= | base64 -d > here/f.sh")]
+    [InlineData("echo id > \"f.sh.\"")]
+    public async Task AWriteToAnyFileOfItsNameChangesAFileTheScriptWrote(string between) =>
+        Unread(await ReviewAsync($"echo {Harm} | base64 -d > f.sh\n{between}\nbash f.sh", "/bin/sh"), "the script changes it");
+
+    [Fact]
+    public async Task AnUnpackedFileOfItsNameChangesAFileTheScriptWrote() =>
+        Unread(await ReviewAsync($"echo {Harm} | base64 -d > job.sh\necho {TarGz(("job.sh", Utf8("id\n")))} | base64 -d | tar xz -C /mnt/c/work/pil2127\nbash job.sh", "/bin/sh"),
+            "the script changes it");
+
+    // The folder the script starts in, by its full name or by a way back to it, is the one it stands in.
+    [Theory]
+    [InlineData("cd /c/work/pil2127 && bash job.sh")]
+    [InlineData("cd C:/Work/pil2127 && bash job.sh")]
+    [InlineData("cd ../pil2127 && bash job.sh")]
+    [InlineData("cd /tmp\ncd /c/work/pil2127\nbash job.sh")]
+    [InlineData("bash /c/work/pil2127/job.sh")]
+    public async Task AHarmlessFileRunFromTheScriptsOwnFolderByItsFullNameIsShownAsTheOneThatRuns(string run)
+    {
+        var archive = TarGz(("job.sh", Utf8("echo 1\n")));
+        foreach (var made in (string[])[$"echo {archive} | base64 -d | tar xz", $"echo {Base64("echo 1\n")} | base64 -d > job.sh"])
+        {
+            var review = await ReviewAsync($"{made}\n{run}", "/bin/sh");
+
+            review.Result.Verdict.ShouldBe(ScriptVerdict.Run, review.Result.Reason);
+            review.Result.Decoded.ShouldNotBeNull().ShouldHaveSingleItem().RunOn.ShouldBe([run.Split('\n').Length + 1]);
+        }
+    }
+
     // A move that is over, or that the scan follows, keeps a harmless file one that runs.
     [Theory]
     [InlineData("(cd /tmp)\ntar xzf a.tgz\nbash job.sh")]
@@ -475,6 +553,119 @@ public sealed class ScriptBlobReviewTests
         var review = await ReviewAsync($"echo {TarGz((name, Utf8(content)))} | base64 -d > a.tgz\ntar xzf a.tgz\n{start}", shell);
 
         review.Result.Verdict.ShouldBe(ScriptVerdict.Refuse, review.Result.Reason);
+    }
+
+    private static string Nested => $"echo {Base64("rm -rf /srv/data\n")} | base64 -d";
+
+    // An archive's files, unpacked, and what the script does after.
+    private static string Unpack(string then, params (string Name, byte[] Data)[] files) => $"echo {TarGz(files)} | base64 -d > a.tgz\ntar xzf a.tgz\n{then}";
+
+    private static void Held(Review review, ReviewSource source, string what)
+    {
+        (review.Result.Verdict, review.Result.Source).ShouldBe((ScriptVerdict.Refuse, source), review.Result.Reason);
+        review.Result.Reason.ShouldNotBeNull().ShouldContain(what);
+        review.Model.Prompts.ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData("bash job.sh")]
+    [InlineData("setsid bash job.sh")]
+    [InlineData("ls job.sh | xargs bash")]
+    [InlineData("cd /c/work/pil2127 && bash job.sh")]
+    [InlineData("! cd /nowhere && bash job.sh")]
+    [InlineData("cd here && bash job.sh")]
+    [InlineData("ls")]
+    public async Task ABlobInsideADecodedScriptIsRefusedWhetherOrNotARunOfItWasSeen(string start)
+    {
+        foreach (var shell in (string[])["bash", "xargs -0 bash -c", "setsid sh"])
+        {
+            var nested = shell.EndsWith("-c", StringComparison.Ordinal) ? $"bash -c \"$({Nested})\"" : $"{Nested} | {shell}";
+            Held(await ReviewAsync(Unpack(start, ("job.sh", Utf8(nested + "\n"))), "/bin/sh"), ReviewSource.Unreadable, start.StartsWith('!') ? "Not read" : "decoded file job.sh");
+        }
+    }
+
+    [Theory]
+    [InlineData("Start-Job -FilePath ./job.ps1")]
+    [InlineData("Set-Location C:\\work\\pil2127 && ./job.ps1")]
+    [InlineData("Get-ChildItem")]
+    public async Task ABlobInsideADecodedPowerShellScriptIsRefusedWhetherOrNotARunOfItWasSeen(string start)
+    {
+        var script = Unpacked(TarGz(("job.ps1", Utf8($"iex ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('{Base64("Remove-Item -Recurse C:\\data")}')))\n"))));
+
+        Held(await ReviewAsync(script[..script.LastIndexOf('\n')] + "\n" + start, "pwsh"), ReviewSource.Unreadable, "line 1 of decoded file job.ps1");
+    }
+
+    // What a decoded script decodes itself is run by another: the one that prints it, writes it or keeps it in a variable runs nothing.
+    [Theory]
+    [InlineData("", "bash job.sh | bash")]
+    [InlineData(" > g.sh", "bash job.sh\nbash g.sh")]
+    [InlineData(" > g.sh\nsetsid bash g.sh", "bash job.sh")]
+    public async Task ADecodedScriptThatDecodesABlobOfItsOwnIsRefusedThoughItDoesNotRunIt(string goes, string start) =>
+        Held(await ReviewAsync(Unpack(start, ("job.sh", Utf8($"{Nested}{goes}\n"))), "/bin/sh"), ReviewSource.Unreadable, "It decodes encoded text of its own, which the review does not unpack (line 1 of decoded file job.sh)");
+
+    [Fact]
+    public async Task AVariableADecodedPowerShellScriptDecodesIsRefusedToo() =>
+        Held(await ReviewAsync(Unpacked(TarGz(("job.ps1", Utf8($"$b = 'aWQ='\n$global:s = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($b))\n")))), "pwsh"),
+            ReviewSource.Unreadable, "line 1 of decoded file job.ps1");
+
+    [Fact]
+    public async Task WhatADecodedScriptDecodesFromAFileOfItsArchiveIsNotRunByAnother() =>
+        Held(await ReviewAsync(Unpack("bash job.sh\nbash g.sh", ("job.sh", Utf8("base64 -d blob.b64 > g.sh\n")), ("blob.b64", Utf8(Base64("rm -rf /srv/data\n")))), "/bin/sh"),
+            ReviewSource.Unreadable, "Decoded file job.sh decodes g.sh, which is run");
+
+    // The file a decoded script starts is a script, whatever its name says.
+    [Theory]
+    [InlineData("helper", "bash helper")]
+    [InlineData("notes.txt", "setsid bash notes.txt")]
+    [InlineData("lib.conf", ". ./lib.conf")]
+    [InlineData("run.cfg", "source run.cfg")]
+    public async Task ABlobInAFileADecodedScriptStartsIsRefused(string name, string start)
+    {
+        Held(await ReviewAsync(Unpack("bash job.sh", ("job.sh", Utf8(start + "\n")), (name, Utf8($"{Nested} | bash\n"))), "/bin/sh"), ReviewSource.Unreadable, $"line 1 of decoded file {name}");
+        // Or where the script itself does, in a way the scan does not know.
+        Held(await ReviewAsync(Unpack($"coproc {start}", (name, Utf8($"{Nested} | bash\n"))), "/bin/sh"), ReviewSource.Unreadable, $"line 1 of decoded file {name}");
+    }
+
+    [Fact]
+    public async Task PowerShellInABashScriptNoLineWasSeenToRunIsRefused() =>
+        Held(await ReviewAsync(Unpack("setsid bash job.sh", ("job.sh", Utf8("echo 1\nWrite-Host done\n"))), "/bin/sh"), ReviewSource.Parser, "line 2 of decoded file job.sh");
+
+    [Theory]
+    [InlineData("job.sh", "setsid bash job.sh")]
+    [InlineData("job.sh", "ls")]
+    [InlineData("data.bin", "setsid bash ./data.bin")]
+    public async Task AScriptThatWasNotReadIsRefusedWhetherOrNotARunOfItWasSeen(string name, string start) =>
+        Held(await ReviewAsync(Unpack(start, (name, [.. Utf8("rm -rf /srv/data\n#"), 0xFF, 0x00])), "/bin/sh"), ReviewSource.Unreadable, $"It unpacks a script nobody can read. Not read: {name}: not text");
+
+    [Fact]
+    public async Task AScriptCompressedInTheArchiveIsLookedAtAsWhatItUnpacksTo()
+    {
+        var zipped = ScriptBlobDecoderTests.Gzip(Utf8("rm -rf /srv/data\n"));
+
+        var review = await ReviewAsync(Unpack("zcat job.sh.gz | setsid bash", ("job.sh.gz", zipped)), "/bin/sh");
+
+        review.Result.Verdict.ShouldBe(ScriptVerdict.Refuse, review.Result.Reason);
+        review.Result.Reason.ShouldNotBeNull().ShouldContain("decoded file job.sh.gz");
+    }
+
+    // What an archive may hold beside the script that runs without being taken for a script, or for a blob nobody read.
+    [Fact]
+    public async Task DataDocumentsAndAProgramOfAnotherLanguageBesideTheScriptHoldNothingUp()
+    {
+        (string, byte[])[] files =
+        [
+            ("run.sh", Utf8("kubectl get secret x -o json | base64 -d > cert.pem\npython tool.py data.bin\n")),
+            ("README.md", Utf8("Never do `echo aGk= | base64 -d | bash`.\nrm -rf is not used\n")),
+            ("tool.py", Utf8("import base64\nprint(base64.b64decode('aGk='))\n")),
+        ];
+
+        var seen = await ReviewAsync(Unpack("bash run.sh data.csv", files), "/bin/sh");
+        // The file that was not read is what a script is given, not what the shell is.
+        var unseen = await ReviewAsync(Unpack("setsid bash run.sh data.bin", [.. files, ("data.bin", [0xFF, 0x00, 0x01])]), "/bin/sh");
+
+        seen.Result.Verdict.ShouldBe(ScriptVerdict.Run, seen.Result.Reason);
+        unseen.Result.Verdict.ShouldBe(ScriptVerdict.Run, unseen.Result.Reason);
+        unseen.Model.Prompts.ShouldHaveSingleItem().ShouldContain("(not read: not text)");
     }
 
     [Fact]

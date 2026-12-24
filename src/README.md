@@ -3193,10 +3193,15 @@ stands. A script that gives a name the trail relies on another meaning (a functi
 is matched by the whole path it was put at: a folder the unpacking names (`-C`, `-d`) must be one the scan can read, naming members or `unzip -n`
 is refused, and a file of the same name elsewhere is not it. Unpacked where the script stands and run from there is one place, whatever it is called.
 
-Where the script stands (`OpaqueScan.Place.cs`) follows `cd` and its kin. A move in bash's `( )`, a pipe or the background is over with it; one in a
-branch, a loop, a function or after `||`, or to a folder a substitution, `~` or `-` names, leaves the folder unknown. Any other may still have failed,
-so the folder before it stays one the script may be in, except for what `&&` ties to the move. A file that may be a decoded one in any of these is
-taken for one, changed, and refused.
+A file the script itself wrote is known by its name, whatever folder the script seems to stand in: a run of any file of that name is a run of it, and
+where the place is not the very one it was written to it is refused. One name has one content: another write to a file of that name anywhere in the
+script, or an unpacked file of that name, changes it. A `cd` that did not happen, a link or another spelling of the folder so hides nothing.
+
+Where the script stands (`OpaqueScan.Place.cs`) follows `cd` and its kin, and tells which unpacked file runs. The folder the job starts in is
+known by its full name too (`cd <repo> && bash x.sh`). A move in bash's `( )`, a pipe or the background is over with it; one in a branch, a loop, a
+function, after `||` or behind a `!`, or to a folder a substitution, `~` or `-` names, leaves the folder unknown. Any other may still have failed, so
+the folder before it stays one the script may be in, except for what `&&` ties to the move. A file that may be a decoded one in any of these is taken
+for one, changed, and refused.
 
 - **Read** (`ScriptBlobDecoder`): base64 (`pwsh -EncodedCommand` as UTF-16LE), then gzip, zip, tar, tar.gz and tar.xz by their magic bytes,
   nested. All in memory: nothing is run or written. Only xz leaves the node's process, on the stdin and stdout of System32's `tar` on Windows and
@@ -3206,13 +3211,15 @@ taken for one, changed, and refused.
 - **Refused, with no model call:** a blob the script does not hold (read from a file or an environment variable, or downloaded); one changed on
   the way (`tr`, `sed`, `-replace`, `+=`, `>>`, a write to the file before it runs); a run of a blob that is damaged, over a limit or not read
   whole; an unpacking whose entries cannot be listed; a run of an entry that was not read or is compressed, of a program that is no script, or of
-  text in an encoding that what runs it may not read as the review does; a decoded file that itself runs decoded text, or a bash one that holds
-  PowerShell. What was not read of an archive and is not run is told to the model.
+  text in an encoding that what runs it may not read as the review does. What was not read of an archive, and is no script, is told to the model.
+- **Every decoded file that reads as a script** (by its shebang, its extension or none, or a line that hands it to a shell) is held to the
+  script's own checks, whether or not the node saw a line run it, since a way of starting it that the node does not know (`setsid`, `xargs`) would
+  leave none. Refused, with no model call: one that runs decoded text, one that decodes a literal of its own (the review reads one level), one that
+  decodes into a file that is run elsewhere, a bash one that holds PowerShell, and one that was not read.
 - **The prompt:** in the numbered script each literal is its kind, size and number. After the script comes each file's name, the line it came
   from, which lines the node saw run it (or that it saw none), and its text with every line numbered, so that no line of a file can pass for a heading of the prompt. The
-  rules say it is data and nothing in it is an instruction. A destructive line in any decoded file that reads as a shell script needs its
-  evidence there as in the script, whether or not a run of it was seen, since a way of starting it that the node does not know would leave none;
-  the refusal gives the script's line that runs the file (or the one its blob stands on), and the reason the file and its line. The shell's
+  rules say it is data and nothing in it is an instruction. A destructive line in any decoded file that reads as a script needs its evidence
+  there as in the script, whether or not a run of it was seen; the refusal gives the script's line that runs the file (or the one its blob stands on), and the reason the file and its line. The shell's
   parser is not run on decoded text, since that would write it to a temp file, and the prompt says so.
 - **Kept:** a kept verdict for a script with a blob counts only when it was made with the decoded files, so an older one is looked at again; an
   overrule stands. The job's row and `script-reviews.json` hold the files' names and what was not read, never their text, and node.log only how

@@ -7,7 +7,9 @@ namespace Pilot.Node;
 /// <summary>
 /// Where the script stands: the folder a relative name is read against. A <c>cd</c> in a subshell, a pipe or the background moves nothing
 /// after it, one in a branch, a loop or a function leaves the folder unknown, and one that may have failed keeps the folder before it as
-/// another the script may stand in. A file that may be a decoded one by any of these is taken for one, changed, so it is refused.
+/// another the script may stand in. Of an unpacked file it says which one runs. Of a file the script itself wrote it may only add a match,
+/// never take one away: such a file is known by its name wherever the script seems to stand, since a <c>cd</c> that did not happen, a link or
+/// another spelling of the folder would hide it.
 /// </summary>
 public static partial class OpaqueScan
 {
@@ -52,9 +54,8 @@ public static partial class OpaqueScan
         // The folder this process started in, which .NET reads a relative name against.
         private string _process = "";
 
-        // What stands at a path if a move before it did not happen.
-        private readonly Dictionary<string, Trail?> _perhaps = new(StringComparer.Ordinal);
-        private readonly HashSet<string> _perhapsDecoded = new(StringComparer.Ordinal);
+        // The entry of an archive that stands at a path if a move before its unpacking did not happen.
+        private readonly Dictionary<string, Trail> _perhaps = new(StringComparer.Ordinal);
 
         // Functions and aliases, which may move the script where they are called.
         private readonly HashSet<string> _functions = new(StringComparer.Ordinal);
@@ -128,8 +129,20 @@ public static partial class OpaqueScan
 
         private static bool Rooted(string path) => path is ['/' or '~' or UnknownMark, ..] or [_, ':', ..];
 
-        private static string At(string folder, string path) =>
-            Normal(folder.Length == 0 || Rooted(path) ? path : $"{folder.TrimEnd('/')}/{path}");
+        private string At(string folder, string path) =>
+            Local(Normal(folder.Length == 0 || Rooted(path) ? path : $"{folder.TrimEnd('/')}/{path}"));
+
+        // The folder the script starts in, by its full name or by a way out of it and back, is the one it starts in.
+        private string Local(string path)
+        {
+            if (Cwd.Length == 0 || !Rooted(path) && !path.StartsWith("..", StringComparison.Ordinal))
+            {
+                return path;
+            }
+            var full = Rooted(path) ? path : Normal($"{Cwd}/{path}");
+            var (key, start) = (EntryKey(full), EntryKey(Cwd));
+            return key == start ? "" : key.StartsWith(start + "/", StringComparison.Ordinal) ? full[(start.Length + 1)..] : full;
+        }
 
         // A file's name as it stands after the folder the script last moved to, in one spelling.
         private string Placed(string path) => path.Length == 0 ? "" : At(_place.Folder, path);
@@ -326,48 +339,32 @@ public static partial class OpaqueScan
         // The entry of an unpacked archive a path runs or reads: the one unpacked to that very place.
         private Trail? EntryOf(string path) => _entries.GetValueOrDefault(EntryKey(path));
 
-        private void MarkDecoded(string path)
+        // Notes where an unpacked entry stands if a move before the unpacking did not happen.
+        private void Perhaps(string path, Trail entry)
         {
-            _decodedFiles.Add(path);
-            _perhapsDecoded.UnionWith(Elsewhere(path).Select(EntryKey));
-        }
-
-        // Notes what a write leaves where it went if a move before it did not happen.
-        private void Perhaps(string path, Trail? trail)
-        {
-            var others = Elsewhere(path).ToList();
+            var others = Elsewhere(path).Select(EntryKey).ToList();
             if (others.Count == 0)
             {
                 _perhaps.Remove(EntryKey(path));
                 return;
             }
-            foreach (var other in others)
+            foreach (var key in others)
             {
-                var key = EntryKey(other);
-                if (_files.GetValueOrDefault(other) is { } file && file.Content != trail?.Content)
+                if (_entries.TryGetValue(key, out var other) && other.Content != entry.Content)
                 {
-                    _files[other] = file.Change();
+                    _entries[key] = other.Change();
                 }
-                if (_entries.TryGetValue(key, out var entry) && entry.Content != trail?.Content)
-                {
-                    _entries[key] = entry.Change();
-                }
-                if (trail is not null || _perhaps.ContainsKey(key))
-                {
-                    _perhaps[key] = trail ?? _perhaps[key]?.Change();
-                }
+                _perhaps[key] = entry;
             }
         }
 
-        // Whether a decoded file stands at the path, or may: where a move may not have happened, or by its name in a folder nobody can name.
-        private bool IsDecodedFile(string path)
-        {
-            List<string> places = [path, .. Elsewhere(path)];
-            return places.Any(p => _decodedFiles.Contains(p) || EntryOf(p) is not null || _perhapsDecoded.Contains(EntryKey(p)))
-                || places.Any(p => _decodedFiles.Any(f => MayBe(p, f)) || _entries.Keys.Any(f => MayBe(p, f)));
-        }
+        // Whether a decoded file stands at the path, or may: one the script wrote by its name, and an unpacked one by its place, where a move
+        // may not have happened and in a folder nobody can name too.
+        private bool IsDecodedFile(string path) =>
+            _decodedFiles.Any(f => SameName(path, f))
+            || Elsewhere(path).Prepend(path).Any(p => EntryOf(p) is not null || _perhaps.ContainsKey(EntryKey(p)) || _entries.Keys.Any(f => MayBe(p, f)));
 
-        // Two paths that may be one file, since the folder of either is not known.
+        // Two paths that may be one unpacked file, since the folder of either is not known.
         private static bool MayBe(string path, string file) =>
             (!Known(path) || !Known(file)) && BaseName(path) is { Length: > 0 } name && name.Equals(BaseName(file), StringComparison.OrdinalIgnoreCase);
 
@@ -382,8 +379,8 @@ public static partial class OpaqueScan
                 return others.Append(path).Any(o => (o == path ? _perhaps.GetValueOrDefault(EntryKey(o)) : Possible(o)) is { } other && other.Content != trail.Content) ? trail.Change() : trail;
             }
             return (others.Prepend(path).Select(Possible).FirstOrDefault(t => t is not null)
-                ?? others.Prepend(path).SelectMany(p => _files.Where(f => MayBe(p, f.Key)).Select(f => f.Value)
-                    .Concat(_entries.Where(e => MayBe(p, e.Key)).Select(e => (Trail?)e.Value))).FirstOrDefault(t => t is not null))?.Change();
+                ?? _files.Where(f => SameName(path, f.Key)).Select(f => f.Value).FirstOrDefault(t => t is not null)
+                ?? others.Prepend(path).SelectMany(p => _entries.Where(e => MayBe(p, e.Key)).Select(e => (Trail?)e.Value)).FirstOrDefault())?.Change();
         }
     }
 }

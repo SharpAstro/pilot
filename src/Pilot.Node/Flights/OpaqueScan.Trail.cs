@@ -42,7 +42,17 @@ public sealed record OpaqueRun(OpaqueBlob? Blob, bool Unchanged, OpaqueRunner Ru
 
 /// <summary>What <see cref="OpaqueScan.Read"/> saw.</summary>
 /// <param name="Unpacked">The unpackings of a readable blob, which are no finding by themselves.</param>
-public sealed record OpaqueReading(IReadOnlyList<OpaqueFinding> Findings, IReadOnlyList<OpaqueRun> Unpacked);
+public sealed record OpaqueReading(IReadOnlyList<OpaqueFinding> Findings, IReadOnlyList<OpaqueRun> Unpacked)
+{
+    /// <summary>The 1-based lines of the literals the script decodes, whether or not it runs what comes out.</summary>
+    public IReadOnlyList<int> Own { get; init; } = [];
+
+    /// <summary>The names, with no folder, of the files it writes decoded data to.</summary>
+    public IReadOnlyList<string> Writes { get; init; } = [];
+
+    /// <summary>The names, with no folder, of the files it runs, decoded or not.</summary>
+    public IReadOnlyList<string> Starts { get; init; } = [];
+}
 
 public static partial class OpaqueScan
 {
@@ -203,6 +213,18 @@ public static partial class OpaqueScan
 
         public required Func<OpaqueBlob, ScriptBlob?>? Blobs { get; init; }
 
+        /// <summary>The full name of the folder the script starts in; empty when nobody said.</summary>
+        public required string Cwd { get; init; }
+
+        /// <summary>The lines of the literals the script decodes.</summary>
+        public SortedSet<int> Own { get; } = [];
+
+        /// <summary>The names of the files it runs.</summary>
+        public HashSet<string> Starts { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>The names of the files it writes decoded data to.</summary>
+        public IEnumerable<string> Writes => _decodedFiles.Select(BaseName);
+
         private static bool IsCygpath(Word target) => target.Subs is [[{ Words: [var tool, ..] }]] && MergeGuard.Name(tool.Text) == "cygpath";
 
         private static bool WritesNothing(string program, List<Word> args) =>
@@ -326,8 +348,10 @@ public static partial class OpaqueScan
         {
             var changed = new HashSet<string>(_touched, StringComparer.Ordinal);
             changed.UnionWith(_assigned.Where(a => a.Value.Count > 1).Select(a => VariableSlot(a.Key)));
-            changed.UnionWith(_written.Where(w => w.Value.Count > 1).Select(w => FileSlot(w.Key)));
             var tracked = _files.Where(f => f.Value is not null).Select(f => f.Key).ToList();
+            // One name, one content: which folder a write went to is not known well enough to say that it left a file of that name alone.
+            changed.UnionWith(tracked.Where(path => _written.Where(w => SameName(w.Key, path)).SelectMany(w => w.Value).Distinct().Skip(1).Any()
+                || _entries.Keys.Any(entry => SameName(entry, path))).Select(FileSlot));
             foreach (var mention in _mentions)
             {
                 changed.UnionWith(tracked.Where(path => Names(mention, path)).Select(FileSlot));
@@ -349,22 +373,27 @@ public static partial class OpaqueScan
 
         private static string BaseName(string path) => path[(path.TrimEnd('/').LastIndexOf('/') + 1)..].TrimEnd('/');
 
+        // Whether two paths end in one name, whatever folder either is in, or the first in a pattern the second's name fits. Windows drops
+        // the dots and blanks a name ends in.
+        private static bool SameName(string path, string file)
+        {
+            var name = BaseName(file).TrimEnd('.', ' ');
+            var last = BaseName(path).TrimEnd('.', ' ');
+            return name.Length > 0 && (last.Equals(name, StringComparison.OrdinalIgnoreCase)
+                || last.AsSpan().IndexOfAny('*', '?', '[') >= 0
+                    && Regex.IsMatch(name, "^" + Regex.Escape(last).Replace(@"\*", ".*", StringComparison.Ordinal).Replace(@"\?", ".", StringComparison.Ordinal).Replace(@"\[", "[", StringComparison.Ordinal) + "$",
+                        RegexOptions.IgnoreCase | RegexOptions.NonBacktracking));
+        }
+
         // Whether a word names the file: by its name, inside a longer word, or by a pattern.
         private static bool Names(string mention, string path)
         {
             var name = BaseName(path);
-            var last = BaseName(mention);
             if (name.Length == 0 || mention.Length == 0)
             {
                 return false;
             }
-            if (string.Equals(last, name, StringComparison.OrdinalIgnoreCase))
-            {
-                return true;
-            }
-            if (last.AsSpan().IndexOfAny('*', '?', '[') >= 0
-                && Regex.IsMatch(name, "^" + Regex.Escape(last).Replace(@"\*", ".*", StringComparison.Ordinal).Replace(@"\?", ".", StringComparison.Ordinal).Replace(@"\[", "[", StringComparison.Ordinal) + "$",
-                    RegexOptions.IgnoreCase | RegexOptions.NonBacktracking))
+            if (SameName(mention, path))
             {
                 return true;
             }
@@ -457,7 +486,6 @@ public static partial class OpaqueScan
             }
             // Written over with what the scan cannot follow, it is still that file, changed, and not one nobody knows.
             _files[path] = trail ?? (_files.GetValueOrDefault(path) ?? EntryOf(path))?.Change();
-            Perhaps(path, trail);
         }
 
         private void Assigned(string key, string value, Trail? trail)
@@ -709,7 +737,6 @@ public static partial class OpaqueScan
                 // Over a file already there, which of the two is left is not said.
                 _entries[key] = _entries.ContainsKey(key) || _files.GetValueOrDefault(placed) is not null ? entry.Change() : entry;
                 Perhaps(placed, entry);
-                _perhapsDecoded.UnionWith(Elsewhere(placed).Select(EntryKey));
             }
             return true;
         }
