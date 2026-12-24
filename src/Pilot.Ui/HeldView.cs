@@ -3,14 +3,21 @@ using Pilot.Contracts;
 namespace Pilot.Ui;
 
 /// <summary>
-/// The held grants as the dashboard reads them: a node's token is found by its machine name (<c>SE1</c>), not the address a row was heard at, so a node
-/// that changed network keeps its grant, its Held mark and its steering. An entry of the old file has no name and is found by its address.
+/// The held grants as the dashboard reads them: a node's is found by its machine name (<c>SE1</c>), not the address a row was heard at, so a node
+/// that changed network keeps its grant, its Held mark and its steering. An entry of the old file has no name and is found by its address. A token is good at the
+/// end of its SSH forward on this machine only (<see cref="HeldGrant.GoesTo"/>).
 /// </summary>
-internal sealed class HeldView(IReadOnlyList<HeldGrant> entries)
+internal sealed class HeldView(IReadOnlyList<HeldGrant> entries, IReadOnlyList<HeldGrant>? outOfUse = null)
 {
     public static readonly HeldView None = new([]);
 
     public IReadOnlyList<HeldGrant> Entries => entries;
+
+    /// <summary>The entries whose tokens are out of use: they hold nothing here (<see cref="Find"/>), and their nodes are only watched.</summary>
+    public IReadOnlyList<HeldGrant> OutOfUse => outOfUse ?? [];
+
+    /// <summary>Whether a token out of use is kept for the node at <paramref name="where"/> or called <paramref name="name"/>.</summary>
+    public bool KeptOutOfUse(string where, string? name) => OutOfUse.Any(e => Same(e.Name, name) || Same(e.Address, where));
 
     private static bool Same(string? a, string? b) => a is not null && b is not null && string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
 
@@ -20,10 +27,10 @@ internal sealed class HeldView(IReadOnlyList<HeldGrant> entries)
 
     /// <summary>
     /// The entry for the node called <paramref name="name"/> (when known), else the one whose address is <paramref name="where"/>. An entry of another name is not it: that node
-    /// had the address before, and what is held for it is neither sent to this one nor asked of it.
+    /// had the address before, and what is held for it is neither sent to this one nor asked of it. Nor is a token for a node seen anywhere but at its SSH forward.
     /// </summary>
     public HeldGrant? Find(string where, string? name) =>
-        (name is null ? null : entries.FirstOrDefault(e => Same(e.Name, name)))
+        (name is null ? null : entries.FirstOrDefault(e => Same(e.Name, name) && e.GoesTo(where)))
         ?? entries.FirstOrDefault(e => e.Address.Length > 0 && Same(e.Address, where) && (name is null || e.Name is null));
 
     /// <summary>
@@ -33,13 +40,18 @@ internal sealed class HeldView(IReadOnlyList<HeldGrant> entries)
     /// <remarks>
     /// An <paramref name="ssh"/> entry (a node reached over an SSH forward, PIL672) is watched at its forward under its name, as a LAN node is,
     /// without a grant. A held grant of the same name is not watched a second time at its hint: the forward wins, unless the LAN announces that node
-    /// now (the same order <c>HeldTokenFleet</c> uses), in which case the LAN's address is the one watched and the forward is left out.
+    /// now (the same order <c>HeldTokenFleet</c> uses), in which case the LAN's address is the one watched and the forward is left out. A node held by a token is
+    /// watched where the token goes, at its forward, whatever the LAN announces: at the LAN's address it could not be commanded.
+    /// An entry whose token is <paramref name="outOfUse"/> is watched at its hint by the same rules, so that its node, which may be on no network this machine hears,
+    /// keeps a row to pair from.
     /// </remarks>
-    internal static IEnumerable<(string Endpoint, string? Name, string? Machine)> Known(IReadOnlyList<HeldGrant> entries, IReadOnlyList<LanNode> lan, IReadOnlyList<SshNode>? ssh = null)
+    internal static IEnumerable<(string Endpoint, string? Name, string? Machine)> Known(IReadOnlyList<HeldGrant> entries, IReadOnlyList<LanNode> lan, IReadOnlyList<SshNode>? ssh = null,
+        IReadOnlyList<HeldGrant>? outOfUse = null)
     {
         ssh ??= [];
+        lan = [.. lan.Where(n => !entries.Any(e => !e.Paired && Same(e.Name, n.Machine) && (NodeClient.IsLoopback(e.Address) || ssh.Any(s => Same(s.Name, e.Name)))))];
         var forwards = ssh.Where(s => !lan.Any(n => Same(n.Machine, s.Name))).ToList();
-        return entries.Where(e => e.Address.Length > 0 && !lan.Any(n => Same(n.Machine, e.Name) && !Same(n.Endpoint, e.Address)) && !forwards.Any(s => Same(s.Name, e.Name))
+        return entries.Concat(outOfUse ?? []).Where(e => e.Address.Length > 0 && !lan.Any(n => Same(n.Machine, e.Name) && !Same(n.Endpoint, e.Address)) && !forwards.Any(s => Same(s.Name, e.Name))
                 && !(e.Name is not null && lan.Any(n => Same(n.Endpoint, e.Address) && n.Machine is { Length: > 0 } && !Same(n.Machine, e.Name))))
             .Select(e => (e.Address, (string?)null, e.Name))
             .Concat(forwards.Select(s => (s.Local, (string?)null, (string?)s.Name)))
@@ -49,6 +61,9 @@ internal sealed class HeldView(IReadOnlyList<HeldGrant> entries)
     public bool Holds(string where, string? name) => Find(where, name) is not null;
 
     public string? TokenFor(string where, string? name) => Find(where, name)?.Token;
+
+    /// <summary>What is held now under <paramref name="key"/>, a node's name or, for one that has not said it, its address.</summary>
+    public string? HeldUnder(string key) => (entries.FirstOrDefault(e => Same(e.Name, key)) ?? entries.FirstOrDefault(e => e.Address.Length > 0 && Same(e.Address, key)))?.Token;
 
     /// <summary>
     /// The address of an old (unnamed) entry that a node of <paramref name="name"/> at <paramref name="where"/> may have moved from: none when the node has an

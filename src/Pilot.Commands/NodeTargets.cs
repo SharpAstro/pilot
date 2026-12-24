@@ -18,7 +18,7 @@ public static class NodeTargets
     /// <summary>What hears the nodes on the LAN for <see cref="ResolveAsync"/>: <see cref="DiscoverAsync"/>, or a test's fixed list that opens no socket.</summary>
     public delegate Task<IReadOnlyList<LanPeer>> PeerDiscovery(TimeSpan listen, CancellationToken cancellationToken, Func<IReadOnlyList<LanPeer>, bool>? enough);
 
-    /// <summary>Where this user's tokens for nodes on the LAN live: <c>&lt;data&gt;/client-grants.json</c>, or <c>PILOT_CLIENT_GRANTS</c> (a test's own).</summary>
+    /// <summary>Where what this user holds for other nodes lives: <c>&lt;data&gt;/client-grants.json</c>, or <c>PILOT_CLIENT_GRANTS</c> (a test's own).</summary>
     public static string TokenFile => HeldGrantFile.OfUser;
 
     /// <summary>The nodes added over SSH (<c>ssh-nodes.json</c> in this user's data folder, or <c>PILOT_SSH_NODES</c>, a test's own).</summary>
@@ -102,6 +102,11 @@ public static class NodeTargets
         var grant = Held().ByName(target) ?? Held().ByHost(target);
         if (grant is { } held)
         {
+            // A token goes to the end of an SSH forward on this machine and nowhere else, whatever the LAN announces under its node's name.
+            if (held is { Paired: false, Address.Length: > 0 })
+            {
+                return Found((held.Address, false, null), held.Name);
+            }
             var announced = await discover(window, cancellationToken,
                 peers => peers.Any(p => string.Equals(p.Properties.GetValueOrDefault("machine"), held.Name, StringComparison.OrdinalIgnoreCase)));
             var now = Match(announced, held.Name ?? throw new InvalidOperationException($"the grant found by the name {target} has no name"), Environment.MachineName, window);

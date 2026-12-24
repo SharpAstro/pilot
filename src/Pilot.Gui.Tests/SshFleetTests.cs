@@ -39,14 +39,78 @@ public sealed class SshFleetTests
         HeldView.Known([], [], [Vm1]).ShouldBe([("127.0.0.1:50123", null, "VM1")]);
 
         // A held grant of the same name is not watched a second time at its hint: the forward wins.
-        HeldView.Known([new HeldGrant("vm1", "10.0.0.8:47731", "tok")], [], [Vm1]).ShouldBe([("127.0.0.1:50123", null, "VM1")]);
+        HeldView.Known([new HeldGrant("vm1", "10.0.0.8:47731", PairedFleetTests.Pairing)], [], [Vm1]).ShouldBe([("127.0.0.1:50123", null, "VM1")]);
 
         // Another name's grant is watched at its own hint beside the forward.
-        HeldView.Known([new HeldGrant("SE2", "10.0.0.9:47731", "tok")], [], [Vm1]).Select(k => k.Endpoint).ShouldBe(["10.0.0.9:47731", "127.0.0.1:50123"]);
+        HeldView.Known([new HeldGrant("SE2", "10.0.0.9:47731", PairedFleetTests.Pairing)], [], [Vm1]).Select(k => k.Endpoint).ShouldBe(["10.0.0.9:47731", "127.0.0.1:50123"]);
 
-        // The LAN announces VM1 now: it is watched where the LAN says, and the forward is left out.
-        HeldView.Known([new HeldGrant("VM1", "10.0.0.8:47731", "tok")], [new LanNode("10.0.0.4:47731", "VM1 ip-10-0-0-4", "VM1")], [Vm1])
-            .Select(k => k.Endpoint).ShouldBe(["10.0.0.4:47731"]);
+        // The LAN announces VM1 now: paired, or held by nothing, it is watched where the LAN says, and the forward is left out.
+        LanNode[] lan = [new("10.0.0.4:47731", "VM1 ip-10-0-0-4", "VM1")];
+        HeldView.Known([new HeldGrant("VM1", "10.0.0.8:47731", PairedFleetTests.Pairing)], lan, [Vm1]).Select(k => k.Endpoint).ShouldBe(["10.0.0.4:47731"]);
+        HeldView.Known([], lan, [Vm1]).Select(k => k.Endpoint).ShouldBe(["10.0.0.4:47731"]);
+    }
+
+    /// <summary>A token goes to the forward and nowhere else, so its node is watched there and commanded there, whatever the LAN announces under its name.</summary>
+    [Fact]
+    public void ANodeHeldByATokenIsWatchedAndHeldAtItsForwardOnly()
+    {
+        LanNode[] lan = [new("10.0.0.4:47731", "VM1 ip-10-0-0-4", "VM1"), new("10.0.0.5:47731", "NA1 DESKTOP-7", "NA1")];
+        var token = new HeldGrant("VM1", Vm1.Local, "tok");
+
+        HeldView.Known([token], lan, [Vm1]).Select(k => k.Endpoint).ShouldBe([Vm1.Local, "10.0.0.5:47731"]);
+        // Its own forward's port has another node's name on it now, and its entry says where it is.
+        HeldView.Known([token with { Address = "" }], lan, [Vm1]).Select(k => k.Endpoint).ShouldBe([Vm1.Local, "10.0.0.5:47731"]);
+        // With no forward to it any more it is one of the LAN's, and only watched.
+        HeldView.Known([token with { Address = "" }], lan).Select(k => k.Endpoint).ShouldBe(["10.0.0.4:47731", "10.0.0.5:47731"]);
+
+        var view = new HeldView([token]);
+        view.Holds(Vm1.Local, "VM1").ShouldBeTrue();
+        view.Holds("10.0.0.4:47731", "VM1").ShouldBeFalse();
+        view.TokenFor("10.0.0.4:47731", "VM1").ShouldBeNull();
+    }
+
+    /// <summary>A node held only by a token that went over the network, and not heard on the LAN (over a VPN, say), keeps a row to pair from, and is sent nothing.</summary>
+    [Fact]
+    public void ANodeHeldOnlyByATokenOutOfUseKeepsARowToPairFrom()
+    {
+        var old = new HeldGrant("SE2", "100.64.0.7:47731", "tok");
+
+        HeldView.Known([], [], outOfUse: [old]).ShouldBe([("100.64.0.7:47731", null, "SE2")]);
+        // Heard on the LAN at another address, it is watched there.
+        HeldView.Known([], [new LanNode("10.0.0.4:47731", "SE2 DESKTOP-7", "SE2")], outOfUse: [old]).Select(k => k.Endpoint).ShouldBe(["10.0.0.4:47731"]);
+
+        var view = new HeldView([], [old]);
+        view.Holds(old.Address, "SE2").ShouldBeFalse();
+        view.TokenFor(old.Address, "SE2").ShouldBeNull();
+        view.KeptOutOfUse(old.Address, null).ShouldBeTrue();
+        var row = FleetLine.From(old.Address, here: false, canCommand: false, null, Summary("se2", connected: false, heard: false), Live.At) with { KeptOutOfUse = true };
+        (row.ConnectWord, row.CanForget).ShouldBe(("Connect", true));
+    }
+
+    /// <summary>
+    /// The page itself says it of that row, until the two are paired, and asks once for each row whether its node may be commanded: PageBuilderTests counts the
+    /// window's builds by that question.
+    /// </summary>
+    [Fact]
+    public async Task ThePageMarksTheRowOfATokenOutOfUseAndAsksOnceWhetherItsNodeMayBeCommanded()
+    {
+        var old = new HeldGrant("SE2", "100.64.0.7:47731", "tok");
+        var node = new FakeNode();
+        await using var watch = new FleetWatch(_ => new NodeFeed(node.Open, old.Address, TimeSpan.FromMilliseconds(20)));
+        watch.KnowHeld(new HeldView([], [old]));
+        watch.Know(HeldView.Known([], [], outOfUse: [old]));
+        var asked = new List<(string Where, string? Name)>();
+        FleetLine Row(bool commands) => watch.Screen("node.sock", Summary("laptop"), (where, name) =>
+        {
+            asked.Add((where, name));
+            return commands;
+        }, [], Live.At).Lines.Single(l => !l.Here);
+
+        var kept = Row(commands: false);
+
+        (kept.Where, kept.KeptOutOfUse, kept.ConnectWord, kept.CanForget).ShouldBe((old.Address, true, "Connect", true));
+        asked.ShouldBe([(old.Address, "SE2")]);
+        Row(commands: true).KeptOutOfUse.ShouldBeFalse("what is held for it now is what counts");
     }
 
     [Fact]
