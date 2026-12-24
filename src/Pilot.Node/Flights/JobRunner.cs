@@ -1997,8 +1997,10 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
     /// <summary>
     /// A running job (not a benchmark) that has held its slot past <see cref="LongJobWindow"/> raises one Ring card, once per job, whose
     /// choice cancels it, when a queued job has itself waited past the window (counted from its QueuedAt) and the running job is part of
-    /// what holds that waiter (<see cref="Holds"/>). The card says how long the longest such waiter has waited and names only those
-    /// waiters. A short waiter, or one the job does not hold, raises nothing and does not use up the job's one ring. The card closes
+    /// what holds that waiter (<see cref="HoldingWait"/>). The card says how long the longest such waiter has waited and names only those
+    /// waiters, and the cores used outside pilot when they are part of that wait (PIL2120). A short waiter, or one the job does not hold,
+    /// raises nothing and does not use up the job's one ring: a wait for cores that load outside pilot causes, or that jobs cause only
+    /// together, holds no job (<see cref="Hold"/>), and the same job can still ring once it alone holds the waiter. The card closes
     /// when the job ends, or when no queued row has waited past the window, judged by time alone on the state's local rows (a restarted
     /// node looks before the carried rows are handed over, and a hold can change from look to look while a closed card never rings
     /// again). Once per job holds across a node restart: recovery seeds the set from the stored cards.
@@ -2036,7 +2038,8 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
             {
                 continue;
             }
-            var counted = late.Where(i => Holds(id, i, waits, [])).Select(i => _queue[i]).ToList();
+            var held = late.Select(i => (Job: _queue[i], Wait: HoldingWait(id, i, waits, []))).Where(h => h.Wait is not null).ToList();
+            var counted = held.Select(h => h.Job).ToList();
             if (counted.Count == 0 || !_longJobTold.TryAdd(id, 0))
             {
                 continue;
@@ -2051,32 +2054,37 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
             var reading = job.ProgressSoFar() is { } words
                 ? $" It reads {words}{(job.TimeLeftWords(now) is { } left ? $", {left}" : "")}."
                 : "";
+            // PIL2120: cancelling the job is not the whole answer when load outside pilot has some of the cores.
+            var outside = held.Select(h => h.Wait?.OutsideCores).FirstOrDefault(c => c is not null) is { } cores
+                ? $" Work outside pilot uses ~{JobFit.Cores(cores)} and is part of that wait."
+                : "";
             state.RaiseCard(CardBin.Ring, LongJobKind, Verbs.JobTarget(id), title,
-                $"`{job.Command}` is run by {owner}; {counted.Count} waiting past the window are held by it: {waiting}.{reading}",
+                $"`{job.Command}` is run by {owner}; {counted.Count} waiting past the window are held by it: {waiting}.{outside}{reading}",
                 [new CardChoice { Label = $"Cancel job {id}", Verb = Verbs.CancelJob, Target = Verbs.JobTarget(id) }]);
         }
     }
 
     /// <summary>
-    /// Whether the running job <paramref name="running"/> holds the queued job at <paramref name="at"/>: it is among the jobs that wait
-    /// names, or one of those is a queued job ahead that itself waits for it. A job with no reason of its own waits behind the line, so
-    /// it counts when any job ahead does. Being one of several holders is enough.
+    /// The wait by which the running job <paramref name="running"/> holds the queued job at <paramref name="at"/>, or null when it does not:
+    /// its own wait when that names the job, else that of a queued job ahead which it names and which itself waits for the job. A job with
+    /// no reason of its own waits behind the line, so it takes the wait of the first job ahead that the running job holds. Being one of
+    /// several holders is enough; a job which holds only together with others is named by no wait (<see cref="Hold"/>).
     /// </summary>
-    private bool Holds(string running, int at, List<Hold?> waits, HashSet<int> seen)
+    private Hold? HoldingWait(string running, int at, List<Hold?> waits, HashSet<int> seen)
     {
         if (!seen.Add(at))
         {
-            return false;
+            return null;
         }
-        if (waits[at] is not { } wait)
+        var wait = waits[at];
+        if (wait is not null && wait.Ids.Contains(running, StringComparer.Ordinal))
         {
-            return Enumerable.Range(0, at).Any(i => Holds(running, i, waits, seen));
+            return wait;
         }
-        if (wait.Ids.Contains(running, StringComparer.Ordinal))
-        {
-            return true;
-        }
-        return Enumerable.Range(0, at).Any(i => wait.Ids.Contains(_queue[i].Id, StringComparer.Ordinal) && Holds(running, i, waits, seen));
+        return Enumerable.Range(0, at)
+            .Where(i => wait is null || wait.Ids.Contains(_queue[i].Id, StringComparer.Ordinal))
+            .Select(i => HoldingWait(running, i, waits, seen))
+            .FirstOrDefault(found => found is not null);
     }
 
     /// <summary>
@@ -2493,8 +2501,13 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
     private string? WhyWait(JobRow job, bool ignoreSibling = false, bool ignoreBuild = false, bool ignoreHolds = false) =>
         WaitOf(job, ignoreSibling, ignoreBuild, ignoreHolds)?.Text;
 
-    /// <summary>A reason a job waits, with the ids of the jobs it waits for (none for a flight on hold, max-jobs 0 or a benchmark waiting for load outside pilot).</summary>
-    private sealed record Hold(string Text, IReadOnlyList<string> Ids);
+    /// <summary>
+    /// A reason a job waits, with the ids of the jobs it waits for (none for a flight on hold, max-jobs 0, a benchmark waiting for load
+    /// outside pilot, or a wait for cores that no running job holds alone). Under auto, a wait for cores only names a running job when the
+    /// cores would be there without it, so jobs which hold a waiter only together are no holders: cancelling one would not start it
+    /// (<see cref="JobFit.Holders"/>). <paramref name="OutsideCores"/> are the cores used outside pilot when the text names them, else null.
+    /// </summary>
+    private sealed record Hold(string Text, IReadOnlyList<string> Ids, double? OutsideCores = null);
 
     /// <summary>The one place that decides why a job waits: <see cref="WhyWait"/> is its text, the long-job ring reads the ids.</summary>
     private Hold? WaitOf(JobRow job, bool ignoreSibling = false, bool ignoreBuild = false, bool ignoreHolds = false)
@@ -2592,9 +2605,10 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
             return null;
         }
         // Deliberate: for memory every counted running job is a holder, even when the free memory went to a process outside pilot.
+        // Cores are judged per job (PIL2120): only a job without which they would be there holds the waiter, not one beside load outside pilot.
         if (Auto)
         {
-            return FitWhy(job) is { } fit ? new Hold(fit, counted) : null;
+            return FitWait(job, counted);
         }
         var estimate = EstimateOf(job);
         var need = Math.Max(estimate.Bytes, MinFreeMemory);
@@ -3067,18 +3081,32 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
     /// (never below 0), so jobs started in one dispatch cannot all take the same free memory; for cores, what <see cref="JobFit.BookedCores"/> says.
     /// A running kept job claims no place, but the cores it is booked at count as used.
     /// </summary>
-    private string? FitWhy(JobRow job)
+    private string? FitWhy(JobRow job) => FitWait(job, [])?.Text;
+
+    /// <summary><see cref="FitWhy"/> with the jobs among <paramref name="counted"/> that hold it, both judged on one reading of the machine.</summary>
+    private Hold? FitWait(JobRow job, IReadOnlyList<string> counted)
     {
         // Without a machine sample or readable memory NeedOf gives the no-history need and Judge holds back nothing it cannot read.
         var cores = state.Machine()?.Cores;
         var outsideCores = cores is { } all && OutsideCpu() is { } percent ? percent / 100 * all : 0;
-        return JobFit.Judge(NeedOf(job), ClaimsOf(job), FreeMemory(), cores, outsideCores).Why;
+        var need = NeedOf(job);
+        var claims = ClaimsOf(job);
+        List<JobFit.Claim> booked = [.. claims.Select(c => c.Claim)];
+        var free = FreeMemory();
+        var verdict = JobFit.Judge(need, booked, free, cores, outsideCores);
+        if (verdict.Why is not { } why)
+        {
+            return null;
+        }
+        // A kept job's cores are in every judgement, and it is never counted, so never a holder.
+        var holders = JobFit.Holders(need, booked, free, cores, outsideCores).Select(i => claims[i].Id).Where(counted.Contains);
+        return new Hold(why, [.. holders], verdict.OutsideCores);
     }
 
-    private List<JobFit.Claim> ClaimsOf(JobRow? except)
+    private List<(string Id, JobFit.Claim Claim)> ClaimsOf(JobRow? except)
     {
         var rows = state.Jobs().ToDictionary(j => j.Id, StringComparer.Ordinal);
-        var claims = new List<JobFit.Claim>();
+        var claims = new List<(string Id, JobFit.Claim Claim)>();
         foreach (var id in _running.Keys.Order(StringComparer.Ordinal))
         {
             if (id == except?.Id || !rows.TryGetValue(id, out var row))
@@ -3088,11 +3116,11 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
             var load = LoadOf(id);
             if (row.Kept is not null)
             {
-                claims.Add(new JobFit.Claim(0, JobFit.BookedCores(load?.CoresRecent, null, load?.CoresAverage)));
+                claims.Add((id, new JobFit.Claim(0, JobFit.BookedCores(load?.CoresRecent, null, load?.CoresAverage))));
                 continue;
             }
             var need = NeedOf(row);
-            claims.Add(new JobFit.Claim(Math.Max(0, need.Bytes - (load?.MemoryHeld ?? 0)), JobFit.BookedCores(load?.CoresRecent, need.Cores, load?.CoresAverage)));
+            claims.Add((id, new JobFit.Claim(Math.Max(0, need.Bytes - (load?.MemoryHeld ?? 0)), JobFit.BookedCores(load?.CoresRecent, need.Cores, load?.CoresAverage))));
         }
         return claims;
     }

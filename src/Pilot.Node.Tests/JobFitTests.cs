@@ -94,6 +94,51 @@ public sealed class JobFitTests
         JobFit.BookedCores(recent, history, average).ShouldBe(booked);
     }
 
+    // PIL2120: which running jobs hold a job that does not fit.
+    private static JobFit.Need Waiter => new(Gb, 5.2, true);
+
+    private static JobFit.Claim[] Booked(params double[] cores) => [.. cores.Select(c => new JobFit.Claim(0, c))];
+
+    [Fact]
+    public void ShortOfMemoryEveryRunningJobIsAHolder()
+    {
+        JobFit.Holders(Waiter, Booked(1, 12), 1, 16, 12.6).ShouldBe([0, 1]);
+    }
+
+    [Fact]
+    public void ShortOfCoresOnlyTheJobWhoseCoresWouldLetTheWaiterInIsAHolder()
+    {
+        JobFit.Holders(Waiter, Booked(1, 12), 40 * Gb, 16, 0).ShouldBe([1]);
+    }
+
+    [Fact]
+    public void ACoreShortfallThatLoadOutsidePilotCausesHasNoHolder()
+    {
+        JobFit.Holders(Waiter, Booked(1), 40 * Gb, 16, 12.6).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void JobsThatHoldTheWaiterOnlyTogetherAreNoHolders()
+    {
+        JobFit.Holders(new JobFit.Need(Gb, 10, true), Booked(5, 5), 40 * Gb, 16, 0).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void AJobThatFitsHasNoHolder()
+    {
+        JobFit.Holders(Waiter, Booked(1), 40 * Gb, 16, 0).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void TheVerdictSaysTheCoresOutsidePilotOnlyWhenTheyArePartOfTheShortfall()
+    {
+        var part = JobFit.Judge(Waiter, Booked(6), 40 * Gb, 16, 5);
+        part.OutsideCores.ShouldBe(5);
+        JobFit.Holders(Waiter, Booked(6), 40 * Gb, 16, 5).ShouldBe([0]);
+
+        JobFit.Judge(Waiter, Booked(12), 40 * Gb, 16, 0).OutsideCores.ShouldBeNull();
+    }
+
     [Fact]
     public void WhatCannotBeReadHoldsNothingBack()
     {

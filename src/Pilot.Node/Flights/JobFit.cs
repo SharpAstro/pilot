@@ -31,7 +31,11 @@ public static class JobFit
     public sealed record Claim(long Bytes, double Cores);
 
     /// <summary>The answer: it fits, or what is short and in which words.</summary>
-    public sealed record Verdict(bool Fits, string? Why)
+    /// <param name="Fits">Whether the job fits.</param>
+    /// <param name="Why">What is short, in words; null when it fits.</param>
+    /// <param name="MemoryShort">Whether memory is short.</param>
+    /// <param name="OutsideCores">The cores used by work outside pilot, when <paramref name="Why"/> names them as part of the shortfall; else null.</param>
+    public sealed record Verdict(bool Fits, string? Why, bool MemoryShort = false, double? OutsideCores = null)
     {
         public static readonly Verdict Yes = new(true, null);
     }
@@ -77,12 +81,34 @@ public static class JobFit
         }
         var why = string.Join(", ", parts);
         // Outside load is named when it is the cause: the cores would be there without it.
+        double? named = null;
         if (coresShort && need.Cores is { } wantedCores && machineCores is { } all && outsideCores > 0
             && wantedCores <= Math.Max(0, all - MarginCores - claimedCores))
         {
             why += $" (work outside pilot uses ~{Cores(outsideCores)})";
+            named = outsideCores;
         }
-        return new Verdict(false, why);
+        return new Verdict(false, why, memoryShort, named);
+    }
+
+    /// <summary>
+    /// Which running jobs hold a job that does not fit, as indexes into <paramref name="claims"/> (PIL2120). Short of memory: every one,
+    /// since the free memory is judged as a whole. Short of cores only: each without whose claim the cores would be there, with the margin,
+    /// the load outside pilot and every other claim kept. So jobs which hold it only together, none of them alone enough, are no holders:
+    /// cancelling one would not start it. None for a job that fits.
+    /// </summary>
+    public static IReadOnlyList<int> Holders(Need need, IReadOnlyList<Claim> claims, long? freeMemory, int? machineCores, double outsideCores)
+    {
+        var verdict = Judge(need, claims, freeMemory, machineCores, outsideCores);
+        if (verdict.Fits)
+        {
+            return [];
+        }
+        var all = Enumerable.Range(0, claims.Count);
+        // A null free memory holds nothing back, so this judges the cores alone.
+        return verdict.MemoryShort
+            ? [.. all]
+            : [.. all.Where(i => Judge(need, [.. claims.Where((_, other) => other != i)], null, machineCores, outsideCores).Fits)];
     }
 
     /// <summary>What a job wants, in words: <c>needs ~3.5 GB and ~6 cores</c>, or for a kind with no CPU history that it needs the floor.</summary>
@@ -92,7 +118,8 @@ public static class JobFit
 
     private static string Gigabytes(long bytes) => $"{bytes / (double)(1L << 30):0.0} GB";
 
-    private static string Cores(double cores) => cores == 1
+    /// <summary>A number of cores in words: <c>1 core</c>, <c>12.6 cores</c>.</summary>
+    internal static string Cores(double cores) => cores == 1
         ? "1 core"
         : $"{Math.Round(cores, 1).ToString("0.#", CultureInfo.InvariantCulture)} cores";
 }
