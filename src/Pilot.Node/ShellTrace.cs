@@ -24,6 +24,9 @@ public static partial class MergeGuard
         /// <summary>The commands of each substitution standing in the word.</summary>
         public List<List<ShellPart>> Subs { get; } = [];
 
+        /// <summary>Whether a <c>$( ... )</c> or backtick pair stands in it unquoted, so bash splits what it gives into words.</summary>
+        public bool Split { get; set; }
+
         /// <summary><c>&gt;</c>, <c>&gt;&gt;</c>, <c>2&gt;</c>, <c>&lt;</c> or <c>&lt;&lt;&lt;</c>; null for a word that is no redirection.</summary>
         public string? Operator { get; init; }
     }
@@ -52,6 +55,9 @@ public static partial class MergeGuard
 
         /// <summary>Whether <c>()</c> stands after it: the name of a function being defined, in bash.</summary>
         public bool Defines { get; set; }
+
+        /// <summary>Whether it stands right after a <c>)</c> that closed something other than a substitution.</summary>
+        public bool AfterGroup { get; set; }
 
         /// <summary>Whether its words stand in a bash array's <c>x=( ... )</c>, which are no command.</summary>
         public bool Element { get; set; }
@@ -181,6 +187,7 @@ public static partial class MergeGuard
                 array = !_part.Defines && last.Text.EndsWith('=');
             }
             EndPart();
+            _part.AfterGroup |= !opens;
             _array = opens && (_array || array);
             if (!_pattern)
             {
@@ -270,6 +277,7 @@ public static partial class MergeGuard
                 return null;
             }
             Quote(at);
+            _word.Split |= quote == '\0' && c is '$' or '`';
             var first = text.AsSpan(0, from).Count('\n') + 1;
             _word.Subs.Add(Trace(text[from..end], powershell, n => line(first + n - 1)));
             return end;

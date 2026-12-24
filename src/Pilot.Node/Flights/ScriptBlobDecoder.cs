@@ -22,11 +22,19 @@ public enum ScriptBlobEncoding
 /// <param name="Text">What it says; null when it was not read.</param>
 /// <param name="NotRead">Why it was not read; null when it was.</param>
 /// <param name="Outside">Its name leaves the folder it would be unpacked in (<c>..</c>, rooted or a drive letter).</param>
-public sealed record ScriptBlobFile(string Name, long Size, string? Text, string? NotRead, bool Outside = false);
+/// <param name="Encoding">How <paramref name="Text"/> was read: <c>utf-8</c>, <c>utf-16le</c> or <c>utf-16be</c>; null with no text.</param>
+/// <param name="Packed">Its own bytes are compressed: <paramref name="Text"/> is what comes out of them, not what a run of the file would read.</param>
+public sealed record ScriptBlobFile(string Name, long Size, string? Text, string? NotRead, bool Outside = false, string? Encoding = null, bool Packed = false);
 
 /// <summary>What a blob holds, and everything about it that could not be read.</summary>
 public sealed record ScriptBlob(IReadOnlyList<ScriptBlobFile> Files, IReadOnlyList<string> Reasons)
 {
+    /// <summary>What was opened from the blob's own bytes, outermost first, down to the first archive or file: <c>gzip</c>, <c>xz</c>, <c>tar</c>, <c>zip</c>.</summary>
+    public IReadOnlyList<string> Layers { get; init; } = [];
+
+    /// <summary>Whether every file the blob holds is listed, read or not; false when damage or a limit may have hidden one.</summary>
+    public bool Listed { get; init; } = true;
+
     /// <summary>Whether everything in the blob was read.</summary>
     public bool Whole => Reasons.Count == 0;
 }
@@ -66,26 +74,31 @@ public sealed class ScriptBlobDecoder(IXzReader xz, TimeProvider time)
             }
             else
             {
-                await OpenAsync(run, "", bytes, 0, false, cancellationToken);
+                await OpenAsync(run, "", bytes, 0, false, true, false, cancellationToken);
             }
         }
-        return new ScriptBlob(run.Files, run.Reasons);
+        return new ScriptBlob(run.Files, run.Reasons) { Layers = run.Layers, Listed = run.Listed };
     }
 
-    // One run of bytes: a layer to open when its magic says so, else a file's text.
-    private async Task OpenAsync(Run run, string name, byte[] data, int layers, bool outside, CancellationToken cancellationToken)
+    // One run of bytes: a layer to open when its magic says so, else a file's text. <top> is the blob's own bytes, not an entry's;
+    // <packed> an entry's bytes that were compressed.
+    private async Task OpenAsync(Run run, string name, byte[] data, int layers, bool outside, bool top, bool packed, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         var kind = KindOf(data);
         if (kind is null)
         {
             // What was read before a limit is still listed.
-            run.Leaf(name, data, outside);
+            run.Leaf(name, data, outside, packed);
             return;
         }
         if (run.Stopped || run.Expired())
         {
             return;
+        }
+        if (top)
+        {
+            run.Layers.Add(kind);
         }
         var label = name.Length == 0 ? "the blob" : Shown(name);
         if (layers >= MaxLayers)
@@ -100,7 +113,7 @@ public sealed class ScriptBlobDecoder(IXzReader xz, TimeProvider time)
                 case "gzip":
                     if (run.Gunzip(data, label) is { } inflated)
                     {
-                        await OpenAsync(run, name, inflated, layers + 1, outside, cancellationToken);
+                        await OpenAsync(run, name, inflated, layers + 1, outside, top, !top, cancellationToken);
                     }
                     break;
                 case "xz":
@@ -121,7 +134,7 @@ public sealed class ScriptBlobDecoder(IXzReader xz, TimeProvider time)
                     else
                     {
                         // The tar is what the xz layer holds, one layer deeper.
-                        await OpenAsync(run, name, tar, layers + 1, outside, cancellationToken);
+                        await OpenAsync(run, name, tar, layers + 1, outside, top, !top, cancellationToken);
                     }
                     break;
                 default:
@@ -157,7 +170,7 @@ public sealed class ScriptBlobDecoder(IXzReader xz, TimeProvider time)
             }
             else if (entry.Data is { } data)
             {
-                await OpenAsync(run, name, data, layers, leaves, cancellationToken);
+                await OpenAsync(run, name, data, layers, leaves, false, false, cancellationToken);
             }
             else
             {
@@ -238,7 +251,16 @@ public sealed class ScriptBlobDecoder(IXzReader xz, TimeProvider time)
 
         public int Left => MaxDecodedBytes - _decoded;
 
-        public void Problem(string reason) => Reasons.Add(reason);
+        public List<string> Layers { get; } = [];
+
+        /// <summary>False once something was met that may hide a file from the list.</summary>
+        public bool Listed { get; private set; } = true;
+
+        public void Problem(string reason)
+        {
+            Reasons.Add(reason);
+            Listed = false;
+        }
 
         private void Stop(string reason)
         {
@@ -292,19 +314,19 @@ public sealed class ScriptBlobDecoder(IXzReader xz, TimeProvider time)
         public void Command(byte[] bytes)
         {
             var text = bytes.Length % 2 == 0 ? Decode(new UnicodeEncoding(false, false, true), bytes) : null;
-            Add("command", bytes.Length, text?.TrimStart('\uFEFF'), "not UTF-16LE text", false);
+            Add("command", bytes.Length, text?.TrimStart('\uFEFF'), "not UTF-16LE text", false, "utf-16le");
         }
 
-        public void Leaf(string name, byte[] data, bool outside)
+        public void Leaf(string name, byte[] data, bool outside, bool packed)
         {
             var span = data.AsSpan();
-            var text = span.StartsWith((ReadOnlySpan<byte>)[0xFF, 0xFE]) ? Decode(new UnicodeEncoding(false, false, true), span[2..])
-                : span.StartsWith((ReadOnlySpan<byte>)[0xFE, 0xFF]) ? Decode(new UnicodeEncoding(true, false, true), span[2..])
-                : Decode(new UTF8Encoding(false, true), span.StartsWith((ReadOnlySpan<byte>)[0xEF, 0xBB, 0xBF]) ? span[3..] : span);
-            Add(name.Length == 0 ? "decoded" : name, data.Length, text, "not text", outside);
+            var (encoding, text) = span.StartsWith((ReadOnlySpan<byte>)[0xFF, 0xFE]) ? ("utf-16le", Decode(new UnicodeEncoding(false, false, true), span[2..]))
+                : span.StartsWith((ReadOnlySpan<byte>)[0xFE, 0xFF]) ? ("utf-16be", Decode(new UnicodeEncoding(true, false, true), span[2..]))
+                : ("utf-8", Decode(new UTF8Encoding(false, true), span.StartsWith((ReadOnlySpan<byte>)[0xEF, 0xBB, 0xBF]) ? span[3..] : span));
+            Add(name.Length == 0 ? "decoded" : name, data.Length, text, "not text", outside, encoding, packed);
         }
 
-        public void Unread(string name, long size, string why, bool outside) => Add(name.Length == 0 ? "decoded" : name, size, null, why, outside);
+        public void Unread(string name, long size, string why, bool outside) => Add(name.Length == 0 ? "decoded" : name, size, null, why, outside, null);
 
         private static string? Decode(Encoding encoding, ReadOnlySpan<byte> bytes)
         {
@@ -319,7 +341,7 @@ public sealed class ScriptBlobDecoder(IXzReader xz, TimeProvider time)
             }
         }
 
-        private void Add(string name, long size, string? text, string why, bool outside)
+        private void Add(string name, long size, string? text, string why, bool outside, string? encoding, bool packed = false)
         {
             if (Files.Count >= MaxFiles)
             {
@@ -333,10 +355,11 @@ public sealed class ScriptBlobDecoder(IXzReader xz, TimeProvider time)
             }
             var shown = Shown(name);
             _characters += text?.Length ?? 0;
-            Files.Add(new ScriptBlobFile(shown, size, text, text is null ? why : null, outside));
+            Files.Add(new ScriptBlobFile(shown, size, text, text is null ? why : null, outside, text is null ? null : encoding, packed));
             if (text is null)
             {
-                Problem($"{shown}: {why}");
+                // The file is on the list: only its text is missing.
+                Reasons.Add($"{shown}: {why}");
             }
         }
 
