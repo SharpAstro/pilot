@@ -33,7 +33,7 @@ public static class ScriptReviewWords
             return null;
         }
         var overruled = review.OverruledBy is not null || review.Source is "overruled" or "runanyway";
-        var reason = review.Reason is { Length: > 0 } why ? why : null;
+        var reason = review.Reason is { Length: > 0 } why ? ScriptText.Collapse(why) : null;
         if (overruled)
         {
             var who = review.OverruledBy is { Length: > 0 } by ? $" by {by}" : "";
@@ -84,15 +84,15 @@ public static class ScriptReviewWords
         };
         if (review.Line is { } line)
         {
-            lines.Add($"  review line {line}: {review.LineText}");
+            lines.Add($"  review line {line}: {ScriptText.CutLine(review.LineText)}");
         }
         if (review.Reason is { Length: > 0 } reason)
         {
-            lines.Add($"  review reason: {reason}");
+            lines.Add($"  review reason: {ScriptText.Collapse(reason)}");
         }
         foreach (var evidence in review.EvidenceLines ?? [])
         {
-            lines.Add($"  review evidence: {evidence}");
+            lines.Add($"  review evidence: {ScriptText.Collapse(evidence)}");
         }
         if (review.Tokens is { } tokens)
         {

@@ -34,12 +34,12 @@ public sealed class JobReviewCliTests : IAsyncLifetime
         }
     }
 
-    private async Task<string> ShowAsync(string id, ScriptReviewRow? review)
+    private async Task<string> ShowAsync(string id, ScriptReviewRow? review, string command = "bash cleanup.sh")
     {
         _node.State.PutJob(new JobRow
         {
             Id = id,
-            Command = "bash cleanup.sh",
+            Command = command,
             Cwd = _root,
             State = JobState.Succeeded,
             ExitCode = 0,
@@ -102,6 +102,27 @@ public sealed class JobReviewCliTests : IAsyncLifetime
     public async Task AJobWithNoReviewPrintsNoReviewLine()
     {
         (await ShowAsync("j904", null)).ShouldNotContain("review");
+    }
+
+    [Fact]
+    public async Task ABlobInTheCommandTheRefusedLineAndTheEvidenceIsPrintedByItsKindAndSize()
+    {
+        var bytes = new byte[19_488];
+        new Random(2127).NextBytes(bytes);
+        var line = $"echo {Convert.ToBase64String(bytes)} | base64 -d > job.zip; ./job.ps1";
+        var shown = await ShowAsync("j905", new ScriptReviewRow
+        {
+            Verdict = "refuse",
+            Line = 1,
+            LineText = line,
+            Reason = "runs what it decodes",
+            EvidenceLines = [line],
+            Source = "model",
+        }, line);
+
+        shown.ShouldContain("review line 1: echo ‹base64, 25,984 characters› | base64 -d > job.zip; ./job.ps1");
+        shown.ShouldContain("review evidence: echo ‹base64, 25,984 characters›");
+        shown.Length.ShouldBeLessThan(1_500);
     }
 
     [Fact]

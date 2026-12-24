@@ -291,7 +291,7 @@ internal sealed partial class FlightsView<TSurface>
             var failing = job.State == JobState.Running && job.FailuresSoFar() is { } so ? $" · {so}" : "";
             var done = job.ProgressSoFar() is { } tests ? $" · {tests}" : "";
             var runsOn = job.RunsOn is { } where ? $" {where}" : "";
-            legs.Add(DetailLine($"job {job.Id}{runsOn} {(isPaused ? "paused" : job.State.ToString().ToLowerInvariant())}{waiting}{done}{failing}: {job.Command}", failing.Length > 0 ? Failed : color));
+            legs.Add(DetailLine($"job {job.Id}{runsOn} {(isPaused ? "paused" : job.State.ToString().ToLowerInvariant())}{waiting}{done}{failing}: {ScriptText.CutLine(job.Command)}", failing.Length > 0 ? Failed : color));
         }
 
         var artifacts = new List<Layout.Node> { Label("artifacts").RowH(20f) };

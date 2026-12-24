@@ -102,7 +102,8 @@ internal sealed record JobLine
     {
         Row = job,
         Id = job.Id,
-        Command = job.Command,
+        // A blob or a very long script in the command is shortened wherever the line is shown; "Copy its command" reads the row, which keeps it whole.
+        Command = ScriptText.CutLine(job.Command),
         For = job.Kind == JobKind.Check && job.Flight is { } checkOf ? job.Leg is { } checked_ ? $"{checkOf}/{checked_}'s check" : $"{checkOf}'s check"
             : job.Flight is { } flight ? job.Leg is { } leg ? $"{flight}/{leg}" : flight : job.OwnerName ?? (job.Owner is null ? "a terminal" : job.Owner),
         State = job.State == JobState.Running && job.PausedAt is not null ? "paused" : job.State.ToString().ToLowerInvariant(),
@@ -886,16 +887,16 @@ internal sealed class JobsView<TSurface>(Renderer<TSurface> renderer) : PilotWid
         }
         if (review.Line is { } line)
         {
-            yield return WrappedFact("line", $"{line}: {review.LineText}", Body);
+            yield return WrappedFact("line", $"{line}: {ScriptText.CutLine(review.LineText)}", Body);
         }
         if (review.Reason is { Length: > 0 } reason)
         {
-            yield return WrappedFact("reason", reason, Body);
+            yield return WrappedFact("reason", ScriptText.Collapse(reason), Body);
         }
         if (review.EvidenceLines is { Length: > 0 } evidence)
         {
             // One paragraph a line, each wrapped: an evidence line is a line of the script, whose own breaks are kept.
-            yield return Layout.Builder.VStack(Label("evidence").Selectable().RowH(20f), WrappedProse.Lines(evidence, 12f, Dim).HAuto()).HAuto();
+            yield return Layout.Builder.VStack(Label("evidence").Selectable().RowH(20f), WrappedProse.Lines(evidence.Select(ScriptText.Collapse).ToArray(), 12f, Dim).HAuto()).HAuto();
         }
         if (review.Tokens is { } tokens)
         {
@@ -915,7 +916,7 @@ internal sealed class JobsView<TSurface>(Renderer<TSurface> renderer) : PilotWid
         var facts = new List<Layout.Node>
         {
             Label($"{job.Id} · {line.State}").RowH(20f),
-            Fact("runs", job.Command, Body),
+            Fact("runs", ScriptText.CutLine(job.Command), Body),
             Fact("in", job.Cwd, Dim),
             Fact("wakes", job.Kind == JobKind.Check ? $"nobody: the node's check of {line.For.Replace("'s check", "")}" : job.Owner is null && !line.For.StartsWith("for ", StringComparison.Ordinal) ? "nobody: handed over from a terminal" : $"{line.For}{(job.Told ? ", told" : job.EndedAt is null ? "" : ", not told yet")}", Dim, leg: Legs.Find(line)),
             // The terminal's detail line (#954): what the job's leg is for, its state and its flight; nothing in the window, which has the hover.
