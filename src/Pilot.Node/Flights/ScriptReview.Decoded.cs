@@ -205,7 +205,7 @@ public sealed partial class ClaudeScriptReviewer
         scripts.ForEach(s => handed.Read(s.File.Text ?? "", s.Shell));
         foreach (var (file, _) in files.Where(f => ShellOf(f.File, request.Shell, bash, handed: false) is null))
         {
-            handed.ReadOther(file.Text ?? "");
+            handed.ReadOther(file.Text ?? "", program: Programs.Contains(Path.GetExtension(FileName(file)).ToLowerInvariant()) || file.Text?.StartsWith("#!", StringComparison.Ordinal) == true);
         }
         var shells = new string?[files.Count];
         for (var more = true; more;)
@@ -214,7 +214,7 @@ public sealed partial class ClaudeScriptReviewer
             for (var i = 0; i < files.Count; i++)
             {
                 var file = files[i].File;
-                if (shells[i] is null && (ShellOf(file, request.Shell, bash, handed: false) ?? (handed.Holds(FileName(file)) ? ShellOf(file, request.Shell, bash, handed: true) : null)) is { } shell)
+                if (shells[i] is null && (ShellOf(file, request.Shell, bash, handed: false) ?? (handed.Holds(FileName(file), read: file.Text is not null) ? ShellOf(file, request.Shell, bash, handed: true) : null)) is { } shell)
                 {
                     shells[i] = shell;
                     handed.Read(file.Text ?? "", shell);
@@ -254,6 +254,9 @@ public sealed partial class ClaudeScriptReviewer
 
     // Kinds of file that are no shell script unless a shebang says so or something hands them to a shell.
     private static readonly string[] NotScripts = [".md", ".txt", ".json", ".yml", ".yaml", ".xml", ".html", ".htm", ".csv", ".toml", ".ini", ".cfg", ".lock", ".log", ".patch", ".diff", ".svg", ".css", ".js", ".ts", ".py", ".cs"];
+
+    // Those of them that run commands of their own.
+    private static readonly string[] Programs = [".js", ".ts", ".py", ".cs", ".yml", ".yaml"];
 
     // The shell a decoded file reads as, whatever runs it; null for one that is no shell script. One that was not read is a script by its
     // name alone. <handed>: something hands it to a shell, which then reads it whatever it is.

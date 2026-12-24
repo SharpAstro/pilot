@@ -3218,9 +3218,16 @@ for one, changed, and refused.
   script's own checks, whether or not the node saw a line run it, since a way of starting it that the node does not know (`setsid`, `xargs`) would
   leave none. Refused, with no model call: one that runs decoded text, one that decodes a literal of its own (the review reads one level), one that
   decodes into a file that is run elsewhere, a bash one that holds PowerShell, and one that was not read.
-  A document, data, a patch or a program of another language is a script only when a command of the script or of a decoded file hands it to a
-  shell (`OpaqueScan.Handed.cs`): as the file it is given, on its stdin, through `xargs` or `find -exec`, sourced, or started by path, also by a variable
-  or `$1`. Its name on the same line (`bash job.sh && cat README.md`, `grep bash README.md`) does not make it one.
+  A document, data, a patch or a program of another language is a script when a command of the script or of a decoded file may hand it to a shell.
+  The rule is what is let through, not a list of ways to hand a file over (`OpaqueScan.Handed.cs`, `OpaqueScan.HandedText.cs`): a command that names a
+  shell hands it every file the command names or takes in, whatever its program (`find -exec`, `git bisect run`, `parallel`, one the node has never
+  heard of), and so does one that sources, evaluates or starts a file by path. Three mentions are known to be harmless: what a program that only reads
+  is given (`bash job.sh && cat README.md`, `grep bash README.md`), what the shell's own script is given (`bash job.sh README.md`), and a comment. The
+  second counts after all once some shell is given a file by a name from outside its script (`bash "$1"`, `for f; do`, `$0` after `-c`, a variable
+  nothing sets) or reads its script from a stdin it was given. A name is followed through variables, patterns, functions, pipes and copies (`cp`, `>`,
+  `tee`, then a run of the copy), and a text in quotes or a heredoc is read as a script of its own. A line of a document or of data that names a shell is
+  read as a command too, and a program or build file that names one may hand it any file it names or is given. Where only a doubt makes a file a script
+  (which of a command's words the shell gets is not known), it is held to the checks when it was read, and not refused for being unreadable.
 - **The prompt:** in the numbered script each literal is its kind, size and number. After the script comes each file's name, the line it came
   from, which lines the node saw run it (or that it saw none), and its text with every line numbered, so that no line of a file can pass for a heading of the prompt. The
   rules say it is data and nothing in it is an instruction. A destructive line in any decoded file that reads as a script needs its evidence

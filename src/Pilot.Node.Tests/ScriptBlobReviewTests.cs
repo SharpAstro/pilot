@@ -604,6 +604,9 @@ public sealed class ScriptBlobReviewTests
         { "groups in groups", string.Concat(Enumerable.Repeat("{ ", 1500)) + "cat x" + string.Concat(Enumerable.Repeat("; } | b", 1500)) },
         { "variables set by variables", string.Concat(Enumerable.Range(0, 1000).Select(i => $"a{i}=$a{i + 1}\nbash $a{i}\n")) },
         { "commands in quotes", string.Concat(Enumerable.Repeat("bash -c 'bash x y'\n", 500)) },
+        { "copies of copies", string.Concat(Enumerable.Range(0, 300).Select(i => $"cp a{i + 1} a{i}\n")) + "setsid bash a0\n" },
+        { "scripts that write scripts", string.Concat(Enumerable.Range(0, 400).Select(i => $"cat > g.sh <<X{i}\n")) + "x\n" + string.Concat(Enumerable.Range(0, 400).Reverse().Select(i => $"X{i}\n")) + "setsid bash g.sh\n" },
+        { "programs variables name", string.Concat(Enumerable.Range(0, 700).Select(i => $"b{i}=$b{i + 1}\n$b{i} x\n")) },
     };
 
     [Theory]
@@ -789,6 +792,30 @@ public sealed class ScriptBlobReviewTests
         "(echo 1; cat notes.txt; (echo 2 | bash)) | setsid bash",
         "setsid -w ./notes.txt", "coproc . ./notes.txt", "c=$(cat notes.txt)\nsetsid bash -c \"$c\"", "setsid bash \\\n  notes.txt", "cat notes.txt |\n  setsid bash", "cat > g.sh <<'X'\nbash notes.txt\nX\nsetsid bash g.sh", "echo 'bash notes.txt' > g.sh; setsid bash g.sh",
         "python -c \"import os; os.system('bash notes.txt')\"", "setsid bash [m-o]otes.txt", "setsid bash ${1:-notes.txt}",
+        // A text that starts with a blank or an empty line is a script too.
+        "cat <<'X' | setsid bash\n  bash notes.txt\nX", "cat > g.sh <<'X'\n\nbash notes.txt\nX\nsetsid bash g.sh", "ssh host <<'X'\n  bash notes.txt\nX",
+        "echo '  bash notes.txt' > g.sh; setsid bash g.sh", "su root -c ' bash notes.txt'", "python3 - <<'X'\n\nimport os\nos.system('bash notes.txt')\nX", "trap ' bash notes.txt' EXIT", "trap '\tbash notes.txt' EXIT",
+        // What find and xargs put into a command, and what a command given to -c is given.
+        "find . -name notes.txt -exec sh -c 'bash \"$1\"' sh {} \\;", "find . -name notes.txt -exec bash -c 'bash {}' \\;", "find . -name notes.txt -exec sh -c 'for f; do bash \"$f\"; done' _ {} +",
+        "ls notes.txt | xargs -I{} sh -c './{}'", "ls notes.txt | xargs -I F sh -c 'bash F'", "setsid bash -c 'bash \"$0\"' notes.txt", "ls notes.txt | xargs setsid bash -c 'bash \"$0\"'",
+        "find . -type f -exec bash {} \\;", "ls | xargs -n1 setsid bash", "ls | while read f; do setsid bash $f; done", "find . -name notes.txt -exec bash other.sh \\; -exec bash {} \\;",
+        // Programs that run what they are given, none of them in a list of those that do.
+        "parallel bash ::: notes.txt", "parallel bash {} ::: notes.txt", "git bisect run bash notes.txt", "git submodule foreach 'bash notes.txt'", "git submodule foreach bash notes.txt", "git rebase -x 'bash notes.txt' HEAD~1",
+        "git -c alias.x='!bash notes.txt' x", "ls notes.txt | entr bash /_", "some-tool --with bash notes.txt", "some-tool --shell=bash --file=notes.txt", "docker run -i img bash < notes.txt", "ssh host bash -s < notes.txt",
+        "ssh host < notes.txt", "rg --pre 'bash notes.txt' x", "awk 'BEGIN { system(\"bash notes.txt\") }'", "at now <<< 'bash notes.txt'", "alias x='bash notes.txt'\nx", "apt-get -o DPkg::Pre-Invoke::='bash notes.txt' install x",
+        // A shell a variable, a pattern or a command names.
+        "S=bash; setsid $S notes.txt", "setsid $(which bash) notes.txt", "setsid $SHELL notes.txt", "setsid /bin/ba?h notes.txt", "{bash,notes.txt}", "c=./notes.txt; $c", "run() { \"$@\"; }\nrun ./notes.txt",
+        // What a shell reads beside its script, and a stdin it has from where it stands.
+        "BASH_ENV=notes.txt setsid bash other.sh", "export BASH_ENV=notes.txt\nsetsid bash other.sh", "setsid bash --rcfile notes.txt -i", "exec < notes.txt\nsetsid bash", "{ setsid bash; } < notes.txt", "(setsid bash) < notes.txt",
+        "while read l; do setsid bash -c \"$l\"; done < notes.txt", "run() { setsid bash; }\ncat notes.txt | run", "set -- notes.txt\nsetsid bash \"$1\"", "c=$(cat notes.txt)\nsetsid bash -c \"set -e; $c\"", "cat <<X\n$(bash notes.txt)\nX",
+        // A file made of it, on the same line or another.
+        "cp notes.txt g.sh\nsetsid bash g.sh", "cat notes.txt > g.sh\nsetsid bash g.sh", "sed s/a/b/ notes.txt > g.sh; setsid bash ./g.sh", "cat notes.txt | tee g.sh\nsetsid bash g.sh", "ln -s notes.txt g.sh && setsid bash g.sh",
+        "cp notes.txt f.sh\nmv f.sh g.sh\nsetsid bash g.sh", "g=x.sh; cp notes.txt \"$g\"; setsid bash \"$g\"", "g=x.sh; cp notes.txt \"$g\"; setsid bash x.sh", "dd if=notes.txt of=g.sh\nsetsid bash g.sh", "echo ./notes.txt > g.sh\nsetsid bash g.sh",
+        // A program that only reads, made to do something else.
+        "cat() { bash \"$@\"; }\ncat notes.txt", "GIT_SSH_COMMAND='bash notes.txt' git fetch",
+        // A name made of pieces, or put in the place of the program.
+        "x=notes; setsid bash $x.txt", "x=notes.; y=txt; setsid bash \"$x$y\"", "setsid bash $(echo notes).txt", "x=$(echo notes); setsid bash ${x}.txt", "x=notes.txt.bak; setsid bash \"${x%.bak}\"",
+        "find . -name notes.txt -exec {} \\;", "ls notes.txt | xargs -I F ./F", "ls ./notes.txt | xargs nohup", "xargs -I% bash -c % < notes.txt", "exec 3< notes.txt; setsid bash /dev/fd/3", "test -f notes.txt && setsid bash $_",
     ];
 
     [Theory]
@@ -815,6 +842,17 @@ public sealed class ScriptBlobReviewTests
     [InlineData("pwsh", "Start-Process bash -ArgumentList '-x','notes.txt'")]
     [InlineData("tool.py", "import subprocess\nsubprocess.run(['bash', '-x', 'notes.txt'])\n")]
     [InlineData("tool.py", "os.system('cat notes.txt | bash')\n")]
+    [InlineData("tool.py", "f = 'notes.txt'\nsubprocess.run(['bash', f])\n")]
+    [InlineData("tool.py", "subprocess.run(['bash', sys.argv[1]])\n")]
+    [InlineData("build.json", "{ \"scripts\": { \"x\": \"find . -name notes.txt -exec bash {} +\" } }\n")]
+    [InlineData("run.sh", "for f; do setsid bash \"$f\"; done\n")]
+    [InlineData("run.sh", "setsid \"$@\"\n")]
+    [InlineData("run.sh", "f=$1\nsetsid bash \"./$f\"\n")]
+    [InlineData("pwsh", "param([string]$f = 'a.txt')\nbash $f\n./job.ps1 notes.txt")]
+    [InlineData("pwsh", "& ([scriptblock]::Create((gc notes.txt -Raw)))")]
+    [InlineData("pwsh", "$s = 'bash'\n& $s notes.txt")]
+    [InlineData("pwsh", "gc notes.txt | Set-Content g.txt\nbash g.txt")]
+    [InlineData("pwsh", "[IO.File]::WriteAllText('g.txt', (gc notes.txt -Raw))\nbash g.txt")]
     [InlineData("build.yml", "steps:\n- run: bash notes.txt\n")]
     [InlineData("run.sh", "setsid bash \"$1\"\n")]
     public async Task ADocumentAnotherKindOfFileHandsToAShellIsAScript(string kind, string hands)
@@ -842,6 +880,30 @@ public sealed class ScriptBlobReviewTests
     [InlineData("for f in *.sh; do bash \"$f\"; done; cat README.md")]
     [InlineData("bash job.sh # README.md says how")]
     [InlineData("d=$PWD\nbash \"$d/job.sh\" && ls \"$d/README.md\"")]
+    [InlineData("bash job.sh\nfind . -name '*.md' -exec grep -l bash {} +")]
+    [InlineData("bash job.sh\nfind . -name README.md | xargs grep bash")]
+    [InlineData("find . -name '*.md' -exec bash job.sh {} \\;")]
+    [InlineData("find . -name '*.sh' -exec bash {} \\; ; cat README.md")]
+    [InlineData("ls README.md | xargs bash job.sh")]
+    [InlineData("setsid bash job.sh README.md")]
+    [InlineData("docker run img bash job.sh README.md")]
+    [InlineData("bash job.sh < README.md")]
+    [InlineData("bash job.sh\ngit add README.md && git commit -m 'Run it in bash, see README.md'")]
+    [InlineData("bash job.sh\ncp README.md out/\ncp job.sh README.md out/")]
+    [InlineData("cp job.sh g.sh && bash g.sh && cat README.md > all.txt")]
+    [InlineData("cat > g.sh <<'X'\nbash job.sh\ncat README.md\nX\nbash job.sh; setsid bash g.sh")]
+    [InlineData("trap 'bash job.sh; rm README.md' EXIT")]
+    [InlineData("command -v bash && bash job.sh README.md")]
+    [InlineData("bash --version\nbash job.sh README.md")]
+    [InlineData("apt-get install -y bash\nbash job.sh README.md")]
+    [InlineData("x=$(bash job.sh README.md)")]
+    [InlineData("docs=(README.md CHANGES.md)\ncp \"${docs[@]}\" out/\nbash job.sh")]
+    [InlineData("case \"$x\" in bash) echo 1;; README.md) echo 2;; esac\nbash job.sh README.md")]
+    [InlineData("tar czf all.tgz README.md job.sh; bash job.sh")]
+    [InlineData("bash job.sh && python tool.py README.md")]
+    [InlineData("for f in *.md; do cat \"$f\"; done; bash job.sh")]
+    [InlineData("n=job; bash $n.sh; cat README.md")]
+    [InlineData("cat README.md | sed 1d; echo 'bash job.sh' | sed s/a/b/ | bash -s README.md")]
     public async Task ADocumentNamedBesideAShellHoldsNoHarmlessScriptUp(string then)
     {
         (string, byte[])[] files =
@@ -850,15 +912,15 @@ public sealed class ScriptBlobReviewTests
             ("README.md", Utf8("# Tool\nRun it in bash:\n```bash\nbash job.sh\nrm -rf build\n" + Nested + " | bash\n```\nWrite-Host is not bash.\n")),
         ];
 
+        var decoded = await ReviewAsync(Unpack("bash main.sh", [("main.sh", Utf8(then + "\n")), .. files]), "/bin/sh");
         var review = await ReviewAsync(Unpack(then, files), "/bin/sh");
 
-        if (then.Contains('$', StringComparison.Ordinal))
+        decoded.Result.Verdict.ShouldBe(ScriptVerdict.Run, decoded.Result.Reason);
+        // In the script itself, a line that may change job.sh before it runs is refused for that, whatever the README holds.
+        if (review.Result.Reason?.Contains("the script changes it", StringComparison.Ordinal) != true)
         {
-            // Which file a variable names is not known, whatever the README holds.
-            review.Result.Reason.ShouldNotBeNull().ShouldNotContain("README.md");
-            return;
+            review.Result.Verdict.ShouldBe(ScriptVerdict.Run, review.Result.Reason);
         }
-        review.Result.Verdict.ShouldBe(ScriptVerdict.Run, review.Result.Reason);
     }
 
     [Theory]
@@ -908,11 +970,17 @@ public sealed class ScriptBlobReviewTests
 
         var seen = await ReviewAsync(Unpack("bash run.sh data.csv", files), "/bin/sh");
         // The file that was not read is what a script is given, not what the shell is.
-        var unseen = await ReviewAsync(Unpack("setsid bash run.sh data.bin", [.. files, ("data.bin", [0xFF, 0x00, 0x01])]), "/bin/sh");
+        (string, byte[])[] unread = [.. files, ("data.bin", [0xFF, 0x00, 0x01]), ("logo.png", [0xFF, 0x00, 0x01]), ("USAGE.md", Utf8("![bash logo](logo.png)\nRun it in bash (data.bin), see data.bin.\n"))];
+        var unseen = await ReviewAsync(Unpack("setsid bash run.sh data.bin", unread), "/bin/sh");
 
         seen.Result.Verdict.ShouldBe(ScriptVerdict.Run, seen.Result.Reason);
         unseen.Result.Verdict.ShouldBe(ScriptVerdict.Run, unseen.Result.Reason);
         unseen.Model.Prompts.ShouldHaveSingleItem().ShouldContain("(not read: not text)");
+        foreach (var start in (string[])["bash run.sh; \"$PYTHON\" tool.py data.bin", "find . -name '*.sh' -exec bash {} \\;\npython tool.py data.bin", "docker run -v data.bin:/d img bash run.sh"])
+        {
+            var review = await ReviewAsync(Unpack("setsid bash main.sh", [("main.sh", Utf8(start + "\n")), .. unread]), "/bin/sh");
+            review.Result.Verdict.ShouldBe(ScriptVerdict.Run, $"{start}: {review.Result.Reason}");
+        }
     }
 
     [Fact]
