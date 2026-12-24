@@ -145,6 +145,6 @@ public sealed class SayAllTests
         await view.SayAllAsync();
 
         sent.ShouldBe(["se1-working: hi"]);
-        view.SayStatus.ShouldBe("said to 1, 2 watch-only");
+        view.SayStatus.ShouldBe("said to 1, 2 not paired");
     }
 }

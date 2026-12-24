@@ -706,6 +706,12 @@ public static class Verbs
     /// <summary><c>answer-grant node &lt;ask id&gt; allow|deny</c>: answers a LAN client's ask for control. This machine only.</summary>
     public const string AnswerGrant = "answer-grant";
 
+    /// <summary>
+    /// <c>grant-paired node &lt;key&gt; &lt;label&gt;</c>: lets the machine with that key command this node, which paired with it both ways: the asking side's half, sent by the program that
+    /// asked (<c>pilot connect</c>). On the person's word that the codes were the same. This machine only.
+    /// </summary>
+    public const string GrantPaired = "grant-paired";
+
     /// <summary><c>revoke-grant node &lt;grant id&gt;</c>: takes a LAN client's control away. This machine only.</summary>
     public const string RevokeGrant = "revoke-grant";
 
@@ -1600,7 +1606,7 @@ public static class RefusalWays
     public const string WaitsForCi = "waits-for-ci";
 
     /// <summary>
-    /// A <c>card-show</c> whose card this node does not hold, open or closed (PIL1716): the node's own final no about that card, which a window says in its
+    /// A <c>card-show</c> whose card this node does not hold, open or closed (PIL1716), or shows on its own machine only (<see cref="CardRow.ThisMachineOnly"/>): the node's own final no about that card, which a window says in its
     /// panel at once. Any other refusal of the verb (an older node that knows no <c>card-show</c>, a handler that threw) carries no way and is no answer
     /// about the card, so a window keeps waiting for the snapshot.
     /// </summary>

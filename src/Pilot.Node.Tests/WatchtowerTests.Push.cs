@@ -238,6 +238,19 @@ public sealed partial class WatchtowerTests
     }
 
     [Fact]
+    public async Task ACardThatIsShownOnThisMachineOnlyIsNotPushedWhoeverRangIt()
+    {
+        await UpAsync();
+        var card = _state.RaiseCard(CardBin.Ring, CardKinds.PairAsked, Verbs.NodeTarget, "SE1 asks to pair with this node: code 123 456", thisMachineOnly: true);
+
+        _tower.TakePush(card.Id).ShouldBeFalse();
+        _tower.NoteRung(card.Id);
+        await _tower.LookAsync(Ct);
+
+        Told().ShouldBeEmpty();
+    }
+
+    [Fact]
     public async Task ACardRungWhereItIsBySomebodyElseIsSaidMarkedWhateverItsKind()
     {
         await UpAsync();

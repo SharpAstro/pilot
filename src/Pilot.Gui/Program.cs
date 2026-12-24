@@ -447,8 +447,8 @@ if (feed is not null)
 {
     feed.Log = LogLine;
 }
-// The fleet beyond this window's node: every node heard on the LAN or granted to this user, watched on its own stream,
-// its rows merged into every page. Disposed in the shutdown drain with the feed, never by an await here (see the feed's note).
+// The fleet beyond this window's node: every node paired with or granted to this user, watched on its own stream, its rows merged into
+// every page; the Fleet page also has a row for each one heard on the LAN that is not. Disposed in the shutdown drain with the feed, never by an await here (see the feed's note).
 var fleetWatch = new FleetWatch();
 // Each node streamed from is told when the Pull requests page or Home is shown and when it is left, so its PR watch reads every
 // minute, and its machine sampler every 5 s, only meanwhile. The first page is shown with no switch, so it is said here.
@@ -471,7 +471,7 @@ var held = HeldView.None;
 PageBuilder<VulkanContext>? builder = null;
 bool CanCommand(string where, string? name) => string.Equals(where, remoteEndpoint, StringComparison.OrdinalIgnoreCase) || Volatile.Read(ref held).Holds(where, name);
 // A row's command goes to the node it came from: this window's client for its own, the grant's for another's. A node that
-// refuses the grant reads as watch-only until a new one is saved (the fleet tick looks).
+// refuses the grant is commanded no more until a new one is saved (the fleet tick looks).
 using var clients = client is null ? null : new FleetClients(client, where => CanCommand(where, null), grantedByName: CanCommand);
 bool CanSteer(NodeMark? node) => clients?.CanSteer(node) ?? true;
 // A folder, a file or a link opened the platform's way: ShellExecute can take seconds (a browser starting, a network
@@ -540,7 +540,7 @@ if (feed is not null && client is not null && clients is not null)
     // The Sessions page's transcript pane reads the node's transcript route, and follows it while open.
     view.Transcript.Load = async (rowId, agent, after, ct) =>
     {
-        // Read from the node the open session runs on; reading needs no grant, as watching does not.
+        // Read from the node the open session runs on, with the grant saved for it.
         var reader = clients.For(view.Transcript.Node, command: false) ?? throw new InvalidOperationException("no client reads the node this session runs on");
         var envelope = await reader.GetTranscriptAsync(rowId, after, ct, agent);
         return envelope is { Success: true, Response: { } page } ? page : throw new InvalidOperationException(envelope.Error);
@@ -731,7 +731,7 @@ if (feed is not null && client is not null && clients is not null)
         return refused;
     };
     // The chat with another node's watchtower (a card raised there was chatted about): its feed is read through its own
-    // client, which needs no grant, and what is typed is told through the grant's, a refusal said in the chat.
+    // client, and what is typed is told through it too, a refusal said in the chat.
     chrome.Chat.LoadOn = async (node, after, ct) => (clients.For(node, command: false) is { } reader ? await reader.GetChatAsync(after, ct) : null) is { Success: true, Response: { } chat }
         ? chat
         : throw new InvalidOperationException($"{node.Name} did not send its watchtower's chat");
@@ -1136,8 +1136,8 @@ if (feed is not null && client is not null && clients is not null)
     chrome.Jobs.OnResume = job => JobVerb(job, Verbs.ResumeJob, "resume", []);
     chrome.Jobs.OnOpen = location => OpenAway(location);
     chrome.Jobs.CopyText = text => SetClipboardText(text);
-    // Rows on a node this user cannot steer are watch-only: their actions say "Connect to <node> to steer", and a Connect
-    // pill (the Fleet page's, the same ask) stands in for them. There is no second window per node: the lists steer them all.
+    // Rows on a node this user cannot steer (its grant just went, and its rows go at the next look) say "Pair with <node> to steer" in place of
+    // their actions, and a Pair pill (the Fleet page's, the same ask) stands in for them. There is no second window per node: the lists steer them all.
     view.CanSteer = CanSteer;
     chrome.Jobs.CanSteer = CanSteer;
     chrome.Flights.CanSteer = CanSteer;
@@ -1154,7 +1154,7 @@ if (feed is not null && client is not null && clients is not null)
         clients.Refresh();
         builder?.LookAgain();
         chrome.Flights.Lan?.Answered(where);
-        chrome.Fleet.Said = said.ReplaceLineEndings(" ").Trim();
+        chrome.Fleet.Said = FleetCommands.Paired(said);
         view.SayStatus = chrome.Fleet.Said;
         Note($"pilot-gui: connect {where}: {chrome.Fleet.Said}");
         Redraw();
@@ -1166,21 +1166,24 @@ if (feed is not null && client is not null && clients is not null)
     chrome.Flights.OnConnect = node => Connect(node.Where, node.Name);
     chrome.Cards.OnConnect = node => Connect(node.Where, node.Name);
     chrome.Designs.OnConnect = node => Connect(node.Where, node.Name);
-    // Forget, from the Settings page's held grant or an unreached Fleet row alike: the token is dropped and the fleet stops
-    // watching that endpoint (a node still heard on the LAN is known again at the next look). Its rows turn watch-only on
-    // the next draw: the steerable set is read again at once, not at the 5 s look.
-    Task<string?> ForgetAsync(string key, string? endpoint = null) => Tracked(() => Task.Run<string?>(() =>
+    // Forget, from the Settings page's held grant or an unreached Fleet row alike: what is held is dropped (a machine of the fleet is
+    // taken out of it, on every machine) and the fleet stops watching that endpoint (a node still heard on the LAN is known again at
+    // the next look, as one to pair with). Its rows go on the next draw: what is held is read again at once, not at the 5 s look.
+    Task<string?> ForgetAsync(string key, string? endpoint = null) => Tracked(() => Task.Run<string?>(async () =>
     {
-        // A file read, a write and a move: off the render thread. The entry goes by its machine name (an old one by its address).
+        // File reads, a write and a move: off the render thread. The entry goes by its machine name (an old one by its address).
         endpoint ??= Volatile.Read(ref held).Entries.FirstOrDefault(e => string.Equals(e.Name, key, StringComparison.OrdinalIgnoreCase))?.Address ?? key;
-        Pilot.Commands.NodeTargets.Forget(key);
-        fleetWatch.Forget(endpoint);
-        builder?.LookAgain();
-        chrome.Fleet.Said = $"forgot {key}";
-        view.SayStatus = chrome.Fleet.Said;
-        Note($"pilot-gui: forgot {key}");
+        var (forgotten, said) = await Pilot.Commands.NodeTargets.ForgetAsync(key, client, GuiSay.Who, cts.Token);
+        if (forgotten)
+        {
+            fleetWatch.Forget(endpoint);
+            builder?.LookAgain();
+        }
+        chrome.Fleet.Said = said;
+        view.SayStatus = said;
+        Note($"pilot-gui: forget {key}: {said}");
         Redraw();
-        return (string?)null;
+        return forgotten ? null : said;
     }), $"forget {key}");
     chrome.Fleet.OnForget = line => ForgetAsync(line.HeldName ?? line.Where, line.Where);
     // Maintenance on / off on a row's node: this window's, or a granted one, through the client its grant gives.
@@ -1255,7 +1258,7 @@ if (feed is not null && client is not null && clients is not null)
             ? given
             : throw new InvalidOperationException("the node did not send its grants");
         chrome.Settings.LoadHeld = () => Pilot.Commands.NodeTargets.Held().Entries;
-        chrome.Settings.Forget = key => _ = ForgetAsync(key);
+        chrome.Settings.Forget = async key => await ForgetAsync(key) ?? chrome.Fleet.Said ?? "";
         chrome.Settings.Changed = Redraw;
     }
     feed.Start();

@@ -261,7 +261,9 @@ public sealed class SshNodesCliTests
         (entry.Name, entry.Target, entry.LocalPort, entry.RemotePort).ShouldBe(("VM1", "me@vm1", rig.LocalPort, NodeWire.DefaultLanPort));
         var card = rig.Far.State.Cards(openOnly: true).Single(c => c.Kind == NodeLan.AskedKind);
         card.Title.ShouldStartWith("se1-cli asks");
-        output.ToString().ShouldContain($"to allow it from here: ssh me@vm1 pilot answer {card.Id} \"{card.Choices[0].Label}\"");
+        // The number, not the choice's words: quotes would have to get through this machine's shell and that one's. The first is the one that allows it.
+        output.ToString().ShouldContain($"to allow it from here: ssh me@vm1 pilot answer {card.Id} 1{Environment.NewLine}");
+        card.Choices[0].Label.ShouldBe("Allow se1-cli to run commands");
 
         await rig.Far.Client.SendAsync(new CommandRequest { Verb = Verbs.Answer, Target = Verbs.CardTarget(card.Id), Args = [card.Choices[0].Label], Who = "controller" }, Ct);
         (await adding).ShouldBe(0, output.ToString());

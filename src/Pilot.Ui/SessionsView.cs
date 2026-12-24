@@ -175,14 +175,14 @@ internal sealed class SessionsView<TSurface>(Renderer<TSurface> renderer) : Pilo
     /// <summary>Whether this user may command a node's rows (its own, or one it holds a grant for); null: every row.</summary>
     public Func<NodeMark?, bool>? CanSteer { get; set; }
 
-    /// <summary>Asks a node for a grant, as the Fleet page's Connect does: the pill on a watch-only row.</summary>
+    /// <summary>Pairs this machine with a node, as the Fleet page's Pair does: the pill on a watch-only row.</summary>
     public Func<NodeMark, Task<string?>>? OnConnect { get; set; }
 
-    /// <summary>The node of <paramref name="line"/> when it is watched and not commanded, else null.</summary>
+    /// <summary>The node of <paramref name="line"/> when this user may not command it, else null: its rows are here for a moment more after its grant went.</summary>
     private NodeMark? WatchOnly(SessionLine? line) => line?.Node is { Here: false } node && CanSteer?.Invoke(node) == false ? node : null;
 
     /// <summary>What a watch-only node's disabled actions say.</summary>
-    public static string SteerHint(NodeMark node) => $"Connect to {node.Name} to steer";
+    public static string SteerHint(NodeMark node) => $"Pair with {node.Name} to steer";
 
     /// <summary>The flight of the session in front, open as a transcript or else selected: its cards are lit in the panel.</summary>
     public string? FocusFlight =>
@@ -413,7 +413,7 @@ internal sealed class SessionsView<TSurface>(Renderer<TSurface> renderer) : Pilo
                 SayInput.Text = "";
                 SayInput.CursorPos = 0;
             }
-            SayStatus = $"said to {said}{(refused > 0 ? $", {refused} refused" : "")}{(watched > 0 ? $", {watched} watch-only" : "")}{(said == 0 && firstWhy is not null ? $": {firstWhy}" : "")}";
+            SayStatus = $"said to {said}{(refused > 0 ? $", {refused} refused" : "")}{(watched > 0 ? $", {watched} not paired" : "")}{(said == 0 && firstWhy is not null ? $": {firstWhy}" : "")}";
             return null;
         });
         Presses.Changed?.Invoke();
@@ -774,14 +774,14 @@ internal sealed class SessionsView<TSurface>(Renderer<TSurface> renderer) : Pilo
                         Layout.Builder.Text($"Say to {_lines[Selected].Name}", 14f, Dim).WAuto(),
                         Layout.Builder.Text(SteerHint(watched), 14f, Dim).WStar(),
                         .. (OnConnect is not null
-                            // Connect stays a word for want of a glyph: SharpAstro/DIR.Lib#151. It reads "asking…" until the grant answers.
+                            // Pair stays a word for want of a glyph: SharpAstro/DIR.Lib#151. It reads "asking…" until the grant answers.
                             ? [Presses.Button($"connect:{watched.Where}", $"sessions:connect:{watched.Where}",
-                                () => Layout.Builder.Button("Connect", Layout.ButtonKind.Standard, () => AskGrant(watched, $"sessions:connect:{watched.Where}"), UiThemes.Current, hit: new HitResult.ButtonHit($"sessions:connect:{watched.Where}")),
+                                () => Layout.Builder.Button("Pair", Layout.ButtonKind.Standard, () => AskGrant(watched, $"sessions:connect:{watched.Where}"), UiThemes.Current, hit: new HitResult.ButtonHit($"sessions:connect:{watched.Where}")),
                                 _ => CardsView<TSurface>.Dead("asking…"))]
                             : Array.Empty<Layout.Node>())])
                     .WithGap(12f)
                     .RowH(28f),
-                Layout.Builder.Text(SayStatus ?? $"{watched.Name} is watched, not commanded", 11f, Dim).RowH(16f))
+                Layout.Builder.Text(SayStatus ?? $"{watched.Name} is not paired with this machine", 11f, Dim).RowH(16f))
             .Pad(Gutter, 4f)
             .Bg(HeaderBg)
             .RowH(SayBarHeight)
@@ -855,7 +855,7 @@ internal sealed class SessionsView<TSurface>(Renderer<TSurface> renderer) : Pilo
             }, header: true);
             // A watch-only node's ended rows are not this window's to archive: left out of the count, and the button says so (#192).
             yield return _endedWatchOnly > 0
-                ? archive.WithTooltip($"{_endedWatchOnly} ended on a watch-only node {(_endedWatchOnly == 1 ? "is" : "are")} left out: connect to that node to archive {(_endedWatchOnly == 1 ? "it" : "them")}")
+                ? archive.WithTooltip($"{_endedWatchOnly} ended on a node not paired {(_endedWatchOnly == 1 ? "is" : "are")} left out: pair with that node to archive {(_endedWatchOnly == 1 ? "it" : "them")}")
                 : archive;
         }
         if (_archivedCount > 0)

@@ -3,8 +3,8 @@ using System.Text.Json.Serialization;
 namespace Pilot.Contracts;
 
 /// <summary>
-/// A client on another machine asking this node for control (<c>POST /api/v1/grants</c>): seeing is free on the LAN,
-/// a command needs a grant, and a grant needs this node's person to say yes on its card.
+/// A client on another machine asking this node to be let in (<c>POST /api/v1/grants</c>): to see what goes on here and to command it
+/// needs a grant, and a grant needs this node's person to say yes on its card.
 /// </summary>
 public sealed record GrantRequest
 {
@@ -17,6 +17,79 @@ public sealed record GrantRequest
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? Pair { get; init; }
+
+    /// <summary>
+    /// What the asker's own node is called (<c>DE1</c>), for a pairing that goes both ways: each of the two machines may then command the other. The card shows it. It is said in the clear,
+    /// so the asker has to say the same once more over the encrypted connection (<see cref="PairBack.Name"/>). Null when only the asker is to command, as from a pilot from before that.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Node { get; init; }
+}
+
+/// <summary>
+/// Where the asker's own node is (<c>POST /api/v1/pair-back</c>), said over the encrypted connection once both people have said yes to a pairing that goes both ways
+/// (<see cref="GrantRequest.Node"/>): the node that was asked keeps it, and its user commands the asker's from there as if they had paired the two from their side.
+/// </summary>
+public sealed record PairBack
+{
+    /// <summary>What it is called, <c>DE1</c>: the name on the card.</summary>
+    public required string Name { get; init; }
+
+    /// <summary>What its machine is called, which it is found by too.</summary>
+    public required string Host { get; init; }
+
+    /// <summary>The port it listens on (<see cref="NodeInfo.LanPort"/>). Its address is the one the asker comes from.</summary>
+    public required int Port { get; init; }
+}
+
+/// <summary>That a <see cref="PairBack"/> was kept.</summary>
+public sealed record PairedBack
+{
+    /// <summary>Why the asker's node could not be reached there just now; null when it was.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Unreached { get; init; }
+}
+
+/// <summary>
+/// One machine of the fleet, or one that was taken out of it, as the machines of a fleet tell each other (<see cref="FleetWord"/>): a person pairs a machine with one of them, and the
+/// others let it command them, and command it, on that one's word.
+/// </summary>
+public sealed record FleetMember
+{
+    /// <summary>The machine's key, which is what it is known by: it proves it on every connection.</summary>
+    public required string Key { get; init; }
+
+    /// <summary>What its node is called: <c>SE1</c>.</summary>
+    public required string Name { get; init; }
+
+    /// <summary>What the machine itself is called, which its node is found by too.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Host { get; init; }
+
+    /// <summary>Where whoever says this last reached it (<c>host:port</c>), as a hint; empty when that is of no use to another machine.</summary>
+    public string Address { get; init => field = value ?? ""; } = "";
+
+    /// <summary>Who its user is to the others, <c>user@machine</c>: what the commands from there go out under.</summary>
+    public required string Label { get; init; }
+
+    /// <summary>When it was paired, or taken out. Of two words on one machine the later counts.</summary>
+    public required DateTimeOffset At { get; init; }
+
+    /// <summary>The machine where a person did that: <c>DE1</c>.</summary>
+    public required string By { get; init; }
+
+    /// <summary>Whether it was taken out: no machine of the fleet lets it command any more, nor commands it. Null for one that is in it.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? Out { get; init; }
+}
+
+/// <summary>
+/// Who is in the fleet, and who was taken out of it, as one of its machines knows (<c>POST /api/v1/fleet</c>, over an encrypted connection only). The machine that is told answers
+/// with its own word, so that one call tells both.
+/// </summary>
+public sealed record FleetWord
+{
+    public required FleetMember[] Members { get; init; }
 }
 
 /// <summary>
@@ -39,6 +112,20 @@ public sealed record CodeQuestion
 
     /// <summary>The six digits.</summary>
     public required string Code { get; init; }
+
+    /// <summary>
+    /// The key of that machine when the pairing goes both ways: the yes is then also the word of this machine's person that it may command this one
+    /// (<see cref="Verbs.GrantPaired"/>). Null when only this machine is to command that one.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Key { get; init; }
+
+    /// <summary>
+    /// Whether another machine is paired here under <see cref="Name"/> already. One is found by its name, so the one that is paired now takes that one's place, and the card says so.
+    /// Written only when it is so.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool TakesPlace { get; init; }
 }
 
 /// <summary>Where an ask stands (<c>GET /api/v1/grants/&lt;id&gt;</c>); the token comes back once, on the first read after the yes.</summary>
@@ -52,6 +139,13 @@ public sealed record GrantTicket
     /// <summary>The bearer token, on the first read after an acceptance; null otherwise.</summary>
     public string? Token { get; init; }
 
+    /// <summary>
+    /// The id of the card that an ask for a token rang (<c>c12</c>), in the answer to that ask, so that whoever asks over SSH can answer it over there. Null for a pairing, whose card is only for
+    /// the person at the node, and from an older node.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Card { get; init; }
+
     /// <summary>The first message of a pairing, in answer to an ask with <see cref="GrantRequest.Pair"/>: it holds the node to the key it will show.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public byte[]? Commitment { get; init; }
@@ -59,6 +153,12 @@ public sealed record GrantTicket
     /// <summary>The node's key, in answer to the asker's (<see cref="PairingKey"/>): with it both ends work out the code that their screens must share.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public byte[]? Reveal { get; init; }
+
+    /// <summary>
+    /// Who the node's user is to the machine that was just paired with it, <c>user@machine</c>: what their commands go out under there. Only to that machine, over the encrypted connection.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? As { get; init; }
 }
 
 /// <summary>A grant this node has given (<c>GET /api/v1/grants</c>, from this machine only): who, and since when; never its token.</summary>
@@ -73,4 +173,15 @@ public sealed record GrantInfo
     /// <summary>Whether its machine was paired, so that all it sends is encrypted; false for one with a token, which comes over SSH. Null from a node from before the pairing.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? Paired { get; init; }
+
+    /// <summary>The key of a machine that was paired, by which what is held here for its node is known to be of the same one; null for a token.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Key { get; init; }
+
+    /// <summary>
+    /// Where a machine of this one's fleet was paired (<see cref="FleetMember.By"/>), this one or another. Taking its grant back takes it out of the fleet, on every machine of it.
+    /// Null for a grant that is this machine's alone.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Fleet { get; init; }
 }

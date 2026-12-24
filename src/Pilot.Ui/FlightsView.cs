@@ -134,7 +134,7 @@ internal sealed partial class FlightsView<TSurface>(Renderer<TSurface> renderer)
     /// <summary>Whether this user may command a node's flights (its own, or one it holds a grant for); null: every row.</summary>
     public Func<NodeMark?, bool>? CanSteer { get; set; }
 
-    /// <summary>Asks a node for a grant, as the Fleet page's Connect does: the pill on a watch-only row.</summary>
+    /// <summary>Pairs this machine with a node, as the Fleet page's Pair does: the pill on a watch-only row.</summary>
     public Func<NodeMark, Task<string?>>? OnConnect { get; set; }
 
     /// <summary>The open PRs the node read, from which a flight with a PR takes its state chip; set by the host each frame. Null before the first read.</summary>

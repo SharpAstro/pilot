@@ -350,12 +350,12 @@ internal sealed class JobsView<TSurface>(Renderer<TSurface> renderer) : PilotWid
     /// <summary>Whether this user may command a node's rows (its own, or one it holds a grant for); null: every row.</summary>
     public Func<NodeMark?, bool>? CanSteer { get; set; }
 
-    /// <summary>Asks a node for a grant, as the Fleet page's Connect does: the pill that stands where Cancel would on a watch-only row.</summary>
+    /// <summary>Pairs this machine with a node, as the Fleet page's Pair does: the pill that stands where Cancel would on a watch-only row.</summary>
     public Func<NodeMark, Task<string?>>? OnConnect { get; set; }
 
-    // Asks for a grant through the press helper: the Connect button reads "asking…" until the grant answers; a refusal is said beside the job's buttons.
+    // Asks for a grant through the press helper: the Pair button reads "asking…" until the grant answers; a refusal is said beside the job's buttons.
     private void AskGrant(JobLine line, NodeMark node) =>
-        _ = OnConnect is { } connect ? Presses.PressAsync(line.Key, $"job:{line.Row.Id}:connect", _ => connect(node), say: why => $"connect {node.Name} refused: {why}") : Task.CompletedTask;
+        _ = OnConnect is { } connect ? Presses.PressAsync(line.Key, $"job:{line.Row.Id}:connect", _ => connect(node), say: why => $"pairing with {node.Name} refused: {why}") : Task.CompletedTask;
 
     /// <summary>Whether <paramref name="line"/>'s job is on this window's node, the one whose files a path on it names.</summary>
     private static bool IsHere(JobLine line) => line.Node is null or { Here: true };
@@ -967,9 +967,9 @@ internal sealed class JobsView<TSurface>(Renderer<TSurface> renderer) : PilotWid
         if (CanCommand && line.Live && WatchOnly(line) is { } watched)
         {
             // Cancel is disabled on a node this user cannot steer; the pill asks for the grant, and says why.
-            // Connect stays a word for want of a glyph: SharpAstro/DIR.Lib#151.
+            // Pair stays a word for want of a glyph: SharpAstro/DIR.Lib#151.
             var connectHit = $"job:{job.Id}:connect";
-            buttons.Add(Presses.Button(line.Key, connectHit, () => Layout.Builder.Button("Connect", Layout.ButtonKind.Standard, () => AskGrant(line, watched), UiThemes.Current, hit: new HitResult.ButtonHit(connectHit)), _ => CardsView<TSurface>.Dead("asking…")));
+            buttons.Add(Presses.Button(line.Key, connectHit, () => Layout.Builder.Button("Pair", Layout.ButtonKind.Standard, () => AskGrant(line, watched), UiThemes.Current, hit: new HitResult.ButtonHit(connectHit)), _ => CardsView<TSurface>.Dead("asking…")));
         }
         else if (CanCommand && line.Live && OnCancel is { } cancel)
         {

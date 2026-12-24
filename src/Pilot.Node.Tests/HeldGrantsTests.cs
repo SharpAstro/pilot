@@ -221,6 +221,37 @@ public sealed class HeldGrantsTests : IDisposable
     }
 
     [Fact]
+    public void AMachineHasOneNameHereAndIsForgottenByItsKey()
+    {
+        var held = new HeldGrants(_tokens);
+        var (one, other) = (PairedTestMachine.PairingWithSomebody(), PairedTestMachine.PairingWithSomebody());
+        held.SavePaired("LE1", "10.0.0.6:47731", one);
+        held.SavePaired("SE1", "10.0.0.5:47731", other);
+
+        // It was given another name, and is not reached for now.
+        held.SavePaired("LE2", "", one);
+
+        held.Entries.Select(e => $"{e.Name} {e.Address}").Order().ShouldBe(["LE2 ", "SE1 10.0.0.5:47731"]);
+        PairedNode.TryRead(one, out var peer).ShouldBeTrue();
+        held.ForgetPeer(peer.ShouldNotBeNull()).ShouldBeTrue();
+        held.ForgetPeer(peer).ShouldBeFalse();
+        held.Entries.ShouldHaveSingleItem().Name.ShouldBe("SE1");
+    }
+
+    [Fact]
+    public void AFileThatCannotBeOpenedIsNotTakenForAnEmptyOne()
+    {
+        var held = new HeldGrants(_tokens);
+        held.EntriesOrNull().ShouldNotBeNull().ShouldBeEmpty();
+        held.SavePaired("SE1", "10.0.0.5:47731", PairedTestMachine.PairingWithSomebody());
+        using (new System.IO.FileStream(held.FilePath, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        {
+            held.EntriesOrNull().ShouldBeNull();
+        }
+        held.EntriesOrNull().ShouldNotBeNull().ShouldHaveSingleItem().Name.ShouldBe("SE1");
+    }
+
+    [Fact]
     public async Task ATokenStaysAtItsForwardWhateverSaysElsewhereThatItIsItsNode()
     {
         var held = NodeTargets.Held(_tokens);
@@ -266,7 +297,7 @@ public sealed class HeldGrantsTests : IDisposable
         using var client = await NodeTargets.ConnectAsync($"127.0.0.1:{portB}", null, Ct, _tokens);
         var refused = await client.SendAsync(Note("hi"), Ct);
         refused.Success.ShouldBeFalse();
-        refused.Error.ShouldBe("SE8 refused the held grant: Connect again");
+        refused.Error.ShouldBe("SE8 no longer lets this machine in: pair the two again");
         b.State.Snapshot().Notes.ShouldBeEmpty();
 
         // A node whose name nothing holds is sent no token, not SE7's.

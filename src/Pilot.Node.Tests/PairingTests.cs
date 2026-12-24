@@ -147,6 +147,7 @@ public sealed partial class PairingTests : IAsyncLifetime
         (await EndAsync(connecting)).ShouldBe(0, connecting.Said);
 
         connecting.Said.ShouldContain("paired: commands go to SE1");
+        connecting.Said.ShouldContain("One way only: SE1 is reached over SSH only");
         var held = NodeTargets.Held().Entries.ShouldHaveSingleItem();
         (held.Name, held.Address, held.Paired).ShouldBe(("SE1", There, true));
         (await NoteThereAsync("over the pairing")).Ok.ShouldBeTrue();
@@ -336,12 +337,61 @@ public sealed partial class PairingTests : IAsyncLifetime
 
         _time.Advance(TimeSpan.FromSeconds(1));
         var again = await ConnectAsync();
+        Card(De1, CardKinds.PairCode).Summary.ShouldBeNull("it takes nobody's place");
         await PairedTestMachine.AllowAsync(Se1);
         await PairedTestMachine.AllowAsync(De1, CardKinds.PairCode);
         (await EndAsync(again)).ShouldBe(0, again.Said);
         var after = NodeTargets.Held().Entries.ShouldHaveSingleItem();
         after.Token.ShouldNotBe(before.Token, "a window that was refused sees that it was paired again");
         (await GrantsThereAsync()).ShouldHaveSingleItem("the same machine has one grant, however often it is paired");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task WhoPairsASecondMachineOfANameThatIsPairedHereIsToldWhoseThatNameIsBeforeTheyAnswer(bool atTerminal)
+    {
+        var first = PairedTestMachine.PairingWithSomebody();
+        NodeTargets.Held().SavePaired("SE1", "192.168.1.20:47731", first);
+        var person = atTerminal ? new Person() : null;
+
+        var connecting = await ConnectAsync(person);
+
+        const string Replaces = "This one takes the place of the SE1 that is paired here now, which this machine then commands no more. That is right when SE1 was set up anew. "
+            + "When they are two machines, say no, and give one of them another name first (pilot settings set machine).";
+        if (person is not null)
+        {
+            connecting.Error.ToString().ShouldEndWith($" too? {Replaces} [y/N] ");
+            person.Says("n");
+        }
+        else
+        {
+            var card = Card(De1, CardKinds.PairCode);
+            card.Summary.ShouldBe(Replaces);
+            card.Choices[0].Consequence.ShouldBe("Puts this SE1 in the place of the one paired before, which this machine then commands no more.");
+            CardLint.Consequence(card.Choices[0].Label, card.Choices[0].Consequence).ShouldBeEmpty();
+            (await PairedTestMachine.AnswerAsync(De1, CardKinds.PairCode, 1)).Response.ShouldNotBeNull().Ok.ShouldBeTrue();
+        }
+        (await EndAsync(connecting)).ShouldBe(1);
+        NodeTargets.Held().Entries.ShouldHaveSingleItem().Token.ShouldBe(first);
+    }
+
+    /// <summary>What a node is called is read in the clear before the two are paired, where anybody on the way can change it. A person who was asked about SE9 has not said that SE1 may go.</summary>
+    [Fact]
+    public async Task AMachineThatIsCalledOtherwiseOnceEncryptedDoesNotTakeAnothersPlace()
+    {
+        var first = PairedTestMachine.PairingWithSomebody();
+        NodeTargets.Held().SavePaired("SE1", "192.168.1.20:47731", first);
+        var asking = new PairingAsk(There, "SE9", NodeTargets.Held(), _time, (_, _, _) => Task.FromResult<string?>(null)).RunAsync("de1-person", _ => Task.CompletedTask, Ct);
+        await Task.WhenAny(asking, _time.WhenWaiting(1));
+        await PairedTestMachine.AllowAsync(Se1);
+        _time.Advance(LanAsk.DefaultInterval);
+
+        var result = await asking.WaitAsync(TimeSpan.FromSeconds(20), Ct);
+
+        result.Paired.ShouldBeFalse(result.Said);
+        result.Said.ShouldContain("SE9 says over the encrypted connection that it is called SE1, and another machine is paired here under that name; what was held before is kept");
+        NodeTargets.Held().Entries.ShouldHaveSingleItem().Token.ShouldBe(first);
     }
 
     [Fact]
@@ -724,7 +774,7 @@ public sealed partial class PairingTests : IAsyncLifetime
         exit.ShouldBe(0, said);
         var lines = said.Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries);
         lines.Length.ShouldBe(2, said);
-        lines.Single(l => l.Contains("de1-person", StringComparison.Ordinal)).ShouldEndWith("  paired, encrypted");
+        lines.Single(l => l.Contains("de1-person", StringComparison.Ordinal)).ShouldEndWith("  paired one way, encrypted");
         lines.Single(l => l.Contains("over-ssh", StringComparison.Ordinal)).ShouldEndWith("  a token, for SSH only");
     }
 

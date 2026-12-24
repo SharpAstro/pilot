@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Text.Json;
 using LAN.Lib;
+using Microsoft.AspNetCore.Http.Features;
 using Pilot.Contracts;
 
 namespace Pilot.Node;
@@ -25,7 +26,7 @@ internal sealed class GrantsAtStart(NodeLan lan, ILogger<GrantsAtStart> logger) 
 }
 
 /// <summary>
-/// The node on the LAN (<c>--lan</c>): seeing is free, a command needs a grant. A client on another machine asks
+/// The node on the LAN (<c>--lan</c>): to see what goes on here and to command it, another machine needs a grant. A client there asks
 /// (<c>POST /api/v1/grants</c>), which rings a card here with Allow and Deny. An Allow grants it by its key: the two are paired, and
 /// everything between them is encrypted (NodeLan.Pairing.cs). Only a node that listens on loopback alone, to be reached over SSH, grants by a bearer token instead,
 /// which its asker reads back once and sends with every command (<see cref="GivesTokens"/>). What a machine sends goes out under its grant's label. The rules are
@@ -45,7 +46,10 @@ public sealed partial class NodeLan(NodeState state, NodeOptions options, TimePr
 
     private readonly LanInvites<string> _asks = new(time, PresenceLapse);
     private readonly LanGrants _grants = new(new LanGrantFile(GrantsIn(options)), time);
+    private readonly string _heldFile = HeldGrantFile.In(options.DataFolder);
     private readonly ConcurrentDictionary<string, string> _issued = new(StringComparer.Ordinal);
+    // What other machines are reading now, each with whose grant lets it (HolderOf).
+    private readonly ConcurrentDictionary<HttpContext, (string Holder, IHttpRequestLifetimeFeature Request)> _reads = new();
     private readonly SemaphoreSlim _loaded = new(1, 1);
     private bool _isLoaded;
     private ITimer? _sweep;
@@ -86,10 +90,31 @@ public sealed partial class NodeLan(NodeState state, NodeOptions options, TimePr
 
     /// <summary>What a machine is told that asks this node for a token, or comes with one, while it is on the network.</summary>
     public const string PairInstead = "this node is on the network, where anybody could read a token, so it gives none and takes none: pair the two machines instead "
-        + "(pilot connect <host:port>, or Connect on its Fleet row), after an update of the pilot that is too old for it";
+        + "(pilot connect <host:port>, or Pair on its Fleet row), after an update of the pilot that is too old for it";
 
     /// <summary>Whether a request came over TCP, from the LAN (or this machine's loopback), rather than the node's socket.</summary>
     public static bool IsRemote(HttpContext context) => context.Connection.RemoteIpAddress is not null;
+
+    /// <summary>The port other machines pair with this node on, and reach it on (<see cref="NodeInfo.LanPort"/>); null when none can.</summary>
+    public int? Port => options.Lan && !GivesTokens ? options.LanPort : null;
+
+    /// <summary>What this node says of itself to a machine it does not let in: what the pairing needs, and what it announces on the network anyway.</summary>
+    public NodeInfo OpenInfo() => new()
+    {
+        Unpaired = true,
+        WireVersion = NodeWire.Version,
+        MachineName = Environment.MachineName,
+        MachinePrefix = options.Machine,
+        CanPair = options.Lan,
+        GivesTokens = options.Lan && GivesTokens,
+        LanPort = Port,
+        Version = "",
+        ProcessId = 0,
+        StartedAt = default,
+        DataFolder = "",
+        SocketPath = "",
+        Stream = "",
+    };
 
     public async Task EnsureLoadedAsync(CancellationToken cancellationToken)
     {
@@ -123,7 +148,7 @@ public sealed partial class NodeLan(NodeState state, NodeOptions options, TimePr
         {
             try
             {
-                await _grants.RevokeAsync(token.Id, cancellationToken);
+                await EndGrantAsync(token.Id, cancellationToken);
                 logger?.LogInformation("grants: the token of {Label}, given {GrantedAt:yyyy-MM-dd}, has ended: this node takes none on the network; that machine pairs with it to command it again",
                     token.Label, token.GrantedAt.ToLocalTime());
             }
@@ -151,11 +176,49 @@ public sealed partial class NodeLan(NodeState state, NodeOptions options, TimePr
             // From a paired machine it is the one it had before (NodeClient.CompletePairingAsync), handed back to end here too, as nothing sends it any more.
             if (_grants.TryVerify(NodeAccessGate.BearerToken(context), out var before))
             {
-                await _grants.RevokeAsync(before.Id, context.RequestAborted);
+                await EndGrantAsync(before.Id, context.RequestAborted);
             }
             return paired;
         }
         return GivesTokens && _grants.TryVerify(NodeAccessGate.BearerToken(context), out var grant) ? grant : null;
+    }
+
+    /// <summary>
+    /// <see cref="VerifyAsync"/> for a request that reads, which then ends when its grant does (<see cref="EndGrantAsync"/>): a window keeps the event stream open for days, and a machine that is
+    /// not let in any more is to see nothing more either.
+    /// </summary>
+    public async Task<LanGrant?> VerifyReadAsync(HttpContext context)
+    {
+        if (await VerifyAsync(context) is not { } grant)
+        {
+            return null;
+        }
+        _reads[context] = (HolderOf(grant), context.Features.GetRequiredFeature<IHttpRequestLifetimeFeature>());
+        context.Response.OnCompleted(() =>
+        {
+            _reads.TryRemove(context, out _);
+            return Task.CompletedTask;
+        });
+        // Once more, as one taken back before this was in the list has not ended it.
+        return await VerifyAsync(context);
+    }
+
+    // Whose a grant is: the machine's key, as one that is paired anew gets another grant and may read on, else the token's own id.
+    private static string HolderOf(LanGrant grant) => grant.PeerKey?.ToString() ?? grant.Id;
+
+    // Takes a grant back, the one way it is done here: what its machine is reading just now ends with it. False when there is no such grant.
+    private async Task<bool> EndGrantAsync(string id, CancellationToken cancellationToken)
+    {
+        var holder = _grants.All.FirstOrDefault(g => g.Id == id) is { } grant ? HolderOf(grant) : id;
+        if (!await _grants.RevokeAsync(id, cancellationToken))
+        {
+            return false;
+        }
+        foreach (var read in _reads.Values.Where(r => r.Holder == holder))
+        {
+            read.Request.Abort();
+        }
+        return true;
     }
 
     /// <summary>An ask for control with a token, as <paramref name="label"/>: its ticket. Refused on the network (<see cref="GivesTokens"/>), and while another ask waits.</summary>
@@ -173,13 +236,13 @@ public sealed partial class NodeLan(NodeState state, NodeOptions options, TimePr
         // A card of an earlier ask is the earlier ask's: its Allow names that ask. Closed, so this one gets its own.
         state.CloseCardsAbout(Verbs.NodeTarget, "a newer ask came", AskedKind, CardKinds.PairAsked);
         StartSweeping();
-        state.RaiseCard(CardBin.Ring, AskedKind, Verbs.NodeTarget, $"{label} asks to fly flights on this node",
+        var card = state.RaiseCard(CardBin.Ring, AskedKind, Verbs.NodeTarget, $"{label} asks to fly flights on this node",
             $"It asks over SSH (pilot nodes add), which encrypts what it sends. Allowing lets it run any command here as {label}/… until you revoke it (pilot grants); refusing turns it away.",
             [
                 new CardChoice { Label = $"Allow {label} to run commands", Verb = Verbs.AnswerGrant, Target = Verbs.NodeTarget, Args = [invite.Id, "allow"] },
                 new CardChoice { Label = $"Refuse {label}", Verb = Verbs.AnswerGrant, Target = Verbs.NodeTarget, Args = [invite.Id, "deny"] },
             ]);
-        return ResponseEnvelope<GrantTicket>.Ok(new GrantTicket { Id = invite.Id, Outcome = "pending" });
+        return ResponseEnvelope<GrantTicket>.Ok(new GrantTicket { Id = invite.Id, Outcome = "pending", Card = card.Id });
     }
 
     /// <summary>Where an ask stands; its asker is still there, as it reads. The token comes with the first read after an Allow.</summary>
@@ -235,17 +298,26 @@ public sealed partial class NodeLan(NodeState state, NodeOptions options, TimePr
         return null;
     }
 
-    /// <summary><c>revoke-grant node &lt;grant id&gt;</c>: null when revoked, else why not.</summary>
-    public async Task<string?> RevokeAsync(string id, CancellationToken cancellationToken)
+    /// <summary>
+    /// <c>revoke-grant node &lt;grant id&gt;</c>. A machine of the fleet is taken out of it, on every machine of it: any of them could let it in here again. Why nothing was revoked, or null; and for a machine of
+    /// the fleet what came of it.
+    /// </summary>
+    public async Task<(string? Error, string? Way)> RevokeAsync(string id, CancellationToken cancellationToken)
     {
         await EnsureLoadedAsync(cancellationToken);
-        return await _grants.RevokeAsync(id, cancellationToken) ? null : $"there is no grant {id}";
+        if (!GivesTokens && _grants.All.FirstOrDefault(g => g.Id == id) is { PeerKey: { } peer } grant && await TakeOutAsync(grant, peer, cancellationToken) is { } name)
+        {
+            var others = FleetNames();
+            return (null, $"{name} is out of the fleet: it may no longer command this machine, nor this one it{(others.Length == 0 ? "" : $", and {string.Join(", ", others)} {(others.Length == 1 ? "is" : "are")} told the same")}");
+        }
+        return (await EndGrantAsync(id, cancellationToken) ? null : $"there is no grant {id}", null);
     }
 
     public async Task<GrantInfo[]> GrantsAsync(CancellationToken cancellationToken)
     {
         await EnsureLoadedAsync(cancellationToken);
-        return [.. _grants.All.Select(g => new GrantInfo { Id = g.Id, Label = g.Label, GrantedAt = g.GrantedAt, Paired = g.PeerKey is not null })];
+        var held = new HeldGrantFile(_heldFile).Read();
+        return [.. _grants.All.Select(g => new GrantInfo { Id = g.Id, Label = g.Label, GrantedAt = g.GrantedAt, Paired = g.PeerKey is not null, Key = g.PeerKey?.ToString(), Fleet = FleetOf(g.PeerKey, held) })];
     }
 
     public void Dispose()
@@ -253,5 +325,6 @@ public sealed partial class NodeLan(NodeState state, NodeOptions options, TimePr
         _sweep?.Dispose();
         _grants.Dispose();
         _loaded.Dispose();
+        _fleetGate.Dispose();
     }
 }

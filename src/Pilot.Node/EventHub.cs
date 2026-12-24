@@ -39,7 +39,8 @@ public sealed class EventHub(NodeState state, PageViews views, ILogger<EventHub>
     public int ClientCount => Volatile.Read(ref _clients);
 
     /// <summary>Serves one accepted socket until it closes, the client falls behind, or the node stops.</summary>
-    public async Task ServeAsync(WebSocket socket, long? since, string? stream, CancellationToken stopping, string? scope = null, string? kind = null)
+    /// <param name="elsewhere">Whether the client is on another machine (<see cref="INodeEventSink.Elsewhere"/>).</param>
+    public async Task ServeAsync(WebSocket socket, long? since, string? stream, CancellationToken stopping, string? scope = null, string? kind = null, bool elsewhere = false)
     {
         var named = ClientKinds.Parse(kind);
         var scoped = scope == SnapshotScopes.InPlay ? SnapshotScopes.InPlay : SnapshotScopes.Full;
@@ -47,7 +48,7 @@ public sealed class EventHub(NodeState state, PageViews views, ILogger<EventHub>
         {
             SnapshotSent = (ms, bytes) => logger.LogInformation("Client snapshot serialised and sent in {Ms:0.#} ms, {Bytes} bytes, client {Kind}, scope {Scope}", ms, bytes, named, scoped),
         };
-        var client = new EventClient(queue);
+        var client = new EventClient(queue, elsewhere);
         Interlocked.Increment(ref _clients);
         try
         {
@@ -205,11 +206,13 @@ public sealed class EventHub(NodeState state, PageViews views, ILogger<EventHub>
     }
 
     /// <summary>A client as <see cref="NodeState"/> sees it: a sink over its queue, dropped when it overflows.</summary>
-    private sealed class EventClient(EventStreamQueue queue) : INodeEventSink
+    private sealed class EventClient(EventStreamQueue queue, bool elsewhere) : INodeEventSink
     {
         public EventStreamQueue Queue { get; } = queue;
 
         public int Capacity => Queue.Capacity;
+
+        public bool Elsewhere => elsewhere;
 
         public bool TryWrite(byte[] message) => Queue.TryEnqueue(message);
 

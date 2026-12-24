@@ -331,13 +331,18 @@ internal static class AboutFacts
     /// <param name="program">The program's name: pilot-gui, pilot-tui.</param>
     /// <param name="node">The node's answer to <c>GET /api/v1/node</c>; null while it has not answered.</param>
     /// <param name="where">Where this program looks for the node: its socket, or the host:port on the LAN.</param>
-    public static IReadOnlyList<(string Label, string Value)> For(string program, Pilot.Contracts.NodeInfo? node, string where) =>
-    [
-        (program, NodeFeed.ClientVersion),
-        ("its folder", Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory)),
-        ("node", node is null ? $"not answering on {where}" : $"{node.Version.Split('+')[0]} · {node.MachinePrefix} · pid {node.ProcessId}"),
-        ("account", node?.Account?.Line() ?? (node is null ? "—" : "no login on record")),
-        ("node socket", node?.SocketPath ?? where),
-        ("node data", node?.DataFolder ?? "—"),
-    ];
+    public static IReadOnlyList<(string Label, string Value)> For(string program, Pilot.Contracts.NodeInfo? node, string where)
+    {
+        // One that does not let this machine in says which node it is and no more.
+        var told = node is { Unpaired: true } ? null : node;
+        return
+        [
+            (program, NodeFeed.ClientVersion),
+            ("its folder", Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory)),
+            ("node", told is not null ? $"{told.Version.Split('+')[0]} · {told.MachinePrefix} · pid {told.ProcessId}" : node is null ? $"not answering on {where}" : $"{node.MachinePrefix} · not paired with this machine"),
+            ("account", told?.Account?.Line() ?? (told is null ? "—" : "no login on record")),
+            ("node socket", told?.SocketPath ?? where),
+            ("node data", told?.DataFolder ?? "—"),
+        ];
+    }
 }

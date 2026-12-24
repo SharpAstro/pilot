@@ -331,7 +331,7 @@ public sealed class MergedFleetTests : IAsyncDisposable
         granted.ShouldNotBeNull();
         clients.For(new NodeMark("s7", "10.0.0.7:47731", "NA1", Here: false)).ShouldBeSameAs(granted);
         made.ShouldBe([Lan, "10.0.0.7:47731"]);
-        FleetClients.WatchOnly(new NodeMark("s9", Lan, "LE1", Here: false)).ShouldContain("Connect");
+        FleetClients.WatchOnly(new NodeMark("s9", Lan, "LE1", Here: false)).ShouldBe($"LE1 ({Lan}) is not paired with this machine: pair with LE1 to steer");
     }
 
     [Fact]

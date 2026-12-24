@@ -1,0 +1,469 @@
+using System.Collections.Concurrent;
+using System.Net;
+using System.Text.Json;
+using System.Threading.Channels;
+using LAN.Lib;
+using Pilot.Commands;
+using Pilot.Contracts;
+using Pilot.Node.Flights;
+
+namespace Pilot.Node;
+
+/// <summary>
+/// The fleet: machines that are paired both ways, each with one of the others at least. A person pairs a new one once, with any of them. That one tells the others
+/// (<see cref="TellFleetAsync"/>), and each lets the new one command it, and commands it, on that word. So n machines take n - 1 pairings, and one that is taken out on any of them
+/// (<see cref="RevokeAsync"/>) is out on all.
+/// <para><b>Why a word is enough.</b> Two machines that command each other can each run anything on the other, so either could let a third one in there all along. What is
+/// said comes from a machine that proves its key, over an encrypted connection.</para>
+/// <para><b>Who is in it.</b> Two machines are of one fleet once each has the other as paired both ways and one has told the other so, which is how the pairings from before there was
+/// a fleet come into it as well. A machine that is paired one way only is in none: it is told nothing, and its word is not taken.</para>
+/// <para><b>The book and what is in force.</b> <see cref="FleetBook"/> says who is in the fleet, and this node grants and holds the same (<see cref="PutInForceAsync"/>). What a word changes is put in
+/// force first and written into the book after it, so what is granted and held for a machine that the book has as taken out was given since, by a person.</para>
+/// </summary>
+public sealed partial class NodeLan
+{
+    /// <summary>More machines than one person has. A word with more is not taken whole.</summary>
+    private const int MostMembers = 500;
+
+    private readonly FleetBook _fleet = new(FleetBook.FileIn(options.DataFolder), logger);
+    private readonly SemaphoreSlim _fleetGate = new(1, 1);
+    private readonly Channel<bool> _fleetNews = Channel.CreateBounded<bool>(new BoundedChannelOptions(1) { FullMode = BoundedChannelFullMode.DropWrite });
+
+    // The machines that a person here said yes to a pairing both ways with, from just before they are granted until the book says that they are in: that counts over whatever the others
+    // still say of them.
+    private readonly ConcurrentDictionary<string, bool> _pairedNow = new(StringComparer.Ordinal);
+
+    /// <summary>Has an entry whenever there is something to tell the fleet (<see cref="FleetTalk"/>).</summary>
+    internal ChannelReader<bool> FleetNews => _fleetNews.Reader;
+
+    internal void TellFleetSoon() => _fleetNews.Writer.TryWrite(true);
+
+    // This machine's key, which is what the others know it by; null when it was never paired, or cannot be read, and then it is in no fleet.
+    private string? OwnKey()
+    {
+        try
+        {
+            return DeviceKeys.For(options.DataFolder).Read()?.Public.ToString();
+        }
+        catch (DeviceKeyException)
+        {
+            return null;
+        }
+    }
+
+    // When something is said now of a machine of which something is known: later than that, whatever the clock said of the one who said it.
+    private DateTimeOffset After(DateTimeOffset? known) => time.GetUtcNow() is var now && known >= now ? known.Value.AddTicks(1) : now;
+
+    private static HeldGrant? HeldFor(LanPeerKey peer, IEnumerable<HeldGrant> entries) => entries.FirstOrDefault(e => e.Name is not null && HeldGrants.IsOf(e, peer));
+
+    // Both halves of a pairing both ways are kept here. This machine is in a fleet from now on: another that has not heard of it may still say that it was taken out, and that was before.
+    private async Task PairedNowAsync(CancellationToken cancellationToken)
+    {
+        if (OwnKey() is not { } own)
+        {
+            return;
+        }
+        await _fleetGate.WaitAsync(cancellationToken);
+        try
+        {
+            _fleet.Keep(Me(own, After(_fleet.Of(own)?.At)));
+        }
+        finally
+        {
+            _fleetGate.Release();
+        }
+        TellFleetSoon();
+    }
+
+    private FleetMember Me(string own, DateTimeOffset at) =>
+        new() { Key = own, Name = options.Machine, Host = Environment.MachineName, Label = NodeTargets.OwnLabel, At = at, By = options.Machine };
+
+    // Whether the machine with that key may command this node, and is commanded from here.
+    private bool IsBothWays(LanPeerKey peer) => _grants.TryFind(peer, out _) && HeldFor(peer, new HeldGrants(_heldFile).Entries) is not null;
+
+    /// <summary>The other machines of the fleet, by name, but for those called <paramref name="but"/> and the one with the key <paramref name="key"/>; none when that cannot be read.</summary>
+    private string[] FleetNames(string? but = null, string? key = null)
+    {
+        try
+        {
+            var own = OwnKey();
+            return [.. _fleet.In.Where(m => m.Key != own && m.Key != key && !Same(m.Name, but)).Select(m => m.Name).Order(StringComparer.OrdinalIgnoreCase)];
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return [];
+        }
+    }
+
+    /// <summary>
+    /// One round: each machine of the fleet, and each that is paired with this one both ways and may be of it now, is told what this node knows, and its answer is taken. One that was paired just now comes
+    /// first: when this machine was taken out before, that one knows that it is back, and the others may not have heard.
+    /// </summary>
+    public async Task TellFleetAsync(IFleet fleet, CancellationToken cancellationToken)
+    {
+        // A node that is reached over SSH alone could not be told anything by the others.
+        if (GivesTokens || OwnKey() is not { } own)
+        {
+            return;
+        }
+        await EnsureLoadedAsync(cancellationToken);
+        await HealAsync(own, cancellationToken);
+        var peers = new List<(IFleetPeer Peer, LanPeerKey Key, bool Known)>();
+        foreach (var peer in fleet.Peers())
+        {
+            if (PairedNode.TryRead(peer.HeldAs, out var key) && _grants.TryFind(key, out _))
+            {
+                peers.Add((peer, key, _fleet.IsIn(key.ToString()) && !_pairedNow.ContainsKey(key.ToString())));
+            }
+        }
+        foreach (var known in new[] { false, true })
+        {
+            await Task.WhenAll(peers.Where(p => p.Known == known).Select(p => TellAsync(p.Peer, p.Key, own, cancellationToken)));
+        }
+    }
+
+    private async Task TellAsync(IFleetPeer peer, LanPeerKey key, string own, CancellationToken cancellationToken)
+    {
+        FleetWord? answer;
+        try
+        {
+            answer = await peer.TellFleetAsync(Word(own), cancellationToken);
+        }
+        catch (Exception ex) when ((FleetAdmission.Unreachable(ex) || ex is JsonException) && !cancellationToken.IsCancellationRequested)
+        {
+            // It is told with the next round, or asks itself when it is back.
+            return;
+        }
+        // None from a pilot that is too old for this, nor from a machine that has the pairing as one way only.
+        if (answer is not null)
+        {
+            await TakeAsync(key, answer, NodeClient.IsLoopback(peer.Endpoint), own, cancellationToken);
+        }
+    }
+
+    // What this node knows of the others. Not of itself: where it is, and that it is in the fleet, the others say.
+    private FleetWord Word(string own)
+    {
+        var held = new HeldGrants(_heldFile).Entries;
+        return new FleetWord
+        {
+            Members = [.. _fleet.All.Where(m => m.Key != own).Select(m =>
+                // Where it was reached last, and not where it was when it was paired.
+                m.Out != true && LanPeerKey.TryParse(m.Key, out var peer) && HeldFor(peer, held) is { Address.Length: > 0 } now ? m with { Address = now.Address } : m)],
+        };
+    }
+
+    /// <summary>
+    /// <c>POST /api/v1/fleet</c>: another machine of the fleet, the one that proved <paramref name="peer"/>, says who is in it, and is told what this node knows. One that was taken out is told only
+    /// that, so that it stops counting itself in.
+    /// </summary>
+    /// <param name="near">Whether it comes from this machine's own loopback.</param>
+    /// <param name="read">Reads what it says, which is not looked at before it is known who says it.</param>
+    public async Task<ResponseEnvelope<FleetWord>> AnswerFleetAsync(LanPeerKey? peer, bool near, Func<Task<FleetWord?>> read, CancellationToken cancellationToken)
+    {
+        if (peer is null || GivesTokens || OwnKey() is not { } own)
+        {
+            return ResponseEnvelope<FleetWord>.Fail("the machines of a fleet are paired, and say this over that connection", 409);
+        }
+        await EnsureLoadedAsync(cancellationToken);
+        var known = _fleet.Of(peer.ToString());
+        if (known is not { Out: not true } && !IsBothWays(peer))
+        {
+            return known is null ? ResponseEnvelope<FleetWord>.Fail("this node is not paired both ways with that machine", 409)
+                : ResponseEnvelope<FleetWord>.Ok(new FleetWord { Members = [known] });
+        }
+        if (await read() is not { } word)
+        {
+            return ResponseEnvelope<FleetWord>.Fail("the body does not say who is in the fleet");
+        }
+        await TakeAsync(peer, word, near, own, cancellationToken);
+        return ResponseEnvelope<FleetWord>.Ok(Word(own));
+    }
+
+    // Takes in what the machine with the key from says. It says so because it has this one as paired both ways, so when this one has it so too, it is in the fleet from here on.
+    private async Task TakeAsync(LanPeerKey from, FleetWord word, bool near, string own, CancellationToken cancellationToken)
+    {
+        var changed = false;
+        await _fleetGate.WaitAsync(cancellationToken);
+        try
+        {
+            if (word.Members.FirstOrDefault(m => m.Key == own) is { Out: true } gone)
+            {
+                // What is no news was so before this machine was paired again, which that one has not heard.
+                if (_fleet.IsNews(gone))
+                {
+                    await LeaveAsync(gone, cancellationToken);
+                }
+                return;
+            }
+            changed = await JoinAsync(from, own, cancellationToken);
+            // A person may have taken it out while it answered.
+            if (!_fleet.IsIn(from.ToString()))
+            {
+                return;
+            }
+            // Those that are out first: the name of one may be another's now.
+            foreach (var told in word.Members.Take(MostMembers).OrderBy(m => m.Out != true))
+            {
+                if (!LanPeerKey.TryParse(told.Key, out var peer) || !IsSound(told))
+                {
+                    logger?.LogWarning("fleet: what {From} says of {Name} cannot be read, and is not taken", _fleet.Of(from.ToString())?.Name, told.Name.Length > 60 ? told.Name[..60] : told.Name);
+                }
+                else if (_fleet.IsNews(told))
+                {
+                    changed = true;
+                    await TakeAsync(told, peer, near, own, cancellationToken);
+                }
+            }
+        }
+        finally
+        {
+            _fleetGate.Release();
+        }
+        if (changed)
+        {
+            TellFleetSoon();
+        }
+    }
+
+    // It is shown on cards, what is held here is found by it, and it goes into addresses.
+    private static bool IsSound(FleetMember told) => told.Name.Length <= 60 && NodeTargets.IsPlainName(told.Name) && told.Label.Trim() is { Length: > 0 and <= 60 }
+        && told.By.Length <= 60 && NodeTargets.IsPlainName(told.By) && (told.Host is null || told.Host.Length <= 255) && told.At.Year < 9000;
+
+    private async Task TakeAsync(FleetMember told, LanPeerKey peer, bool near, string own, CancellationToken cancellationToken)
+    {
+        var known = _fleet.Of(told.Key);
+        if (told.Key == own)
+        {
+            // When it came in, by the clock of the one that let it in.
+            _fleet.Keep(told with { Address = "" });
+        }
+        else if (told.Out == true)
+        {
+            // What a person here said since stays in force, and the book has it as soon as that machine answers.
+            if (!_pairedNow.ContainsKey(told.Key) && (await PutOutOfForceAsync(peer, cancellationToken) || known is { Out: not true }))
+            {
+                logger?.LogInformation("fleet: {Name} was taken out on {By}", told.Name, told.By);
+                state.RaiseCard(CardBin.Handled, CardKinds.FleetChanged, Verbs.NodeTarget, $"{told.Name} was taken out of the fleet on {told.By}",
+                    $"It may no longer run commands on this machine, nor this one on it. To bring it back, pair it with any machine of the fleet ({PairItWays}).");
+            }
+            _fleet.Keep(told);
+        }
+        else
+        {
+            // Another machine's loopback is not this one's.
+            var at = NodeClient.IsEndpoint(told.Address, out var address, out var name) && name is null && (near || !NodeClient.IsLoopback(address)) ? address : known?.Address ?? "";
+            var member = told with { Address = at };
+            var paired = IsBothWays(peer);
+            var commanded = await PutInForceAsync(member, peer, renamed: true, cancellationToken);
+            _fleet.Keep(member);
+            // Nothing is new to this machine's person when the two were paired with each other already.
+            if (known is not { Out: not true } && !paired)
+            {
+                logger?.LogInformation("fleet: {Name} is in it, paired on {By}", told.Name, told.By);
+                state.RaiseCard(CardBin.Handled, CardKinds.FleetChanged, Verbs.NodeTarget, $"{told.Name} joined the fleet, paired on {told.By}",
+                    $"It may run any command here, as {told.Label}/…, " + (commanded ? $"and this machine any command on {told.Name}" : $"but this machine cannot command it, as another node is called {told.Name} here: give one of the two another name")
+                    + ", until it is taken out of the fleet (pilot grants on any machine of it).");
+            }
+        }
+    }
+
+    private const string PairItWays = "pilot connect, or its row on the Fleet page";
+
+    // The machine with the key peer is paired with this one both ways, which it knows too: it is in the fleet, and this machine with it. True when the book did not say so.
+    private async Task<bool> JoinAsync(LanPeerKey peer, string own, CancellationToken cancellationToken)
+    {
+        var key = peer.ToString();
+        if (_fleet.IsIn(key) && !_pairedNow.ContainsKey(key) || !_grants.TryFind(peer, out var grant) || HeldFor(peer, new HeldGrants(_heldFile).Entries) is not { Name: { } name } held)
+        {
+            return false;
+        }
+        _pairedNow.TryRemove(key, out _);
+        // The one that had this name until now was set up anew, or a person gave the name to this one: what is held is found by it, so there is one of each.
+        foreach (var before in _fleet.In.Where(m => m.Key != key && m.Key != own && Same(m.Name, name)).ToArray())
+        {
+            if (LanPeerKey.TryParse(before.Key, out var gone))
+            {
+                await PutOutOfForceAsync(gone, cancellationToken);
+            }
+            _fleet.Keep(before with { At = After(before.At), By = options.Machine, Out = true });
+            logger?.LogInformation("fleet: the {Name} that was paired before is out of it, as another machine has its name now", name);
+            state.RaiseCard(CardBin.Handled, CardKinds.FleetChanged, Verbs.NodeTarget, $"The {name} that was paired before is out of the fleet",
+                $"The {name} that is paired now has another key, and a name can be one machine's only. The one before may no longer run commands on the machines of the fleet, nor they on it. "
+                + $"If they are two machines, give one of them another name (pilot settings set machine), and pair the one before again ({PairItWays}).");
+        }
+        // A pairing from before there was a fleet came in when it was made, so that whoever took that machine out since is right.
+        var known = _fleet.Of(key);
+        var at = known is null ? grant.GrantedAt : After(known.At);
+        _fleet.Keep(new FleetMember { Key = key, Name = name, Host = held.Host, Address = held.Address, Label = grant.Label, At = at, By = options.Machine });
+        if (!_fleet.IsIn(own))
+        {
+            _fleet.Keep(Me(own, _fleet.Of(own) is { } gone ? After(gone.At) : at));
+        }
+        logger?.LogInformation("fleet: {Name} is in it, as the two are paired both ways", name);
+        return true;
+    }
+
+    // This machine was taken out, on another one. It keeps nothing of the fleet: it was let go by all of the others, and none of them is to command it.
+    private async Task LeaveAsync(FleetMember gone, CancellationToken cancellationToken)
+    {
+        var held = new HeldGrants(_heldFile).Entries;
+        var others = _fleet.In.Where(m => m.Key != gone.Key).Select(m => m.Key)
+            .Concat(held.Select(e => PairedNode.TryRead(e.Token, out var key) && _grants.TryFind(key, out _) ? key.ToString() : null).OfType<string>()).Distinct().ToArray();
+        var names = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var key in others)
+        {
+            if (LanPeerKey.TryParse(key, out var peer))
+            {
+                names.Add(_fleet.Of(key)?.Name ?? HeldFor(peer, held)?.Name ?? "another machine");
+                await PutOutOfForceAsync(peer, cancellationToken);
+            }
+        }
+        _fleet.LeaveOnly(gone);
+        logger?.LogInformation("fleet: this machine was taken out of it on {By}", gone.By);
+        if (names.Count > 0)
+        {
+            state.RaiseCard(CardBin.Handled, CardKinds.FleetChanged, Verbs.NodeTarget, $"This machine was taken out of the fleet on {gone.By}",
+                $"It may no longer run commands on {string.Join(", ", names)}, nor they on it. To bring it back, pair it with one of them ({PairItWays}).");
+        }
+    }
+
+    // Takes the machine a grant is of out of the fleet, as this machine's person said, and has the others told: what it is called, or null when it is in none. One that is paired both ways
+    // and is not in the book yet counts too, as another machine may have it in its own.
+    private async Task<string?> TakeOutAsync(LanGrant grant, LanPeerKey peer, CancellationToken cancellationToken)
+    {
+        string name;
+        await _fleetGate.WaitAsync(cancellationToken);
+        try
+        {
+            var key = peer.ToString();
+            var held = HeldFor(peer, new HeldGrants(_heldFile).Entries);
+            var member = _fleet.Of(key) is { Out: not true } known ? known
+                : held is { Name: { } called } ? new FleetMember { Key = key, Name = called, Host = held.Host, Label = grant.Label, At = grant.GrantedAt, By = options.Machine } : null;
+            if (member is null)
+            {
+                return null;
+            }
+            name = member.Name;
+            await PutOutOfForceAsync(peer, cancellationToken);
+            _pairedNow.TryRemove(key, out _);
+            _fleet.Keep(member with { At = After(_fleet.Of(key) is { } before && before.At > member.At ? before.At : member.At), By = options.Machine, Out = true });
+            logger?.LogInformation("fleet: {Name} was taken out here", name);
+        }
+        finally
+        {
+            _fleetGate.Release();
+        }
+        TellFleetSoon();
+        return name;
+    }
+
+    // Where a machine that may command this node was paired, when it is of the fleet or, paired both ways, may be; null for the others, and when that cannot be read.
+    private string? FleetOf(LanPeerKey? peer, IReadOnlyList<HeldGrant> held)
+    {
+        try
+        {
+            return peer is null || GivesTokens ? null : _fleet.Of(peer.ToString()) is { Out: not true } member ? member.By : HeldFor(peer, held) is not null ? options.Machine : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
+    // Lets a machine of the fleet command this node, and keeps where its own is. False when another node is held under its name.
+    private async Task<bool> PutInForceAsync(FleetMember member, LanPeerKey peer, bool renamed, CancellationToken cancellationToken)
+    {
+        if (!_grants.TryFind(peer, out _))
+        {
+            await _grants.GrantAsync(member.Label, peer, cancellationToken);
+        }
+        var held = new HeldGrants(_heldFile);
+        // A file that cannot be opened just now is left alone: the next round finds what is missing.
+        if (held.EntriesOrNull() is not { } entries)
+        {
+            return true;
+        }
+        var before = HeldFor(peer, entries);
+        if (entries.Any(e => Same(e.Name, member.Name)) || before is not null && !renamed)
+        {
+            return before is not null;
+        }
+        // The address is what another machine says, so it does not take one away from a node that was reached there from here.
+        var at = member.Address.Length == 0 ? before?.Address ?? "" : member.Address;
+        held.SavePaired(member.Name, entries.Any(e => e != before && Same(e.Address, at)) ? "" : at, PairedNode.Held(peer, member.At), member.Host);
+        return true;
+    }
+
+    // Ends what the machine with that key may do here, and drops what is held for its node. True when there was any of the two.
+    private async Task<bool> PutOutOfForceAsync(LanPeerKey peer, CancellationToken cancellationToken)
+    {
+        var granted = _grants.TryFind(peer, out var grant) && await EndGrantAsync(grant.Id, cancellationToken);
+        return new HeldGrants(_heldFile).ForgetPeer(peer) || granted;
+    }
+
+    // Grants and holds what the book says and is missing: a file that was damaged or could not be opened, and a name that was another's.
+    private async Task HealAsync(string own, CancellationToken cancellationToken)
+    {
+        await _fleetGate.WaitAsync(cancellationToken);
+        try
+        {
+            _fleet.Save();
+            foreach (var member in _fleet.In.Where(m => m.Key != own).ToArray())
+            {
+                if (LanPeerKey.TryParse(member.Key, out var peer))
+                {
+                    await PutInForceAsync(member, peer, renamed: false, cancellationToken);
+                }
+            }
+        }
+        finally
+        {
+            _fleetGate.Release();
+        }
+    }
+}
+
+/// <summary>
+/// Has the machines of the fleet told who is in it (<see cref="NodeLan.TellFleetAsync"/>): as the node starts, at once when something changed or the network is back, and every
+/// <see cref="Every"/>, for one that could not be reached then.
+/// </summary>
+internal sealed class FleetTalk(NodeLan lan, PresenceFleet fleet, TimeProvider time, IWakeSignal wake, ILogger<FleetTalk> logger) : BackgroundService
+{
+    public static readonly TimeSpan Every = TimeSpan.FromMinutes(1);
+
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        IDisposable? network = null;
+        try
+        {
+            network = wake.Subscribe(lan.TellFleetSoon);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            // Where the network cannot be watched (a restricted container) the timer does it alone.
+            logger.LogWarning(ex, "fleet: the network cannot be watched here, so the others are told every {Every} only", Every);
+        }
+        using var woken = network;
+        using var timer = time.CreateTimer(_ => lan.TellFleetSoon(), null, Every, Every);
+        lan.TellFleetSoon();
+        try
+        {
+            await foreach (var _ in lan.FleetNews.ReadAllAsync(stoppingToken))
+            {
+                try
+                {
+                    await lan.TellFleetAsync(fleet, stoppingToken);
+                }
+                catch (Exception ex) when (ex is not OutOfMemoryException && !stoppingToken.IsCancellationRequested)
+                {
+                    // A file that cannot be opened now, say. The node does not stop for it.
+                    logger.LogWarning(ex, "fleet: this round came to nothing; the next is in {Every}", Every);
+                }
+            }
+        }
+        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+        {
+        }
+    }
+}

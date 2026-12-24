@@ -12,6 +12,9 @@ public interface INodeEventSink
     /// <summary>How many messages it can hold unsent: a resume that needs more gets a snapshot instead.</summary>
     int Capacity { get; }
 
+    /// <summary>Whether its reader is on another machine: it is sent no card that is shown on this one only (<see cref="CardRow.ThisMachineOnly"/>).</summary>
+    bool Elsewhere => false;
+
     /// <summary>Queues one message, or answers false at once when it cannot hold it.</summary>
     bool TryWrite(byte[] message);
 

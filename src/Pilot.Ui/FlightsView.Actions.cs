@@ -241,11 +241,11 @@ internal sealed partial class FlightsView<TSurface>
         }
     }
 
-    /// <summary>The Connect pill of a watch-only row: "asking…", dimmed and with no hit, until the grant answers.</summary>
+    /// <summary>The Pair pill of a watch-only row: "asking…", dimmed and with no hit, until the grant answers.</summary>
     private Layout.Node ConnectButton(NodeMark node, string hit) =>
-        Presses.Button($"connect:{node.Where}", hit, () => Layout.Builder.Button("Connect", Layout.ButtonKind.Standard, () => AskGrant(node, hit), UiThemes.Current, hit: new HitResult.ButtonHit(hit)), _ => CardsView<TSurface>.Dead("asking…"));
+        Presses.Button($"connect:{node.Where}", hit, () => Layout.Builder.Button("Pair", Layout.ButtonKind.Standard, () => AskGrant(node, hit), UiThemes.Current, hit: new HitResult.ButtonHit(hit)), _ => CardsView<TSurface>.Dead("asking…"));
 
-    /// <summary>The node of <paramref name="line"/> when it is watched and not commanded, else null.</summary>
+    /// <summary>The node of <paramref name="line"/> when this user may not command it, else null: its rows are here for a moment more after its grant went.</summary>
     private NodeMark? WatchOnly(FlightLine line) => line.Node is { Here: false } node && CanSteer?.Invoke(node) == false ? node : null;
 
     /// <summary>

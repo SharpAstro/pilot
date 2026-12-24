@@ -52,9 +52,12 @@ public sealed class HeldGrantFile(string path, Action<TimeSpan>? wait = null)
     private readonly Action<TimeSpan> _wait = wait ?? Thread.Sleep;
 
     /// <summary>The file of this user, for every program but a node with a data folder of its own: <c>&lt;data&gt;/client-grants.json</c>, or the one <c>PILOT_CLIENT_GRANTS</c> names (a test's own).</summary>
-    public static string OfUser => Environment.GetEnvironmentVariable("PILOT_CLIENT_GRANTS") is { Length: > 0 } file
+    public static string OfUser => In(NodeSocket.DefaultDataFolder);
+
+    /// <summary>The file of a node with the data folder <paramref name="dataFolder"/>, as <see cref="OfUser"/> is that of the user's own.</summary>
+    public static string In(string dataFolder) => Environment.GetEnvironmentVariable("PILOT_CLIENT_GRANTS") is { Length: > 0 } file
         ? file
-        : System.IO.Path.Combine(NodeSocket.DefaultDataFolder, "client-grants.json");
+        : System.IO.Path.Combine(dataFolder, "client-grants.json");
 
     public string Path { get; } = path;
 
@@ -74,7 +77,30 @@ public sealed class HeldGrantFile(string path, Action<TimeSpan>? wait = null)
         }
     }
 
-    /// <summary>The tokens that are out of use (see the class): never sent, their nodes only watched.</summary>
+    /// <summary>
+    /// Every entry, or null when the file is there and cannot be opened. To <see cref="Read"/> that is a file that holds nothing, which is right for whoever wants to use an entry; whoever adds one that
+    /// is missing would write the file anew without all the others.
+    /// </summary>
+    public IReadOnlyList<HeldGrant>? ReadOrNull()
+    {
+        lock (Gate)
+        {
+            try
+            {
+                if (File.Exists(Path))
+                {
+                    ReadBytes();
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                return null;
+            }
+            return ReadUnlocked().Entries;
+        }
+    }
+
+    /// <summary>The tokens that are out of use (see the class): never sent, their nodes to be paired with instead.</summary>
     public IReadOnlyList<HeldGrant> ReadOutOfUse()
     {
         lock (Gate)

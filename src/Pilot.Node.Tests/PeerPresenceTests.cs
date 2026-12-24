@@ -42,6 +42,9 @@ public sealed class PeerPresenceTests
         /// <summary>What a failed node read says, as the transport phrases it.</summary>
         public string FailMessage { get; set; } = "Unable to connect to the remote server";
 
+        /// <summary>It answers, and lets this machine in no more.</summary>
+        public bool Refuses { get; set; }
+
         /// <summary>Its node read never answers: it ends only when its token is cancelled, as a host that is off and drops the connect.</summary>
         public bool Hangs { get; set; }
 
@@ -85,7 +88,9 @@ public sealed class PeerPresenceTests
 
         public Task<RepoInfo[]?> ReposAsync(CancellationToken cancellationToken) => throw new NotSupportedException();
 
-        public Task<FleetLoad> LoadAsync(CancellationToken cancellationToken) => Task.FromResult(new FleetLoad(null, []));
+        // Which node it is it says to anybody, so a refusal shows here first.
+        public Task<FleetLoad> LoadAsync(CancellationToken cancellationToken) =>
+            Refuses ? Task.FromException<FleetLoad>(new NotPairedException(NodeClient.RefusedHeldGrant(name))) : Task.FromResult(new FleetLoad(null, []));
 
         /// <summary>Answers a command as the node behind it would; unset, no command is sent to this peer in the test.</summary>
         public Func<CommandRequest, CommandResult>? Answers { get; set; }
@@ -99,7 +104,7 @@ public sealed class PeerPresenceTests
         {
             Streams++;
             await Task.CompletedTask;
-            throw new WebSocketException("Unable to connect to the remote server");
+            throw Refuses ? new NotPairedException(NodeClient.RefusedHeldGrant(name)) : new WebSocketException("Unable to connect to the remote server");
 #pragma warning disable CS0162
             yield break;
 #pragma warning restore CS0162
@@ -182,6 +187,27 @@ public sealed class PeerPresenceTests
         view.Known.ShouldBe(1);
         FleetAdmission.Note(view).ShouldBeNull();
         _said.ShouldHaveSingleItem().ShouldBe(("peer-away", "LE1 away since 2026-11-24 12:00 UTC: skipped until it answers"));
+    }
+
+    [Fact]
+    public async Task A_peer_that_lets_this_machine_in_no_more_has_answered_so_it_is_named_and_never_goes_away()
+    {
+        var (peer, fleet, presence, admission) = Setup();
+        await admission.RefreshAsync(Ct);
+        _clock.Advance(Bound / 2);
+        peer.Down = false;
+        peer.Refuses = true;
+
+        var view = await admission.RefreshAsync(Ct);
+
+        view.NotCounted.ShouldHaveSingleItem().ShouldBe("LE1 no longer lets this machine in: pair the two again");
+        presence.FailureOf("LE1").ShouldBeNull();
+        // Its streams too, which a node opens for as long as it holds a grant.
+        await Should.ThrowAsync<NotPairedException>(async () => await fleet.Peers()[0].PullRequestsAsync(Ct).GetAsyncEnumerator(Ct).MoveNextAsync());
+        presence.FailureOf("LE1").ShouldBeNull();
+        _clock.Advance(Bound * 2);
+        (await admission.RefreshAsync(Ct)).Away.ShouldBeEmpty();
+        _said.ShouldBeEmpty();
     }
 
     [Fact]

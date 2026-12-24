@@ -130,6 +130,10 @@ public sealed class PersonsWordTests
 
         result.Error.ShouldNotBeNull().ShouldContain(NodeLan.CodesAreThePersons);
         node.State.Cards().Single(c => c.Id == card.Id).State.ShouldBe(CardState.Open);
+
+        // A no is taken, and the line about it stays on this machine, as the card does.
+        (await Answer(node, card, card.Choices[1].Label, Quote)).Error.ShouldBeNull();
+        node.State.Cards().Single(c => c.Kind == CardKinds.PersonsWord).ThisMachineOnly.ShouldBeTrue();
     }
 
     [Fact]

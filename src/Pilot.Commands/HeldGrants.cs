@@ -12,7 +12,7 @@ public sealed record HeldLookup(string? Name, string? Token);
 /// The grants this user holds for nodes on the LAN (<c>client-grants.json</c>), kept by the node's machine name (its
 /// <c>MachinePrefix</c>, <c>SE1</c>) with the last address it answered at as a hint: a node that changes network keeps its grant.
 /// An address is looked up by its hint first, and otherwise by asking the node there what it is called
-/// (<c>GET /api/v1/node</c>, no grant needed). A node this machine was paired with is held here too (<see cref="PairedNode"/>), and is reached encrypted. The old file, <c>host:port: token</c>, is read as it stands, and an entry of it is
+/// (<c>GET /api/v1/node</c>, which says that much without a grant). A node this machine was paired with is held here too (<see cref="PairedNode"/>), and is reached encrypted. The old file, <c>host:port: token</c>, is read as it stands, and an entry of it is
 /// re-keyed by name the first time its address answers. As an <see cref="ILanHeldTokens"/> it is what <see cref="LanAsk"/> saves through.
 /// </summary>
 public sealed class HeldGrants(string path) : ILanHeldTokens
@@ -114,6 +114,11 @@ public sealed class HeldGrants(string path) : ILanHeldTokens
             var held = Of(entries) ?? Of(outOfUse);
             before = held is { Paired: false } ? held.Token : null;
             outOfUse.RemoveAll(e => e == held);
+            // A machine has one name. One that was given another has it from now on.
+            if (PairedNode.TryRead(pairing, out var peer))
+            {
+                entries.RemoveAll(e => IsOf(e, peer) && !Same(e.Name, name));
+            }
             return Keep(entries, name, endpoint, pairing, host);
         });
         return before;
@@ -128,7 +133,7 @@ public sealed class HeldGrants(string path) : ILanHeldTokens
         // The machine that had this address before is found by its name from now on: what is held for it must not be sent to this one.
         for (var i = 0; i < entries.Count; i++)
         {
-            if (Same(entries[i].Address, address))
+            if (address.Length > 0 && Same(entries[i].Address, address))
             {
                 var other = entries[i];
                 // An old entry with no name is nothing without its address; a token at a forward is still its node's.
@@ -157,6 +162,31 @@ public sealed class HeldGrants(string path) : ILanHeldTokens
         return dropped;
     }
 
+    /// <summary>Whether <paramref name="held"/> is the pairing with the machine that has the key <paramref name="peer"/>.</summary>
+    public static bool IsOf(HeldGrant held, LanPeerKey peer) => PairedNode.TryRead(held.Token, out var key) && key == peer;
+
+    /// <summary>
+    /// Whether <paramref name="name"/> is held for another machine than the one with the key <paramref name="peer"/>. What is held is found by its name, so once that one is paired under it the other
+    /// is commanded from here no more.
+    /// </summary>
+    public bool IsAnothers(string name, LanPeerKey peer) => ByName(name) is { Paired: true } before && !IsOf(before, peer);
+
+    /// <summary>What a person is told before their yes to a pairing with <paramref name="name"/>, when that name is another machine's here (<see cref="IsAnothers"/>).</summary>
+    public static string TakesPlace(string name, bool bothWays) =>
+        $"This one takes the place of the {name} that is paired here now, which {(bothWays ? "leaves the fleet" : "this machine then commands no more")}. That is right when {name} was set up anew. "
+        + "When they are two machines, say no, and give one of them another name first (pilot settings set machine).";
+
+    /// <summary>Drops the pairing with the machine that has the key <paramref name="peer"/>, whatever it is called here; false when none was held.</summary>
+    public bool ForgetPeer(LanPeerKey peer)
+    {
+        var dropped = false;
+        _file.Update(entries => dropped = entries.RemoveAll(e => IsOf(e, peer)) > 0);
+        return dropped;
+    }
+
+    /// <summary>Every entry held, or null when the file cannot be opened just now (<see cref="HeldGrantFile.ReadOrNull"/>).</summary>
+    public IReadOnlyList<HeldGrant>? EntriesOrNull() => _file.ReadOrNull();
+
     /// <summary>A store for <see cref="LanAsk"/> that keeps what it is given under <paramref name="name"/>, the node's machine name, whatever address it is saved at.</summary>
     public ILanHeldTokens Named(string name) => new NamedStore(this, name);
 
@@ -175,7 +205,7 @@ public sealed class HeldGrants(string path) : ILanHeldTokens
     public static string? NameOf(NodeInfo info) => info.MachinePrefix is { Length: > 0 } prefix ? prefix : info.MachineName is { Length: > 0 } machine ? machine : null;
 
     /// <summary>
-    /// What the node at <paramref name="endpoint"/> is called, from <c>GET /api/v1/node</c> (no grant needed); null when it does not answer in
+    /// What the node at <paramref name="endpoint"/> is called, from <c>GET /api/v1/node</c> (it says that much without a grant); null when it does not answer in
     /// <see cref="AskTimeout"/>. Kept for the process once heard.
     /// </summary>
     public static async Task<string?> NameAtAsync(string endpoint, CancellationToken cancellationToken)

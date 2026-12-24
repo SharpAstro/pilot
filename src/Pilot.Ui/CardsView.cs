@@ -531,7 +531,7 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
     public Func<NodeMark?, bool>? CanSteer { get; set; }
 
     /// <summary>
-    /// Asks a node for a grant, as the Fleet page's Connect does: the pill on a watch-only card. Answers null once the grant is given,
+    /// Pairs this machine with a node, as the Fleet page's Pair does: the pill on a watch-only card. Answers null once the grant is given,
     /// else what the node said, which the card shows under its buttons.
     /// </summary>
     public Func<NodeMark, Task<string?>>? OnConnect { get; set; }
@@ -1856,10 +1856,10 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
         {
             // Answering and dismissing are commands: replaced by why not, and the ask for the grant.
             lines.Add(Layout.Builder.Text(SessionsView<TSurface>.SteerHint(watched), 11f, Dim).Selectable().RowH(18f));
-            // Connect stays a word for want of a glyph: SharpAstro/DIR.Lib#151.
+            // Pair stays a word for want of a glyph: SharpAstro/DIR.Lib#151.
             // A grant asks the node like any other press: working at once, and a refusal on the card.
             var connectHit = $"card:{card.Id}:connect";
-            Put(NodeButton("Connect", connectHit, () =>
+            Put(NodeButton("Pair", connectHit, () =>
             {
                 if (OnConnect is { } connect)
                 {
@@ -1941,8 +1941,8 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
         {
             Put(Button("Open", $"card:{card.Id}:open", () => show(card, session)));
         }
-        // An event is not a card: it has nothing to chat about.
-        if (watched is null && !merged && !isEvent && OnChatAbout is { } about)
+        // An event is not a card: it has nothing to chat about. Nor is there a chat about a card that is shown on this machine only: every machine shows the chat, so the node takes none into it.
+        if (watched is null && !merged && !isEvent && !card.ThisMachineOnly && OnChatAbout is { } about)
         {
             Put(Button(ChatAboutLabel, $"card:{card.Id}:chat", () => about(card)));
         }

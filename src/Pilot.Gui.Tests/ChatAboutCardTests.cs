@@ -60,6 +60,20 @@ public sealed class ChatAboutCardTests
         buttons.ShouldNotContain("card:c3:chat");
     }
 
+    /// <summary>The other machines show the chat too, so the node takes no such card into it.</summary>
+    [Fact]
+    public void ACardThatIsShownOnThisMachineOnlyHasItsOtherButtonsAndNotThisOne()
+    {
+        var chrome = NewChrome(out var renderer);
+        using var _ = renderer;
+
+        var buttons = Buttons(chrome, CardsScreen.From([Card("c1") with { ThisMachineOnly = true }, Card("c2")], [], Now));
+
+        buttons.ShouldContain("card:c1:1");
+        buttons.ShouldNotContain("card:c1:chat");
+        buttons.ShouldContain("card:c2:chat");
+    }
+
     [Fact]
     public void WithNoHookTheCardsHaveNoButtonAndWhileAPressIsWithTheNodeItIsDead()
     {
@@ -365,7 +379,7 @@ public sealed class ChatAboutCardTests
             }
             if (!Granted.Contains(node.Where))
             {
-                return Task.FromResult<string?>($"{node.Name} is watched, not commanded: Connect to {node.Name} to steer");
+                return Task.FromResult<string?>($"{node.Name} is not paired with this machine: pair with {node.Name} to steer");
             }
             if (!ToNode.TryGetValue(node.Name, out var told))
             {
@@ -588,7 +602,7 @@ public sealed class ChatAboutCardTests
         await Typed(chrome, "anyone there?");
         await WaitForAsync(() => chrome.Chat.Failures.Count > 0);
 
-        chrome.Chat.Failures.Single().ShouldContain("Connect to SE1 to steer");
+        chrome.Chat.Failures.Single().ShouldContain("pair with SE1 to steer");
         fleet.ToNode.ShouldBeEmpty();
         fleet.ToHere.ShouldBeEmpty();
         chrome.Chat.Close();

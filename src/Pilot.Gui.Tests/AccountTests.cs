@@ -39,4 +39,16 @@ public sealed class AccountTests
         AboutFacts.For("pilot-gui", node with { Account = null }, "/s").ShouldContain(("account", "no login on record"));
         AboutFacts.For("pilot-gui", null, "/s").ShouldContain(("account", "—"));
     }
+
+    [Fact]
+    public void TheQuestionMarkCardOfANodeThatDoesNotLetThisMachineInSaysSoAndMakesUpNothingElse()
+    {
+        var open = new NodeInfo
+        {
+            Unpaired = true, WireVersion = NodeWire.Version, Version = "", MachineName = "SE2", MachinePrefix = "SE2", ProcessId = 0, StartedAt = default, DataFolder = "", SocketPath = "", Stream = "",
+        };
+
+        AboutFacts.For("pilot-gui", open, "10.0.0.2:47731").Skip(2)
+            .ShouldBe([("node", "SE2 · not paired with this machine"), ("account", "—"), ("node socket", "10.0.0.2:47731"), ("node data", "—")]);
+    }
 }
