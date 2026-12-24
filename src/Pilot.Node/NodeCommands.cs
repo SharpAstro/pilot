@@ -224,7 +224,7 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
         // sorts it as the person's and carries that on the command (PersonsWord, never from the wire), so the choice the answer
         // runs passes the checks keyed on the watchtower's name too. Without that word the watchtower is fenced as ever.
         // PIL1913: the same word marks a failed leg done anyway (finish accepted on a leg that exists), which has no card choice.
-        var wordRecord = default((string Subject, string Title, string Words, bool ThisMachineOnly)?);
+        var wordRecord = default((string Subject, string Title, string Words)?);
         if (command.PersonsWord is null && command.Who == watchtower.Name)
         {
             if (command.Verb is Verbs.Answer or Verbs.Dismiss
@@ -233,7 +233,7 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
                 && watchtower.PersonsWord(command) is { } words)
             {
                 command = command with { PersonsWord = words };
-                wordRecord = (Verbs.CardTarget(named.Id), $"{command.Who} answered {named.Id} ({ChosenOf(command, named)}) at the person's word in the chat", words, named.ThisMachineOnly);
+                wordRecord = (Verbs.CardTarget(named.Id), $"{command.Who} answered {named.Id} ({ChosenOf(command, named)}) at the person's word in the chat", words);
             }
             else if (command.Verb == Verbs.FinishLeg && command.Args is [{ } outcome, ..]
                 && string.Equals(outcome, "accepted", StringComparison.OrdinalIgnoreCase)
@@ -243,7 +243,7 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
                 && watchtower.PersonsWord(command) is { } finishWords)
             {
                 command = command with { PersonsWord = finishWords };
-                wordRecord = (command.Target, $"{command.Who} marked {legFlight}/{legName} done anyway at the person's word in the chat", finishWords, false);
+                wordRecord = (command.Target, $"{command.Who} marked {legFlight}/{legName} done anyway at the person's word in the chat", finishWords);
             }
         }
         var standing = command.PersonsWord is not null ? Standing.Person : Standing.Of(command, state, watchtower.Name, watchtower.ActingForPerson);
@@ -308,7 +308,7 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
         // keeps it. A card choice's canned words never count, so a card's answer is held to the same rule through its Why.
         if (standing.Kind != StandingKind.Person && !(command.Who == "node" && command.PersonsWord is null)
             && DecisionSources.IsOverride(command, ReviewerOfTarget(command))
-            && DecisionSources.OwnReasonOf(command, _fromCard.Value).Length == 0)
+            && DecisionSources.OwnReasonOf(command, _fromCard.Value is not null).Length == 0)
         {
             return state.Complete(command,
                 $"{command.Verb} {command.Target} overrides a gate, and the black box keeps why: give --why in your own words, naming the evidence (a job id such as j962, a commit, a card id). A card's canned words do not count");
@@ -342,42 +342,42 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
         // A choice a card's answer runs is recorded by that answer, once; a decision verb given straight is recorded here. An assistant's
         // your-only command run is recorded by its Handled line (Autopilot.Handled).
         var fromCard = _fromCard.Value;
-        _fromCard.Value = false;
+        _fromCard.Value = null;
         mark.HandlerStarted = Clock.GetUtcNow();
         var result = await RouteAsync(command, cancellationToken);
-        if (result.Ok && !fromCard && !assistantsYourOnly && DecisionSources.IsDirect(command.Verb, command.Args)
+        if (result.Ok && fromCard is null && !assistantsYourOnly && DecisionSources.IsDirect(command.Verb, command.Args)
             && DecisionSources.KindOf(command.Verb, command.Args) is { } kind)
         {
             state.RecordDecision(command.Target, kind, DecisionSources.QuestionOf(command), [], DecisionSources.ChoiceOf(command),
                 command.Who, ByKindOf(command, standing), DecisionSources.ReasonOf(command));
         }
-        if (wordRecord is var (subject, title, said, thisMachineOnly) && result.Ok)
+        if (wordRecord is var (subject, title, said) && result.Ok)
         {
-            state.RaiseCard(CardBin.Handled, CardKinds.PersonsWord, subject, title, said, thisMachineOnly: thisMachineOnly);
+            state.RaiseCard(CardBin.Handled, CardKinds.PersonsWord, subject, title, said);
         }
         if (assistantsYourOnly && result.Ok)
         {
             // A command queued behind a lock is no done command yet: its Handled line follows once it has run.
             // A card's answer, an Answer or a Dismiss is recorded as the card's own row, which reads (the node).
-            var record = !fromCard && command.Verb is not (Verbs.Answer or Verbs.Dismiss);
+            var record = fromCard is null && command.Verb is not (Verbs.Answer or Verbs.Dismiss);
             if (result.Later is { } later)
             {
                 // Not started by the person's command: what it does once the queued one has run is the node's own.
                 using (ProcessGate.Background())
                 {
-                    _ = HandledWhenDoneAsync(command, later, record);
+                    _ = HandledWhenDoneAsync(command, later, record, fromCard);
                 }
             }
             else
             {
-                Get<Autopilot>().Handled(command, record);
+                Get<Autopilot>().Handled(command, record, fromCard);
             }
         }
         return result;
     }
 
-    // Set around the command a card's answer runs, so that command's own run does not record a second decision (it flows with the call).
-    private static readonly AsyncLocal<bool> _fromCard = new();
+    // The card whose answer runs a command, set around that command, so its own run does not record a second decision (it flows with the call).
+    private static readonly AsyncLocal<CardRow?> _fromCard = new();
 
     // As what a command's sender chose: the node (the command's flag, or the node's own name as sender), the watchtower on its own,
     // the person (their word in the chat, or a client of theirs), else the node.
@@ -420,13 +420,13 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
                 : card.Choices.FirstOrDefault(c => string.Equals(c.Label, which, StringComparison.OrdinalIgnoreCase)))?.Label ?? which;
     }
 
-    private async Task HandledWhenDoneAsync(CommandRequest command, Task<CommandResult> later, bool record)
+    private async Task HandledWhenDoneAsync(CommandRequest command, Task<CommandResult> later, bool record, CardRow? fromCard)
     {
         try
         {
             if ((await later).Ok)
             {
-                Get<Autopilot>().Handled(command, record);
+                Get<Autopilot>().Handled(command, record, fromCard);
             }
         }
         catch (Exception)
@@ -477,6 +477,11 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
 
     private async Task<CommandResult> RouteAsync(CommandRequest command, CancellationToken cancellationToken)
     {
+        // Whatever the verb: a tell would bring the card's words into a chat that the other machine reads, a ring puts words of that one's on it, and a refusal says how it was closed.
+        if (state.CardOfThisMachineOnly(command.Target) is { } ours && NotFromElsewhere(command, ours) is { } forThePersonHere)
+        {
+            return state.Complete(command, forThePersonHere, way: RefusalWays.NotHere);
+        }
         if (command.Verb == Verbs.Tell)
         {
             // PIL1366: a tell's picture is one the node holds; an unknown one is refused before anything is told.
@@ -500,6 +505,11 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
                 if (card.State != CardState.Open)
                 {
                     return state.Complete(command, $"Card {id} is closed");
+                }
+                // The message is the card's whole text, and the chat it goes into is shown on every machine.
+                if (card.ThisMachineOnly)
+                {
+                    return state.Complete(command, $"Card {card.Id} is shown on this machine only, and the watchtower's chat is shown on every one: ask it in your own words (pilot tell)");
                 }
                 var words = string.Join(' ', command.Args ?? []).Trim();
                 if (words.Length == 0)
@@ -1032,10 +1042,6 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
         {
             return state.Complete(command, id is null ? $"this verb takes a card target, {Verbs.CardTargetPrefix}<id>, not {command.Target}" : state.NoCardText(id));
         }
-        if (NotFromElsewhere(command, card) is { } no)
-        {
-            return state.Complete(command, no);
-        }
         if (card.State != CardState.Open)
         {
             return ClosedAlready(command, card, args);
@@ -1262,7 +1268,7 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
         CommandResult result;
         try
         {
-            _fromCard.Value = true;
+            _fromCard.Value = card;
             result = await RunAsync(command with { Verb = choice.Verb, Target = choice.Target, Args = choice.Args, Why = command.Why is { Length: > 0 } ? command.Why : choice.Why ?? command.Why, RequestId = null }, cancellationToken);
         }
         catch
@@ -1274,7 +1280,7 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
         }
         finally
         {
-            _fromCard.Value = false;
+            _fromCard.Value = null;
         }
         return result;
     }

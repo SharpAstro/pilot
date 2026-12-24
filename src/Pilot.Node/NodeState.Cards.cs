@@ -15,6 +15,16 @@ public sealed partial class NodeState
     }
 
     /// <summary>
+    /// <see cref="Cards"/> without those that are shown on this machine only (<see cref="CardRow.ThisMachineOnly"/>). What the node says of its cards (the digest, the summary and the records it is made from,
+    /// what has gone stale, what the watchtower is told) is read on other machines too, so it is said of these.
+    /// </summary>
+    public CardRow[] CardsForAll(bool openOnly = false) => [.. Cards(openOnly).Where(c => !c.ThisMachineOnly)];
+
+    /// <summary>The card a command's <paramref name="target"/> or a card's subject names, when that one is shown on this machine only (<see cref="CardRow.ThisMachineOnly"/>); null for any other.</summary>
+    public CardRow? CardOfThisMachineOnly(string target) =>
+        target.StartsWith(Verbs.CardTargetPrefix, StringComparison.Ordinal) && FindCard(target[Verbs.CardTargetPrefix.Length..]) is { ThisMachineOnly: true } card ? card : null;
+
+    /// <summary>
     /// The cards of one <paramref name="kind"/> about one <paramref name="subject"/>, open and closed, newest first: what a look that asks
     /// once per cause reads at every pass, without copying and sorting the whole store as <see cref="Cards"/> does.
     /// </summary>
@@ -39,7 +49,7 @@ public sealed partial class NodeState
     /// </param>
     /// <param name="process">A busy-process card's process and the ancestors that name its work (PIL1884): the card stores it, and a settled or dismissed card of another process of the same chain holds this raise.</param>
     /// <param name="askedBy">The assistant's session an ask card is about (<see cref="CardKinds.AssistantAsk"/>), and <paramref name="why"/> the message it acted on.</param>
-    /// <param name="thisMachineOnly">Whether no other machine is shown the card (<see cref="CardRow.ThisMachineOnly"/>).</param>
+    /// <param name="thisMachineOnly">Whether no other machine is shown the card (<see cref="CardRow.ThisMachineOnly"/>). A card about such a card is shown on this machine only as well, whoever raises it: it says what was asked there, or what was done with it.</param>
     public CardRow RaiseCard(CardBin bin, string kind, string subject, string title, string? detail = null, IReadOnlyList<CardChoice>? choices = null, string? link = null, string? askedBy = null, string? why = null, string? summary = null, string? attachment = null, string? attachmentExt = null, string? cause = null, string? aboutCard = null, CardProcess? process = null, CardQuestion[]? questions = null, string? questionsAction = null, bool thisMachineOnly = false)
     {
         // PIL1325: a card for a person whose every choice waits on something that clears by itself (a review that starts once the legs
@@ -212,7 +222,7 @@ public sealed partial class NodeState
                 Process = process,
                 Questions = questions,
                 QuestionsAction = questions is null ? null : questionsAction,
-                ThisMachineOnly = thisMachineOnly,
+                ThisMachineOnly = thisMachineOnly || CardOfThisMachineOnly(subject) is not null || aboutCard is not null && CardOfThisMachineOnly(Verbs.CardTarget(aboutCard)) is not null,
                 Attachment = attachment,
                 AttachmentExt = attachment is null ? null : attachmentExt,
                 At = now,

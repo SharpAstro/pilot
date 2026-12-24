@@ -176,6 +176,77 @@ public sealed class CardsOfThisMachineTests
     }
 
     [Fact]
+    public void NorIsItAmongWhatHasGoneStale()
+    {
+        var clock = new InPlaySnapshotTests.Clock(InPlaySnapshotTests.Now);
+        var state = new NodeState(new InMemoryJournal(), clock);
+        Raise(state, "Ours", thisMachineOnly: true);
+        var all = Raise(state, "For everybody", thisMachineOnly: false);
+        clock.Set(InPlaySnapshotTests.Now.AddHours(NodeSettings.DefaultStaleCardHours + 1));
+
+        StaleSection.Read(state, clock.GetUtcNow(), new StaleBounds()).ShouldHaveSingleItem().Subject.ShouldBe(all.Id);
+    }
+
+    /// <summary>Another machine asks for them, to make a summary of the whole fleet, and is sent the one that this node makes of its own.</summary>
+    [Fact]
+    public async Task NorIsItInTheRecordsThatASummaryIsMadeFrom()
+    {
+        await using var node = await NodeHarness.StartAsync(Ct, lanPort: PairedTestMachine.FreePort(), machine: "SE1");
+        using var de1 = new PairedTestMachine();
+        using var se2 = new PairedTestMachine();
+        using var fromDe1 = NodeClient.Remote($"127.0.0.1:{node.Options.LanPort}", await de1.PairWithAsync(node, "me@de1"), "SE1", de1.Keys);
+        async Task<string?> RecordsAsync(NodeClient client)
+        {
+            var records = (await client.SendAsync(new CommandRequest { Verb = Verbs.Records, Target = Verbs.NodeTarget, Who = "summary" }, Ct)).Response.ShouldNotBeNull();
+            records.Error.ShouldBeNull();
+            return records.Made;
+        }
+        await se2.AskAsync(node, "me@se2");
+        node.State.Cards(openOnly: true).ShouldContain(c => c.Kind == CardKinds.PairAsked);
+
+        // With nothing but that there is nothing to say, so that no summary is made of it either.
+        SummaryRecords.Fingerprint(node.State).ShouldBeEmpty();
+        (await RecordsAsync(fromDe1)).ShouldBeNull();
+        (await RecordsAsync(node.Client)).ShouldBeNull();
+        Raise(node.State, "For everybody", thisMachineOnly: false);
+        var records = (await RecordsAsync(fromDe1)).ShouldNotBeNull();
+        records.ShouldContain("For everybody");
+        records.ShouldNotContain("me@se2");
+    }
+
+    /// <summary>Whoever raises it: it says what was asked there, or what was done with it.</summary>
+    [Fact]
+    public void NorACardThatIsAboutIt()
+    {
+        var state = new NodeState(new InMemoryJournal(), TimeProvider.System);
+        var there = Attach(state, elsewhere: true);
+        var (ours, all) = (Raise(state, "Ours", thisMachineOnly: true), Raise(state, "For everybody", thisMachineOnly: false));
+
+        state.RaiseCard(CardBin.Handled, "test", Verbs.CardTarget(ours.Id), "Ours was answered").ThisMachineOnly.ShouldBeTrue();
+        state.RaiseCard(CardBin.ForYou, "test", Verbs.NodeTarget, $"Look at {ours.Id}", aboutCard: ours.Id).ThisMachineOnly.ShouldBeTrue();
+        state.RaiseCard(CardBin.Handled, "test", Verbs.CardTarget(all.Id), "Answered").ThisMachineOnly.ShouldBeFalse();
+
+        there.Shown.ShouldBe(["Answered", "For everybody"]);
+    }
+
+    /// <summary>An assistant here may say no. Two lines say so: one of its answer, and one of what the answer ran, which is about the node.</summary>
+    [Fact]
+    public async Task NorWhatAnAssistantAnsweredOnIt()
+    {
+        await using var node = await NodeHarness.StartAsync(Ct, lanPort: PairedTestMachine.FreePort(), machine: "SE1");
+        using var se2 = new PairedTestMachine();
+        var there = Attach(node.State, elsewhere: true);
+        await se2.AskAsync(node, "me@se2");
+
+        (await PairedTestMachine.AnswerAsync(node, CardKinds.PairAsked, 1, who: "se1-helper", agent: true)).Response.ShouldNotBeNull().Error.ShouldBeNull();
+
+        var lines = node.State.Cards().Where(c => c.Kind == CardKinds.NodeRan).ToArray();
+        (lines.Length, lines.All(c => c.ThisMachineOnly)).ShouldBe((2, true));
+        there.Shown.ShouldBeEmpty();
+        there.Messages.ShouldAllBe(m => !m.Contains("me@se2"));
+    }
+
+    [Fact]
     public async Task AnotherMachineOfTheFleetNeitherShowsAPairingsCardNorAnswersIt()
     {
         await using var node = await NodeHarness.StartAsync(Ct, lanPort: PairedTestMachine.FreePort(), machine: "SE1");
@@ -191,6 +262,8 @@ public sealed class CardsOfThisMachineTests
         (await CardsOf(fromDe1)).ShouldNotContain(c => c.Kind == CardKinds.PairAsked);
 
         const string Said = "is for the person at SE1: it is shown there only, and answered there";
+        var tell = new CommandRequest { Verb = Verbs.Tell, Target = Verbs.CardTarget(card.Id), Args = ["is", "this", "right?"], Who = "gui" };
+        var ring = new CommandRequest { Verb = Verbs.Raise, Target = Verbs.CardTarget(card.Id), Args = ["ring", "Say yes to it"], Who = "gui" };
         var shown = await fromDe1.ShowCardAsync(card.Id, Ct);
         (shown.Card, shown.NodeRefused).ShouldBe((null, true), "it is the node's last word on that card, so a window that a link opened says it at once");
         shown.Refusal.ShouldNotBeNull().ShouldContain(Said);
@@ -200,13 +273,18 @@ public sealed class CardsOfThisMachineTests
             new CommandRequest { Verb = Verbs.Answer, Target = Verbs.CardTarget(card.Id), Args = ["1"], Who = "gui" },
             new CommandRequest { Verb = Verbs.Answer, Target = Verbs.CardTarget(card.Id), Args = ["2"], Who = "gui" },
             new CommandRequest { Verb = Verbs.Dismiss, Target = Verbs.CardTarget(card.Id), Who = "gui" },
+            // The first would bring the card's words into the watchtower's chat, which DE1 shows, and the second DE1's words onto the card.
+            tell, ring,
         })
         {
             (await fromDe1.SendAsync(command, Ct)).Response.ShouldNotBeNull().Error.ShouldNotBeNull().ShouldContain(Said);
         }
 
-        node.State.FindCard(card.Id).ShouldNotBeNull().State.ShouldBe(CardState.Open);
+        node.State.FindCard(card.Id).ShouldBe(card);
         (await node.Client.ShowCardAsync(card.Id, Ct)).Card.ShouldNotBeNull();
+        // Nor is it told how the card was closed.
+        (await PairedTestMachine.AnswerAsync(node, CardKinds.PairAsked, 1)).Response.ShouldNotBeNull().Error.ShouldBeNull();
+        (await fromDe1.SendAsync(ring, Ct)).Response.ShouldNotBeNull().Error.ShouldNotBeNull().ShouldContain(Said);
     }
 
     private static async Task<CardRow[]> CardsOf(NodeClient client)

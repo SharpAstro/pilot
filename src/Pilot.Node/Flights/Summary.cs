@@ -47,7 +47,7 @@ public static class SummaryRecords
     /// </summary>
     public static string? Fleet(NodeState state, DateTimeOffset now, StaleBounds? bounds = null)
     {
-        var held = state.Snapshot();
+        var held = HeldForAll(state);
         var inPlay = held.Flights.Where(f => f.State != FlightState.Landed).OrderBy(f => f.CreatedAt).ThenBy(f => f.Code, StringComparer.Ordinal).ToList();
         var landed = held.Flights.Where(f => f.State == FlightState.Landed).Select(f => f.Code).ToList();
         // An open card about a flight that has landed is never a need (its cards are closed at the landing, so one left is stale): it is
@@ -97,10 +97,17 @@ public static class SummaryRecords
         return text.ToString().TrimEnd();
     }
 
+    // What the node holds, without the cards that are shown on this machine only: another machine asks for these records, and is sent the summary this one makes of them.
+    private static SnapshotEvent HeldForAll(NodeState state)
+    {
+        var held = state.Snapshot();
+        return held with { Cards = [.. held.Cards.Where(c => !c.ThisMachineOnly)] };
+    }
+
     /// <summary>The records of one flight, landed or not, as of <paramref name="now"/>; null when the node has no flight of that code.</summary>
     public static string? Flight(NodeState state, string code, DateTimeOffset now)
     {
-        var held = state.Snapshot();
+        var held = HeldForAll(state);
         if (held.Flights.FirstOrDefault(f => string.Equals(f.Code, code, StringComparison.OrdinalIgnoreCase)) is not { } flight)
         {
             return null;

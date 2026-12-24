@@ -119,8 +119,7 @@ public sealed partial class NodeState
             CardChangedEvent { Card: { ThisMachineOnly: true } changed } => [changed.Id],
             DecisionEvent { Decision.ThisMachineOnly: true } => [],
             // A refusal names what the card offers.
-            CommandResultEvent { Result.Target: var target } when target.StartsWith(Verbs.CardTargetPrefix, StringComparison.Ordinal)
-                && FindCard(target[Verbs.CardTargetPrefix.Length..]) is { ThisMachineOnly: true } => [],
+            CommandResultEvent { Result.Target: var target } when CardOfThisMachineOnly(target) is not null => [],
             _ => null,
         };
         return gone is null ? null : Serialize(new CardsRemovedEvent { Seq = delta.Seq, At = delta.At, Ids = gone });

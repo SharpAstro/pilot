@@ -1941,8 +1941,8 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
         {
             Put(Button("Open", $"card:{card.Id}:open", () => show(card, session)));
         }
-        // An event is not a card: it has nothing to chat about.
-        if (watched is null && !merged && !isEvent && OnChatAbout is { } about)
+        // An event is not a card: it has nothing to chat about. Nor is there a chat about a card that is shown on this machine only: every machine shows the chat, so the node takes none into it.
+        if (watched is null && !merged && !isEvent && !card.ThisMachineOnly && OnChatAbout is { } about)
         {
             Put(Button(ChatAboutLabel, $"card:{card.Id}:chat", () => about(card)));
         }

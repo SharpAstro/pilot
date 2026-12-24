@@ -60,6 +60,20 @@ public sealed class ChatAboutCardTests
         buttons.ShouldNotContain("card:c3:chat");
     }
 
+    /// <summary>The other machines show the chat too, so the node takes no such card into it.</summary>
+    [Fact]
+    public void ACardThatIsShownOnThisMachineOnlyHasItsOtherButtonsAndNotThisOne()
+    {
+        var chrome = NewChrome(out var renderer);
+        using var _ = renderer;
+
+        var buttons = Buttons(chrome, CardsScreen.From([Card("c1") with { ThisMachineOnly = true }, Card("c2")], [], Now));
+
+        buttons.ShouldContain("card:c1:1");
+        buttons.ShouldNotContain("card:c1:chat");
+        buttons.ShouldContain("card:c2:chat");
+    }
+
     [Fact]
     public void WithNoHookTheCardsHaveNoButtonAndWhileAPressIsWithTheNodeItIsDead()
     {

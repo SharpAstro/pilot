@@ -797,7 +797,7 @@ public sealed partial class Watchtower(
         {
             return $"standing job {due.JobId} is due";
         }
-        return state.Cards(openOnly: true).FirstOrDefault(c => c.Bin == CardBin.Ring && c.Subject != Verbs.WatchtowerTarget && !c.ThisMachineOnly) is { } ring
+        return state.CardsForAll(openOnly: true).FirstOrDefault(c => c.Bin == CardBin.Ring && c.Subject != Verbs.WatchtowerTarget) is { } ring
             ? $"{ring.Id} rings"
             : null;
     }
@@ -1231,8 +1231,8 @@ public sealed partial class Watchtower(
         var attemptedAt = time.GetUtcNow();
         string fingerprint;
         HashSet<string> alreadyTold;
-        // The open cards as the brief lists them (none that is for this machine only, see Tellable), and those it marks for the phone: claimed until the start is over, as a say's are.
-        CardRow[] open = [.. state.Cards(openOnly: true).Where(c => !c.ThisMachineOnly)];
+        // The open cards as the brief lists them, and those it marks for the phone: claimed until the start is over, as a say's are.
+        var open = state.CardsForAll(openOnly: true);
         HashSet<string> marked = [];
         // What was counted of unsent pushes was the watchtower's before this one.
         _unsent.Clear();
@@ -1659,13 +1659,14 @@ public sealed partial class Watchtower(
 
     /// <summary>
     /// Takes the one push of card <paramref name="id"/>, which the watchtower itself just rang, so the answer can tell it to push: true once, and only
-    /// for a card that rings now. One the ring judge or an investigator still holds is not taken, so it is said with the mark if it rings.
+    /// for a card that rings now. One the ring judge or an investigator still holds is not taken, so it is said with the mark if it rings; one that is
+    /// shown on this machine only never is.
     /// </summary>
     public bool TakePush(string id)
     {
         lock (_tellsLock)
         {
-            if (state.FindCard(id) is not { State: CardState.Open, Bin: CardBin.Ring } card || _pushing.Contains(card.Id))
+            if (state.FindCard(id) is not { State: CardState.Open, Bin: CardBin.Ring, ThisMachineOnly: false } card || _pushing.Contains(card.Id))
             {
                 return false;
             }

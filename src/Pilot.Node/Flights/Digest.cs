@@ -72,9 +72,6 @@ public sealed class Digest(NodeState state, TimeProvider time) : BackgroundServi
         return false;
     }
 
-    // What a digest is made of. Every machine that shows this node's cards shows the digest, so what is for this one only is not in it.
-    private static CardRow[] CardsOf(NodeState state) => [.. state.Cards().Where(c => !c.ThisMachineOnly)];
-
     /// <summary>Raises the digest of what happened since the last one (or the last 12 hours), closing an earlier one still open.</summary>
     public CardRow Raise(DateTimeOffset now)
     {
@@ -110,7 +107,7 @@ public sealed class Digest(NodeState state, TimeProvider time) : BackgroundServi
     /// </summary>
     public static IReadOnlyList<string> NewsItems(NodeState state, CardRow digest)
     {
-        var cards = CardsOf(state);
+        var cards = state.CardsForAll();
         var before = cards.Where(c => c.Kind == Kind && c.Id != digest.Id && c.At < digest.At).Select(c => (DateTimeOffset?)c.At).DefaultIfEmpty().Max();
         var since = before ?? digest.At - TimeSpan.FromHours(12);
         var keys = new List<string>();
@@ -218,7 +215,7 @@ public sealed class Digest(NodeState state, TimeProvider time) : BackgroundServi
         var landed = flights.SelectMany(f => f.LandedAt is { } at && at > since && at <= now ? new[] { (f.Code, Title: f.Title ?? f.Item.Noun, Url: f.PullRequestUrl, At: at) } : [])
             .Concat(state.ArchivedFlightRows().SelectMany(a => a.LandedAt is { } at && at > since && at <= now ? new[] { (a.Code, Title: a.Title ?? $"issue #{a.Issue}", Url: a.PullRequestUrl, At: at) } : []))
             .OrderBy(f => f.At).ToList();
-        var cards = CardsOf(state);
+        var cards = state.CardsForAll();
         var handled = cards.Where(c => c.Bin == CardBin.Handled && c.At > since && c.At <= now).OrderBy(c => c.At).ToList();
         var open = cards.Where(c => c.State == CardState.Open && c.Kind != Kind).ToList();
         var onHold = flights.Where(f => f.State != FlightState.Landed && f.OnHold is not null).ToList();

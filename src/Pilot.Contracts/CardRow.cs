@@ -135,8 +135,9 @@ public sealed record CardRow
 
     /// <summary>
     /// Whether the card is shown on the node's own machine only: one that asks what only the person there can see, as whether two screens show the same code
-    /// (<see cref="CardKinds.PairAsked"/>). The node sends it to no other machine, whatever that one may command, and takes no answer to it from there. Written
-    /// only when it is so; optional, so <see cref="NodeWire.Version"/> stays.
+    /// (<see cref="CardKinds.PairAsked"/>). The node sends it to no other machine, whatever that one may command, takes no command on it from there, and says nothing of it
+    /// where other machines read along (the digest, the summary, what the watchtower is told). A card about it is one too. Written only when it is so; optional, so
+    /// <see cref="NodeWire.Version"/> stays.
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool ThisMachineOnly { get; init; }
