@@ -51,6 +51,8 @@ public sealed class MergedHoldCrossRepoTests
         await _flights.LookAtPeerConnectionsAsync(Ct);
         _clock.Now += FlightCommander.MergedHoldAfter + TimeSpan.FromMinutes(1);
         await _flights.LookAtPeerConnectionsAsync(Ct);
+        _clock.Now += FlightCommander.MergedHoldGrace;
+        await _flights.LookAtPeerConnectionsAsync(Ct);
     }
 
     private static PullRequest Merged(int number) => GhAnswers.PullRequestByBranch("merged", number, "head", $"https://github.com/x/r/pull/{number}");
@@ -226,14 +228,14 @@ public sealed class MergedHoldCrossRepoTests
         Cards.ShouldBeEmpty();
     }
 
-    private sealed class FakeFleet : IFleet
+    internal sealed class FakeFleet : IFleet
     {
         public List<IFleetPeer> Peers { get; } = [];
 
         IReadOnlyList<IFleetPeer> IFleet.Peers() => [.. Peers];
     }
 
-    private sealed class FakePeer(string name) : IFleetPeer
+    internal sealed class FakePeer(string name) : IFleetPeer
     {
         public string Name => name;
 
