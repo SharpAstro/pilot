@@ -8,6 +8,7 @@ namespace Pilot.Node.Flights;
 internal sealed class SustainedLoad
 {
     private DateTimeOffset? _since;
+    private DateTimeOffset _newest;
 
     /// <summary>The span from the first sample over the limit to the last one; zero when the load is not over it.</summary>
     public TimeSpan Lasted { get; private set; }
@@ -15,6 +16,12 @@ internal sealed class SustainedLoad
     /// <summary>Takes the sample of <paramref name="sampledAt"/> and returns <see cref="Lasted"/>.</summary>
     public TimeSpan Add(DateTimeOffset sampledAt, double? percent, double limit)
     {
+        // A sample older than one already taken says nothing new: a held row read again after a quiet sample must not begin the span before it.
+        if (sampledAt < _newest)
+        {
+            return Lasted;
+        }
+        _newest = sampledAt;
         if (percent is not { } load || load <= limit)
         {
             Clear();
@@ -22,11 +29,7 @@ internal sealed class SustainedLoad
         }
         _since ??= sampledAt;
         var span = sampledAt - _since.Value;
-        // An older sample than the last one says nothing new.
-        if (span > Lasted)
-        {
-            Lasted = span;
-        }
+        Lasted = span;
         return Lasted;
     }
 

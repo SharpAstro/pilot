@@ -740,4 +740,117 @@ public sealed class BenchSlotTests : JobTestsBase
         Row(bench).State.ShouldBe(JobState.Queued);
         await gone(later);
     }
+
+    private void PutCpu(Clock clock, double total, double owned = 0) => _state.PutMachine(new MachineRow
+    {
+        SampledAt = clock.GetUtcNow(), CpuPercent = total, OwnedCpuPercent = owned, Cores = 16, MemoryUsed = 1, MemoryTotal = 2, Processes = [],
+    });
+
+    [Fact]
+    public async Task AHeldSampleFromBeforeTheLastJobEndedDoesNotBeginTheMinute()
+    {
+        var (jobs, clock, _, gone) = Idle();
+        jobs.MaxRunning = 4;
+        PutCpu(clock, 80, owned: 78);
+        var first = Hand(jobs, Sleep(30));
+        await Until(first, j => j.State == JobState.Running);
+        var bench = HandBench(jobs, Echo("bench"));
+        var later = Hand(jobs, Sleep(30));
+
+        // The job ends 58 s after the held sample, and the next one, 2 s on, still reads 80%.
+        clock.Advance(TimeSpan.FromSeconds(58));
+        await gone(first);
+        Look(jobs);
+        clock.Advance(TimeSpan.FromSeconds(2));
+        PutCpu(clock, 80);
+        Look(jobs);
+        Row(later).State.ShouldBe(JobState.Queued);
+        Row(bench).State.ShouldBe(JobState.Queued);
+
+        // A minute of samples all taken since the job ended does start it.
+        Pass(jobs, clock, Minute, () => PutCpu(clock, 80));
+        await Until(later, j => j.State == JobState.Running);
+        await gone(later);
+    }
+
+    [Fact]
+    public async Task AKeptJobsOwnCpuIsNotLoadThatLasted()
+    {
+        _cpu = 80;
+        var (jobs, clock, _, gone) = Idle(() => _cpu, () => 2);
+        jobs.MaxRunning = 4;
+        var kept = HandKept(jobs, Sleep(30));
+        await Until(kept, j => j.State == JobState.Running);
+        Pass(jobs, clock, TimeSpan.FromMinutes(10));
+        var bench = HandBench(jobs, Echo("bench"));
+
+        await gone(kept);
+        var later = Hand(jobs, Sleep(30));
+
+        Row(later).State.ShouldBe(JobState.Queued);
+        Row(bench).State.ShouldBe(JobState.Queued);
+    }
+
+    [Fact]
+    public async Task AQuietSampleBetweenTwoLooksBeginsTheMinuteAgainEvenWhenItIsNotPublished()
+    {
+        var (jobs, clock, _, gone) = Idle();
+        jobs.MaxRunning = 4;
+        PutCpu(clock, 40, owned: 38);
+        var first = Hand(jobs, Sleep(30));
+        await Until(first, j => j.State == JobState.Running);
+        var bench = HandBench(jobs, Echo("bench"));
+        PutCpu(clock, 56, owned: 40);
+        var later = Hand(jobs, Sleep(30));
+        Pass(jobs, clock, TimeSpan.FromSeconds(45), () => PutCpu(clock, 56, owned: 40));
+
+        // 14% outside is within 3 points of the held 16%, so the row is not published; it is a sample all the same.
+        clock.Advance(TimeSpan.FromSeconds(5));
+        PutCpu(clock, 54, owned: 40);
+        clock.Advance(TimeSpan.FromSeconds(10));
+        Look(jobs);
+        Row(later).State.ShouldBe(JobState.Queued);
+        Row(bench).State.ShouldBe(JobState.Queued);
+
+        await gone(first);
+    }
+
+    [Fact]
+    public async Task ASecondQueuedBenchCountsTheJobsThatStartedAheadOfBoth()
+    {
+        var (jobs, clock, told, gone) = Overtaken();
+        var first = HandBench(jobs, Echo("first"));
+        var second = HandBench(jobs, Echo("second"));
+        Pass(jobs, clock, Minute);
+        var run = await StartAhead(jobs);
+
+        // No dispatcher loop runs here, so the test hands it the withdrawal of the queued benchmark itself.
+        jobs.Dispatch(new JobRunner.Withdrawn(first, "controller"));
+        Row(first).State.ShouldBe(JobState.Cancelled);
+        Pass(jobs, clock, TimeSpan.FromMinutes(31));
+
+        BenchCards().ShouldHaveSingleItem().Subject.ShouldBe(Verbs.JobTarget(second));
+        told.ShouldHaveSingleItem().ShouldContain($"1 job started ahead of it: {run}.");
+        await gone(run);
+    }
+
+    [Fact]
+    public async Task ACardHeldForAnInvestigatorStaysHeldWhenToldAgain()
+    {
+        var (jobs, clock, told, gone) = Overtaken();
+        var bench = HandBench(jobs, Echo("bench"));
+        Pass(jobs, clock, TimeSpan.FromMinutes(31));
+        var raised = BenchCards().ShouldHaveSingleItem();
+        raised.Subject.ShouldBe(Verbs.JobTarget(bench));
+        _state.UpdateCard(raised.Id, raised.Title, Investigator.HeldLead + raised.Detail, raised.Choices, raised.Link);
+        var run = await StartAhead(jobs);
+
+        Pass(jobs, clock, TimeSpan.FromMinutes(31));
+
+        told.Count.ShouldBe(2);
+        var card = BenchCards().ShouldHaveSingleItem();
+        Investigator.IsHeld(card.Detail).ShouldBeTrue();
+        card.Detail.ShouldNotBeNull().ShouldContain($"1 job started ahead of it: {run}.");
+        await gone(run);
+    }
 }

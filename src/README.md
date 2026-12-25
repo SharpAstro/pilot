@@ -1764,8 +1764,9 @@ drain nothing for a long time:
 Once the bench has waited longer than 30 minutes (`BenchQuietWait`), the two loads must have lasted **5 minutes**
 (`BenchYieldAfterLongWait`): every job let in ahead of an old bench can push it back again. A sample at or under 15 %, or
 no reading, begins the time again, and one short burst starts nothing (PIL2136). Load that lasts still lets the jobs run
-(#759). The CPU of a running job is not counted as load that lasts: the time for the last rule starts when the last
-ordinary job ends.
+(#759). Every sample counts, one the node does not publish for moving too little included. The CPU of a running job, a
+kept one too, is not counted as load that lasts: the time for the last rule starts with the first sample taken after the
+last job ended.
 
 The CPU outside pilot is read for this rule without the share of `MsMpEng`, `MpDefenderCoreService`, `NisSrv` (Windows
 Defender), `SearchIndexer` (Windows Search) and `VBCSCompiler` (the .NET compiler server). They work because a job
@@ -1777,7 +1778,9 @@ A paused job counts for none of this. While a bench runs, `resume-job` of any ot
 (`benchmark <id> runs alone: resume job <id> once it ends`), since nothing may thaw beside its measurement.
 A bench still queued after 30 minutes rings its owner (`job-bench-busy`) with what it waits on: outside load, the
 busiest processes, and kept jobs by id with how long each may run. The card and the message to the owner's session also
-say how many jobs started ahead of the bench, kept jobs included, and name the last three. Both are sent again 30 minutes
+say how many jobs started ahead of the bench, kept jobs included, and name the last three. A job that starts ahead of
+two queued benches counts for both. The count is not stored: after a node restart it begins again and says so
+(`since the node started`). Both are sent again 30 minutes
 after the last telling if at least one more job has started ahead since; with none, the owner is not told again. An open
 card gets the new words and rings again; a card the person dismissed is not raised again for that bench, while its session
 is still told. Cancelling the bench is the owner's choice.

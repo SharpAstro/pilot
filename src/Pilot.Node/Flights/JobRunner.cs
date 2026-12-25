@@ -121,6 +121,13 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
     private readonly SustainedLoad _outsideLoad = new();
     private readonly SustainedLoad _idleLoad = new();
 
+    // Whether a job has run since a look last found none running, and when that look was: a sample from before it still holds the job.
+    private bool _jobRan;
+    private DateTimeOffset _idleSince;
+
+    // A benchmark queued before this has a count of jobs started ahead that begins here, not at its hand-over.
+    private readonly DateTimeOffset _startedAt = time.GetUtcNow();
+
     /// <summary>The Ring card for a running job that has held its slot past <see cref="LongJobWindow"/> while a queued job that waited past the window is held by it (#895, #1919).</summary>
     public const string LongJobKind = "job-long";
 
@@ -145,14 +152,14 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
 
         public List<string> Ahead { get; } = [];
 
-        /// <summary>The count and the last three ids, as a sentence.</summary>
-        public string AheadWords() => Ahead.Count switch
+        /// <summary>The count and the last three ids, as a sentence. <paramref name="since"/> says from when they are counted, when not from the hand-over.</summary>
+        public string AheadWords(string since) => Ahead.Count switch
         {
-            0 => "No job has started ahead of it.",
-            1 => $"1 job started ahead of it: {Ahead[0]}.",
-            2 => $"2 jobs started ahead of it: {Ahead[0]} and {Ahead[1]}.",
-            3 => $"3 jobs started ahead of it: {Ahead[0]}, {Ahead[1]} and {Ahead[2]}.",
-            _ => $"{Ahead.Count} jobs started ahead of it, the last three {Ahead[^3]}, {Ahead[^2]} and {Ahead[^1]}.",
+            0 => $"No job has started ahead of it{since}.",
+            1 => $"1 job started ahead of it{since}: {Ahead[0]}.",
+            2 => $"2 jobs started ahead of it{since}: {Ahead[0]} and {Ahead[1]}.",
+            3 => $"3 jobs started ahead of it{since}: {Ahead[0]}, {Ahead[1]} and {Ahead[2]}.",
+            _ => $"{Ahead.Count} jobs started ahead of it{since}, the last three {Ahead[^3]}, {Ahead[^2]} and {Ahead[^1]}.",
         };
     }
 
@@ -2167,8 +2174,8 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
         }
         var note = _benchWaits.GetOrAdd(head.Id, _ => new BenchWaitNote());
         var open = state.Cards(openOnly: true).FirstOrDefault(c => c.Kind == BenchBusyKind && c.Subject == subject);
-        // A card still open from before a restart was a telling: a new runner does not repeat it at once.
-        note.ToldAt ??= open?.RungAgainAt ?? open?.At;
+        // A card from before a restart was a telling, one a person dismissed too: a new runner does not repeat it at once.
+        note.ToldAt ??= state.Cards(openOnly: false).Where(c => c.Kind == BenchBusyKind && c.Subject == subject).Max(c => (DateTimeOffset?)(c.RungAgainAt ?? c.At));
         if (note.ToldAt is { } told && (at - told <= BenchQuietWait || note.Ahead.Count <= note.ToldCount))
         {
             return;
@@ -2201,7 +2208,7 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
         var meanwhile = yields
             ? "Other jobs run meanwhile, and it starts once that ends."
             : $"Jobs behind it wait unless the load lasts {Took(YieldWindow(head))}, and it starts once it ends.";
-        var ahead = note.AheadWords();
+        var ahead = note.AheadWords(queuedAt < _startedAt ? " since the node started" : "");
         var title = $"benchmark {head.Id} has waited {waited}: {why}";
         var detail = $"`{head.Command}` ({owner}) waits for {string.Join(" and for ", new[] { busy ? $"a quiet CPU ({BenchQuietCpu:0}% or less)" : null, kept.Count > 0 ? (kept.Count == 1 ? "a kept job to end" : "kept jobs to end") : null }.OfType<string>())}. {meanwhile} {ahead} Cancel the benchmark with `pilot job cancel {head.Id}` if it should not wait.";
         if (open is null)
@@ -2211,7 +2218,8 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
         }
         else
         {
-            state.UpdateCard(open.Id, title, detail, open.Choices, open.Link);
+            // A card still held for an investigator stays marked so, or the look for stranded held cards would pass it by.
+            state.UpdateCard(open.Id, title, Investigator.IsHeld(open.Detail) ? Investigator.HeldLead + detail : detail, open.Choices, open.Link);
             state.RingAgain(open.Id);
         }
         if (head.Owner is not null && Say is not null)
@@ -2314,9 +2322,15 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
                 Finish(ended, null);
                 _ = TellAsync(ended, _stopping);
             }
-            else if (at > 0 && _queue[0] is { Kind: JobKind.Bench } waiting)
+            else
             {
-                _benchWaits.GetOrAdd(waiting.Id, _ => new BenchWaitNote()).Ahead.Add(next.Id);
+                // It may end before the next look: that look must still know a job ran.
+                _jobRan = true;
+                // Every benchmark it started from behind, not only the head: the next one's owner is told of it too.
+                foreach (var waiting in _queue.Take(at).Where(j => j.Kind == JobKind.Bench))
+                {
+                    _benchWaits.GetOrAdd(waiting.Id, _ => new BenchWaitNote()).Ahead.Add(next.Id);
+                }
             }
         }
     }
@@ -3111,28 +3125,54 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
         bench.QueuedAt is { } queuedAt && time.GetUtcNow() - queuedAt > BenchQuietWait ? BenchYieldAfterLongWait : BenchYieldAfter;
 
     /// <summary>
-    /// Feeds the two loads a benchmark gives way on, with or without a benchmark queued, so one that began before it counts at once.
-    /// The total CPU counts only while no ordinary job runs: a running one clears it, so the sample that still holds a job which has
-    /// just ended cannot count as lasting.
+    /// Feeds the two loads a benchmark gives way on every sample put since the last look, with or without a benchmark queued, so one
+    /// that began before it counts at once. The total CPU counts only while no job runs, a kept one included, and only in samples taken
+    /// since a look first found none running: an older one still holds the job that ended (pilot #2136).
     /// </summary>
     private void NoteLoad()
     {
-        var machine = state.Machine();
         var now = time.GetUtcNow();
-        var sampledAt = machine?.SampledAt ?? now;
-        // What a scanner or a compiler server does, pilot's own builds cause: no reason to give way while a job runs.
-        var outside = MachineOutsideCpu is { } readOutside ? readOutside()
-            : machine?.OutsideCpuPercent is { } share ? Math.Max(0, share - (machine.ServingCpuPercent ?? 0)) : null;
-        _outsideLoad.Add(MachineOutsideCpu is null ? sampledAt : now, outside, BenchQuietCpu);
-
-        var rows = state.Jobs();
-        if (LiveRunning().Any(id => rows.FirstOrDefault(j => j.Id == id) is { Kept: null }))
+        var samples = state.TakeMachineSamples();
+        if (samples.Length == 0 && state.Machine() is { } held)
         {
+            samples = [held];
+        }
+        if (LiveRunning().Count > 0)
+        {
+            _jobRan = true;
             _idleLoad.Clear();
+        }
+        else if (_jobRan)
+        {
+            _jobRan = false;
+            _idleSince = now;
+        }
+        if (MachineOutsideCpu is { } readOutside)
+        {
+            _outsideLoad.Add(now, readOutside(), BenchQuietCpu);
+        }
+        else
+        {
+            foreach (var sample in samples)
+            {
+                // What a scanner or a compiler server does, pilot's own builds cause: no reason to give way while a job runs.
+                double? outside = sample.OutsideCpuPercent is { } share ? Math.Max(0, share - (sample.ServingCpuPercent ?? 0)) : null;
+                _outsideLoad.Add(sample.SampledAt, outside, BenchQuietCpu);
+            }
+        }
+        if (_jobRan)
+        {
             return;
         }
-        var total = MachineCpu is { } read ? read() : machine?.CpuPercent;
-        _idleLoad.Add(MachineCpu is null ? sampledAt : now, total, BenchQuietCpu);
+        if (MachineCpu is { } read)
+        {
+            _idleLoad.Add(now, read(), BenchQuietCpu);
+            return;
+        }
+        foreach (var sample in samples.Where(s => s.SampledAt >= _idleSince))
+        {
+            _idleLoad.Add(sample.SampledAt, sample.CpuPercent, BenchQuietCpu);
+        }
     }
 
     /// <summary>The running jobs that are not paused: a paused job is frozen, uses no CPU and holds nothing a benchmark waits for.</summary>
