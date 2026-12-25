@@ -18,8 +18,9 @@ namespace Pilot.Node.Flights;
 /// <param name="Signature">What makes it the same failure as another (<see cref="FailureSignature"/>).</param>
 /// <param name="Investigation">The code of the flight made to find its cause; empty when that flight could not be made.</param>
 /// <param name="Issue">The issue that carries the investigation, in the repo.</param>
+/// <param name="Ended">When its investigation was found over (withdrawn or landed); null while it counts. Absent in a file written before.</param>
 public sealed record FailureRecord(string Repo, int? Pr, string? Flight, string Head, string Where, long RunId, string Test, string Message,
-    string Signature, string Investigation, int Issue, DateTimeOffset At);
+    string Signature, string Investigation, int Issue, DateTimeOffset At, DateTimeOffset? Ended = null);
 
 /// <summary>Where a failure was seen.</summary>
 public static class FailureWhere
@@ -66,34 +67,69 @@ public sealed class FailureLedger(string? file = null)
         }
     }
 
-    /// <summary>The first record of <paramref name="signature"/> in <paramref name="repo"/> that has an investigation (an issue), or null: the failure is new.</summary>
+    /// <summary>The latest record of <paramref name="signature"/> in <paramref name="repo"/> with an investigation (an issue) not ended, or null: the failure is new.</summary>
     public FailureRecord? InvestigationOf(string repo, string signature)
     {
         lock (_lock)
         {
-            return Load().FirstOrDefault(r => r.Issue > 0 && string.Equals(r.Repo, repo, StringComparison.OrdinalIgnoreCase) && r.Signature == signature);
+            return Load().LastOrDefault(r => r.Ended is null && r.Issue > 0 && string.Equals(r.Repo, repo, StringComparison.OrdinalIgnoreCase) && r.Signature == signature);
         }
     }
 
-    /// <summary>Whether this failure at this place is already on record: the same signature in the same PR (or flight), head and place.</summary>
+    /// <summary>The latest record of an ended investigation of <paramref name="signature"/> in <paramref name="repo"/>, to name it; null when none ended.</summary>
+    public FailureRecord? LastEndedOf(string repo, string signature)
+    {
+        lock (_lock)
+        {
+            return Load().LastOrDefault(r => r.Ended is not null && r.Issue > 0 && string.Equals(r.Repo, repo, StringComparison.OrdinalIgnoreCase) && r.Signature == signature);
+        }
+    }
+
+    /// <summary>
+    /// Marks every record of one investigation (its flight's code and its issue) in <paramref name="repo"/> ended at <paramref name="at"/>,
+    /// so a later failure of the same signature is new: it starts its own count and is filed afresh.
+    /// </summary>
+    public void End(string repo, string investigation, int issue, DateTimeOffset at)
+    {
+        lock (_lock)
+        {
+            var records = Load();
+            var changed = false;
+            for (var i = 0; i < records.Count; i++)
+            {
+                if (records[i] is { Ended: null } r && r.Issue == issue && string.Equals(r.Investigation, investigation, StringComparison.OrdinalIgnoreCase)
+                    && string.Equals(r.Repo, repo, StringComparison.OrdinalIgnoreCase))
+                {
+                    records[i] = r with { Ended = at };
+                    changed = true;
+                }
+            }
+            if (changed)
+            {
+                Save(records);
+            }
+        }
+    }
+
+    /// <summary>Whether this failure at this place is already on record of an investigation not ended: the same signature in the same PR (or flight), head and place.</summary>
     public bool Has(string repo, int? pr, string? flight, string head, string where, string signature)
     {
         lock (_lock)
         {
-            return Load().Any(r => string.Equals(r.Repo, repo, StringComparison.OrdinalIgnoreCase) && r.Pr == pr && r.Flight == flight
+            return Load().Any(r => r.Ended is null && string.Equals(r.Repo, repo, StringComparison.OrdinalIgnoreCase) && r.Pr == pr && r.Flight == flight
                 && string.Equals(r.Head, head, StringComparison.OrdinalIgnoreCase) && r.Where == where && r.Signature == signature);
         }
     }
 
     /// <summary>
-    /// Whether <paramref name="signature"/> in <paramref name="repo"/> was recorded for a flight or PR other than this one: a flight is itself by its
-    /// code, a hand PR by its number.
+    /// Whether <paramref name="signature"/> in <paramref name="repo"/> was recorded, for an investigation not ended, for a flight or PR other than
+    /// this one: a flight is itself by its code, a hand PR by its number.
     /// </summary>
     public bool OnAnother(string repo, string signature, string? flight, int? pr)
     {
         lock (_lock)
         {
-            return Load().Any(r => string.Equals(r.Repo, repo, StringComparison.OrdinalIgnoreCase) && r.Signature == signature && IdentityOf(r.Flight, r.Pr) != IdentityOf(flight, pr));
+            return Load().Any(r => r.Ended is null && string.Equals(r.Repo, repo, StringComparison.OrdinalIgnoreCase) && r.Signature == signature && IdentityOf(r.Flight, r.Pr) != IdentityOf(flight, pr));
         }
     }
 
@@ -157,8 +193,9 @@ public sealed class FailureLedger(string? file = null)
         {
             return null;
         }
+        DateTimeOffset? ended = Text("ended") is { } over && DateTimeOffset.TryParse(over, CultureInfo.InvariantCulture, DateTimeStyles.None, out var end) ? end : null;
         return new FailureRecord(repo, Int("pr"), Text("flight"), Text("head") ?? "", Text("where") ?? "", item.TryGetProperty("run", out var run) && run.TryGetInt64(out var id) ? id : 0,
-            Text("test") ?? "", Text("message") ?? "", signature, Text("investigation") ?? "", Int("issue") ?? 0, when);
+            Text("test") ?? "", Text("message") ?? "", signature, Text("investigation") ?? "", Int("issue") ?? 0, when, ended);
     }
 
     private void Save(List<FailureRecord> records)
@@ -196,6 +233,10 @@ public sealed class FailureLedger(string? file = null)
                     json.WriteString("investigation", r.Investigation);
                     json.WriteNumber("issue", r.Issue);
                     json.WriteString("at", r.At.ToString("O", CultureInfo.InvariantCulture));
+                    if (r.Ended is { } ended)
+                    {
+                        json.WriteString("ended", ended.ToString("O", CultureInfo.InvariantCulture));
+                    }
                     json.WriteEndObject();
                 }
                 json.WriteEndArray();

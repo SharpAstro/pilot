@@ -254,7 +254,9 @@ public sealed class FailureInvestigations(NodeState state, IGitHub github, Failu
         if (site.Pr is not null && site.Where is FailureWhere.Ci or FailureWhere.Queue && untouched.Count > 0)
         {
             // A PR's failure is filed as another's only with evidence: the ledger holds it from elsewhere, or the base's latest run failed it too.
-            var unproven = untouched.Where(f => ledger.InvestigationOf(site.Name, f.Signature) is null && !ledger.OnAnother(site.Name, f.Signature, site.Flight, site.Pr)).ToList();
+            // Every record counts here, an ended investigation's too: that the failure was seen elsewhere stays evidence it is not the PR's.
+            var unproven = untouched.Where(f => !ledger.Of(site.Name, f.Signature).Any(r => r.Issue > 0
+                || FailureLedger.IdentityOf(r.Flight, r.Pr) != FailureLedger.IdentityOf(site.Flight, site.Pr))).ToList();
             if (unproven.Count > 0)
             {
                 var baseRun = await github.BaseRunAsync(site.RepoPath, await BaseBranchAsync(site, cancellationToken), workflow, cancellationToken);
