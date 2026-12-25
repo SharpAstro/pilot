@@ -164,6 +164,50 @@ public sealed class RunAnywayTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task OverruleOfAScriptFilesCardRunsThatTextAndItsJobsRowNamesTheFile()
+    {
+        var path = Path.Combine(_root, "wipe.ps1");
+        File.WriteAllText(path, "Remove-Item -Recurse bin\n");
+        const string Line = "pwsh -File wipe.ps1";
+        (await Send(Command(Verbs.Run, Verbs.NodeTarget, Assistant, true, _root, "0", Line))).Ok.ShouldBeFalse();
+        var card = Node.State.Cards(openOnly: true).ShouldHaveSingleItem();
+
+        var pressed = await Send(Command(Verbs.RunAnyway, Verbs.CardTarget(card.Id), "gui", false));
+
+        pressed.Ok.ShouldBeTrue(pressed.Error);
+        var review = Node.State.Jobs().ShouldHaveSingleItem().Review.ShouldNotBeNull();
+        review.OverruledBy.ShouldBe("the person");
+        review.Files.ShouldNotBeNull().ShouldHaveSingleItem().Path.ShouldBe(path);
+        Node.Reviewer.Calls.Count.ShouldBe(1);
+    }
+
+    [Theory]
+    [InlineData("Remove-Item -Recurse obj\n")]
+    [InlineData(null)]
+    public async Task OverruleAfterTheFileChangedIsRefusedAndTheCardStaysOpen(string? now)
+    {
+        var path = Path.Combine(_root, "wipe.ps1");
+        File.WriteAllText(path, "Remove-Item -Recurse bin\n");
+        (await Send(Command(Verbs.Run, Verbs.NodeTarget, Assistant, true, _root, "0", "pwsh -File wipe.ps1"))).Ok.ShouldBeFalse();
+        var card = Node.State.Cards(openOnly: true).ShouldHaveSingleItem();
+        if (now is null)
+        {
+            File.Delete(path);
+        }
+        else
+        {
+            File.WriteAllText(path, now);
+        }
+
+        var pressed = await Send(Command(Verbs.RunAnyway, Verbs.CardTarget(card.Id), "gui", false));
+
+        pressed.Ok.ShouldBeFalse();
+        pressed.Error.ShouldNotBeNull().ShouldContain("the file changed since this card: the session hands it over again");
+        Node.State.Jobs().ShouldBeEmpty();
+        Reread(card.Id).State.ShouldBe(CardState.Open);
+    }
+
+    [Fact]
     public async Task APressAnswerOfTheCardChoiceByThePersonRunsItToo()
     {
         var card = await RefusedAsync();
