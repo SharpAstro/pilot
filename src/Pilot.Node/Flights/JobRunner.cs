@@ -111,6 +111,16 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
     /// <summary>How long a queued benchmark waits for a quiet CPU before its owner is rung and told why the CPU is busy.</summary>
     public TimeSpan BenchQuietWait { get; set; } = TimeSpan.FromMinutes(30);
 
+    /// <summary>How long every sample must be over <see cref="BenchQuietCpu"/> before a queued benchmark gives way to the jobs behind it (pilot #2136).</summary>
+    public TimeSpan BenchYieldAfter { get; set; } = TimeSpan.FromMinutes(1);
+
+    /// <summary><see cref="BenchYieldAfter"/> for a benchmark that has been queued past <see cref="BenchQuietWait"/>.</summary>
+    public TimeSpan BenchYieldAfterLongWait { get; set; } = TimeSpan.FromMinutes(5);
+
+    // The two loads a benchmark gives way on, fed at the start of each dispatch (BenchYields).
+    private readonly SustainedLoad _outsideLoad = new();
+    private readonly SustainedLoad _idleLoad = new();
+
     /// <summary>The Ring card for a running job that has held its slot past <see cref="LongJobWindow"/> while a queued job that waited past the window is held by it (#895, #1919).</summary>
     public const string LongJobKind = "job-long";
 
@@ -306,7 +316,7 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
     /// <summary>The machine's CPU use now in percent, or null when it is not sampled: a check's saturation is counted from it. A test puts its own.</summary>
     public Func<double?>? MachineCpu { get; init; }
 
-    /// <summary>The share of the machine's CPU (percent) that is not pilot's, or null when it is not read (then a queued benchmark holds the node as before). A test puts its own; by default the node's machine sample says.</summary>
+    /// <summary>The share of the machine's CPU (percent) that is not pilot's, or null when it is not read (then a queued benchmark holds the node as before). A test puts its own; by default the node's machine sample says. A queued benchmark gives way on it only once it has lasted (<see cref="BenchYieldAfter"/>), and with the machine sample less <see cref="MachineRow.ServingCpuPercent"/>.</summary>
     public Func<double?>? MachineOutsideCpu { get; init; }
 
     /// <summary>The machine CPU percent a benchmark (<see cref="JobKind.Bench"/>) needs at most to start: above it the machine is not quiet.</summary>
@@ -1866,6 +1876,7 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
         // The estimates read every job row: worked out once per dispatch and kind, not per call.
         _estimates.Clear();
         _judgeable = null;
+        NoteLoad();
         if (signal is HandedOver early && _adoptedEarly.Remove(early.Job.Id, out var adoptedFirst))
         {
             signal = early with { Job = adoptedFirst.Apply(early.Job) };
@@ -2115,6 +2126,7 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
         var subject = Verbs.JobTarget(head.Id);
         var cpuNow = MachineCpu is { } read ? read() : state.Machine()?.CpuPercent;
         var outside = OutsideCpu();
+        var yields = BenchYields(head);
         // Load outside pilot keeps the CPU busy whether or not pilot's jobs run (they start behind a yielding bench); the total
         // reading only counts while nothing of pilot's runs, since otherwise it is pilot's own jobs the bench waits on.
         var rows = state.Jobs();
@@ -2154,7 +2166,9 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
         var why = string.Join("; ", parts);
         var waited = Took(time.GetUtcNow() - queuedAt);
         var owner = head.OwnerName ?? head.Owner ?? "the node";
-        var meanwhile = "Other jobs run meanwhile, and it starts once that ends.";
+        var meanwhile = yields
+            ? "Other jobs run meanwhile, and it starts once that ends."
+            : $"Jobs behind it wait unless the load lasts {Took(YieldWindow(head))}, and it starts once it ends.";
         state.RaiseCard(CardBin.Ring, BenchBusyKind, subject, $"benchmark {head.Id} has waited {waited}: {why}",
             $"`{head.Command}` ({owner}) waits for {string.Join(" and for ", new[] { busy ? $"a quiet CPU ({BenchQuietCpu:0}% or less)" : null, kept.Count > 0 ? (kept.Count == 1 ? "a kept job to end" : "kept jobs to end") : null }.OfType<string>())}. {meanwhile} Cancel the benchmark with `pilot job cancel {head.Id}` if it should not wait.");
         if (head.Owner is not null && Say is not null)
@@ -2521,14 +2535,21 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
         if (job.Kind == JobKind.Bench)
         {
             var cpuNow = MachineCpu is { } read ? read() : state.Machine()?.CpuPercent;
+            var meanwhile = BenchYields(job) ? "; other jobs run meanwhile" : "";
+            var live = LiveRunning();
+            Hold? outsideWait = null;
             if (OutsideCpu() is { } outside && outside > BenchQuietCpu)
             {
                 var names = state.Machine()?.OutsideProcesses.Where(p => p.CpuPercent >= 1).Take(MachineRow.OutsideNamed).Select(p => p.Name).ToArray() ?? [];
                 var now = cpuNow is { } c ? $"{c:0}% now, " : "";
                 var who = names.Length > 0 ? ": " + string.Join(", ", names) : "";
-                return new Hold($"a benchmark waits for a quiet CPU ({now}{outside:0}% outside pilot{who}; {BenchQuietCpu:0}% at most); other jobs run meanwhile", []);
+                outsideWait = new Hold($"a benchmark waits for a quiet CPU ({now}{outside:0}% outside pilot{who}; {BenchQuietCpu:0}% at most){meanwhile}", []);
+                // Named while the benchmark gives way on it; a load that has not lasted is named only when no job runs.
+                if (OutsideLasted(job))
+                {
+                    return outsideWait;
+                }
             }
-            var live = LiveRunning();
             if (live.Count > 0)
             {
                 // Named, not "another job" (PIL759's review, #762): a benchmark behind a benchmark says which one it waits for.
@@ -2560,9 +2581,9 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
                 // The ids are the kept jobs only: cancelling an ordinary job would not start a bench that still waits for a kept one.
                 return new Hold($"a benchmark waits: {string.Join("; ", parts)}; other jobs run meanwhile", [.. keptRows.Select(k => k.Id)]);
             }
-            return cpuNow is { } cpu && cpu > BenchQuietCpu
-                ? new Hold($"a benchmark waits for a quiet CPU ({cpu:0}% now, {BenchQuietCpu:0}% at most)", [])
-                : null;
+            return outsideWait ?? (cpuNow is { } cpu && cpu > BenchQuietCpu
+                ? new Hold($"a benchmark waits for a quiet CPU ({cpu:0}% now, {BenchQuietCpu:0}% at most){meanwhile}", [])
+                : null);
         }
         if (BenchWait(job) is { } holds)
         {
@@ -3009,8 +3030,11 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
     private double? OutsideCpu() => MachineOutsideCpu is { } read ? read() : state.Machine()?.OutsideCpuPercent;
 
     /// <summary>
-    /// Whether a queued benchmark yields to the jobs behind it: the CPU outside pilot is above <see cref="BenchQuietCpu"/>, so draining
-    /// pilot's own jobs would not quieten it. No reading means no yield (the benchmark holds the node as before).
+    /// Whether a queued benchmark yields to the jobs behind it, because draining pilot's own jobs would not quieten the CPU: the CPU
+    /// outside pilot, less the scanner's and compiler server's share (<see cref="MachineRow.ServingCpuPercent"/>), or the total CPU
+    /// while no ordinary job runs, has been above <see cref="BenchQuietCpu"/> in every sample for <see cref="BenchYieldAfter"/>, or for
+    /// <see cref="BenchYieldAfterLongWait"/> once it has been queued past <see cref="BenchQuietWait"/> (pilot #2136). One sample never
+    /// does it. A running kept job makes it yield at once. No reading means no yield (the benchmark holds the node).
     /// </summary>
     private bool BenchYields(JobRow job)
     {
@@ -3018,7 +3042,7 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
         {
             return false;
         }
-        if (OutsideCpu() is { } outside && outside > BenchQuietCpu)
+        if (OutsideLasted(job))
         {
             return true;
         }
@@ -3030,8 +3054,38 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
             return true;
         }
         // No ordinary job running and still waiting (a busy CPU): the queue held behind it would drain nothing either.
-        var cpuNow = MachineCpu is { } read ? read() : state.Machine()?.CpuPercent;
-        return live.Count == 0 && cpuNow is { } cpu && cpu > BenchQuietCpu;
+        return live.Count == 0 && _idleLoad.Lasted >= YieldWindow(job);
+    }
+
+    private bool OutsideLasted(JobRow job) => _outsideLoad.Lasted >= YieldWindow(job);
+
+    /// <summary>How long a load must have lasted before <paramref name="bench"/> gives way to it.</summary>
+    private TimeSpan YieldWindow(JobRow bench) =>
+        bench.QueuedAt is { } queuedAt && time.GetUtcNow() - queuedAt > BenchQuietWait ? BenchYieldAfterLongWait : BenchYieldAfter;
+
+    /// <summary>
+    /// Feeds the two loads a benchmark gives way on, with or without a benchmark queued, so one that began before it counts at once.
+    /// The total CPU counts only while no ordinary job runs: a running one clears it, so the sample that still holds a job which has
+    /// just ended cannot count as lasting.
+    /// </summary>
+    private void NoteLoad()
+    {
+        var machine = state.Machine();
+        var now = time.GetUtcNow();
+        var sampledAt = machine?.SampledAt ?? now;
+        // What a scanner or a compiler server does, pilot's own builds cause: no reason to give way while a job runs.
+        var outside = MachineOutsideCpu is { } readOutside ? readOutside()
+            : machine?.OutsideCpuPercent is { } share ? Math.Max(0, share - (machine.ServingCpuPercent ?? 0)) : null;
+        _outsideLoad.Add(MachineOutsideCpu is null ? sampledAt : now, outside, BenchQuietCpu);
+
+        var rows = state.Jobs();
+        if (LiveRunning().Any(id => rows.FirstOrDefault(j => j.Id == id) is { Kept: null }))
+        {
+            _idleLoad.Clear();
+            return;
+        }
+        var total = MachineCpu is { } read ? read() : machine?.CpuPercent;
+        _idleLoad.Add(MachineCpu is null ? sampledAt : now, total, BenchQuietCpu);
     }
 
     /// <summary>The running jobs that are not paused: a paused job is frozen, uses no CPU and holds nothing a benchmark waits for.</summary>
