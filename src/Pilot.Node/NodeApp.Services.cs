@@ -200,6 +200,8 @@ public static partial class NodeApp
             GitHub = services.GetService<IGitHub>(),
             Queue = services.GetRequiredService<RemovalQueue>(),
             Repos = () => [.. services.GetRequiredService<RepoCatalog>().Repos().Where(r => r.GitHub is not null).Select(r => r.Path)],
+            Ledger = services.GetRequiredService<SessionLedger>(),
+            Profile = services.GetRequiredService<SessionTrackerOptions>().Profile,
         });
         // The Claude Code jobs pilot started and has as ended or replaced are stopped and removed once the tracker has listed, then hourly (#891).
         builder.Services.AddSingleton<IClaudeJobs>(services => new ClaudeCliJobs(Path.Combine(services.GetRequiredService<SessionTrackerOptions>().Profile.Root, "jobs")));

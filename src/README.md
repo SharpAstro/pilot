@@ -1324,6 +1324,26 @@ caches. A folder that cannot be deleted now (held open) is left and named in the
 `disk-alert-gb`, the disk-low card says when the last maintenance run happened, what each step freed and what it could not touch; with
 no run yet it says so and names `pilot node maintenance --dry-run`. The card closes only once free space is the alert plus a margin (a tenth of the alert, at least 1 GB), and a dip below the alert within a day of the node closing it reopens that same card with words saying it is the same shortage; a person's dismissal holds for the day whatever the free size.
 
+### Claude Code session scratch (#2146)
+
+Claude Code keeps a scratchpad per session under `<temp>/claude`, in two layouts: `<project>/<session id>`, whose folder names its
+owner, and `s/<digits>/scratchpad`, whose owner is written only in that session's own transcript (the `scratchpadDirectory` of its
+`environment` attachment, looked for in the first 4 MiB). `SessionScratch` reads both and follows no link.
+
+- **Deleted** by the disk sweep (not by idle maintenance): the folder of an ended session pilot itself started, at once when its
+  flight has landed, else once nothing was written in it for `scratch-days`. A folder with a live or resumable owner, an owner
+  pilot did not start, or no known owner stays. So does every `s/<digits>` folder while a transcript, or a folder of them, cannot
+  be read: an owner may be missing.
+- **Only named**: the disk-low card lists the big ones of ended sessions beside its other items, sized by unique bytes. A session
+  you started is "scratch of your ended session <id>" and its full path is in the card's detail: the node never deletes it, so
+  look inside and delete the folder by hand. A big `s/<digits>` folder that no transcript claims is "scratch of a session not
+  known", once it is as old as `scratch-days`. A session with no row and no known end counts as ended after a day without a write.
+
+The card looks only while free space is below the alert and no dismissal holds, and only when `<temp>/claude` is on the card's
+drive. It says the space is used outside pilot only when that folder was read or is not there, and no big folder in it was left
+out as still running or written too recently. When a folder or a transcript cannot be read the card says so, beside its list too;
+a folder read only in part is listed as "at least" its size, and an `s/<digits>` folder whose owners were not all read is not listed.
+
 ## Repo status
 
 `RepoWatch` keeps a `RepoStatus` for every repo `RepoCatalog` lists (the clones under the roots; a repo's flight count is live plus archived flights, and `Tracked` is what `RepoCatalog.Tracked()` says or, once read, a flight's worktree or open PR; the seed reads no worktree or PR and holds the catalog's answer alone, so a repo with no GitHub origin seeds untracked even with flights until its first read adds a flight's worktree or open PR, PIL1774), so the Repos tab and

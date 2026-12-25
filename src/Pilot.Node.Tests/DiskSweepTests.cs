@@ -1,5 +1,8 @@
+using System.Security.AccessControl;
+using System.Security.Principal;
 using Pilot.Contracts;
 using Pilot.Node.Flights;
+using Pilot.Node.Sessions;
 using Pilot.Node.Tests.Sessions;
 using Shouldly;
 using Xunit;
@@ -556,6 +559,503 @@ public sealed class DiskSweepTests : IDisposable
 
         Directory.Exists(plane).ShouldBeFalse();
         queue.Contains(plane).ShouldBeFalse();
+    }
+
+    // ---- the scratch of sessions in the temp folder's claude (#2146) ----
+
+    private string ProfileRoot => Path.Combine(_root, "profile");
+
+    private (DiskSweep Sweep, SessionLedger Ledger) ScratchSweep()
+    {
+        var ledger = new SessionLedger(null, _time);
+        var sweep = new DiskSweep(Jobs, Temp, _state, _time) { ScratchDays = () => 2, Ledger = ledger, Profile = new ClaudeProfile(ProfileRoot) };
+        return (sweep, ledger);
+    }
+
+    private static string Id(char c) => $"{new string(c, 8)}-0000-4000-8000-000000000000";
+
+    private static void Pilot(SessionLedger ledger, char c, string? flight, bool ended = true)
+    {
+        ledger.Started(new string(c, 8), "s-" + c, new SessionRoleInfo(SessionRole.Worker, flight, "l", null), SessionStartReasons.LegLaunch, null);
+        if (ended)
+        {
+            ledger.Stopped([Id(c)], SessionEndReasons.Finished, "tests");
+        }
+    }
+
+    // A scratch folder under <temp>/claude holding 100 bytes, all last written that long ago.
+    private string SessionFolder(TimeSpan age, params string[] parts)
+    {
+        var folder = Path.Combine([Temp, "claude", .. parts]);
+        Directory.CreateDirectory(Path.Combine(folder, "scratchpad"));
+        File.WriteAllBytes(Path.Combine(folder, "scratchpad", "x.bin"), new byte[100]);
+        Age(folder, age);
+        return folder;
+    }
+
+    private void Owns(char c, string digits) =>
+        SessionScratchTests.Transcript(ProfileRoot, Id(c), SessionScratchTests.Environment(SessionScratchTests.Scratchpad(digits)));
+
+    [Fact]
+    public async Task AnEndedPilotSessionsScratchGoesWhenItsFlightLandedOrItIsOldInBothLayoutsAndTheCardCountsIt()
+    {
+        var (sweep, ledger) = ScratchSweep();
+        Flight("PIL1", FlightState.Landed);
+        Flight("PIL2", FlightState.Flying);
+        Pilot(ledger, 'a', "PIL1");
+        Pilot(ledger, 'b', "PIL2");
+        var landed = SessionFolder(TimeSpan.FromMinutes(5), "proj", Id('a'));
+        var landedNumbered = SessionFolder(TimeSpan.FromMinutes(5), "s", "111111111111");
+        var old = SessionFolder(TimeSpan.FromDays(3), "proj", Id('b'));
+        var oldNumbered = SessionFolder(TimeSpan.FromDays(3), "s", "222222222222");
+        Owns('a', "111111111111");
+        Owns('b', "222222222222");
+
+        var (scratch, probes, bytes) = await sweep.SweepAsync(TestContext.Current.CancellationToken);
+
+        foreach (var gone in new[] { landed, landedNumbered, old, oldNumbered })
+        {
+            Directory.Exists(gone).ShouldBeFalse(gone);
+        }
+        (scratch, probes, bytes).ShouldBe((0, 0, 400));
+        _state.Cards().Single(c => c.Kind == "disk-swept").Detail.ShouldNotBeNull().ShouldContain("4 scratch folders of ended pilot sessions in the temp folder's claude");
+    }
+
+    [Fact]
+    public async Task EveryOtherScratchInTheTempFoldersClaudeStays()
+    {
+        var (sweep, ledger) = ScratchSweep();
+        Flight("PIL1", FlightState.Landed);
+        Flight("PIL2", FlightState.Flying);
+        var month = TimeSpan.FromDays(30);
+
+        // Live: by its ledger entry, and by a row that is still at work though the ledger has it ended.
+        Pilot(ledger, 'a', "PIL1", ended: false);
+        Pilot(ledger, 'b', "PIL1");
+        Session("bbbbbbbb", "PIL1", SessionState.Working);
+        // Ended, but a person's (no entry) or only adopted.
+        Session("cccccccc", null, SessionState.Ended);
+        ledger.Adopt(new SessionRow
+        {
+            Id = "dddddddd", SessionId = Id('d'), Name = "s-d", Kind = SessionKind.Background, Cwd = "/x", Role = SessionRole.Worker, Flight = "PIL1",
+            ContextTokens = 0, ContextWindow = 200_000, State = SessionState.Ended, SpendWeighted = 0, StartedAt = Start,
+        });
+        ledger.Stopped([Id('d')], SessionEndReasons.Finished, "tests");
+        // Stopped by the node to be resumed, so not ended yet.
+        Pilot(ledger, 'e', "PIL1", ended: false);
+        ledger.ResumeBegun([Id('e')], "tests", "carry on");
+        // Young, of a flight in the air.
+        Pilot(ledger, 'f', "PIL2");
+        Pilot(ledger, '1', "PIL1");
+
+        var kept = new List<string>
+        {
+            SessionFolder(month, "proj", Id('a')),
+            SessionFolder(month, "proj", Id('b')),
+            SessionFolder(month, "proj", Id('c')),
+            SessionFolder(month, "proj", Id('d')),
+            SessionFolder(month, "proj", Id('e')),
+            SessionFolder(TimeSpan.FromMinutes(5), "proj", Id('f')),
+            // No transcript owns it; one only mentions it; two own it and one of them is live.
+            SessionFolder(month, "s", "333333333333"),
+            SessionFolder(month, "s", "444444444444"),
+            SessionFolder(month, "s", "555555555555"),
+            // Not one of the two layouts.
+            SessionFolder(month, "proj", "probe"),
+            SessionFolder(month, "bundled-skills"),
+        };
+        SessionScratchTests.Transcript(ProfileRoot, Id('1'),
+            System.Text.Json.JsonSerializer.Serialize(new { type = "user", message = new { content = SessionScratchTests.Environment(SessionScratchTests.Scratchpad("444444444444")) } }),
+            SessionScratchTests.Environment(SessionScratchTests.Scratchpad("555555555555")));
+        Owns('a', "555555555555");
+
+        await sweep.SweepAsync(TestContext.Current.CancellationToken);
+
+        foreach (var folder in kept)
+        {
+            File.Exists(Path.Combine(folder, "scratchpad", "x.bin")).ShouldBeTrue(folder);
+        }
+        _state.Cards().ShouldNotContain(c => c.Kind == "disk-swept");
+    }
+
+    [Fact]
+    public async Task WithNoLedgerOrProfileNothingInTheTempFoldersClaudeIsDeleted()
+    {
+        var folder = SessionFolder(TimeSpan.FromDays(30), "proj", Id('a'));
+
+        await _sweep.SweepAsync(TestContext.Current.CancellationToken);
+
+        Directory.Exists(folder).ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task ALinkInsideADeletedSessionFolderLeavesItsTargetUntouched()
+    {
+        var (sweep, ledger) = ScratchSweep();
+        Flight("PIL1", FlightState.Landed);
+        Pilot(ledger, 'a', "PIL1");
+        var folder = SessionFolder(TimeSpan.FromMinutes(5), "proj", Id('a'));
+        var elsewhere = Path.Combine(_root, "elsewhere");
+        Directory.CreateDirectory(elsewhere);
+        var keep = Path.Combine(elsewhere, "keep.bin");
+        File.WriteAllBytes(keep, new byte[100]);
+        try
+        {
+            Directory.CreateSymbolicLink(Path.Combine(folder, "scratchpad", "link"), elsewhere);
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
+        {
+            Assert.Skip("a symbolic link cannot be made here: " + ex.Message);
+        }
+
+        await sweep.SweepAsync(TestContext.Current.CancellationToken);
+
+        Directory.Exists(folder).ShouldBeFalse();
+        File.Exists(keep).ShouldBeTrue();
+    }
+
+    // ---- the disk-low card names the scratch in the temp folder's claude (#2146) ----
+
+    private const long Alert = 20L << 30;
+
+    // A drive below the alert holding the temp folder; an item of 1000 bytes is already big.
+    private (DiskSweep Sweep, SessionLedger Ledger, List<string> Asked) LowScratchSweep(string claudeDrive = "C:")
+    {
+        var ledger = new SessionLedger(null, _time);
+        var asked = new List<string>();
+        var claude = Path.Combine(Temp, "claude");
+        var sweep = new DiskSweep(Jobs, Temp, _state, _time)
+        {
+            ScratchDays = () => 2, Ledger = ledger, Profile = new ClaudeProfile(ProfileRoot), BigItem = 1000,
+            DiskAlertGb = () => 20, Repos = () => [Repo],
+            FreeSpace = path =>
+            {
+                asked.Add(path);
+                return ((long)(18.3 * (1L << 30)), 476L << 30, path == claude ? claudeDrive : "C:");
+            },
+        };
+        return (sweep, ledger, asked);
+    }
+
+    // A scratch folder as SessionFolder makes it, holding a file of that many bytes.
+    private string BigFolder(int bytes, TimeSpan age, params string[] parts)
+    {
+        var folder = SessionFolder(age, parts);
+        File.WriteAllBytes(Path.Combine(folder, "scratchpad", "x.bin"), new byte[bytes]);
+        Age(folder, age);
+        return folder;
+    }
+
+    private async Task<CardRow> DiskLowCard(DiskSweep sweep)
+    {
+        await sweep.SweepAsync(TestContext.Current.CancellationToken);
+        return DiskCards().ShouldHaveSingleItem();
+    }
+
+    private const string NothingBig = "Nothing big to reclaim here: the space is used outside pilot.";
+    private const string LeftOut = "Nothing big to reclaim here yet: the temp folder's claude holds big scratch of sessions still running or written too recently";
+
+    [Fact]
+    public async Task ABigFolderOfAnEndedSessionThePersonStartedIsNamedWithItsPathAndSizeInBothLayoutsAndStays()
+    {
+        var (sweep, _, _) = LowScratchSweep();
+        Session("cccccccc", null, SessionState.Ended);
+        var byId = BigFolder(3000, TimeSpan.FromMinutes(5), "proj", Id('c'));
+        var numbered = BigFolder(9000, TimeSpan.FromMinutes(5), "s", "111111111111");
+        Owns('c', "111111111111");
+
+        var card = await DiskLowCard(sweep);
+
+        card.Summary.ShouldBe("Free some space on C:, or lower the alert. Biggest items to reclaim, by unique bytes: scratch of your ended session cccccccc 8.8 KB; scratch of your ended session cccccccc 2.9 KB.");
+        var detail = card.Detail.ShouldNotBeNull();
+        detail.ShouldContain($"scratch of your ended session cccccccc 8.8 KB ({numbered}); scratch of your ended session cccccccc 2.9 KB ({byId}).");
+        detail.ShouldContain("The node never deletes the scratch of a session you started, so look inside and delete the folder by hand.");
+        detail.ShouldNotContain("outside pilot");
+        Directory.Exists(byId).ShouldBeTrue();
+        Directory.Exists(numbered).ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task ASessionWithNoRowCountsAsEndedOnlyOnceNothingWasWrittenForADay()
+    {
+        var (sweep, _, _) = LowScratchSweep();
+        var quiet = BigFolder(3000, TimeSpan.FromHours(25), "proj", Id('c'));
+        var fresh = BigFolder(3000, TimeSpan.FromHours(23), "proj", Id('d'));
+
+        var detail = (await DiskLowCard(sweep)).Detail.ShouldNotBeNull();
+
+        detail.ShouldContain(quiet);
+        detail.ShouldNotContain(fresh);
+    }
+
+    [Fact]
+    public async Task ALiveSessionsFolderIsNeitherNamedNorRemoved()
+    {
+        var (sweep, ledger, _) = LowScratchSweep();
+        Session("bbbbbbbb", null, SessionState.Working);
+        Pilot(ledger, 'e', "PIL1", ended: false);
+        ledger.ResumeBegun([Id('e')], "tests", "carry on");
+        var month = TimeSpan.FromDays(30);
+        var working = BigFolder(3000, month, "proj", Id('b'));
+        var resuming = BigFolder(3000, month, "proj", Id('e'));
+        // Owned by an ended session and a live one.
+        var shared = BigFolder(3000, month, "s", "555555555555");
+        Owns('b', "555555555555");
+        Owns('c', "555555555555");
+
+        var card = await DiskLowCard(sweep);
+
+        var detail = card.Detail.ShouldNotBeNull();
+        detail.ShouldContain(LeftOut);
+        detail.ShouldNotContain("outside pilot");
+        foreach (var folder in new[] { working, resuming, shared })
+        {
+            detail.ShouldNotContain(folder);
+            Directory.Exists(folder).ShouldBeTrue(folder);
+        }
+    }
+
+    [Fact]
+    public async Task ABigFolderTooYoungToCountAsEndedIsNotCalledSpaceUsedOutsidePilot()
+    {
+        var (sweep, _, _) = LowScratchSweep();
+        var young = BigFolder(3000, TimeSpan.FromHours(1), "s", "333333333333");
+
+        var detail = (await DiskLowCard(sweep)).Detail.ShouldNotBeNull();
+
+        detail.ShouldContain(LeftOut);
+        detail.ShouldNotContain("outside pilot");
+        detail.ShouldNotContain(young);
+    }
+
+    [Fact]
+    public async Task ANumberedFolderStaysWhileATranscriptCannotBeRead()
+    {
+        var (sweep, ledger) = ScratchSweep();
+        Flight("PIL1", FlightState.Landed);
+        Pilot(ledger, 'a', "PIL1");
+        var byId = SessionFolder(TimeSpan.FromDays(3), "proj", Id('a'));
+        var numbered = SessionFolder(TimeSpan.FromDays(3), "s", "111111111111");
+        Owns('a', "111111111111");
+        using (LockedTranscript('b'))
+        {
+            await sweep.SweepAsync(TestContext.Current.CancellationToken);
+        }
+
+        Directory.Exists(numbered).ShouldBeTrue();
+        Directory.Exists(byId).ShouldBeFalse();
+
+        await sweep.SweepAsync(TestContext.Current.CancellationToken);
+
+        Directory.Exists(numbered).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task WithATranscriptUnreadTheCardNamesNoNumberedFolderAndSaysSoBesideItsList()
+    {
+        var (sweep, _, _) = LowScratchSweep();
+        var byId = BigFolder(3000, TimeSpan.FromDays(3), "proj", Id('c'));
+        var numbered = BigFolder(9000, TimeSpan.FromDays(3), "s", "333333333333");
+        using var locked = LockedTranscript('b');
+
+        var card = await DiskLowCard(sweep);
+
+        var detail = card.Detail.ShouldNotBeNull();
+        detail.ShouldContain(byId);
+        detail.ShouldNotContain(numbered);
+        detail.ShouldContain("The list may miss some: the temp folder's claude could not be read in full");
+        card.Summary.ShouldNotBeNull().ShouldContain("The list may miss some");
+    }
+
+    // A transcript another process holds so that nobody else can open it.
+    private FileStream LockedTranscript(char c) =>
+        new(SessionScratchTests.Transcript(ProfileRoot, Id(c), "{}"), FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+
+    [Fact]
+    public async Task AFolderReadOnlyInPartIsStillNamedByWhatCouldBeReadAndTheCardSaysSo()
+    {
+        var (sweep, _, _) = LowScratchSweep();
+        var folder = BigFolder(3000, TimeSpan.FromDays(3), "proj", Id('c'));
+        var closed = Path.Combine(folder, "closed");
+        Directory.CreateDirectory(closed);
+        Age(folder, TimeSpan.FromDays(3));
+        using var unlisted = Unlisted(closed);
+
+        var detail = (await DiskLowCard(sweep)).Detail.ShouldNotBeNull();
+
+        detail.ShouldContain($"scratch of your ended session cccccccc at least 2.9 KB ({folder}).");
+        detail.ShouldContain("The list may miss some");
+    }
+
+    // Takes away the right to list a folder until disposed; skips the test where that cannot be done (root lists anything).
+    private static Restore Unlisted(string folder)
+    {
+        Restore restore;
+        if (OperatingSystem.IsWindows())
+        {
+            var info = new DirectoryInfo(folder);
+            var rule = new FileSystemAccessRule(WindowsIdentity.GetCurrent().User ?? throw new InvalidOperationException("no user to deny"),
+                FileSystemRights.ListDirectory, AccessControlType.Deny);
+            var security = info.GetAccessControl();
+            security.AddAccessRule(rule);
+            info.SetAccessControl(security);
+            restore = new Restore(() =>
+            {
+                if (OperatingSystem.IsWindows())
+                {
+                    security.RemoveAccessRule(rule);
+                    info.SetAccessControl(security);
+                }
+            });
+        }
+        else
+        {
+            var mode = File.GetUnixFileMode(folder);
+            File.SetUnixFileMode(folder, UnixFileMode.None);
+            restore = new Restore(() =>
+            {
+                if (!OperatingSystem.IsWindows())
+                {
+                    File.SetUnixFileMode(folder, mode);
+                }
+            });
+        }
+        try
+        {
+            _ = Directory.GetFileSystemEntries(folder);
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return restore;
+        }
+        restore.Dispose();
+        Assert.Skip("the right to list a folder cannot be taken away here");
+        return restore;
+    }
+
+    private sealed class Restore(Action undo) : IDisposable
+    {
+        public void Dispose() => undo();
+    }
+
+    [Fact]
+    public async Task ANumberedFolderWithNoKnownOwnerIsNamedOnlyAsSuchOnceOldAndIsNotRemoved()
+    {
+        var (sweep, _, _) = LowScratchSweep();
+        var old = BigFolder(3000, TimeSpan.FromDays(3), "s", "333333333333");
+        var young = BigFolder(9000, TimeSpan.FromHours(30), "s", "444444444444");
+
+        var card = await DiskLowCard(sweep);
+
+        card.Summary.ShouldNotBeNull().ShouldEndWith("by unique bytes: scratch of a session not known 2.9 KB.");
+        card.Detail.ShouldNotBeNull().ShouldContain(old);
+        card.Detail.ShouldNotBeNull().ShouldNotContain(young);
+        Directory.Exists(old).ShouldBeTrue();
+        Directory.Exists(young).ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task AnEndedPilotSessionsScratchTheSweepKeepsIsNamedByItsName()
+    {
+        var (sweep, ledger, _) = LowScratchSweep();
+        Flight("PIL2", FlightState.Flying);
+        Pilot(ledger, 'f', "PIL2");
+        var kept = BigFolder(3000, TimeSpan.FromMinutes(5), "proj", Id('f'));
+
+        var card = await DiskLowCard(sweep);
+
+        card.Summary.ShouldNotBeNull().ShouldEndWith("by unique bytes: scratch of ended session s-f 2.9 KB.");
+        card.Detail.ShouldNotBeNull().ShouldContain(kept);
+        card.Detail.ShouldNotBeNull().ShouldNotContain("by hand");
+    }
+
+    [Fact]
+    public async Task SmallFoldersInTheTempFoldersClaudeLeaveTheCardsSentenceAsItIs()
+    {
+        var (sweep, _, _) = LowScratchSweep();
+        BigFolder(500, TimeSpan.FromDays(30), "proj", Id('c'));
+        BigFolder(500, TimeSpan.FromDays(30), "s", "333333333333");
+
+        var card = await DiskLowCard(sweep);
+
+        card.Summary.ShouldBe($"Free some space on C:, or lower the alert. {NothingBig}");
+    }
+
+    [Fact]
+    public async Task ATempFoldersClaudeThatCannotBeReadIsSaidInsteadOfOutsidePilot()
+    {
+        var (sweep, _, _) = LowScratchSweep();
+        File.WriteAllText(Path.Combine(Temp, "claude"), "not a folder");
+
+        var card = await DiskLowCard(sweep);
+
+        card.Detail.ShouldNotBeNull().ShouldContain("the temp folder's claude could not be read");
+        card.Detail.ShouldNotBeNull().ShouldNotContain("outside pilot");
+    }
+
+    [Fact]
+    public async Task ATempFolderOnAnotherDriveIsNotLookedAt()
+    {
+        var (sweep, _, _) = LowScratchSweep(claudeDrive: "D:");
+        var folder = BigFolder(3000, TimeSpan.FromDays(30), "proj", Id('c'));
+
+        var card = await DiskLowCard(sweep);
+
+        card.Detail.ShouldNotBeNull().ShouldContain(NothingBig);
+        card.Detail.ShouldNotBeNull().ShouldNotContain(folder);
+    }
+
+    [Fact]
+    public async Task NothingInTheTempFoldersClaudeIsSizedAboveTheAlertOrForADismissedShortage()
+    {
+        var asked = new List<string>();
+        var free = Gb(50);
+        var sweep = new DiskSweep(Jobs, Temp, _state, _time)
+        {
+            Profile = new ClaudeProfile(ProfileRoot), BigItem = 1000, DiskAlertGb = () => 20, Repos = () => [Repo],
+            FreeSpace = path =>
+            {
+                asked.Add(path);
+                return (free, 476L << 30, "C:");
+            },
+        };
+        BigFolder(3000, TimeSpan.FromDays(30), "proj", Id('c'));
+        var claude = Path.Combine(Temp, "claude");
+
+        await sweep.SweepAsync(TestContext.Current.CancellationToken);
+        asked.ShouldNotContain(claude);
+
+        free = Gb(18);
+        await sweep.SweepAsync(TestContext.Current.CancellationToken);
+        asked.ShouldContain(claude);
+        _state.CloseCard(DiskCards().Single().Id, "dismissed", "gui").ShouldBeTrue();
+        asked.Clear();
+
+        await sweep.SweepAsync(TestContext.Current.CancellationToken);
+
+        asked.ShouldNotContain(claude);
+        DiskCards().ShouldHaveSingleItem().State.ShouldBe(CardState.Closed);
+    }
+
+    [Fact]
+    public async Task TheCardNamingTheFiveBiggestScratchFoldersReadsAsTheFixtureCard()
+    {
+        var (sweep, ledger, _) = LowScratchSweep();
+        string Guid(string id) => id + "-0000-4000-8000-000000000000";
+        var age = TimeSpan.FromDays(3);
+        BigFolder(8600, age, "s", "199699936130");
+        SessionScratchTests.Transcript(ProfileRoot, Guid("af2ec44b"), SessionScratchTests.Environment(SessionScratchTests.Scratchpad("199699936130")));
+        BigFolder(2360, age, "C--Users-ada-source-repos-sharpastro-tianwen", Guid("af2ec44b"));
+        BigFolder(2250, age, "C--Users-ada-source-repos-sharpastro-pilot", Guid("39c3ca01"));
+        BigFolder(1540, age, "C--Users-ada-source-repos-sharpastro-pilot", Guid("232a1e58"));
+        ledger.Started("d0ddf864", "se1-pil953-rotate-the-node-logs", new SessionRoleInfo(SessionRole.Worker, "PIL953", "l", null), SessionStartReasons.LegLaunch, null);
+        ledger.Stopped([Guid("d0ddf864")], SessionEndReasons.Finished, "tests");
+        Flight("PIL953", FlightState.Flying);
+        BigFolder(1440, TimeSpan.FromHours(1), "C--Users-ada-source-repos-sharpastro-pilot", Guid("d0ddf864"));
+
+        var card = await DiskLowCard(sweep);
+
+        CardsPanelFixture.ShouldMatch("c26994", card, true, ("8.4 KB", "8.4 GB"), ("2.3 KB", "2.3 GB"), ("2.2 KB", "2.2 GB"), ("1.5 KB", "1.5 GB"), ("1.4 KB", "1.4 GB"));
     }
 
     // ---- obj folders of a flying flight's finished legs ----

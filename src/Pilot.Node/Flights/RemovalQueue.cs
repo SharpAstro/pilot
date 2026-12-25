@@ -111,7 +111,10 @@ public sealed class RemovalQueue(string file, TimeProvider time)
         }
     }
 
-    /// <summary>Deletes a folder, read-only files cleared first, as a worktree's git objects are; true when it is gone.</summary>
+    /// <summary>
+    /// Deletes a folder, read-only files cleared first, as a worktree's git objects are; true when it is gone. A link or
+    /// junction, the folder itself or one in it, is removed as a link: what it points to is neither entered nor changed.
+    /// </summary>
     public static bool TryDelete(string folder, out string why)
     {
         why = "";
@@ -121,17 +124,46 @@ public sealed class RemovalQueue(string file, TimeProvider time)
         }
         try
         {
-            foreach (var path in Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories))
+            var top = new DirectoryInfo(folder);
+            if (top.Attributes.HasFlag(FileAttributes.ReparsePoint))
             {
-                File.SetAttributes(path, FileAttributes.Normal);
+                top.Delete();
+                return true;
             }
-            Directory.Delete(folder, recursive: true);
+            ClearForDelete(top);
+            top.Delete(recursive: true);
             return true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             why = ex.Message;
             return false;
+        }
+    }
+
+    // Clears read-only files and takes out the links, before the recursive delete: enumerating or deleting through a
+    // junction would reach files that are not this folder's.
+    private static void ClearForDelete(DirectoryInfo top)
+    {
+        var pending = new Stack<DirectoryInfo>();
+        pending.Push(top);
+        while (pending.Count > 0)
+        {
+            foreach (var entry in pending.Pop().GetFileSystemInfos())
+            {
+                if (entry.Attributes.HasFlag(FileAttributes.ReparsePoint))
+                {
+                    entry.Delete();
+                }
+                else if (entry is DirectoryInfo folder)
+                {
+                    pending.Push(folder);
+                }
+                else
+                {
+                    entry.Attributes = FileAttributes.Normal;
+                }
+            }
         }
     }
 
