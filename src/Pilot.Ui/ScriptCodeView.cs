@@ -46,7 +46,7 @@ internal static class ScriptCodeView
         var head = new List<Layout.Node>
         {
             Layout.Builder.Text($"{name} · {detail.Shell} · {detail.Folder}", 11f, p.Dim).Selectable()
-                .WithTooltip($"{path}{detail.Shell} in {detail.Folder}, handed over by {detail.HandedBy}").RowH(20f),
+                .WithTooltip($"{path}{detail.Shell} in {detail.Folder}, handed over by {detail.HandedBy}").WStar().RowH(20f),
         };
         if (shown.HiddenCharacters > 0)
         {
