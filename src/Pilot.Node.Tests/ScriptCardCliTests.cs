@@ -203,6 +203,59 @@ public sealed class ScriptCardCliTests : IAsyncLifetime
         lines.Count.ShouldBeLessThan(20);
     }
 
+    private const string FilePath = "/r/orbit/tools/cleanup-old-output.sh";
+    private const string FileCommand = "bash tools/cleanup-old-output.sh --older-than 14d";
+
+    private CardRow RaiseAboutAFile(string script, int line)
+    {
+        var request = new ScriptReviewRequest(script, "bash", "/r/orbit", "xy1-orb204-parser", new ScriptFileRef(FilePath, FileCommand, null));
+        return Raise(ScriptGate.DetailOf(request, FakeScriptReviewer.Refuse(request, line, "it cannot be told safe")));
+    }
+
+    // A short script prints as it is; a long one goes through the collapsing, which keeps the header's lines.
+    [Theory]
+    [InlineData("plain", 3)]
+    [InlineData("markdown", 3)]
+    [InlineData("plain", 500)]
+    [InlineData("markdown", 500)]
+    public async Task TheListNamesTheFileTheReviewReadAndTheCommandThatRunsIt(string format, int lines)
+    {
+        RaiseAboutAFile(string.Join('\n', Enumerable.Range(1, lines).Select(n => n == 2 ? "rm -rf $HOME/*" : $"echo step {n}")), 2);
+
+        var (exit, said) = await Pilot("cards", "--output-format", format);
+
+        exit.ShouldBe(0, said);
+        said.ShouldContain($"Script file: {FilePath}");
+        said.ShouldContain($"Command: {FileCommand}");
+    }
+
+    [Theory]
+    [InlineData("plain")]
+    [InlineData("markdown")]
+    public async Task ShowNamesTheFileTheReviewReadAndTheCommandThatRunsIt(string format)
+    {
+        var card = RaiseAboutAFile("cd $WORK\nrm -rf $HOME/*", 2);
+
+        var (exit, said) = await Pilot("card", "show", card.Id, "--output-format", format);
+
+        exit.ShouldBe(0, said);
+        said.ShouldContain($"Script file: {FilePath}");
+        said.ShouldContain($"Command: {FileCommand}");
+    }
+
+    [Fact]
+    public void ACardsDetailReadsBackTheFileAndTheCommandAndNeitherOnACardWithoutThem()
+    {
+        var about = ScriptReviewWords.ParseCard(RaiseAboutAFile("rm -rf $HOME/*", 1).Detail);
+        about?.ScriptFile.ShouldBe(FilePath);
+        about?.Command.ShouldBe(FileCommand);
+
+        var plain = ScriptReviewWords.ParseCard(Reviewed("git branch -D old-branch", 1));
+        plain.ShouldNotBeNull();
+        plain.ScriptFile.ShouldBeNull();
+        plain.Command.ShouldBeNull();
+    }
+
     [Fact]
     public async Task ShowSaysSoForACardThatIsNotThere()
     {
