@@ -799,9 +799,10 @@ public sealed class BenchSlotTests : JobTestsBase
     {
         var (jobs, clock, _, gone) = Idle();
         jobs.MaxRunning = 4;
-        PutCpu(clock, 80);
+        // Pilot's own (its sessions' CPU): outside load would let the job behind start whatever ran meanwhile.
+        PutCpu(clock, 80, owned: 78);
         Look(jobs);
-        Pass(jobs, clock, TimeSpan.FromSeconds(45), () => PutCpu(clock, 80));
+        Pass(jobs, clock, TimeSpan.FromSeconds(45), () => PutCpu(clock, 80, owned: 78));
 
         // The look that starts it is the last one before it ends, so none sees it running.
         var brief = Hand(jobs, Sleep(30));
@@ -809,14 +810,14 @@ public sealed class BenchSlotTests : JobTestsBase
         clock.Advance(TimeSpan.FromSeconds(12));
         await gone(brief);
         clock.Advance(TimeSpan.FromSeconds(3));
-        PutCpu(clock, 80);
+        PutCpu(clock, 80, owned: 78);
         var bench = HandBench(jobs, Echo("bench"));
         var later = Hand(jobs, Sleep(30));
         Row(later).State.ShouldBe(JobState.Queued);
         Row(bench).State.ShouldBe(JobState.Queued);
 
         // A minute of samples all taken since it ended does start the job behind.
-        Pass(jobs, clock, Minute, () => PutCpu(clock, 80));
+        Pass(jobs, clock, Minute, () => PutCpu(clock, 80, owned: 78));
         await Until(later, j => j.State == JobState.Running);
         await gone(later);
     }
