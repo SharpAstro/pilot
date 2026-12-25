@@ -375,6 +375,7 @@ internal static class CardKindCatalog
     /// </summary>
     public static readonly Dictionary<string, string> TitlesFrom = new()
     {
+        ["Flights/FailureAlerts.cs|title"] = "FailureAlerts.Compose: the failure and what investigates it with the flights held, or how many failures share the card; RetryAndHoldTests and AlertOverTests pin both",
         ["Flights/Watchtower.Tools.cs|title"] = "the parameter of Watchtower.RaiseToolsCard: 'The watchtower lacks its <tool> tool' or 'lacks N of its tools', or that the pilot server did not connect; WatchtowerToolsTests pins each",
         ["Flights/LegCommander.StartCause.cs|title"] = "LegCommander.CauseTitle: the cause and how many starts wait on it; StartCauseCardTests pins both",
         ["Flights/PeerPresence.cs|title"] = "PeerPresence.Line names the peer and since when it is away, or says that it answers again; PeerPresenceTests pins both",

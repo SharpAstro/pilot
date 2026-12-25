@@ -183,12 +183,12 @@ public sealed partial class GhCli
 
     public async Task<IssueClosure?> IssueClosureAsync(string repoPath, int number, CancellationToken cancellationToken)
     {
-        var (exit, output, _) = await RunAsync(["issue", "view", number.ToString(System.Globalization.CultureInfo.InvariantCulture), "--json", "state,stateReason,closedByPullRequestsReferences"], repoPath, cancellationToken);
+        var (exit, output, _) = await RunAsync(["issue", "view", number.ToString(System.Globalization.CultureInfo.InvariantCulture), "--json", "state,stateReason,closedByPullRequestsReferences,closedAt"], repoPath, cancellationToken);
         return exit == 0 ? ParseIssueClosure(output) : null;
     }
 
     /// <summary>
-    /// <c>gh issue view --json state,stateReason,closedByPullRequestsReferences</c>'s answer; null when it has no state. A closing PR without its
+    /// <c>gh issue view --json state,stateReason,closedByPullRequestsReferences,closedAt</c>'s answer; null when it has no state. A closing PR without its
     /// repository or number is left out.
     /// </summary>
     internal static IssueClosure? ParseIssueClosure(string json)
@@ -213,7 +213,9 @@ public sealed partial class GhCli
                 }
             }
         }
-        return new IssueClosure(string.Equals(text, "CLOSED", StringComparison.OrdinalIgnoreCase), reason, closers);
+        DateTimeOffset? closedAt = root.TryGetProperty("closedAt", out var when) && when.ValueKind == JsonValueKind.String
+            && DateTimeOffset.TryParse(when.GetString(), System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var at) ? at : null;
+        return new IssueClosure(string.Equals(text, "CLOSED", StringComparison.OrdinalIgnoreCase), reason, closers, closedAt);
     }
 
     public async Task SetPilotLabelAsync(string repoPath, int number, string label, CancellationToken cancellationToken)

@@ -7,4 +7,5 @@ public sealed record IssueCloser(string Owner, string Name, int Number);
 /// <param name="Closed">Whether the issue is closed.</param>
 /// <param name="Reason">GitHub's stateReason (<c>COMPLETED</c>, <c>NOT_PLANNED</c>, <c>DUPLICATE</c>); null when it gives none.</param>
 /// <param name="ClosedBy">The PRs that closed it; empty when a person closed it by hand.</param>
-public sealed record IssueClosure(bool Closed, string? Reason, IReadOnlyList<IssueCloser> ClosedBy);
+/// <param name="ClosedAt">When it was closed; null when GitHub gave none.</param>
+public sealed record IssueClosure(bool Closed, string? Reason, IReadOnlyList<IssueCloser> ClosedBy, DateTimeOffset? ClosedAt = null);

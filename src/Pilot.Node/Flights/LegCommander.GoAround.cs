@@ -173,7 +173,7 @@ public sealed partial class LegCommander
         // is not its work's, and a round would only burn a go-around on a bug with a cause to find. The person's word passes.
         if (Alerts?.HoldOf(flight.Code) is { } failureHold && !IsPerson(flight, command.Who) && command.PersonsWord is null)
         {
-            throw new FlightException($"{flight.Code} is {failureHold.Reason}: no go-around is sent until that investigation lands, as the failure is not in its work. Leave it held");
+            throw new FlightException($"{flight.Code} is {failureHold.Reason}: no go-around is sent until that investigation lands or is withdrawn, as the failure is not in its work. Leave it held");
         }
         // A review that keeps asking may be asking for what no worker can do (an edit to the PR itself, a decision): past
         // MaxReviewGoArounds the watchtower sends the leg round no more, and the card is the person's. Only the go-arounds

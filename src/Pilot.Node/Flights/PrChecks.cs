@@ -1794,7 +1794,7 @@ public sealed partial class PrChecks(NodeState state, IGitHub gitHub, TimeProvid
         var armedAtStart = state.Flights().Where(f => f.MergeWhenGreen is not null).Select(f => f.Code).ToHashSet(StringComparer.Ordinal);
         await RestorePassedWithoutCardAsync(cancellationToken);
         await LookAtHoldsAsync(cancellationToken);
-        // A failure's investigation that landed lets the flights held for it go: re-queued, rerun, or their leg check run again.
+        // A failure's investigation that is over (landed or withdrawn) lets the flights held for it go: re-queued, rerun, or their leg check run again.
         if (Alerts is { } alerts)
         {
             await alerts.ReleaseLandedAsync(cancellationToken);
@@ -1973,7 +1973,7 @@ public sealed partial class PrChecks(NodeState state, IGitHub gitHub, TimeProvid
             {
                 reviewedFailure = await InvestigateAsync(flight, number, seenHead, FailureWhere.Ci, mergeGroup: false, cancellationToken);
             }
-            // Held for an investigation: its leg is not sent round and its checks are not run again until that lands.
+            // Held for an investigation: its leg is not sent round and its checks are not run again until that is over.
             if (reviewedFailure.Held)
             {
                 continue;

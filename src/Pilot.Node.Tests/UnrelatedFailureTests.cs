@@ -91,7 +91,7 @@ public sealed class UnrelatedFailureTests : LegCommanderTestsBase
             CreateFlight = (command, _) =>
             {
                 made.Add(command);
-                return Task.FromResult(new CommandResult { Seq = 0, Verb = command.Verb, Target = command.Target, Who = command.Who, Ok = true, Made = $"TIA{900 + made.Count}" });
+                return Task.FromResult(FakeCreate.Flight(_state, command, $"TIA{900 + made.Count}"));
             },
         };
         _legs.Investigations = investigations;
