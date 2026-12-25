@@ -886,6 +886,11 @@ internal sealed class JobsView<TSurface>(Renderer<TSurface> renderer) : PilotWid
         {
             yield return Fact("overruled", $"by {by}{(review.OverruledAt is { } at ? $" at {at.ToLocalTime():yyyy-MM-dd HH:mm}" : "")}", Queued, whole: true);
         }
+        if (ScriptReviewWords.ReadFiles(review).ToArray() is { Length: > 0 } read)
+        {
+            // The script file the review read (#2128), wrapped so a long path is all there.
+            yield return Layout.Builder.VStack(Label("read").Selectable().RowH(20f), WrappedProse.Lines(read, 12f, Body).HAuto()).HAuto();
+        }
         if (review.Line is { } line)
         {
             yield return WrappedFact("line", $"{line}: {ScriptText.CutLine(review.LineText)}", Body);

@@ -3163,13 +3163,38 @@ text is refused, since bash expands it first. The refusal reads `line 3 (Write-H
 it is bash text): Write-Host is a PowerShell cmdlet; use echo. Fix the script and run it again.` (for `/bin/sh` it says that this node runs every
 job line in `/bin/sh`), and no evidence comment passes it.
 
+**Script files** (#2128). A line that is one command running one script file is reviewed on the file's text, in the file's own language, with the
+command beside it: `pwsh [switches] -File x.ps1`, `pwsh x.ps1`, `bash|sh [switches] x.sh`, `python|python3|py [switches] x.py` (`-W` and `-X` take a
+value; `-c`, `-m` and `-` are no file, nor is a folder, `.pyz`, `.zip` or `.pyc` Python runs), and in pwsh a bare or `&`-called path to a `.ps1`.
+Only pwsh's switches before the file count; the words after it are the script's. A pwsh line that names bash by its path is syntax-checked by that
+bash, or by Git Bash, never by the bare `bash` Windows finds (WSL's). The program may be a full path or end in `.exe`, and
+redirections are allowed. A relative path is read from the job's folder, Git Bash's `/c/...` as `C:\...`. The row keeps each file's path and SHA-256
+(`ScriptReviewRow.Files`), a refusal names a line of the file, and the card says `Script file:` and `Command:`. The verdict is kept by the file's
+text, path and command, so changed text or other arguments are reviewed again. Off Windows a bare `.sh`, `.py` or `.ps1` path takes its language
+from its shebang, else its extension. For Python no parser is run and `shutil.rmtree` is found as `rm -rf` is.
+A file that cannot be shown is refused at once, with what to do, no model call and no card: not there; past the 150,000 characters a review reads;
+holding a NUL or not valid text (a Python file declaring another coding too); named by a variable, a `~user`, a pattern, a substitution or one of
+Git Bash's own folders (`/tmp/...`), so give its full path; and on Windows a bare `.sh` or `.py` path, which pwsh would open in a window of its own.
+Overrule and run reads the file again and refuses when its text is not the text on the card. Only the file named is shown: one it runs in turn is
+judged by its name, as in any script. Chains, pipes, `-c`, `.cmd` and `.bat` files, a bare name looked up on PATH, and `bench` lines (its worktrees
+are at other commits, where a relative path is another file) are reviewed as before.
+
+**The job runs what was reviewed** (#2128). A job or check can wait hours, and a kept job reruns its line all night, so the job's own script checks
+each reviewed file against its SHA-256 every time, right before the line and right before a `--restart-if` line: after a restart, after a reboot's
+re-queue and for Overrule and run alike. A file that changed, is gone or cannot be opened runs nothing. The log says `pilot: <path> is not the text
+the script review read, so nothing ran. Run it again to have it reviewed as it is now.` (or why it could not be opened), the job's error is that
+line, and it ends with exit code 86. On Windows the file is held open while the line runs, so nothing can write or delete it: edit a copy, or stop the
+job first. Linux and macOS have no such lock. The check stands directly before the line, but a moment is left between the two. A queued job or a check's
+result is taken over only when it read the same files with the same text. The files are not copied elsewhere, as a script finds its neighbours by
+`$PSScriptRoot`, `$0` or `__file__`.
+
 - **Run:** the job queues as before and its row keeps the review (`JobRow.Review`).
 - **Refuse:** nothing runs. A session's run is answered at once with the line and the reason, and a For-you card (`script-refused`) names the
   session, folder and line: one per session and folder, closed by a later reviewed run from it in that folder or by its end. A leg check becomes a
   failed `CheckRun` (its `Review` member set, its tail naming the line), which the finish does not retry; the leg-failed ring's cause names the line.
 - **Skips:** the person's own CLI and the GUI (`Standing.Person`), the node's own steps, and the `plane-test` and `plane-build` lines the node
   composes from CI's commands. An `--on-node` hand-over is reviewed by the node that receives it.
-- **Cache:** run and refuse verdicts are kept by SHA-256 of shell, folder and text (`script-reviews.json`, at most 500), so a repeat of the same
+- **Cache:** run and refuse verdicts are kept by SHA-256 of shell, folder and text (for a script file also its path and command; `script-reviews.json`, at most 500), so a repeat of the same
   text in the same folder makes no call. A kept refusal of a parser or of one of the node's scans is looked at again, so a fix to them frees a script.
 - **Two tries:** how long the model thinks varies several-fold between runs of the same prompt, so a slow review gets a second call before any card
   (#2092). A second call starts beside the first once it has run 35 s, or at once when it ends sooner with an answer that cannot be read (#2101), if

@@ -273,6 +273,90 @@ public sealed class ScriptReviewGateTests : IAsyncLifetime
         state.Cards(openOnly: true).ShouldHaveSingleItem().Detail.ShouldNotBeNull().ShouldContain($"Folder: {other}");
     }
 
+    private string Script(string name, string text)
+    {
+        var path = Path.GetFullPath(Path.Combine(_root, "tmp", name));
+        Directory.CreateDirectory(Path.GetDirectoryName(path) ?? _root);
+        File.WriteAllText(path, text);
+        return path;
+    }
+
+    // The two lines of #2128: a path to a .ps1, written with either separator, was all the reviewer saw.
+    [Theory]
+    [InlineData("time.ps1", false)]
+    [InlineData("bench/alt.ps1", true)]
+    public async Task ALineThatIsAScriptsPathGivesTheReviewerTheFilesText(string name, bool nativeSeparators)
+    {
+        var path = Script(name, "Write-Output 'timing'\n");
+        var line = nativeSeparators ? path : path.Replace('\\', '/');
+        var reviewer = new FakeScriptReviewer();
+        var gate = new ScriptGate(new NodeState(new InMemoryJournal(), TimeProvider.System), reviewer);
+
+        var outcome = await gate.ForJobAsync(line, _root, "helper", "a1b2", Ct);
+
+        outcome.Runs.ShouldBeTrue();
+        var asked = reviewer.Calls.ShouldHaveSingleItem();
+        (asked.Script, asked.Shell).ShouldBe(("Write-Output 'timing'\n", "pwsh"));
+        var file = asked.File.ShouldNotBeNull();
+        (file.Path, file.Command).ShouldBe((path, line));
+        var row = outcome.Review.ShouldNotBeNull().Files.ShouldNotBeNull().ShouldHaveSingleItem();
+        (row.Path, row.Sha256).ShouldBe((path, file.Sha256));
+    }
+
+    [Fact]
+    public async Task OtherTextOrOtherArgumentsAreReviewedAgainAndAnUnchangedFileIsACacheHit()
+    {
+        var model = new Model(() => Said("{\"verdict\":\"run\",\"line\":0,\"reason\":\"\"}"));
+        var gate = new ScriptGate(new NodeState(new InMemoryJournal(), TimeProvider.System), RealReviewer(model));
+        Script("job.ps1", "Write-Output 1\n");
+
+        await gate.ForJobAsync("pwsh -File tmp/job.ps1 -n 1", _root, "helper", null, Ct);
+        var same = await gate.ForJobAsync("pwsh -File tmp/job.ps1 -n 1", _root, "helper", null, Ct);
+        model.Calls.ShouldBe(1);
+        var kept = same.Review.ShouldNotBeNull();
+        kept.Source.ShouldBe("cache");
+        kept.Files.ShouldNotBeNull().ShouldHaveSingleItem();
+
+        await gate.ForJobAsync("pwsh -File tmp/job.ps1 -n 2", _root, "helper", null, Ct);
+        model.Calls.ShouldBe(2);
+
+        Script("job.ps1", "Write-Output 2\n");
+        await gate.ForJobAsync("pwsh -File tmp/job.ps1 -n 1", _root, "helper", null, Ct);
+        model.Calls.ShouldBe(3);
+    }
+
+    [Fact]
+    public async Task ACheckReviewsTheFileTooAndItsCardNamesTheFileAndItsText()
+    {
+        Script("check.ps1", "Write-Output 'a'\nRemove-Item -Recurse bin\n");
+        var state = new NodeState(new InMemoryJournal(), TimeProvider.System);
+        var reviewer = new FakeScriptReviewer { Decide = r => FakeScriptReviewer.Unreviewed(r, "claude is not installed") };
+        var runner = new ReviewedCheckRunner(new FakeChecks(), new ScriptGate(state, reviewer));
+
+        await runner.RunAsync("pwsh -File tmp/check.ps1", _root, Ct, "PIL1", "leg");
+
+        reviewer.Calls.ShouldHaveSingleItem().Script.ShouldContain("Remove-Item -Recurse bin");
+        var card = state.Cards(openOnly: true).ShouldHaveSingleItem();
+        var detail = card.Detail.ShouldNotBeNull();
+        detail.ShouldContain($"\nScript file: {Path.Combine(_root, "tmp", "check.ps1")}\nCommand: pwsh -File tmp/check.ps1\n");
+        var request = ScriptGate.RequestOf(detail).ShouldNotBeNull();
+        request.Script.ShouldBe("Write-Output 'a'\nRemove-Item -Recurse bin\n");
+        request.CacheKey().ShouldBe(reviewer.Calls[0].CacheKey());
+        ScriptReviewWords.ParseCard(detail).ShouldNotBeNull().Script.ShouldBe(request.Script);
+    }
+
+    [Fact]
+    public async Task ARefusedFilesCardIsTitledWithTheFilesName()
+    {
+        Script("wipe.ps1", "Remove-Item -Recurse bin\n");
+        var state = new NodeState(new InMemoryJournal(), TimeProvider.System);
+        var gate = new ScriptGate(state, new FakeScriptReviewer { Decide = r => FakeScriptReviewer.Refuse(r, 1, "no evidence") });
+
+        await gate.ForJobAsync("pwsh -File tmp/wipe.ps1", _root, "helper", "a1b2", Ct);
+
+        state.Cards(openOnly: true).ShouldHaveSingleItem().Title.ShouldContain("helper's script wipe.ps1 in ");
+    }
+
     [Fact]
     public async Task ASessionsEndClosesItsScriptCards()
     {

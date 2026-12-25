@@ -679,6 +679,7 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
                 var key = command.Target.StartsWith(Verbs.SessionTargetPrefix, StringComparison.Ordinal) ? command.Target[Verbs.SessionTargetPrefix.Length..]
                     : state.Sessions().FirstOrDefault(s => s.Name == command.Who)?.Id;
                 var gate = Get<ScriptGate>();
+                var files = new List<ScriptReviewFile>();
                 foreach (var script in restartIf is null ? new[] { line } : [line, restartIf])
                 {
                     var outcome = await gate.ForJobAsync(script, cwd, command.Who, key, cancellationToken, command.Args ?? []);
@@ -687,6 +688,12 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
                         return state.Complete(command, outcome.Stopped);
                     }
                     review ??= outcome.Review;
+                    files.AddRange(outcome.Review?.Files ?? []);
+                }
+                // The row names every script file the review read, the --restart-if line's too.
+                if (review is not null && files.Count > 0)
+                {
+                    review = review with { Files = [.. files.Distinct()] };
                 }
             }
             return Get<JobRunner>().Run(command, review);

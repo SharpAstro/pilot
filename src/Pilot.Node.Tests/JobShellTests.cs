@@ -206,4 +206,70 @@ public sealed class JobShellTests : JobTestsBase
         Count(log, "ran").ShouldBe(2, log);
         log.ShouldContain("pilot: kept job restart 1 of 1 after exit 3");
     }
+
+    private ScriptReviewRow Reviewed(string name, string text)
+    {
+        var path = Path.Combine(_root, name);
+        File.WriteAllText(path, text);
+        return new ScriptReviewRow { Verdict = "run", Files = [new ScriptReviewFile { Path = path, Sha256 = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(path))) }] };
+    }
+
+    private CommandResult RunReviewed(string line, ScriptReviewRow review) =>
+        _jobs.Run(new CommandRequest { Verb = Verbs.Run, Target = Verbs.NodeTarget, Args = [_root, "120", line], Who = "owner" }, review);
+
+    // Slow: only a real shell proves that the job's own check passes an unchanged file and that the script still finds its neighbours.
+    [Theory]
+    [Trait("Category", "Slow")]
+    [InlineData("pwsh -NoProfile -File job.ps1 7", "job.ps1", "param($n)\nWrite-Output \"arg $n\"\nGet-Content (Join-Path $PSScriptRoot 'neighbour.txt')\n")]
+    [InlineData("bash job.sh 7", "job.sh", "echo \"arg $1\"\ncat \"$(dirname \"$0\")/neighbour.txt\"\n")]
+    public async Task AnUnchangedReviewedScriptRunsWithItsArgumentsAndOneChangedAfterTheReviewRunsNothing(string line, string name, string text)
+    {
+        if (OperatingSystem.IsWindows() && name.EndsWith(".sh", StringComparison.Ordinal) && GitBash.Resolve() is null)
+        {
+            return;
+        }
+        File.WriteAllText(Path.Combine(_root, "neighbour.txt"), "from the neighbour\n");
+        var review = Reviewed(name, text);
+
+        var unchanged = await Ended(RunReviewed(line, review).Made.ShouldNotBeNull());
+
+        var log = ReadLog(unchanged.LogPath);
+        (unchanged.State, unchanged.ExitCode).ShouldBe((JobState.Succeeded, 0), log);
+        log.ShouldContain("arg 7");
+        log.ShouldContain("from the neighbour");
+
+        File.AppendAllText(Path.Combine(_root, name), "# edited\n");
+        var changed = await Ended(RunReviewed(line, review).Made.ShouldNotBeNull());
+
+        var said = ReadLog(changed.LogPath);
+        (changed.State, changed.ExitCode).ShouldBe((JobState.Failed, ScriptPin.ChangedExitCode), said);
+        said.ShouldContain("is not the text the script review read, so nothing ran. Run it again to have it reviewed as it is now.");
+        said.ShouldNotContain("arg 7");
+        changed.Error.ShouldNotBeNull().ShouldContain(name);
+    }
+
+    // Slow: only a real shell and a real file handle prove that Windows refuses a write while the line runs.
+    [Fact]
+    [Trait("Category", "Slow")]
+    public async Task OnWindowsAReviewedScriptCannotBeWrittenWhileItsLineRuns()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return;
+        }
+        var id = Guid.NewGuid().ToString("N");
+        using var started = new EventWaitHandle(false, EventResetMode.ManualReset, $"pilot-pin-started-{id}");
+        using var finish = new EventWaitHandle(false, EventResetMode.ManualReset, $"pilot-pin-finish-{id}");
+        var review = Reviewed("job.ps1",
+            $"$null = [System.Threading.EventWaitHandle]::OpenExisting('pilot-pin-started-{id}').Set()\n" +
+            $"$null = [System.Threading.EventWaitHandle]::OpenExisting('pilot-pin-finish-{id}').WaitOne(120000)\n");
+        var made = RunReviewed("pwsh -NoProfile -File job.ps1", review).Made.ShouldNotBeNull();
+        started.WaitOne(WaitCeiling).ShouldBeTrue("the script never started");
+
+        Should.Throw<IOException>(() => File.WriteAllText(Path.Combine(_root, "job.ps1"), "Write-Output 'other'\n"));
+
+        finish.Set();
+        var job = await Ended(made);
+        job.State.ShouldBe(JobState.Succeeded, ReadLog(job.LogPath));
+    }
 }

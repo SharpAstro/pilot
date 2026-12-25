@@ -16,7 +16,8 @@ public sealed record JobLaunch(
     JobPriority Priority,
     IReadOnlyDictionary<string, string>? Environment,
     string? Notice,
-    KeptLoop? Loop = null);
+    KeptLoop? Loop = null,
+    IReadOnlyList<ScriptReviewFile>? Files = null);
 
 /// <summary>
 /// What a kept job's wrapper does after each run of the line (PIL653): ends when a stop was asked (the <paramref name="Marker"/> or the
@@ -93,7 +94,7 @@ public sealed class RealJobLauncher : IJobLauncher
         DetachedShell? shell = null;
         try
         {
-            shell = DetachedShell.For(launch.JobId, launch.Command, launch.Cwd, launch.LogPath, launch.ExitPath, launch.Priority, launch.Environment, launch.Notice, launch.Loop);
+            shell = DetachedShell.For(launch.JobId, launch.Command, launch.Cwd, launch.LogPath, launch.ExitPath, launch.Priority, launch.Environment, launch.Notice, launch.Loop, launch.Files);
             var started = shell.Start();
             var outcomes = shell.Report?.Outcomes.ToArray();
             return new LaunchedJob(new JobProcess(started.Id, StartOf(started), started), shell.Script, shell.Shell,

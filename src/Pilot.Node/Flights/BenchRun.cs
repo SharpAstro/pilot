@@ -106,7 +106,8 @@ public sealed class BenchRun(NodeState state, NodeOptions options, RepoCatalog r
         {
             foreach (var handed in new[] { spec.Fetch, ShellLine.Join(spec.Command, OperatingSystem.IsWindows()) }.OfType<string>().Where(h => h.Length > 0))
             {
-                var outcome = await gate.ForJobAsync(handed, repo.Path, command.Who, owner?.Id, cancellationToken);
+                // The line as text, not the file it runs: a bench runs in worktrees at other commits, where a relative path is another file (#2128).
+                var outcome = await gate.ForJobAsync(handed, repo.Path, command.Who, owner?.Id, cancellationToken, readFiles: false);
                 if (!outcome.Runs)
                 {
                     return state.Complete(command, outcome.Stopped);

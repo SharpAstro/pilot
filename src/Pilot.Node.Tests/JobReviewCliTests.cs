@@ -99,6 +99,33 @@ public sealed class JobReviewCliTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task AJobWhoseReviewReadAFileNamesIt()
+    {
+        var shown = await ShowAsync("j906", new ScriptReviewRow
+        {
+            Verdict = "run",
+            Source = "model",
+            Files = [new ScriptReviewFile { Path = "/r/orbit/tools/cleanup.sh", Sha256 = "AB" }],
+        });
+
+        shown.ShouldContain("review read: /r/orbit/tools/cleanup.sh");
+    }
+
+    [Fact]
+    public void ManyFilesOfAReviewAreNamedUpToABoundAndCounted()
+    {
+        var lines = ScriptReviewWords.Lines(new ScriptReviewRow
+        {
+            Verdict = "run",
+            Files = [.. Enumerable.Range(1, 100).Select(n => new ScriptReviewFile { Path = $"/r/orbit/step{n}.sh" })],
+        });
+
+        lines.ShouldContain("  review read: /r/orbit/step1.sh");
+        lines.ShouldContain("  review read: and 92 more files read");
+        lines.Count.ShouldBeLessThan(15);
+    }
+
+    [Fact]
     public async Task AJobWithNoReviewPrintsNoReviewLine()
     {
         (await ShowAsync("j904", null)).ShouldNotContain("review");

@@ -40,7 +40,7 @@ public static class ShellLine
             : "'" + word.Replace("'", "'\\''") + "'";
     }
 
-    private static bool SingleQuote(char c) => c is '\'' or '‘' or '’' or '‚' or '‛';
+    internal static bool SingleQuote(char c) => c is '\'' or '‘' or '’' or '‚' or '‛';
 
     private static bool Special(char c, bool windows) => windows
         ? c is '&' or '|' or '<' or '>' or ';' or '(' or ')' or '$' or '`' or '"' or '{' or '}' or '@' or ',' or '#'

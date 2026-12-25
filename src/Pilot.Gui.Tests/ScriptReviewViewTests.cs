@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using Console.Lib;
 using DIR.Lib;
 using Layout = DIR.Lib.Layout;
 using Pilot.Contracts;
@@ -189,11 +190,121 @@ public sealed class ScriptReviewViewTests
         };
     }
 
+    private const string FilePath = "C:\\Users\\sample\\source\\repos\\orbit\\.claude\\worktrees\\orb204\\tools\\nightly\\maintenance\\cleanup-old-build-output-and-caches.sh";
+    private const string FileCommand = "bash tools/nightly/maintenance/cleanup-old-build-output-and-caches.sh --older-than 14d --include-package-caches --dry-run false";
+
+    /// <summary>A card about a script file (#2128), as <c>ScriptGate.DetailOf</c> writes it: the header names the file and the command, the script is the file's text.</summary>
+    private static CardRow FileCard(string path = FilePath, string command = FileCommand)
+    {
+        const string script = "set -e\ncd $WORK\nrm -rf $HOME/*\necho done";
+        return ScriptCard(script: script) with
+        {
+            Id = "c803",
+            Title = "xy1-orb204-parser's script cleanup-old-build-output-and-caches.sh in orbit was refused at line 3",
+            Detail = $"Refused line 3: rm -rf $HOME/*\nReason: {LongReason}\n\nHanded over by: xy1-orb204-parser\nShell: bash\nFolder: /r/orbit\nScript file: {path}\nCommand: {command}\n\nScript:\n{script}",
+        };
+    }
+
     private static System.Collections.Immutable.ImmutableArray<Layout.ArrangedNode<float>> ArrangeCard(CardRow card, float width, RgbaImageRenderer renderer)
     {
         var view = new CardsView<RgbaImage>(renderer) { FontPath = SessionsCapture.FontPath, Clock = () => Live.At.AddMinutes(1) };
         view.ToggleDetail(card.Id);
         return Layout.Engine.Arrange(view.Tree(CardsScreen.From([card])), new Rect<float>(0, 0, width, 3000), new PixelMeasureContext<RgbaImage>(renderer, SessionsCapture.FontPath, 1f));
+    }
+
+    private static string NoSpaces(IEnumerable<string> texts) => string.Concat(texts).Replace(" ", "", StringComparison.Ordinal);
+
+    [Theory]
+    [InlineData(420f, true)]
+    [InlineData(1280f, true)]
+    [InlineData(420f, false)]
+    [InlineData(1280f, false)]
+    public void ACardAboutAFileNamesTheFileAndItsCommandAboveTheCodeAndMarksTheFilesLine(float width, bool dark)
+    {
+        using var theme = Theme(dark);
+        using var renderer = new RgbaImageRenderer(1, 1);
+        var arranged = ArrangeCard(FileCard(), width, renderer);
+        var texts = Texts(arranged);
+
+        var header = arranged.Single(a => a.Node is Layout.Node.Leaf { Content: Layout.Content.Text t } && t.Value.StartsWith("cleanup-old-build-output-and-caches.sh · bash · /r/orbit", StringComparison.Ordinal));
+        header.Node.Tooltip.ShouldNotBeNull().ShouldStartWith(FilePath);
+        header.Node.ShouldBeOfType<Layout.Node.Leaf>().Content.ShouldBeOfType<Layout.Content.Text>().Selectable.ShouldBeTrue();
+        texts.ShouldNotContain(t => t.StartsWith("script ·", StringComparison.Ordinal));
+        NoSpaces(texts).ShouldContain(NoSpaces(["Command: ", FileCommand]));
+        // One marker, on the row whose number is the file's line 3.
+        var marker = arranged.Single(a => a.Node is Layout.Node.Leaf { Content: Layout.Content.Text t } && t.Value == ScriptCodeView.Marker);
+        arranged.ShouldContain(a => a.Node is Layout.Node.Leaf && ((Layout.Node.Leaf)a.Node).Content is Layout.Content.Text && ((Layout.Content.Text)((Layout.Node.Leaf)a.Node).Content).Value == "3" && a.Bounds.Y == marker.Bounds.Y);
+        TextOverlap.Faults(arranged).Select(f => f.Line).ShouldBeEmpty();
+        arranged.Where(a => a.Node is Layout.Node.Leaf { Content: Layout.Content.Text }).ShouldAllBe(a => a.Bounds.X + a.Bounds.Width <= width + 0.5f);
+    }
+
+    [Theory]
+    [InlineData(420f)]
+    [InlineData(1280f)]
+    public void ALongFileNameIsCutInsideTheCardWithTheWholePathOnHover(float width)
+    {
+        using var renderer = new RgbaImageRenderer(1, 1);
+        var name = "rebuild-" + string.Join("-", Enumerable.Repeat("every-package-cache", 20)) + ".sh";
+        var path = "/home/sample/orbit/tools/" + name;
+        var arranged = ArrangeCard(FileCard(path), width, renderer);
+
+        var header = arranged.Single(a => a.Node is Layout.Node.Leaf { Content: Layout.Content.Text t } && t.Value.StartsWith(name, StringComparison.Ordinal));
+        (header.Bounds.X + header.Bounds.Width).ShouldBeLessThanOrEqualTo(width + 0.5f);
+        header.Node.Tooltip.ShouldNotBeNull().ShouldStartWith(path);
+        TextOverlap.Faults(arranged).Select(f => f.Line).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void ALongCommandSaysThatItWasCut()
+    {
+        using var renderer = new RgbaImageRenderer(1, 1);
+        var command = "bash cleanup.sh " + string.Join(' ', Enumerable.Range(1, 200).Select(n => $"--keep build{n}"));
+        var texts = Texts(ArrangeCard(FileCard(command: command), 800f, renderer));
+
+        NoSpaces(texts).ShouldContain("cut");
+        NoSpaces(texts).ShouldContain(NoSpaces([$"line of {command.Length:N0} characters"]));
+        texts.ShouldNotContain(t => t.Contains(command, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void ACardWithNoFileNamesTheScriptAsBeforeAndNoCommand()
+    {
+        using var renderer = new RgbaImageRenderer(1, 1);
+        var texts = Texts(ArrangeCard(ScriptCard(), 800f, renderer));
+
+        texts.ShouldContain("script · bash · /r/orbit");
+        texts.ShouldNotContain(t => t.Contains("Command:", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData(100)]
+    [InlineData(160)]
+    public void TheTerminalDrawsTheSameFileNameAndCommandFromTheSameDeclaration(int columns)
+    {
+        using var renderer = new RgbaImageRenderer(1, 1);
+        var view = new CardsView<RgbaImage>(renderer) { FontPath = SessionsCapture.FontPath, Clock = () => Live.At.AddMinutes(1) };
+        view.ToggleDetail("c803");
+        var arranged = Layout.Engine.Arrange(view.Tree(CardsScreen.From([FileCard()])), new Rect<int>(0, 0, columns, 200), CellMeasureContext.PixelAuthored);
+        var texts = arranged.Select(a => (a.Node as Layout.Node.Leaf)?.Content is Layout.Content.Text t ? t.Value : null).OfType<string>().ToArray();
+
+        texts.ShouldContain(t => t.StartsWith("cleanup-old-build-output-and-caches.sh · bash", StringComparison.Ordinal));
+        NoSpaces(texts).ShouldContain(NoSpaces(["Command: ", FileCommand]));
+    }
+
+    [Fact]
+    public void AJobsDetailNamesTheFileTheReviewReadAndNoneForARowWithoutOne()
+    {
+        using var renderer = new RgbaImageRenderer(1, 1);
+        var (_, jobs) = Chrome(renderer);
+        var screen = Screen(Job("j5", Refused with { Files = [new ScriptReviewFile { Path = FilePath, Sha256 = "AB" }] }));
+        jobs.Select(screen, screen.Lines[0]);
+        var texts = Texts(Arrange(jobs, renderer, screen, 1280f));
+        texts.ShouldContain("read");
+        NoSpaces(texts).ShouldContain(NoSpaces([FilePath]));
+
+        var without = Screen(Job("j2", Refused));
+        jobs.Select(without, without.Lines[0]);
+        Texts(Arrange(jobs, renderer, without, 1280f)).ShouldNotContain("read");
     }
 
     [Theory]
@@ -338,6 +449,7 @@ public sealed class ScriptReviewViewTests
             foreach (var width in new[] { 420u, 1280u })
             {
                 const int height = 520;
+                const int tall = 760;
                 using var jobsShot = new RgbaImageRenderer(width, height);
                 var (_, jobs) = Chrome(jobsShot);
                 var screen = Screen(FourStates());
@@ -356,6 +468,19 @@ public sealed class ScriptReviewViewTests
                 blobView.ToggleDetail("c802");
                 blobView.Render(CardsScreen.From([BlobCard()]), new RectF32(0, 0, width, height));
                 File.WriteAllBytes(Path.Combine(folder, $"script-review-blob-{(dark ? "dark" : "light")}-{width}.png"), PngWriter.Encode(blobShot.Surface.Pixels, (int)width, height));
+
+                using var fileShot = new RgbaImageRenderer(width, tall);
+                var fileView = new CardsView<RgbaImage>(fileShot) { FontPath = SessionsCapture.FontPath, Clock = () => Live.At.AddMinutes(1) };
+                fileView.ToggleDetail("c803");
+                fileView.Render(CardsScreen.From([FileCard()]), new RectF32(0, 0, width, tall));
+                File.WriteAllBytes(Path.Combine(folder, $"script-review-file-{(dark ? "dark" : "light")}-{width}.png"), PngWriter.Encode(fileShot.Surface.Pixels, (int)width, tall));
+
+                using var fileJobShot = new RgbaImageRenderer(width, tall);
+                var (_, fileJobs) = Chrome(fileJobShot);
+                var fileScreen = Screen(Job("j5", Refused with { Files = [new ScriptReviewFile { Path = FilePath, Sha256 = "AB" }] }));
+                fileJobs.Select(fileScreen, fileScreen.Lines[0]);
+                fileJobs.Render(fileScreen, new RectF32(0, 0, width, tall));
+                File.WriteAllBytes(Path.Combine(folder, $"script-review-filejob-{(dark ? "dark" : "light")}-{width}.png"), PngWriter.Encode(fileJobShot.Surface.Pixels, (int)width, tall));
             }
         }
     }

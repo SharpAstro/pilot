@@ -495,6 +495,17 @@ public sealed record ScriptReviewRow
 
     /// <summary>What of the encoded text was not read, and why.</summary>
     public string[]? NotRead { get; init; }
+
+    /// <summary>Each script file the review read (#2128); null for a script handed over as text.</summary>
+    public ScriptReviewFile[]? Files { get; init; }
+}
+
+/// <summary>A script file a review read (#2128): where it was, and the SHA-256 of the bytes read.</summary>
+public sealed record ScriptReviewFile
+{
+    public string? Path { get; init; }
+
+    public string? Sha256 { get; init; }
 }
 
 /// <summary>The end of a job's output, as the Background tasks page shows it: the whole is in <see cref="JobRow.LogPath"/>.</summary>

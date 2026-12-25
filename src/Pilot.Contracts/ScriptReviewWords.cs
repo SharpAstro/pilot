@@ -33,6 +33,12 @@ public sealed record ScriptCardDetail(string? Reason, int? Line, string? LineTex
 
     /// <summary>What of the script's encoded text was not read.</summary>
     public IReadOnlyList<string> NotRead { get; init; } = [];
+
+    /// <summary>The script file the review read, whole, when the command ran one (#2128); null on a card about a script handed over as text.</summary>
+    public string? ScriptFile { get; init; }
+
+    /// <summary>The command that runs <see cref="ScriptFile"/>; null when the card names no file.</summary>
+    public string? Command { get; init; }
 }
 
 /// <summary>Words for a <see cref="ScriptReviewRow"/>; every member of the row may be null, so every reader here says so in words.</summary>
@@ -107,6 +113,10 @@ public static class ScriptReviewWords
         {
             lines.Add($"  review evidence: {ScriptText.Collapse(evidence)}");
         }
+        foreach (var file in ReadFiles(review))
+        {
+            lines.Add($"  review read: {file}");
+        }
         foreach (var file in Bounded(review.Decoded, MaxRowFiles, "decoded files"))
         {
             lines.Add($"  review decoded: {file}");
@@ -121,6 +131,10 @@ public static class ScriptReviewWords
         }
         return lines;
     }
+
+    /// <summary>The script files the review read (#2128), bounded as the decoded files are; empty for a review of text that no file holds.</summary>
+    public static IEnumerable<string> ReadFiles(ScriptReviewRow review) =>
+        Bounded(review.Files?.Select(f => f.Path).OfType<string>().ToList(), MaxRowFiles, "files read");
 
     /// <summary>The most decoded files of a review a job's lines and detail name.</summary>
     public const int MaxRowFiles = 8;
@@ -257,6 +271,8 @@ public static class ScriptReviewWords
             DecodedOther = All(OtherLabel),
             DecodedMore = int.TryParse(All(MoreLabel).FirstOrDefault(), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var unnamed) ? unnamed : 0,
             NotRead = All(NotReadLabel),
+            ScriptFile = Field("Script file"),
+            Command = Field("Command"),
         };
     }
 }
