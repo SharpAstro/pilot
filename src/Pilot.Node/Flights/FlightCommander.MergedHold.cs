@@ -12,6 +12,14 @@ public sealed partial class FlightCommander
     public static readonly TimeSpan MergedHoldAfter = TimeSpan.FromHours(2);
 
     /// <summary>
+    /// How long, in time the machine was awake, a flight must stay held after GitHub first says its wait is done before the card rings
+    /// (#2139). The landing that lifts the hold is still on its way then: 26 merges of 2026-12-24/25 landed 13 to 140 s after the merge
+    /// (median about 50 s), and a queued PR is read every minute, stretched to 4 when the GitHub budget is very low
+    /// (<c>PrPollSchedule.QueuedWait</c>, <c>GhBudget.Stretch</c>), plus the 30 s look.
+    /// </summary>
+    public static readonly TimeSpan MergedHoldGrace = TimeSpan.FromMinutes(5);
+
+    /// <summary>
     /// When the sweep first saw a local connection, by (held flight, waited-for flight). A local connection records no time of its own, so
     /// its age is counted from this look, in memory; a peer wait has its own <see cref="PeerConnection.Since"/>. Lost on a restart, which only delays the card.
     /// </summary>
@@ -23,11 +31,14 @@ public sealed partial class FlightCommander
     /// <summary>When GitHub last said a wait past the bound was not done, by (held flight, waited-for flight); in memory, as <see cref="_localSeen"/>.</summary>
     private readonly ConcurrentDictionary<(string Held, string On), DateTimeOffset> _mergedAsked = new();
 
+    /// <summary>When GitHub first said a wait past the bound was done, by (held flight, waited-for flight), for <see cref="MergedHoldGrace"/>; in memory, as <see cref="_localSeen"/>.</summary>
+    private readonly ConcurrentDictionary<(string Held, string On), DateTimeOffset> _mergedDone = new();
+
     /// <summary>
     /// The backstop of #818: a flight held more than <see cref="MergedHoldAfter"/> on a flight (of this node or another) whose PR merged or
-    /// whose issue closed on GitHub, and still held after the look, rings one card for the held flight, with a line per such wait naming both
+    /// whose issue closed on GitHub, and still held <see cref="MergedHoldGrace"/> after GitHub first said so, rings one card for the held flight, with a line per such wait naming both
     /// flights, how long, and the disconnect that lifts it. GitHub is asked off the lock for each wait past the bound that has no line on the
-    /// card yet, at most once in <see cref="MergedHoldRecheck"/> while it says the wait is not done. A line goes once its wait is gone, and the card with its last line.
+    /// card yet, at most once in <see cref="MergedHoldRecheck"/> while it says the wait is not done; once it says done, again when the grace is over. A read that fails counts as not done for that pacing, but leaves the grace as it was. A line goes once its wait is gone, and the card with its last line.
     /// </summary>
     internal async Task RingMergedHoldsAsync(CancellationToken cancellationToken)
     {
@@ -35,6 +46,7 @@ public sealed partial class FlightCommander
         var flights = state.Flights();
         var byCode = flights.ToDictionary(f => f.Code, StringComparer.OrdinalIgnoreCase);
         var live = new HashSet<(string, string)>();
+        var slept = state.Slept();
 
         foreach (var held in flights.Where(f => f.State == FlightState.Held))
         {
@@ -54,19 +66,30 @@ public sealed partial class FlightCommander
                 var age = now - since;
                 // A line on the card for another wait of the same flight is no answer for this one.
                 if (age <= MergedHoldAfter || HasMergedHoldCard(held.Code, on)
-                    || (_mergedAsked.TryGetValue((held.Code, on), out var asked) && now - asked < MergedHoldRecheck))
+                    || (_mergedAsked.TryGetValue((held.Code, on), out var last) && now - last < MergedHoldRecheck)
+                    || (_mergedDone.TryGetValue((held.Code, on), out var done) && AwakeTime.Between(done, now, slept) < MergedHoldGrace))
                 {
                     continue;
                 }
                 // Both kinds are asked in the waited-for flight's own repo (#1978): a local connection by its row, a peer wait by its recorded repo.
                 var askIn = row is { RepoPath.Length: > 0 } ? row.RepoPath : WaitRepoPath(held, wait);
-                var (ended, pr) = await GitHubSaysAsync(askIn, wait, cancellationToken);
+                var (ended, asked, pr) = await GitHubSaysAsync(askIn, wait, cancellationToken);
                 if (!ended)
                 {
+                    // Only an answer that says not done ends the grace: a failed read is no answer, and keeps what it has run (#2139).
+                    if (asked)
+                    {
+                        _mergedDone.TryRemove((held.Code, on), out _);
+                    }
                     _mergedAsked[(held.Code, on)] = now;
                     continue;
                 }
                 _mergedAsked.TryRemove((held.Code, on), out _);
+                // The first answer that says done only starts the grace: the landing that lifts the hold may be seconds away (#2139).
+                if (_mergedDone.TryAdd((held.Code, on), now))
+                {
+                    continue;
+                }
                 var where = RepoWords(held, row?.Repo ?? wait.Repo ?? held.RepoFollowUps.FirstOrDefault(u => string.Equals(u.Flight, on, StringComparison.OrdinalIgnoreCase))?.Repo, askIn ?? held.RepoPath);
                 var what = pr.EndsWith(" is merged", StringComparison.Ordinal) ? $"PR {where}{pr["its PR ".Length..^" is merged".Length]} merged" : $"issue {where}#{wait.Issue} closed";
                 fresh.Add(HoldLine(held.Code, on, what, age));
@@ -85,6 +108,10 @@ public sealed partial class FlightCommander
         foreach (var key in _mergedAsked.Keys.Where(k => !live.Contains(k)))
         {
             _mergedAsked.TryRemove(key, out _);
+        }
+        foreach (var key in _mergedDone.Keys.Where(k => !live.Contains(k)))
+        {
+            _mergedDone.TryRemove(key, out _);
         }
         // One card per held flight: a lift of one wait drops its line, and a lift of the last closes the card.
         foreach (var card in state.Cards(openOnly: true).Where(c => c.Kind == MergedHoldKind))

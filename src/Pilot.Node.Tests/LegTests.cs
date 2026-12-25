@@ -1013,8 +1013,11 @@ internal sealed partial class FakeGitHub : IGitHub
     public Task<bool?> IssueClosedAsync(string repoPath, int number, CancellationToken cancellationToken)
     {
         ThrowIfUncloned(repoPath);
-        return Task.FromResult<bool?>(IssuesClosedOnGitHub.Contains((RepoKey(repoPath), number)));
+        return Task.FromResult<bool?>(IssueUnreadable ? null : IssuesClosedOnGitHub.Contains((RepoKey(repoPath), number)));
     }
+
+    /// <summary>When set, reading whether an issue is closed cannot say, as a gh that failed.</summary>
+    public bool IssueUnreadable { get; set; }
 
     /// <summary>When set, reading the PR of a branch fails with it, as a gh that could not reach GitHub.</summary>
     public string? PrFails { get; set; }

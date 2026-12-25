@@ -19,6 +19,14 @@ public sealed class NodeLogTests
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
+    // A running node appends to its log from background tasks. Windows refuses File.ReadAllText while an append has the file
+    // open, and an append while that read has it open, so the read shares the file with the writer.
+    private static string ReadShared(string path)
+    {
+        using var reader = new StreamReader(new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete));
+        return reader.ReadToEnd();
+    }
+
     [Fact]
     public async Task ANodeSaysItsStartAndItsStopInItsLog()
     {
@@ -30,14 +38,14 @@ public sealed class NodeLogTests
             var node = await NodeHarness.StartAsync(Ct);
             var logFile = Path.Combine(node.Options.DataFolder, "logs", "node.log");
 
-            var started = File.ReadAllText(logFile);
+            var started = ReadShared(logFile);
             started.ShouldContain("pilot-node: start, version ");
             started.ShouldContain($"socket {node.SocketPath}");
             started.ShouldContain($"data folder {node.Options.DataFolder}");
             started.ShouldContain("LAN off");
 
             await node.StopKeepingFolderAsync();
-            File.ReadAllText(logFile).ShouldContain("pilot-node: stop");
+            ReadShared(logFile).ShouldContain("pilot-node: stop");
             try
             {
                 Directory.Delete(node.Folder, recursive: true);
