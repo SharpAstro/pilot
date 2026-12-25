@@ -254,7 +254,7 @@ public static partial class NodeApp
             flights.Machine = options.Machine;
             flights.RebootFolder = RebootPrep.FolderIn(options.DataFolder);
             flights.Attachments = services.GetRequiredService<Attachments>();
-            flights.Withdrawn = flight => services.GetRequiredService<FailureLedger>().End(flight.Repo, flight.Code, flight.Issue, services.GetRequiredService<TimeProvider>().GetUtcNow());
+            flights.Withdrawn = (repo, code, issue) => services.GetRequiredService<FailureLedger>().End(repo, code, issue, services.GetRequiredService<TimeProvider>().GetUtcNow());
             flights.CutOffNotes = new CreateNotes(CreateNotes.FileIn(options.DataFolder)) { Error = services.GetRequiredService<LogWriter>() };
             flights.Repos = services.GetRequiredService<RepoCatalog>();
             flights.DesignRecord = services.GetRequiredService<Pilot.Node.Designs.DesignRecord>();

@@ -260,7 +260,8 @@ public sealed class FailureAlerts(NodeState state, IGitHub github, FailureInvest
         {
             decision = FirstOf(site, look);
         }
-        if (cache && decision.Answer != FailureAnswer.Retry)
+        // A look that could not file is not kept, so the next one files.
+        if (cache && !look.Unfiled && decision.Answer != FailureAnswer.Retry)
         {
             lock (_lock)
             {
@@ -724,7 +725,8 @@ public sealed class FailureAlerts(NodeState state, IGitHub github, FailureInvest
     // The card of an alert just taken off the list, and any other alert card about its subject that no alert is left for.
     private void Retire(FailureAlert alert, string outcome)
     {
-        var card = OpenCard(alert.Card);
+        // A card a person dismissed may have been raised again by another alert on the subject, so the alert's own id is not the only way.
+        var card = OpenCard(alert.Card) ?? state.Cards(openOnly: true).FirstOrDefault(c => c.Kind == AlertKind && c.Subject == SubjectOf(alert));
         var subject = card?.Subject ?? SubjectOf(alert);
         if (card is not null)
         {

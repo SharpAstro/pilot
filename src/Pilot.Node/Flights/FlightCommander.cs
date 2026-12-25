@@ -60,10 +60,10 @@ public sealed partial class FlightCommander(NodeState state, Planes planes, Time
     public Attachments? Attachments { get; set; }
 
     /// <summary>
-    /// Told the row of a flight just withdrawn, so what was kept for it can end (the failure ledger's investigation). Run under the
-    /// commander's lock: it must not ask GitHub or wait.
+    /// Told the repo, code and issue of a flight just withdrawn, and of each flight folded into it (through a chain of folds), so what was
+    /// kept for them can end (the failure ledger's investigation). Run under the commander's lock: it must not ask GitHub or wait.
     /// </summary>
-    public Action<FlightRow>? Withdrawn { get; set; }
+    public Action<string, string, int>? Withdrawn { get; set; }
 
     /// <summary>The trackers a work item's title is read from; null reads GitHub issues only, through <c>github</c>, and refuses any other tracker's item given without a title.</summary>
     public Trackers? Trackers

@@ -24,7 +24,7 @@ public sealed class InvestigationAgainTests : LegCommanderTestsBase
     public InvestigationAgainTests()
     {
         _failures = new FailureInvestigations(_state, _github, _ledger, TimeProvider.System) { CreateFlight = (command, token) => _flights.RunAsync(command, token) };
-        _flights.Withdrawn = f => _ledger.End(f.Repo, f.Code, f.Issue, DateTimeOffset.UtcNow);
+        _flights.Withdrawn = (repo, code, issue) => _ledger.End(repo, code, issue, DateTimeOffset.UtcNow);
     }
 
     private static string Log => $"""
@@ -228,6 +228,78 @@ public sealed class InvestigationAgainTests : LegCommanderTestsBase
     }
 
     [Fact]
+    public async Task APrThatBreaksAFixedTestAfterTheLandingIsItsOwnToFix()
+    {
+        await First();
+        Land("TIA1");
+        CloseIssue(1, 80);
+        _github.PrFiles[72] = ["README.md"];
+        _github.FailedRuns[(72, false)] = new FailedRun(5072, "https://github.com/x/tianwen/actions/runs/5072", ["build"], Log) { CreatedAt = Landing.AddMinutes(1) };
+        _github.BaseAnswer = new BaseRun(9001, true, "");
+
+        foreach (var _ in Enumerable.Range(0, 2))
+        {
+            var look = await _failures.LookAtRunAsync(Site(72), mergeGroup: false, Ct);
+
+            look.Read.ShouldBeTrue();
+            look.Untouched.ShouldBeEmpty();
+            look.Own.ShouldHaveSingleItem().ShouldBe(Test);
+        }
+        _github.IssuesCreated.ShouldHaveSingleItem();
+        _github.IssueComments.ShouldBeEmpty();
+        _state.Flights().ShouldHaveSingleItem();
+    }
+
+    [Fact]
+    public async Task AnOldIssueStillOpenButNotAmongTheListedOnesIsAdopted()
+    {
+        await First();
+        await Withdraw("TIA1");
+        _github.Issues[10] = "unrelated";
+        _github.Issues.TryRemove(1, out _);
+        _github.IssueClosures[1] = new IssueClosure(false, null, []);
+
+        var again = await Look(72);
+
+        again.Issue.ShouldBe(1);
+        _github.IssuesCreated.ShouldHaveSingleItem();
+    }
+
+    [Fact]
+    public async Task ALookThatCannotTellWhetherTheOldIssueIsOpenFilesNothingAndSaysItReadNothing()
+    {
+        await First();
+        await Withdraw("TIA1");
+        _github.Issues[10] = "unrelated";
+        _github.Issues.TryRemove(1, out _);
+        _github.PrFiles[72] = ["README.md"];
+        _github.FailedRuns[(72, false)] = new FailedRun(5072, "https://github.com/x/tianwen/actions/runs/5072", ["build"], Log);
+
+        var look = await _failures.LookAtRunAsync(Site(72), mergeGroup: false, Ct);
+
+        (look.Read, look.Unfiled).ShouldBe((false, true));
+        _github.IssuesCreated.ShouldHaveSingleItem();
+    }
+
+    [Fact]
+    public async Task WithdrawingTheFlightAnInvestigationWasFoldedIntoEndsItAndARepeatGetsALiveFlight()
+    {
+        await First();
+        var row = _state.Flights().Single();
+        // Folded twice over: TIA1 into TIA8, and TIA8 into TIA9, which is the one withdrawn.
+        _state.PutFlight(row with { Code = "TIA9", Issue = 9, Branch = "flight/tia9", Worktree = Path.Combine(_root, "tia9") });
+        _state.PutFlight(row with { Code = "TIA8", Issue = 8, Branch = "flight/tia8", State = FlightState.Landed, LandedAt = Landing, FoldedInto = "TIA9" });
+        _state.PutFlight(row with { State = FlightState.Landed, LandedAt = Landing, FoldedInto = "TIA8" });
+
+        await Withdraw("TIA9");
+
+        _ledger.IsOver("tianwen", "TIA1", 1).ShouldBeTrue();
+        var again = await Look(72);
+        again.Issue.ShouldBe(1);
+        _state.Flights().ShouldContain(f => f.Code == again.Investigation && f.State == FlightState.Flying);
+    }
+
+    [Fact]
     public void TheEndedMarkSurvivesAReloadAndAFileWithoutItStillLoads()
     {
         Directory.CreateDirectory(_root);
@@ -242,7 +314,8 @@ public sealed class InvestigationAgainTests : LegCommanderTestsBase
 
         var reloaded = new FailureLedger(file);
         reloaded.InvestigationOf("tianwen", "s").ShouldBeNull();
-        reloaded.LastEndedOf("tianwen", "s").ShouldNotBeNull().Ended.ShouldBe(Landing);
+        var ended = reloaded.LastEndedOf("tianwen", "s").ShouldNotBeNull();
+        (ended.Ended, ended.Fixed).ShouldBe((Landing, null));
     }
 
     [Fact]
@@ -250,6 +323,11 @@ public sealed class InvestigationAgainTests : LegCommanderTestsBase
     {
         await using var node = await NodeHarness.StartOnModelAsync(Ct);
 
-        node.App.Services.GetRequiredService<FlightCommander>().Withdrawn.ShouldNotBeNull();
+        var ledger = node.App.Services.GetRequiredService<FailureLedger>();
+        ledger.Add(new FailureRecord("tianwen", 71, null, "aaa", FailureWhere.Ci, 1, "T.A", "m", "s", "TIA1", 1, Landing));
+
+        node.App.Services.GetRequiredService<FlightCommander>().Withdrawn.ShouldNotBeNull()("tianwen", "TIA1", 1);
+
+        ledger.IsOver("tianwen", "TIA1", 1).ShouldBeTrue();
     }
 }

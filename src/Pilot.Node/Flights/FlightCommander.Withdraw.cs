@@ -200,7 +200,7 @@ public sealed partial class FlightCommander
         // The withdrawn row's own waits, read as they are now and before the withdrawal drops it: what waited for it takes them over.
         var handedOn = state.Flights().FirstOrDefault(f => f.Code == flight.Code) ?? flight;
         state.WithdrawFlight(flight.Code);
-        Withdrawn?.Invoke(flight);
+        TellWithdrawn(flight);
         // Flights that waited on it do not wait for a flight that is gone, and take over what it waited for: a chain keeps its order.
         foreach (var waiting in state.Flights().Where(f => f.State != FlightState.Landed && f.Connections.Contains(flight.Code, StringComparer.Ordinal)).ToList())
         {
@@ -256,6 +256,29 @@ public sealed partial class FlightCommander
         state.RaiseCard(CardBin.Handled, WithdrawnKind, $"{flight.Item.Noun}", $"{flight.Code} withdrawn by {who}: {LegCommander.OneLine(why)}",
             $"{(flight.Title is { } title ? $"{title} ({flight.Item.Display})" : flight.Item.Noun)}: {who} withdrew {flight.Code} as a mistake that did no work. Why: {why}{originNote}{(labelNote is null ? "" : $"; {labelNote}")}{(closeNote is null ? "" : $"; {closeNote}")}{cardsRanTo}");
         return flight.Code;
+    }
+
+    // A flight folded into the withdrawn one had its work carried there, so what it was investigating ends with it.
+    private void TellWithdrawn(FlightRow flight)
+    {
+        if (Withdrawn is not { } withdrawn)
+        {
+            return;
+        }
+        var folded = state.Flights().Select(f => (f.Repo, f.Code, f.Issue, Into: f.FoldedInto))
+            .Concat(state.ArchivedFlightRows().Select(f => (f.Repo, f.Code, f.Issue, Into: f.FoldedInto)))
+            .Where(f => f.Into is { Length: > 0 }).ToList();
+        withdrawn(flight.Repo, flight.Code, flight.Issue);
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { flight.Code };
+        var targets = new Queue<string>([flight.Code]);
+        while (targets.TryDequeue(out var target))
+        {
+            foreach (var f in folded.Where(f => string.Equals(f.Into, target, StringComparison.OrdinalIgnoreCase) && seen.Add(f.Code)))
+            {
+                withdrawn(f.Repo, f.Code, f.Issue);
+                targets.Enqueue(f.Code);
+            }
+        }
     }
 
     /// <summary>

@@ -51,7 +51,7 @@ public sealed class AlertOverTests : IDisposable
         _git = new FakeRepoGit(_root);
         var planes = new Planes(_git);
         var workers = new FakeWorkers();
-        _flights = new FlightCommander(_state, planes, _time, workers, _github) { Withdrawn = f => _ledger.End(f.Repo, f.Code, f.Issue, _time.GetUtcNow()) };
+        _flights = new FlightCommander(_state, planes, _time, workers, _github) { Withdrawn = (repo, code, issue) => _ledger.End(repo, code, issue, _time.GetUtcNow()) };
         var legs = new LegCommander(_state, workers, new FakeChecks(), _github, _git, planes, _flights,
             new NodeOptions(Path.Combine(_root, "node.sock"), Path.Combine(_root, "data"), MachinePrefix: "DU1"), _time)
         {
@@ -265,6 +265,57 @@ public sealed class AlertOverTests : IDisposable
         left.Title.ShouldContain("tianwen#2 on DE1 investigates, 2 flights held");
         _alerts.HoldOf("TIA71").ShouldBeNull();
         _alerts.HoldOf("TIA81").ShouldNotBeNull();
+    }
+
+    [Fact]
+    public async Task AReleasedAlertLeavesTheCardRaisedAgainAfterAPersonDismissedIt()
+    {
+        const string other = "Pilot.Node.Tests.OtherTests.AnotherThingFails";
+        await Alerted();
+        Task<FailureDecision> Other(string code, int pr, char head)
+        {
+            Flight(code, pr, leg: LegState.Failed);
+            return _alerts.LookAtCheckAsync(new FailureSite("tianwen", "/r/tianwen", pr, code, Head(head), FailureWhere.LegCheck),
+                Log.Replace(Test, other), () => Task.FromResult<string[]>(["src/Pilot.Node/Flights/PrChecks.cs"]), Ct);
+        }
+        await Other("TIA81", 81, 'h');
+        await Other("TIA84", 84, 'i');
+        Move("TIA901");
+        Move("TIA902");
+        IssueOpen(1);
+        IssueOpen(2);
+        await _alerts.ReleaseLandedAsync(Ct);
+        _state.CloseCard(OpenAlerts().ShouldHaveSingleItem().Id, "dismissed", "owner");
+        await Other("TIA85", 85, 'j');
+        OpenAlerts().ShouldHaveSingleItem().Title.ShouldStartWith("2 failures");
+
+        IssueClosed(1);
+        _time.Advance(TimeSpan.FromMinutes(11));
+        await _alerts.ReleaseLandedAsync(Ct);
+
+        OpenAlerts().ShouldHaveSingleItem().Title.ShouldContain("tianwen#2 on DE1 investigates, 3 flights held");
+    }
+
+    [Fact]
+    public async Task WithdrawingTheFlightAnInvestigationWasFoldedIntoReleasesTheHoldsAndARepeatGetsALiveFlight()
+    {
+        await Alerted();
+        var row = Row("TIA901");
+        _state.PutFlight(row with { Code = "TIA909", Issue = 9, Branch = "flight/tia909", Worktree = Path.Combine(_root, "plane", "TIA909") });
+        _state.PutFlight(row with { State = FlightState.Landed, LandedAt = _time.GetUtcNow(), FoldedInto = "TIA909" });
+        _github.Issues[1] = "the failing test";
+
+        await Withdraw("TIA909");
+        await _alerts.ReleaseLandedAsync(Ct);
+
+        _alerts.Open().ShouldBeEmpty();
+        _alerts.HoldOf("TIA71").ShouldBeNull();
+        Released().ShouldAllBe(c => c.Title.Contains("was withdrawn"));
+        await LegCheck("TIA75", 75, 'e');
+        await LegCheck("TIA76", 76, 'f');
+        var alert = _alerts.Open().ShouldHaveSingleItem();
+        Row(alert.Investigation).State.ShouldBe(FlightState.Flying);
+        alert.Holds.Select(h => h.Flight).ShouldBe(["TIA75", "TIA76"], ignoreOrder: true);
     }
 
     [Fact]

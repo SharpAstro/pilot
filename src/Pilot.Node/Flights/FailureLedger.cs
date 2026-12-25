@@ -19,8 +19,12 @@ namespace Pilot.Node.Flights;
 /// <param name="Investigation">The code of the flight made to find its cause; empty when that flight could not be made.</param>
 /// <param name="Issue">The issue that carries the investigation, in the repo.</param>
 /// <param name="Ended">When its investigation was found over (withdrawn or landed); null while it counts. Absent in a file written before.</param>
+/// <param name="Fixed">
+/// When its investigation landed, for one ended by that landing: a run made later has the fix, so the record says nothing about it. Null
+/// otherwise (withdrawn, so nothing was fixed; or not ended).
+/// </param>
 public sealed record FailureRecord(string Repo, int? Pr, string? Flight, string Head, string Where, long RunId, string Test, string Message,
-    string Signature, string Investigation, int Issue, DateTimeOffset At, DateTimeOffset? Ended = null);
+    string Signature, string Investigation, int Issue, DateTimeOffset At, DateTimeOffset? Ended = null, DateTimeOffset? Fixed = null);
 
 /// <summary>Where a failure was seen.</summary>
 public static class FailureWhere
@@ -101,9 +105,10 @@ public sealed class FailureLedger(string? file = null)
 
     /// <summary>
     /// Marks every record of one investigation (its flight's code and its issue) in <paramref name="repo"/> ended at <paramref name="at"/>,
-    /// so a later failure of the same signature is new: it starts its own count and is filed afresh.
+    /// so a later failure of the same signature is new: it starts its own count and is filed afresh. <paramref name="fixedAt"/> is when it
+    /// landed, when a landing is what ends it.
     /// </summary>
-    public void End(string repo, string investigation, int issue, DateTimeOffset at)
+    public void End(string repo, string investigation, int issue, DateTimeOffset at, DateTimeOffset? fixedAt = null)
     {
         lock (_lock)
         {
@@ -114,7 +119,7 @@ public sealed class FailureLedger(string? file = null)
                 if (records[i] is { Ended: null } r && r.Issue == issue && string.Equals(r.Investigation, investigation, StringComparison.OrdinalIgnoreCase)
                     && string.Equals(r.Repo, repo, StringComparison.OrdinalIgnoreCase))
                 {
-                    records[i] = r with { Ended = at };
+                    records[i] = r with { Ended = at, Fixed = fixedAt };
                     changed = true;
                 }
             }
@@ -208,8 +213,9 @@ public sealed class FailureLedger(string? file = null)
             return null;
         }
         DateTimeOffset? ended = Text("ended") is { } over && DateTimeOffset.TryParse(over, CultureInfo.InvariantCulture, DateTimeStyles.None, out var end) ? end : null;
+        DateTimeOffset? fixedAt = Text("fixed") is { } done && DateTimeOffset.TryParse(done, CultureInfo.InvariantCulture, DateTimeStyles.None, out var landed) ? landed : null;
         return new FailureRecord(repo, Int("pr"), Text("flight"), Text("head") ?? "", Text("where") ?? "", item.TryGetProperty("run", out var run) && run.TryGetInt64(out var id) ? id : 0,
-            Text("test") ?? "", Text("message") ?? "", signature, Text("investigation") ?? "", Int("issue") ?? 0, when, ended);
+            Text("test") ?? "", Text("message") ?? "", signature, Text("investigation") ?? "", Int("issue") ?? 0, when, ended, fixedAt);
     }
 
     private void Save(List<FailureRecord> records)
@@ -250,6 +256,10 @@ public sealed class FailureLedger(string? file = null)
                     if (r.Ended is { } ended)
                     {
                         json.WriteString("ended", ended.ToString("O", CultureInfo.InvariantCulture));
+                    }
+                    if (r.Fixed is { } landed)
+                    {
+                        json.WriteString("fixed", landed.ToString("O", CultureInfo.InvariantCulture));
                     }
                     json.WriteEndObject();
                 }
