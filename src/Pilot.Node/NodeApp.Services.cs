@@ -385,6 +385,8 @@ public static partial class NodeApp
             services.GetRequiredService<FailureInvestigations>(), services.GetRequiredService<TimeProvider>(), FailureAlerts.FileIn(options.DataFolder))
         {
             Error = logWriter,
+            // For an alert written before it kept its checkout: the node's own repos say where the name is, none when two share it.
+            RepoPathOf = name => services.GetRequiredService<RepoCatalog>().Repos().Where(r => string.Equals(r.Name, name, StringComparison.OrdinalIgnoreCase)).ToArray() is [var one] ? one.Path : null,
         });
     }
 

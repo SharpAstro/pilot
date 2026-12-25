@@ -36,7 +36,7 @@ public sealed class UnpushedHeadTests : IDisposable
         _state = new NodeState(new InMemoryJournal(), _time);
         var failures = new FailureInvestigations(_state, _github, new FailureLedger(), _time)
         {
-            CreateFlight = (command, _) => Task.FromResult(new CommandResult { Seq = 0, Verb = command.Verb, Target = command.Target, Who = command.Who, Ok = true, Made = "TIA901" }),
+            CreateFlight = (command, _) => Task.FromResult(FakeCreate.Flight(_state, command, "TIA901")),
         };
         _alerts = new FailureAlerts(_state, _github, failures, _time);
         var planes = _repos.Planes();

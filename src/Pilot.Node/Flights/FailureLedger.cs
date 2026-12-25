@@ -86,6 +86,20 @@ public sealed class FailureLedger(string? file = null)
     }
 
     /// <summary>
+    /// Whether one investigation (its flight's code and its issue) in <paramref name="repo"/> is marked over: it has ended records and no
+    /// record counting still. A failure filed since on the same issue, flown under the same code, makes it a live one again.
+    /// </summary>
+    public bool IsOver(string repo, string investigation, int issue)
+    {
+        lock (_lock)
+        {
+            var records = Load().Where(r => r.Issue == issue && string.Equals(r.Investigation, investigation, StringComparison.OrdinalIgnoreCase)
+                && string.Equals(r.Repo, repo, StringComparison.OrdinalIgnoreCase)).ToArray();
+            return records.Length > 0 && records.All(r => r.Ended is not null);
+        }
+    }
+
+    /// <summary>
     /// Marks every record of one investigation (its flight's code and its issue) in <paramref name="repo"/> ended at <paramref name="at"/>,
     /// so a later failure of the same signature is new: it starts its own count and is filed afresh.
     /// </summary>

@@ -50,7 +50,7 @@ public sealed class RetryAndHoldTests : IDisposable
             CreateFlight = (command, _) =>
             {
                 _flights.Add(command);
-                return Task.FromResult(new CommandResult { Seq = 0, Verb = command.Verb, Target = command.Target, Who = command.Who, Ok = true, Made = $"TIA{900 + _flights.Count}" });
+                return Task.FromResult(FakeCreate.Flight(_state, command, $"TIA{900 + _flights.Count}"));
             },
         };
         _alerts = new FailureAlerts(_state, _github, failures, _time)
@@ -613,7 +613,7 @@ public sealed class RetryAndHoldHandPrTests : PrReviewTestsBase
             CreateFlight = (command, _) =>
             {
                 _flights.Add(command);
-                return Task.FromResult(new CommandResult { Seq = 0, Verb = command.Verb, Target = command.Target, Who = command.Who, Ok = true, Made = $"TIA{900 + _flights.Count}" });
+                return Task.FromResult(FakeCreate.Flight(_state, command, $"TIA{900 + _flights.Count}"));
             },
         };
         var alerts = new FailureAlerts(_state, _github, failures, _time);

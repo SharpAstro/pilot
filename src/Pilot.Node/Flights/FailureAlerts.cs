@@ -48,7 +48,8 @@ public sealed record FailureHold(string Flight, int? Pr, string Where, string He
 
 /// <summary>
 /// The tower on alert for one failure (one signature in one repo): the investigation that looks for its cause, the flights held for it
-/// and the hand PRs it is named on. Opened by the first repeat, joined by every later one, closed when the investigation flight lands.
+/// and the hand PRs it is named on. Opened by the first repeat, joined by every later one, closed when its investigation is over: it
+/// landed, it was withdrawn, or its issue closed. A failure that comes again after that moves it to the new investigation.
 /// </summary>
 public sealed class FailureAlert
 {
@@ -65,10 +66,22 @@ public sealed class FailureAlert
     public required string Message { get; init; }
 
     /// <summary>The investigation flight's code.</summary>
-    public required string Investigation { get; init; }
+    public required string Investigation { get; set; }
 
     /// <summary>The investigation's issue.</summary>
-    public required int Issue { get; init; }
+    public required int Issue { get; set; }
+
+    /// <summary>A checkout of the repo, to ask GitHub about the issue through; empty on an alert written before it was kept.</summary>
+    public string RepoPath { get; set; } = "";
+
+    /// <summary>Where the latest failure that opened or joined it was seen (<see cref="FailureWhere"/>).</summary>
+    public string Where { get; set; } = "";
+
+    /// <summary>The investigation's issue page; empty when no PR page said where.</summary>
+    public string Link { get; set; } = "";
+
+    /// <summary>What its holds and card call the investigation; empty on an alert written before, which used its code.</summary>
+    public string Named { get; set; } = "";
 
     /// <summary>When the alert opened.</summary>
     public required DateTimeOffset At { get; init; }
@@ -99,9 +112,11 @@ public sealed class FailureAlert
 /// a flight's PR and a reviewed hand PR, a line saying so and naming the investigation. A repeat of the same signature, in the same
 /// PR after its retry or in another flight, puts the tower on alert: one Ring card to the watchtower (every open card that is not a
 /// Handled line is told to it by the node's own messaging) naming the failure, its investigation and the flights, each flight held
-/// (no go-around, no re-queue, no rerun) until the investigation lands, a hand PR listed and not held. A later match joins the open
-/// alert. The holds are released when the investigation flight lands (<see cref="ReleaseLandedAsync"/>): re-queued, CI rerun, or the
-/// leg check run again, as each was held from. Kept in <c>failure-alerts.json</c> in the node's data folder, so a restart keeps the holds.
+/// (no go-around, no re-queue, no rerun) until the investigation is over, a hand PR listed and not held. A later match joins the open
+/// alert. The holds are released when the investigation lands, is withdrawn or has its issue closed (<see cref="ReleaseLandedAsync"/>):
+/// re-queued, CI rerun, or the leg check run again, as each was held from. A failure that comes again after that alerts on its new
+/// investigation. The card and the holds name a flight only while this node has its row, else the issue. Kept in
+/// <c>failure-alerts.json</c> in the node's data folder, so a restart keeps the holds.
 /// </summary>
 public sealed class FailureAlerts(NodeState state, IGitHub github, FailureInvestigations investigations, TimeProvider time, string? file = null)
 {
@@ -111,7 +126,7 @@ public sealed class FailureAlerts(NodeState state, IGitHub github, FailureInvest
     /// <summary>The Handled line of a failure retried once while its investigation runs.</summary>
     public const string RetriedKind = "failure-retried";
 
-    /// <summary>The Handled line of a flight released from its hold when the investigation landed.</summary>
+    /// <summary>The Handled line of a flight released from its hold when the investigation was over.</summary>
     public const string ReleasedKind = "failure-released";
 
     /// <summary>How long after a retry the failed run is read again: the retry's own result, not the failure it replaced.</summary>
@@ -125,6 +140,15 @@ public sealed class FailureAlerts(NodeState state, IGitHub github, FailureInvest
 
     /// <summary>Where this says what it would have said on stderr; nothing for one built without.</summary>
     public TextWriter Error { get; set; } = TextWriter.Null;
+
+    /// <summary>The checkout of a repo by its folder name, for an alert that kept none; null finds none.</summary>
+    public Func<string, string?>? RepoPathOf { get; set; }
+
+    /// <summary>How long GitHub is not asked again about an investigation with no row here.</summary>
+    private static readonly TimeSpan AskEvery = TimeSpan.FromMinutes(10);
+
+    // When GitHub was last asked about each open alert's investigation.
+    private readonly Dictionary<FailureAlert, DateTimeOffset> _asked = [];
 
     /// <summary>The failures the node looks into.</summary>
     public FailureInvestigations Investigations => investigations;
@@ -278,7 +302,7 @@ public sealed class FailureAlerts(NodeState state, IGitHub github, FailureInvest
             // Another flight's passed leg check is an occurrence but no hit (Alert leaves it off the holds), so it does not count: an alert
             // opened for those alone would hold nothing.
             if (!finding.Others || !investigations.Ledger.Of(site.Name, finding.Signature).Any(r =>
-                r.Where != FailureWhere.PassedLegCheck
+                r.Ended is null && r.Where != FailureWhere.PassedLegCheck
                 && (r.Flight is { Length: > 0 } code
                     ? code != finding.Investigation && code != site.Flight && state.Flights().FirstOrDefault(f => f.Code == code) is { State: not FlightState.Landed }
                     : r.Pr is not null)))
@@ -318,22 +342,23 @@ public sealed class FailureAlerts(NodeState state, IGitHub github, FailureInvest
     public void SayRetried(FailureSite site, FailureFinding finding, string what)
     {
         var test = ShortOf(finding);
-        var named = finding.Investigation.Length > 0 ? $"{finding.Investigation} investigates" : $"{site.Name}#{finding.Issue} investigates";
+        var (name, row) = Naming(finding.Investigation, site.Name, finding.Issue);
+        var named = $"{name} investigates";
+        var flown = row is null ? "" : $" and flown as {row.Code}";
+        var until = row is null ? "the investigation" : row.Code;
         var place = site.Flight is { Length: > 0 } flight ? $"{flight}'s PR #{site.Pr}" : $"{site.Name}#{site.Pr}";
         var subject = site.Flight is { Length: > 0 } code ? Verbs.FlightTarget(code) : Verbs.PrTarget(site.Repo, site.Pr ?? 0);
         if (finding.Signature.StartsWith(FailureInvestigations.CiFaultMark, StringComparison.Ordinal))
         {
             state.RaiseCard(CardBin.Handled, RetriedKind, subject, $"{place}: {what} once; CI cancelled a job",
-                $"{test} {Where(site.Where)} at {CommitRefs.Short(site.Head)}, a CI fault, and {named}. The cause is to be found, filed as {site.Name}#{finding.Issue}"
-                + (finding.Investigation.Length > 0 ? $" and flown as {finding.Investigation}" : "")
-                + $". The PR is retried once so it is not blocked; a rerun that passes does not settle it, and if it comes again the tower goes on alert and the flights hit by it are held until {(finding.Investigation.Length > 0 ? finding.Investigation : "the investigation")} lands.",
+                $"{test} {Where(site.Where)} at {CommitRefs.Short(site.Head)}, a CI fault, and {named}. The cause is to be found, filed as {site.Name}#{finding.Issue}{flown}"
+                + $". The PR is retried once so it is not blocked; a rerun that passes does not settle it, and if it comes again the tower goes on alert and the flights hit by it are held until {until} lands or is withdrawn.",
                 link: site.PrUrl);
             return;
         }
         state.RaiseCard(CardBin.Handled, RetriedKind, subject, $"{place}: {what} once; the failing test is not its own",
-            $"{test} failed {Where(site.Where)} at {CommitRefs.Short(site.Head)}, a test the PR does not touch, and {named}. It is a bug with a cause to find, filed as {site.Name}#{finding.Issue}"
-            + (finding.Investigation.Length > 0 ? $" and flown as {finding.Investigation}" : "")
-            + $". The PR is retried once so it is not blocked; if the same failure comes again the tower goes on alert and the flights hit by it are held until {(finding.Investigation.Length > 0 ? finding.Investigation : "the investigation")} lands.",
+            $"{test} failed {Where(site.Where)} at {CommitRefs.Short(site.Head)}, a test the PR does not touch, and {named}. It is a bug with a cause to find, filed as {site.Name}#{finding.Issue}{flown}"
+            + $". The PR is retried once so it is not blocked; if the same failure comes again the tower goes on alert and the flights hit by it are held until {until} lands or is withdrawn.",
             link: site.PrUrl);
     }
 
@@ -356,14 +381,70 @@ public sealed class FailureAlerts(NodeState state, IGitHub github, FailureInvest
     public Task<LandOutcome> RequeueAsync(string repoPath, int number, string head, CancellationToken cancellationToken) =>
         LegCommander.LandPrAsync(github, repoPath, number, head, Legs?.Models.MergeMethod ?? "squash", cancellationToken);
 
-    // The investigation's flight, if the node knows it: landed means the failure is no longer under investigation.
-    private FlightRow? InvestigationFlight(string code) => state.Flights().FirstOrDefault(f => f.Code == code);
+    // What a card and a hold call an investigation: its flight's code while this node has the row (following the flights it was folded
+    // into), else its issue, with the node it was moved to when the row says one. A flight this node does not know is never named.
+    private (string Name, FlightRow? Row) Naming(string investigation, string repo, int issue)
+    {
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var at = investigation;
+        string? moved = null;
+        while (at.Length > 0 && seen.Add(at))
+        {
+            if (state.Flights().FirstOrDefault(f => string.Equals(f.Code, at, StringComparison.OrdinalIgnoreCase)) is { } row)
+            {
+                if (row is { State: FlightState.Landed, FoldedInto: { Length: > 0 } into })
+                {
+                    at = into;
+                    continue;
+                }
+                if (row.MovedTo is null)
+                {
+                    return (row.Code, row);
+                }
+                moved = row.MovedTo.To;
+            }
+            else if (state.ArchivedRow(at) is { } archived)
+            {
+                if (archived.FoldedInto is { Length: > 0 } into)
+                {
+                    at = into;
+                    continue;
+                }
+                moved = archived.MovedTo;
+            }
+            break;
+        }
+        return (moved is null ? $"{repo}#{issue}" : $"{repo}#{issue} on {moved}", null);
+    }
+
+    private (string Name, FlightRow? Row) Naming(FailureAlert alert) => Naming(alert.Investigation, alert.Repo, alert.Issue);
+
+    // The alert's checkout: what it kept, else a flight's of the repo (a held one first), else what the node's own repos say.
+    private string? PathOf(FailureAlert alert)
+    {
+        if (alert.RepoPath.Length > 0)
+        {
+            return alert.RepoPath;
+        }
+        var flights = state.Flights();
+        var held = alert.Holds.Select(h => flights.FirstOrDefault(f => f.Code == h.Flight)).FirstOrDefault(f => f is not null);
+        return held?.RepoPath
+            ?? flights.FirstOrDefault(f => string.Equals(f.Repo, alert.Repo, StringComparison.OrdinalIgnoreCase))?.RepoPath
+            ?? RepoPathOf?.Invoke(alert.Repo);
+    }
+
+    private string SubjectOf(FailureAlert alert) =>
+        Naming(alert).Row is { } row ? Verbs.FlightTarget(row.Code) : Verbs.RepoTarget(PathOf(alert) ?? alert.Repo);
+
+    private CardRow? OpenCard(string id) => id.Length == 0 ? null : state.Cards(openOnly: true).FirstOrDefault(c => c.Id == id);
 
     private FailureDecision Alert(FailureSite site, FailureFinding finding, bool holdSite = true)
     {
         var flightSite = site.Flight is { Length: > 0 };
-        // Nothing to hold the flights for: no investigation flight could be made, or it landed already. Today's handling goes on.
-        if (finding.Investigation.Length == 0 || InvestigationFlight(finding.Investigation) is { State: FlightState.Landed } || site.Flight == finding.Investigation)
+        var investigating = Naming(finding.Investigation, site.Name, finding.Issue).Row;
+        // Nothing to hold the flights for: no investigation flight could be made, or it is over. Today's handling goes on.
+        if (finding.Investigation.Length == 0 || finding.Over || investigating is { State: FlightState.Landed }
+            || site.Flight == finding.Investigation || (flightSite && site.Flight == investigating?.Code))
         {
             return new FailureDecision(FailureAnswer.Unknown, finding);
         }
@@ -376,14 +457,30 @@ public sealed class FailureAlerts(NodeState state, IGitHub github, FailureInvest
             {
                 Repo = site.Name, Signature = finding.Signature, Test = finding.Test, Message = finding.Message, Investigation = finding.Investigation, Issue = finding.Issue, At = time.GetUtcNow(),
             };
+            var before = "";
+            if (!opened && (!string.Equals(alert.Investigation, finding.Investigation, StringComparison.OrdinalIgnoreCase) || alert.Issue != finding.Issue)
+                && (investigations.Ledger.IsOver(alert.Repo, alert.Investigation, alert.Issue) || Naming(alert).Row is not { State: not FlightState.Landed }))
+            {
+                before = Naming(alert).Name;
+                alert.Investigation = finding.Investigation;
+                alert.Issue = finding.Issue;
+                alert.Link = "";
+                _asked.Remove(alert);
+            }
+            alert.RepoPath = site.RepoPath;
+            alert.Where = site.Where;
+            if (site.PrUrl is { } url && url.LastIndexOf("/pull/", StringComparison.Ordinal) is var slash and > 0)
+            {
+                alert.Link = $"{url[..slash]}/issues/{alert.Issue.ToString(CultureInfo.InvariantCulture)}";
+            }
             if (opened)
             {
                 store.Alerts.Add(alert);
-                // Every flight and hand PR the failure hit before this one is on the alert from the start.
+                // Every flight and hand PR the failure hit before this one, under an investigation still counting, is on the alert from the start.
                 foreach (var record in investigations.Ledger.Of(site.Name, finding.Signature))
                 {
                     // A leg check the finish passed is in the ledger as an occurrence, but its flight was not hit: it is not on the alert.
-                    if (record.Where == FailureWhere.PassedLegCheck)
+                    if (record.Where == FailureWhere.PassedLegCheck || record.Ended is not null)
                     {
                         continue;
                     }
@@ -398,8 +495,14 @@ public sealed class FailureAlerts(NodeState state, IGitHub github, FailureInvest
             {
                 alert.Run = finding.RunId;
             }
+            Rename(alert);
+            if (before.Length > 0 && OpenCard(alert.Card) is { } old)
+            {
+                alert.Card = "";
+                Leave(old, alert, $"the investigation of {before} is over and the failure came again: {alert.Named} investigates it now");
+            }
+            Say(alert, raise: true);
             Save(store);
-            Say(alert, opened, site);
         }
         return new FailureDecision(!holdSite ? FailureAnswer.Unknown : flightSite ? FailureAnswer.Held : FailureAnswer.Listed, finding);
     }
@@ -409,11 +512,12 @@ public sealed class FailureAlerts(NodeState state, IGitHub github, FailureInvest
     {
         if (flight is { Length: > 0 })
         {
-            if (flight == alert.Investigation || state.Flights().FirstOrDefault(f => f.Code == flight) is not { State: not FlightState.Landed })
+            if (flight == alert.Investigation || flight == Naming(alert).Row?.Code
+                || state.Flights().FirstOrDefault(f => f.Code == flight) is not { State: not FlightState.Landed })
             {
                 return;
             }
-            var hold = new FailureHold(flight, pr, where, head, $"held for {alert.Investigation}: {alert.Short}", time.GetUtcNow());
+            var hold = new FailureHold(flight, pr, where, head, ReasonFor(alert), time.GetUtcNow());
             var at = alert.Holds.FindIndex(h => h.Flight == flight);
             if (at >= 0)
             {
@@ -430,20 +534,96 @@ public sealed class FailureAlerts(NodeState state, IGitHub github, FailureInvest
         }
     }
 
-    // One Ring card a failure: raised when the alert opens, kept up to date as flights join. The watchtower is told it by the node's own
-    // messaging, as every open card that is not a Handled line is.
-    private void Say(FailureAlert alert, bool opened, FailureSite site)
+    private string ReasonFor(FailureAlert alert) => $"held for {Naming(alert).Name}: {alert.Short}";
+
+    // Keeps the holds' words on what the investigation is called now; says whether anything changed.
+    private bool Rename(FailureAlert alert)
     {
-        var subject = Verbs.FlightTarget(alert.Investigation);
-        var held = alert.Holds.Count;
-        var title = $"{alert.Short} {(alert.CiFault ? "again, a CI fault" : "fails again")}: the tower is on alert, {alert.Investigation} investigates"
-            + (held > 0 ? $", {held} {(held == 1 ? "flight" : "flights")} held" : "")
-            + (alert.Listed.Count > 0 ? $", {alert.Listed.Count} hand {(alert.Listed.Count == 1 ? "PR" : "PRs")} listed" : "");
+        var name = Naming(alert).Name;
+        var was = alert.Named.Length > 0 ? alert.Named : alert.Investigation;
+        alert.Named = name;
+        for (var i = 0; i < alert.Holds.Count; i++)
+        {
+            alert.Holds[i] = alert.Holds[i] with { Reason = ReasonFor(alert) };
+        }
+        return was != name;
+    }
+
+    // A card that <paramref name="leaving"/> is no longer on: rewritten for the alerts still about its subject, else closed.
+    private void Leave(CardRow card, FailureAlert leaving, string outcome)
+    {
+        var rest = Load().Alerts.Where(a => !ReferenceEquals(a, leaving) && SubjectOf(a) == card.Subject).ToArray();
+        if (rest.Length > 0)
+        {
+            var (title, detail, choices, summary, link) = Compose(rest);
+            state.UpdateCard(card.Id, title, detail, choices, link, summary: summary);
+        }
+        else
+        {
+            state.CloseCard(card.Id, outcome, "node");
+        }
+    }
+
+    // One Ring card a subject: raised when the alert opens, kept up to date as flights join. Alerts whose investigation shares a subject
+    // (one flight, or one repo's issues when none has a row here) share the card. The watchtower is told it by the node's own messaging,
+    // as every open card that is not a Handled line is. With raise false an open card is rewritten and a dismissed one stays dismissed.
+    private void Say(FailureAlert alert, bool raise)
+    {
+        var subject = SubjectOf(alert);
+        if (OpenCard(alert.Card) is { } old && old.Subject != subject)
+        {
+            alert.Card = "";
+            var (now, _) = Naming(alert);
+            Leave(old, alert, $"{now} is what is looking now: the alert is said on its own card");
+            raise = true;
+        }
+        var group = Load().Alerts.Where(a => SubjectOf(a) == subject).ToArray();
+        var (title, detail, choices, summary, link) = Compose(group);
+        if (state.Cards(openOnly: true).FirstOrDefault(c => c.Kind == AlertKind && c.Subject == subject) is { } card)
+        {
+            state.UpdateCard(card.Id, title, detail, choices, card.Link ?? link, summary: summary);
+            alert.Card = card.Id;
+        }
+        else if (raise)
+        {
+            alert.Card = state.RaiseCard(CardBin.Ring, AlertKind, subject, title, detail, choices, summary: summary, link: link).Id;
+        }
+    }
+
+    private (string Title, string Detail, CardChoice[] Choices, string Summary, string? Link) Compose(FailureAlert[] group)
+    {
+        var alert = group[0];
+        var (name, row) = Naming(alert);
+        var held = group.Sum(a => a.Holds.Count);
+        var listed = group.Sum(a => a.Listed.Count);
+        var counts = (held > 0 ? $", {held} {(held == 1 ? "flight" : "flights")} held" : "")
+            + (listed > 0 ? $", {listed} hand {(listed == 1 ? "PR" : "PRs")} listed" : "");
+        var urgent = row is null ? "Nothing to do." : "Nothing to do unless the investigation should come first: Make it urgent says so.";
+        CardChoice[] choices = row is null ? []
+            : [new CardChoice { Label = $"Make {row.Code} urgent", Verb = Verbs.FlightPriority, Target = Verbs.FlightTarget(row.Code), Args = ["urgent"] }];
+        var link = alert.Link.Length > 0 ? alert.Link : null;
+        if (group.Length == 1)
+        {
+            var title = $"{alert.Short} {(alert.CiFault ? "again, a CI fault" : "fails again")}: the tower is on alert, {name} investigates{counts}";
+            var summary = $"{alert.Short} {(alert.CiFault ? "has happened in more than one PR, a CI fault" : "has failed in more than one PR that does not touch it")}. {name} looks for the cause; the flights it hit are held, with no go-around, re-queue or rerun, until it lands or is withdrawn. {urgent}";
+            return (title, Detail(alert), choices, summary, link);
+        }
+        var names = string.Join(", ", group.Select(a => Naming(a).Name).Distinct(StringComparer.Ordinal));
+        return ($"{group.Length} failures have the tower on alert: {names} {(names.Contains(',') ? "investigate" : "investigates")}{counts}",
+            string.Join("\n\n", group.Select(Detail)), choices,
+            $"{group.Length} failures came again in more than one PR. {names} look for the causes; the flights they hit are held until each lands or is withdrawn. {urgent}", link);
+    }
+
+    private string Detail(FailureAlert alert)
+    {
+        var (name, row) = Naming(alert);
+        var looking = row is null ? $"{name} (priority high)" : $"{name} ({alert.Repo}#{alert.Issue}, priority high)";
+        var where = Where(alert.Where.Length > 0 ? alert.Where : alert.Holds.FirstOrDefault()?.Where ?? "");
         var lines = new List<string>
         {
             alert.CiFault
-                ? $"{alert.Short} happened a second time ({Where(site.Where)}): a CI fault, not a test, so the tower is on alert and the cause is being looked for in {alert.Investigation} ({alert.Repo}#{alert.Issue}, priority high). A rerun that passes does not settle it."
-                : $"{alert.Short} failed a second time in a PR that does not touch it ({Where(site.Where)}), so the tower is on alert: the cause is being looked for in {alert.Investigation} ({alert.Repo}#{alert.Issue}, priority high).",
+                ? $"{alert.Short} happened a second time ({where}): a CI fault, not a test, so the tower is on alert and the cause is being looked for in {looking}. A rerun that passes does not settle it."
+                : $"{alert.Short} failed a second time in a PR that does not touch it ({where}), so the tower is on alert: the cause is being looked for in {looking}.",
             "",
         };
         if (!alert.CiFault)
@@ -452,10 +632,7 @@ public sealed class FailureAlerts(NodeState state, IGitHub github, FailureInvest
             lines.Add($"Assertion message: {alert.Message}");
             lines.Add("");
         }
-        lines.AddRange(new[]
-        {
-            held > 0 ? "Held, with no go-around, re-queue or rerun until the investigation lands:" : "Held: none.",
-        });
+        lines.Add(alert.Holds.Count > 0 ? "Held, with no go-around, re-queue or rerun until the investigation lands or is withdrawn:" : "Held: none.");
         lines.AddRange(alert.Holds.Select(h => $"- {h.Flight}{(h.Pr is { } pr ? $" (PR #{pr})" : "")}, failed {Where(h.Where)} at {CommitRefs.Short(h.Head)}"));
         if (alert.Listed.Count > 0)
         {
@@ -463,36 +640,45 @@ public sealed class FailureAlerts(NodeState state, IGitHub github, FailureInvest
             lines.Add($"Hand PRs it hit, listed and not held: {string.Join(", ", alert.Listed)}.");
         }
         lines.Add("");
-        lines.Add($"When {alert.Investigation} lands each hold is released: a queue removal is re-queued, failed CI is run again, a leg check is run again.");
-        var detail = string.Join('\n', lines);
-        var summary = $"{alert.Short} {(alert.CiFault ? "has happened in more than one PR, a CI fault" : "has failed in more than one PR that does not touch it")}. {alert.Investigation} looks for the cause; the flights it hit are held, with no go-around, re-queue or rerun, until it lands. Nothing to do unless the investigation should come first: Make it urgent says so.";
-        if (!opened && state.Cards(openOnly: true).FirstOrDefault(c => c.Id == alert.Card) is { } card)
-        {
-            state.UpdateCard(card.Id, title, detail, card.Choices, card.Link, summary: summary);
-            return;
-        }
-        CardChoice[] choices = [new CardChoice { Label = $"Make {alert.Investigation} urgent", Verb = Verbs.FlightPriority, Target = subject, Args = ["urgent"] }];
-        alert.Card = state.RaiseCard(CardBin.Ring, AlertKind, subject, title, detail, choices, summary: summary, link: site.PrUrl is { } url && url.LastIndexOf("/pull/", StringComparison.Ordinal) is var at and > 0
-            ? $"{url[..at]}/issues/{alert.Issue.ToString(CultureInfo.InvariantCulture)}" : null).Id;
+        lines.Add($"When {name} lands, or its investigation is withdrawn, each hold is released: a queue removal is re-queued, failed CI is run again, a leg check is run again. A failure that comes again after that gets a new investigation.");
+        return string.Join('\n', lines);
     }
 
     /// <summary>
-    /// Releases the holds of every alert whose investigation flight has landed, each with a Handled line, and does what each was held
-    /// from: a queue removal is re-queued through the landing routine, failed CI is run again, a leg check is run again. Closes the
-    /// alert and its card. Run at every look.
+    /// Releases the holds of every alert whose investigation is over (its flight landed here, its ledger records ended by a withdrawal, or,
+    /// with no row here, its issue closed), each with a Handled line saying which, and does what each was held from: a queue removal is
+    /// re-queued through the landing routine, failed CI is run again, a leg check is run again. Closes the alert and its card. An alert
+    /// still investigating has its card and holds brought up to date with what the investigation is called now. Run at every look.
     /// </summary>
     public async Task ReleaseLandedAsync(CancellationToken cancellationToken)
     {
-        FailureAlert[] landed;
+        FailureAlert[] open;
         lock (_lock)
         {
-            landed = [.. Load().Alerts.Where(a => InvestigationFlight(a.Investigation) is { State: FlightState.Landed })];
+            open = [.. Load().Alerts];
         }
-        foreach (var alert in landed)
+        foreach (var alert in open)
         {
+            var (investigation, issue) = (alert.Investigation, alert.Issue);
+            var over = await OverAsync(alert, cancellationToken);
             FailureHold[] holds;
             lock (_lock)
             {
+                // Moved to a new investigation while GitHub was asked: it is judged at the next look.
+                if (!Load().Alerts.Contains(alert) || alert.Investigation != investigation || alert.Issue != issue)
+                {
+                    continue;
+                }
+                if (over is null)
+                {
+                    if (Rename(alert))
+                    {
+                        // Only a card still open is rewritten: a dismissed one is not raised again for a new name.
+                        Say(alert, raise: false);
+                        Save(Load());
+                    }
+                    continue;
+                }
                 holds = [.. alert.Holds];
                 // The holds are let go first, so nothing below is refused as held.
                 alert.Holds.Clear();
@@ -509,18 +695,19 @@ public sealed class FailureAlerts(NodeState state, IGitHub github, FailureInvest
                 {
                     said = $"it could not be redone: {ex.Message}";
                 }
-                state.RaiseCard(CardBin.Handled, ReleasedKind, Verbs.FlightTarget(hold.Flight), $"{hold.Flight} is released from its hold: {alert.Investigation} landed, {said}",
-                    $"{hold.Flight} was {hold.Reason}, its failure {Where(hold.Where)} at {CommitRefs.Short(hold.Head)}. {alert.Investigation} landed, so the hold is released and {said}.");
-            }
-            state.CloseCardsAbout(Verbs.FlightTarget(alert.Investigation), $"{alert.Investigation} landed: the holds are released", AlertKind);
-            if (alert.Card.Length > 0)
-            {
-                state.CloseCard(alert.Card, $"{alert.Investigation} landed: the holds are released", "node");
+                state.RaiseCard(CardBin.Handled, ReleasedKind, Verbs.FlightTarget(hold.Flight), $"{hold.Flight} is released from its hold: {over}, {said}",
+                    $"{hold.Flight} was {hold.Reason}, its failure {Where(hold.Where)} at {CommitRefs.Short(hold.Head)}. {char.ToUpperInvariant(over[0])}{over[1..]}, so the hold is released and {said}.");
             }
             lock (_lock)
             {
                 var store = Load();
-                store.Alerts.Remove(alert);
+                // A flight that joined while the others were released keeps the alert, to be released at the next look; one that moved it keeps it too.
+                if (alert.Holds.Count == 0 && alert.Investigation == investigation && alert.Issue == issue)
+                {
+                    store.Alerts.Remove(alert);
+                    _asked.Remove(alert);
+                    Retire(alert, $"{over}: the holds are released");
+                }
                 // What each was held from was just done again, which is its retry: a failure of it again is read after the time a retry is given.
                 foreach (var hold in holds)
                 {
@@ -532,6 +719,54 @@ public sealed class FailureAlerts(NodeState state, IGitHub github, FailureInvest
                 Save(store);
             }
         }
+    }
+
+    // The card of an alert just taken off the list, and any other alert card about its subject that no alert is left for.
+    private void Retire(FailureAlert alert, string outcome)
+    {
+        var card = OpenCard(alert.Card);
+        var subject = card?.Subject ?? SubjectOf(alert);
+        if (card is not null)
+        {
+            Leave(card, alert, outcome);
+        }
+        if (!Load().Alerts.Any(a => SubjectOf(a) == subject))
+        {
+            state.CloseCardsAbout(subject, outcome, AlertKind);
+        }
+    }
+
+    // How the alert's investigation ended, as its release says it; null while it is still looking. A row here costs no GitHub read; without
+    // one GitHub is asked at most once in AskEvery, and no answer or an open issue keeps the holds.
+    private async Task<string?> OverAsync(FailureAlert alert, CancellationToken cancellationToken)
+    {
+        var (name, row) = Naming(alert);
+        var ended = investigations.Ledger.IsOver(alert.Repo, alert.Investigation, alert.Issue);
+        var withdrawn = $"the investigation of {name} was withdrawn";
+        if (row is { State: FlightState.Landed })
+        {
+            return $"{name} landed";
+        }
+        if (row is not null || PathOf(alert) is not { } path)
+        {
+            return ended ? withdrawn : null;
+        }
+        lock (_lock)
+        {
+            if (!ended && _asked.TryGetValue(alert, out var at) && time.GetUtcNow() - at < AskEvery)
+            {
+                return null;
+            }
+            _asked[alert] = time.GetUtcNow();
+        }
+        var standing = await investigations.StandingOfAsync(path, alert.Investigation, alert.Issue, cancellationToken);
+        return standing.Standing switch
+        {
+            InvestigationStanding.Landed => $"{name} landed",
+            _ when ended => withdrawn,
+            InvestigationStanding.Dropped => $"{alert.Repo}#{alert.Issue} was closed",
+            _ => null,
+        };
     }
 
     private async Task<string> ReleaseAsync(FailureAlert alert, FailureHold hold, CancellationToken cancellationToken)
@@ -638,6 +873,7 @@ public sealed class FailureAlerts(NodeState state, IGitHub github, FailureInvest
             Repo = repo, Signature = signature, Test = Text(item, "test") ?? "", Message = Text(item, "message") ?? "", Investigation = investigation,
             Issue = item.TryGetProperty("issue", out var issue) && issue.TryGetInt32(out var number) ? number : 0, At = at,
             Card = Text(item, "card") ?? "", Run = item.TryGetProperty("run", out var run) && run.TryGetInt64(out var id) ? id : 0,
+            RepoPath = Text(item, "repoPath") ?? "", Where = Text(item, "seen") ?? "", Link = Text(item, "link") ?? "", Named = Text(item, "named") ?? "",
         };
         if (item.TryGetProperty("holds", out var holds))
         {
@@ -693,6 +929,10 @@ public sealed class FailureAlerts(NodeState state, IGitHub github, FailureInvest
                     json.WriteString("at", a.At.ToString("O", CultureInfo.InvariantCulture));
                     json.WriteString("card", a.Card);
                     json.WriteNumber("run", a.Run);
+                    json.WriteString("repoPath", a.RepoPath);
+                    json.WriteString("seen", a.Where);
+                    json.WriteString("link", a.Link);
+                    json.WriteString("named", a.Named);
                     json.WriteStartArray("holds");
                     foreach (var h in a.Holds)
                     {
