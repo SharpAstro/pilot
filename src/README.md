@@ -3153,6 +3153,15 @@ Overrule and run reads the file again and refuses when its text is not the text 
 judged by its name, as in any script. Chains, pipes, `-c`, `.cmd` and `.bat` files, a bare name looked up on PATH, and `bench` lines (its worktrees
 are at other commits, where a relative path is another file) are reviewed as before.
 
+**The job runs what was reviewed** (#2128). A job or check can wait hours, and a kept job reruns its line all night, so the job's own script checks
+each reviewed file against its SHA-256 every time, right before the line and right before a `--restart-if` line: after a restart, after a reboot's
+re-queue and for Overrule and run alike. A file that changed, is gone or cannot be opened runs nothing. The log says `pilot: <path> is not the text
+the script review read, so nothing ran. Run it again to have it reviewed as it is now.` (or why it could not be opened), the job's error is that
+line, and it ends with exit code 86. On Windows the file is held open while the line runs, so nothing can write or delete it: edit a copy, or stop the
+job first. Linux and macOS have no such lock. The check stands directly before the line, but a moment is left between the two. A queued job or a check's
+result is taken over only when it read the same files with the same text. The files are not copied elsewhere, as a script finds its neighbours by
+`$PSScriptRoot`, `$0` or `__file__`.
+
 - **Run:** the job queues as before and its row keeps the review (`JobRow.Review`).
 - **Refuse:** nothing runs. A session's run is answered at once with the line and the reason, and a For-you card (`script-refused`) names the
   session, folder and line: one per session and folder, closed by a later reviewed run from it in that folder or by its end. A leg check becomes a
