@@ -200,6 +200,7 @@ public sealed partial class FlightCommander
         // The withdrawn row's own waits, read as they are now and before the withdrawal drops it: what waited for it takes them over.
         var handedOn = state.Flights().FirstOrDefault(f => f.Code == flight.Code) ?? flight;
         state.WithdrawFlight(flight.Code);
+        Withdrawn?.Invoke(flight);
         // Flights that waited on it do not wait for a flight that is gone, and take over what it waited for: a chain keeps its order.
         foreach (var waiting in state.Flights().Where(f => f.State != FlightState.Landed && f.Connections.Contains(flight.Code, StringComparer.Ordinal)).ToList())
         {
