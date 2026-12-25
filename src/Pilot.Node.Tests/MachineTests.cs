@@ -279,6 +279,21 @@ public sealed class MachineTests
         MachineSampler.OwnedPercent(processes, previous, wall, 1, parents, new Dictionary<int, string>()).ShouldBe(0);
     }
 
+    [Fact]
+    public void MachineScannerAndCompilerServerCpuOfOtherProcessesIsSummedBeyondTheTopFive()
+    {
+        // Each at 1 s of one core's 20 s: 5% apiece. 401 is a compiler server a job started (under root 200), 402 one in a job's group.
+        var names = new[] { "MsMpEng", "MpDefenderCoreService", "NisSrv", "SearchIndexer", "VBCSCompiler", "vbcscompiler", "TiWorker" };
+        var processes = names.Select((n, i) => new MachineSampler.ProcessSample(300 + i, n, Seconds(1), 1)).ToList();
+        processes.Add(new(401, "VBCSCompiler", Seconds(1), 1));
+        processes.Add(new(402, "VBCSCompiler", Seconds(1), 1));
+        var previous = processes.ToDictionary(p => p.Pid, _ => TimeSpan.Zero);
+        var parents = new Dictionary<int, int> { [401] = 200 };
+        var roots = new Dictionary<int, string> { [200] = "j7" };
+
+        MachineSampler.ServingPercent(processes, previous, Seconds(20), 1, parents, roots, [("j8", JobGroup(1, 402))]).ShouldBe(30);
+    }
+
     // ---- Owned CPU by a job's group (#2114). All over 20 s on one core, so 1 s of CPU time is 5%. ----
 
     private static TimeSpan Seconds(double seconds) => TimeSpan.FromSeconds(seconds);
@@ -403,6 +418,9 @@ public sealed class MachineTests
 
         MachineSampler.Differs(held, Row(40, 8L << 30, held.Gpu, Now.AddSeconds(5), Proc(1, 12))).ShouldBeTrue();
         MachineSampler.Differs(held, Row(20, 10L << 30, held.Gpu, Now.AddSeconds(5), Proc(1, 12))).ShouldBeTrue();
+        // The scanner's share moved, with the total where it was.
+        MachineSampler.Differs(held, Row(20, 8L << 30, held.Gpu, Now.AddSeconds(5), Proc(1, 12)) with { ServingCpuPercent = 2 }).ShouldBeFalse();
+        MachineSampler.Differs(held, Row(20, 8L << 30, held.Gpu, Now.AddSeconds(5), Proc(1, 12)) with { ServingCpuPercent = 3 }).ShouldBeTrue();
         MachineSampler.Differs(held, Row(20, 8L << 30, null, Now.AddSeconds(5), Proc(1, 12))).ShouldBeTrue();
         MachineSampler.Differs(held, Row(20, 8L << 30, held.Gpu.ShouldNotBeNull() with { Percent = 50 }, Now.AddSeconds(5), Proc(1, 12))).ShouldBeTrue();
         // A busy process came, one went, one took over, or one is now the node's.
