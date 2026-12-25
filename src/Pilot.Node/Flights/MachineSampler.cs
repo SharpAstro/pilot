@@ -282,6 +282,7 @@ public sealed class MachineSampler(NodeState state, TimeProvider time) : Backgro
             top[i] = top[i] with { Owner = OwnerOf(top[i].Pid, _parents, roots) ?? JobOf(top[i].Pid, groups) };
         }
         double? owned = OwnedPercent(_processes, _previous, wall, cores, _parents, roots, groups, _groupTimes);
+        double? serving = ServingPercent(_processes, _previous, wall, cores, _parents, roots, groups);
         // Only now: the owned sum above reads the previous sample's times, which these swap out.
         Note(_processes);
         NoteGroups(groups);
@@ -309,6 +310,7 @@ public sealed class MachineSampler(NodeState state, TimeProvider time) : Backgro
             DiskName = disk?.Name,
             Processes = top,
             OwnedCpuPercent = owned,
+            ServingCpuPercent = serving,
         };
     }
 
@@ -537,6 +539,29 @@ public sealed class MachineSampler(NodeState state, TimeProvider time) : Backgro
         foreach (var p in processes)
         {
             if (!members.Contains(p.Pid) && OwnerOf(p.Pid, parents, roots) is { } owner && !counted.Contains(owner))
+            {
+                sum += ProcessPercent(p.Cpu, previous.TryGetValue(p.Pid, out var was) ? was : null, wall, cores);
+            }
+        }
+        return Math.Min(sum, 100);
+    }
+
+    /// <summary>The processes whose CPU <see cref="ServingPercent"/> sums: Windows Defender, the search indexer and the compiler server.</summary>
+    private static readonly HashSet<string> ServingNames = new(["MsMpEng", "MpDefenderCoreService", "NisSrv", "SearchIndexer", "VBCSCompiler"], StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// The share of the whole machine's CPU, capped at 100, that scanners, the indexer and compiler servers which are not the node's
+    /// own used, over all of <paramref name="processes"/> and not only the top few (<see cref="MachineRow.ServingCpuPercent"/>). One
+    /// under a root or in a job's group is the node's own and counts in <see cref="OwnedPercent"/> instead.
+    /// </summary>
+    internal static double ServingPercent(IReadOnlyList<ProcessSample> processes, IReadOnlyDictionary<int, TimeSpan> previous, TimeSpan wall, int cores,
+        IReadOnlyDictionary<int, int> parents, IReadOnlyDictionary<int, string> roots,
+        IReadOnlyList<(string Id, DetachedGroupMembers Group)>? groups = null)
+    {
+        var sum = 0d;
+        foreach (var p in processes)
+        {
+            if (ServingNames.Contains(p.Name) && OwnerOf(p.Pid, parents, roots) is null && JobOf(p.Pid, groups ?? []) is null)
             {
                 sum += ProcessPercent(p.Cpu, previous.TryGetValue(p.Pid, out var was) ? was : null, wall, cores);
             }
@@ -796,6 +821,7 @@ public sealed class MachineSampler(NodeState state, TimeProvider time) : Backgro
             || held.MemoryTotal != next.MemoryTotal
             || Math.Abs(held.CpuPercent - next.CpuPercent) >= PercentStep
             || Math.Abs((held.OwnedCpuPercent ?? 0) - (next.OwnedCpuPercent ?? 0)) >= PercentStep
+            || Math.Abs((held.ServingCpuPercent ?? 0) - (next.ServingCpuPercent ?? 0)) >= PercentStep
             || Math.Abs(held.MemoryUsed - next.MemoryUsed) >= next.MemoryTotal / 100
             || (held.Gpu is null) != (next.Gpu is null)
             || NetMoved(held.NetInBytesPerSecond, next.NetInBytesPerSecond)

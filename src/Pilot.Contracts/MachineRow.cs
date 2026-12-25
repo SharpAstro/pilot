@@ -65,6 +65,15 @@ public sealed record MachineRow
     public double? OwnedCpuPercent { get; init; }
 
     /// <summary>
+    /// The share of the machine's CPU (0 to 100) that processes other than the node's own spent scanning for viruses, indexing files
+    /// or serving a compiler (<c>MsMpEng</c>, <c>MpDefenderCoreService</c>, <c>NisSrv</c>, <c>SearchIndexer</c>, <c>VBCSCompiler</c>),
+    /// summed over every process: load pilot's own builds cause, which a queued benchmark does not give way on. Part of
+    /// <see cref="OutsideCpuPercent"/>, not taken from it. Null on an older node's row.
+    /// Optional, so it does not raise <c>NodeWire.Version</c>: an older client ignores it and an older node's row reads null.
+    /// </summary>
+    public double? ServingCpuPercent { get; init; }
+
+    /// <summary>
     /// The processes that should not be there (pilot #909, #1354): a job's or a session's leftovers, and any process on the machine that computes without a break, named by the node's stray sweep with
     /// why and the command that ends each. Optional, so it does not raise <c>NodeWire.Version</c>: an older client ignores it and an older node's row reads none.
     /// </summary>

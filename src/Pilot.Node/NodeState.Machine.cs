@@ -279,6 +279,24 @@ public sealed partial class NodeState
         }
     }
 
+    // Every sample since the last TakeMachineSamples, one too like the held row to publish included; the oldest drop past the cap.
+    private readonly List<MachineRow> _untaken = [];
+    private const int UntakenCap = 64;
+
+    /// <summary>
+    /// The machine samples put since the last call, oldest first. A rule about every sample reads these (pilot #2136): the held row
+    /// (<see cref="Machine"/>) skips a sample that differs from it too little to publish. One reader, the job dispatcher.
+    /// </summary>
+    internal MachineRow[] TakeMachineSamples()
+    {
+        lock (_gate)
+        {
+            MachineRow[] taken = [.. _untaken];
+            _untaken.Clear();
+            return taken;
+        }
+    }
+
     /// <summary>
     /// Puts the machine sampled when it changed meaningfully (<see cref="Pilot.Node.Flights.MachineSampler.Differs"/>): a sample every few
     /// seconds would otherwise put a delta for each, and the journal would fill with CPU jitter.
@@ -289,6 +307,11 @@ public sealed partial class NodeState
         {
             // The sampler knows no strays: what the stray sweep last said rides on every row, so a sample never wipes it.
             sampled = sampled with { Strays = _strays ?? _machine?.Strays ?? [] };
+            if (_untaken.Count == UntakenCap)
+            {
+                _untaken.RemoveAt(0);
+            }
+            _untaken.Add(sampled);
             if (_machine is { } held && !Pilot.Node.Flights.MachineSampler.Differs(held, sampled))
             {
                 return;

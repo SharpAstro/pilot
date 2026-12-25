@@ -48,6 +48,22 @@ public sealed class BenchSlotTests : JobTestsBase
 
     private static void Look(JobRunner jobs) => jobs.Dispatch(JobRunner.LookAgain.Instance);
 
+    private static readonly TimeSpan Step = TimeSpan.FromSeconds(15);
+
+    // Moves the clock on in the dispatcher's 15 s steps with a look at each, as the pump does, so the load is read in every sample of the span
+    // (PIL2136). sample puts the machine row a look then reads, where the hooks are not set.
+    private static void Pass(JobRunner jobs, Clock clock, TimeSpan span, Action? sample = null)
+    {
+        for (var passed = TimeSpan.Zero; passed < span; passed += Step)
+        {
+            clock.Advance(Step);
+            sample?.Invoke();
+            Look(jobs);
+        }
+    }
+
+    private static readonly TimeSpan Minute = TimeSpan.FromMinutes(1);
+
     private JobRow Row(string id) => _state.Jobs().Single(j => j.Id == id);
 
     [Fact]
@@ -130,13 +146,18 @@ public sealed class BenchSlotTests : JobTestsBase
     {
         double? outside = 90;
         _cpu = 95;
-        var (jobs, _, _, gone) = Idle(() => _cpu, () => outside);
+        var (jobs, clock, _, gone) = Idle(() => _cpu, () => outside);
         jobs.MaxRunning = 4;
         var first = Hand(jobs, Sleep(30));
         await Until(first, j => j.State == JobState.Running);
         var bench = HandBench(jobs, Echo("bench"));
 
         Row(bench).State.ShouldBe(JobState.Queued);
+        // Until the load has lasted the bench holds the node, and its step says it waits for the running job.
+        Row(bench).Step.ShouldNotBeNull().ShouldContain($"job {first} is running");
+        Row(bench).Step.ShouldNotBeNull().ShouldNotContain("other jobs run meanwhile");
+
+        Pass(jobs, clock, Minute);
         Row(bench).Step.ShouldNotBeNull().ShouldContain("waits for a quiet CPU (95% now, 90% outside pilot");
         Row(bench).Step.ShouldNotBeNull().ShouldContain("other jobs run meanwhile");
 
@@ -252,12 +273,13 @@ public sealed class BenchSlotTests : JobTestsBase
     {
         double? outside = 10;
         _cpu = 60;
-        var (jobs, _, _, gone) = Idle(() => _cpu, () => outside);
+        var (jobs, clock, _, gone) = Idle(() => _cpu, () => outside);
         jobs.MaxRunning = 4;
         var bench = HandBench(jobs, Echo("bench"));
         Row(bench).State.ShouldBe(JobState.Queued);
         Row(bench).Step.ShouldNotBeNull().ShouldContain("quiet CPU");
 
+        Pass(jobs, clock, Minute);
         var later = Hand(jobs, Sleep(30));
         await Until(later, j => j.State == JobState.Running);
         Row(bench).State.ShouldBe(JobState.Queued);
@@ -311,6 +333,109 @@ public sealed class BenchSlotTests : JobTestsBase
         Busy().ShouldBeEmpty();
         // The bench's own end is told to its owner too, which on a fast runner can land before this look: only the ring says anything of the wait.
         said.Count(r => r.Args[0].Contains($"pilot job cancel {bench}", StringComparison.Ordinal)).ShouldBe(1);
+    }
+
+    // A bench queued under load outside pilot that does not end, so jobs behind it start; told keeps what its owner's session was sent.
+    private (JobRunner Jobs, Clock Clock, List<string> Told, Func<string, Task> Gone) Overtaken()
+    {
+        _cpu = 95;
+        var (jobs, clock, _, gone) = Idle(() => _cpu, () => 90);
+        jobs.MaxRunning = 8;
+        var told = new List<string>();
+        jobs.Say = (request, _) =>
+        {
+            // A job's own end is told too: only the bench's tellings name its cancel.
+            if (request.Args[0].StartsWith("Your benchmark", StringComparison.Ordinal))
+            {
+                told.Add(request.Args[0]);
+            }
+            return Task.FromResult(new CommandResult { Seq = 0, Verb = request.Verb, Target = request.Target, Who = request.Who, Ok = true });
+        };
+        return (jobs, clock, told, gone);
+    }
+
+    private async Task<string> StartAhead(JobRunner jobs)
+    {
+        var id = Hand(jobs, Sleep(30));
+        await Until(id, j => j.State == JobState.Running);
+        return id;
+    }
+
+    private CardRow[] BenchCards() => [.. _state.Cards(openOnly: true).Where(c => c.Kind == JobRunner.BenchBusyKind)];
+
+    [Fact]
+    public async Task ABenchOwnerIsToldAgainAfterHalfAnHourWithTheNewCountOfJobsStartedAhead()
+    {
+        var (jobs, clock, told, gone) = Overtaken();
+        var bench = HandBench(jobs, Echo("bench"));
+        Pass(jobs, clock, Minute);
+        var ahead = new List<string>();
+        for (var i = 0; i < 4; i++)
+        {
+            ahead.Add(await StartAhead(jobs));
+        }
+
+        Pass(jobs, clock, TimeSpan.FromMinutes(30));
+        var card = BenchCards().ShouldHaveSingleItem();
+        card.RungAgainAt.ShouldBeNull();
+        var first = $"4 jobs started ahead of it, the last three {ahead[1]}, {ahead[2]} and {ahead[3]}.";
+        card.Detail.ShouldNotBeNull().ShouldContain(first);
+        told.ShouldHaveSingleItem().ShouldContain(first);
+
+        ahead.Add(await StartAhead(jobs));
+        Pass(jobs, clock, TimeSpan.FromMinutes(29));
+        told.Count.ShouldBe(1);
+
+        Pass(jobs, clock, TimeSpan.FromMinutes(2));
+        var second = $"5 jobs started ahead of it, the last three {ahead[2]}, {ahead[3]} and {ahead[4]}.";
+        told.Count.ShouldBe(2);
+        told[1].ShouldContain(second);
+        var again = BenchCards().ShouldHaveSingleItem();
+        again.Id.ShouldBe(card.Id);
+        again.Detail.ShouldNotBeNull().ShouldContain(second);
+        again.RungAgainAt.ShouldNotBeNull();
+        again.Title.ShouldNotBe(card.Title);
+
+        // No further job: no third telling, however long it waits.
+        Pass(jobs, clock, TimeSpan.FromHours(2));
+        told.Count.ShouldBe(2);
+        BenchCards().ShouldHaveSingleItem().RungAgainAt.ShouldBe(again.RungAgainAt);
+        Row(bench).State.ShouldBe(JobState.Queued);
+
+        foreach (var id in ahead)
+        {
+            await gone(id);
+        }
+    }
+
+    [Fact]
+    public async Task ADismissedBenchCardIsNotRaisedAgainWhileTheSessionIsStillTold()
+    {
+        var (jobs, clock, told, gone) = Overtaken();
+        HandBench(jobs, Echo("bench"));
+        Pass(jobs, clock, TimeSpan.FromMinutes(31));
+        told.ShouldHaveSingleItem().ShouldContain("No job has started ahead of it.");
+        _state.CloseCard(BenchCards().ShouldHaveSingleItem().Id, "dismissed", "owner").ShouldBeTrue();
+
+        var run = await StartAhead(jobs);
+        Pass(jobs, clock, TimeSpan.FromMinutes(31));
+        told.Count.ShouldBe(2);
+        told[1].ShouldContain($"1 job started ahead of it: {run}.");
+        BenchCards().ShouldBeEmpty();
+
+        await gone(run);
+    }
+
+    [Fact]
+    public async Task ABenchCardStillOpenFromBeforeARestartIsNotToldAgainAtOnce()
+    {
+        var (jobs, clock, told, _) = Overtaken();
+        var bench = HandBench(jobs, Echo("bench"));
+        Pass(jobs, clock, TimeSpan.FromMinutes(29));
+        _state.RaiseCard(CardBin.Ring, JobRunner.BenchBusyKind, Verbs.JobTarget(bench), "benchmark has waited", cause: bench);
+
+        Pass(jobs, clock, TimeSpan.FromMinutes(3));
+        told.ShouldBeEmpty();
     }
 
     [Fact]
@@ -418,8 +543,7 @@ public sealed class BenchSlotTests : JobTestsBase
         var bench = HandBench(jobs, Echo("bench"));
         CardRow[] Busy() => [.. _state.Cards(openOnly: true).Where(c => c.Kind == JobRunner.BenchBusyKind)];
 
-        clock.Advance(TimeSpan.FromMinutes(31));
-        Look(jobs);
+        Pass(jobs, clock, TimeSpan.FromMinutes(31));
         Busy().ShouldHaveSingleItem();
         said.ShouldHaveSingleItem();
 
@@ -474,13 +598,14 @@ public sealed class BenchSlotTests : JobTestsBase
     {
         double? outside = 90;
         _cpu = 95;
-        var (jobs, _, _, gone) = Idle(() => _cpu, () => outside);
+        var (jobs, clock, _, gone) = Idle(() => _cpu, () => outside);
         jobs.MaxRunning = 1;
         var dirLib = Path.Combine(Path.GetTempPath(), "org-fake", "DIR.Lib");
         jobs.SiblingsOf = job => job.Command.Contains("shared") ? [dirLib] : [];
         var first = Hand(jobs, Sleep(30));
         await Until(first, j => j.State == JobState.Running);
         var bench = HandBench(jobs, "echo 'shared'; sleep 30");
+        Pass(jobs, clock, Minute);
         Row(bench).Step.ShouldNotBeNull().ShouldContain("waits for a quiet CPU");
 
         var later = Hand(jobs, "echo 'shared'; sleep 30");
@@ -488,5 +613,340 @@ public sealed class BenchSlotTests : JobTestsBase
         Row(later).State.ShouldBe(JobState.Queued);
         Row(later).Step.ShouldNotBeNull().ShouldNotContain($"waits behind job {bench}");
         await gone(first);
+    }
+
+    [Fact]
+    public async Task ABenchGivesWayToOutsideLoadOnlyOnceItHasLastedAMinuteInEverySample()
+    {
+        double? outside = 2;
+        _cpu = 40;
+        var (jobs, clock, _, gone) = Idle(() => _cpu, () => outside);
+        jobs.MaxRunning = 4;
+        var first = Hand(jobs, Sleep(30));
+        await Until(first, j => j.State == JobState.Running);
+        var bench = HandBench(jobs, Echo("bench"));
+
+        // One sample over the limit starts nothing behind it, nor do 45 s of them.
+        outside = 90;
+        _cpu = 95;
+        var later = Hand(jobs, Sleep(30));
+        Row(later).State.ShouldBe(JobState.Queued);
+        Pass(jobs, clock, TimeSpan.FromSeconds(45));
+        Row(later).State.ShouldBe(JobState.Queued);
+        Row(bench).Step.ShouldNotBeNull().ShouldNotContain("other jobs run meanwhile");
+
+        // One sample at the limit begins the minute again.
+        outside = 15;
+        Pass(jobs, clock, Step);
+        outside = 90;
+        Pass(jobs, clock, Minute);
+        Row(later).State.ShouldBe(JobState.Queued);
+
+        Pass(jobs, clock, Step);
+        await Until(later, j => j.State == JobState.Running);
+        Row(bench).State.ShouldBe(JobState.Queued);
+        Row(bench).Step.ShouldNotBeNull().ShouldContain("other jobs run meanwhile");
+
+        await gone(later);
+        await gone(first);
+    }
+
+    [Fact]
+    public async Task ABenchQueuedPastTheBoundGivesWayOnlyToLoadThatHasLastedFiveMinutes()
+    {
+        double? outside = 2;
+        _cpu = 40;
+        var (jobs, clock, _, gone) = Idle(() => _cpu, () => outside);
+        jobs.MaxRunning = 4;
+        var first = Hand(jobs, Sleep(30));
+        await Until(first, j => j.State == JobState.Running);
+        var bench = HandBench(jobs, Echo("bench"));
+        clock.Advance(TimeSpan.FromMinutes(31));
+        Look(jobs);
+
+        outside = 90;
+        _cpu = 95;
+        var later = Hand(jobs, Sleep(30));
+        Pass(jobs, clock, TimeSpan.FromMinutes(2));
+        Row(later).State.ShouldBe(JobState.Queued);
+        Pass(jobs, clock, TimeSpan.FromMinutes(3) - Step);
+        Row(later).State.ShouldBe(JobState.Queued);
+
+        Pass(jobs, clock, Step);
+        await Until(later, j => j.State == JobState.Running);
+        Row(bench).State.ShouldBe(JobState.Queued);
+
+        await gone(later);
+        await gone(first);
+    }
+
+    [Fact]
+    public async Task ABenchWhoseLastRunningJobEndsOnAStillBusyCpuStartsAtTheFirstQuietSample()
+    {
+        double? outside = 2;
+        _cpu = 80;
+        var (jobs, clock, _, gone) = Idle(() => _cpu, () => outside);
+        jobs.MaxRunning = 4;
+        var first = Hand(jobs, Sleep(30));
+        await Until(first, j => j.State == JobState.Running);
+        var bench = HandBench(jobs, Echo("bench"));
+        Pass(jobs, clock, TimeSpan.FromMinutes(10));
+        var later = Hand(jobs, Sleep(30));
+
+        // The 80% was the running job's own: the time it has lasted is counted only from when that job ended.
+        await gone(first);
+        Look(jobs);
+        Pass(jobs, clock, TimeSpan.FromSeconds(30));
+        Row(later).State.ShouldBe(JobState.Queued);
+        Row(bench).State.ShouldBe(JobState.Queued);
+
+        _cpu = 5;
+        Look(jobs);
+        await Until(bench, j => j.State == JobState.Succeeded);
+        Look(jobs);
+        await Until(later, j => j.State == JobState.Running);
+        await gone(later);
+    }
+
+    [Fact]
+    public async Task ScannerLoadBesideARunningJobStartsNothingAndWithNoPilotJobRunningABusyCpuDoes()
+    {
+        var (jobs, clock, _, gone) = Idle();
+        jobs.MaxRunning = 4;
+        double total = 60, owned = 40, serving = 20;
+        void Sample() => _state.PutMachine(new MachineRow
+        {
+            SampledAt = clock.GetUtcNow(), CpuPercent = total, OwnedCpuPercent = owned, ServingCpuPercent = serving,
+            Cores = 16, MemoryUsed = 1, MemoryTotal = 2, Processes = [],
+        });
+        Sample();
+        var first = Hand(jobs, Sleep(30));
+        await Until(first, j => j.State == JobState.Running);
+        var bench = HandBench(jobs, Echo("bench"));
+        var later = Hand(jobs, Sleep(30));
+
+        // All the load outside pilot is a scanner's, beside the job it scans for.
+        Pass(jobs, clock, TimeSpan.FromMinutes(10), Sample);
+        Row(later).State.ShouldBe(JobState.Queued);
+
+        // With no pilot job running the whole CPU counts, the scanner's share with it.
+        (total, owned, serving) = (40, 0, 40);
+        await gone(first);
+        Pass(jobs, clock, TimeSpan.FromSeconds(45), Sample);
+        Row(later).State.ShouldBe(JobState.Queued);
+
+        Pass(jobs, clock, TimeSpan.FromSeconds(75), Sample);
+        await Until(later, j => j.State == JobState.Running);
+        Row(bench).State.ShouldBe(JobState.Queued);
+        await gone(later);
+    }
+
+    // Of a real machine's memory: with a total of a few bytes every row reads as changed, and none would go unpublished.
+    private void PutCpu(DateTimeOffset at, double total, double owned = 0) => _state.PutMachine(new MachineRow
+    {
+        SampledAt = at, CpuPercent = total, OwnedCpuPercent = owned, Cores = 16, MemoryUsed = 8L << 30, MemoryTotal = 32L << 30, Processes = [],
+    });
+
+    private void PutCpu(Clock clock, double total, double owned = 0) => PutCpu(clock.GetUtcNow(), total, owned);
+
+    [Fact]
+    public async Task AHeldSampleFromBeforeTheLastJobEndedDoesNotBeginTheMinute()
+    {
+        var (jobs, clock, _, gone) = Idle();
+        jobs.MaxRunning = 4;
+        PutCpu(clock, 80, owned: 78);
+        var first = Hand(jobs, Sleep(30));
+        await Until(first, j => j.State == JobState.Running);
+        var bench = HandBench(jobs, Echo("bench"));
+        var later = Hand(jobs, Sleep(30));
+
+        // The job ends 58 s after the held sample, and the next one, 2 s on, still reads 80%.
+        clock.Advance(TimeSpan.FromSeconds(58));
+        await gone(first);
+        Look(jobs);
+        clock.Advance(TimeSpan.FromSeconds(2));
+        PutCpu(clock, 80);
+        Look(jobs);
+        Row(later).State.ShouldBe(JobState.Queued);
+        Row(bench).State.ShouldBe(JobState.Queued);
+
+        // A minute of samples all taken since the job ended does start it.
+        Pass(jobs, clock, Minute, () => PutCpu(clock, 80));
+        await Until(later, j => j.State == JobState.Running);
+        await gone(later);
+    }
+
+    [Fact]
+    public async Task AKeptJobsOwnCpuIsNotLoadThatLasted()
+    {
+        _cpu = 80;
+        var (jobs, clock, _, gone) = Idle(() => _cpu, () => 2);
+        jobs.MaxRunning = 4;
+        var kept = HandKept(jobs, Sleep(30));
+        await Until(kept, j => j.State == JobState.Running);
+        Pass(jobs, clock, TimeSpan.FromMinutes(10));
+        var bench = HandBench(jobs, Echo("bench"));
+
+        await gone(kept);
+        var later = Hand(jobs, Sleep(30));
+
+        Row(later).State.ShouldBe(JobState.Queued);
+        Row(bench).State.ShouldBe(JobState.Queued);
+    }
+
+    [Fact]
+    public async Task AJobThatStartsAndEndsBetweenTwoLooksBeginsTheMinuteAgain()
+    {
+        var (jobs, clock, _, gone) = Idle();
+        jobs.MaxRunning = 4;
+        // Pilot's own (its sessions' CPU): outside load would let the job behind start whatever ran meanwhile.
+        PutCpu(clock, 80, owned: 78);
+        Look(jobs);
+        Pass(jobs, clock, TimeSpan.FromSeconds(45), () => PutCpu(clock, 80, owned: 78));
+
+        // The look that starts it is the last one before it ends, so none sees it running.
+        var brief = Hand(jobs, Sleep(30));
+        await Until(brief, j => j.State == JobState.Running);
+        clock.Advance(TimeSpan.FromSeconds(12));
+        await gone(brief);
+        clock.Advance(TimeSpan.FromSeconds(3));
+        PutCpu(clock, 80, owned: 78);
+        var bench = HandBench(jobs, Echo("bench"));
+        var later = Hand(jobs, Sleep(30));
+        Row(later).State.ShouldBe(JobState.Queued);
+        Row(bench).State.ShouldBe(JobState.Queued);
+
+        // A minute of samples all taken since it ended does start the job behind.
+        Pass(jobs, clock, Minute, () => PutCpu(clock, 80, owned: 78));
+        await Until(later, j => j.State == JobState.Running);
+        await gone(later);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ASampleFromBeforeTheNodeStartedDoesNotBeginTheMinute(bool restored)
+    {
+        // Close enough before the start that the time without samples does not end the span by itself.
+        PutCpu(new Clock().GetUtcNow() - TimeSpan.FromSeconds(40), 80);
+        if (restored)
+        {
+            // A restart restores the held row from the store and no sample beside it.
+            _state.TakeMachineSamples().ShouldHaveSingleItem();
+        }
+        var (jobs, clock, _, gone) = Idle();
+        jobs.MaxRunning = 4;
+        var bench = HandBench(jobs, Echo("bench"));
+        var later = Hand(jobs, Sleep(30));
+
+        clock.Advance(TimeSpan.FromSeconds(5));
+        PutCpu(clock, 80);
+        Look(jobs);
+        Pass(jobs, clock, TimeSpan.FromSeconds(45), () => PutCpu(clock, 80));
+        Row(later).State.ShouldBe(JobState.Queued);
+        Row(bench).State.ShouldBe(JobState.Queued);
+
+        Pass(jobs, clock, Step, () => PutCpu(clock, 80));
+        await Until(later, j => j.State == JobState.Running);
+        await gone(later);
+    }
+
+    [Fact]
+    public async Task TimeTheMachineSleptIsNotLoadThatLasted()
+    {
+        var (jobs, clock, _, gone) = Idle();
+        jobs.MaxRunning = 4;
+        PutCpu(clock, 80);
+        var bench = HandBench(jobs, Echo("bench"));
+        Pass(jobs, clock, Minute, () => PutCpu(clock, 80));
+        Row(bench).Step.ShouldNotBeNull().ShouldContain("other jobs run meanwhile");
+
+        // The first look after the sleep comes before the first sample, then with one sample either side of it.
+        clock.Advance(TimeSpan.FromMinutes(10));
+        var later = Hand(jobs, Sleep(30));
+        Row(later).State.ShouldBe(JobState.Queued);
+        PutCpu(clock, 80);
+        Look(jobs);
+        Row(later).State.ShouldBe(JobState.Queued);
+        Pass(jobs, clock, TimeSpan.FromSeconds(45), () => PutCpu(clock, 80));
+        Row(later).State.ShouldBe(JobState.Queued);
+
+        Pass(jobs, clock, Step, () => PutCpu(clock, 80));
+        await Until(later, j => j.State == JobState.Running);
+        await gone(later);
+    }
+
+    [Fact]
+    public async Task AQuietSampleBetweenTwoLooksBeginsTheMinuteAgainEvenWhenItIsNotPublished()
+    {
+        var (jobs, clock, _, gone) = Idle();
+        jobs.MaxRunning = 4;
+        PutCpu(clock, 40, owned: 38);
+        var first = Hand(jobs, Sleep(30));
+        await Until(first, j => j.State == JobState.Running);
+        var bench = HandBench(jobs, Echo("bench"));
+        var later = Hand(jobs, Sleep(30));
+        // Each busy sample moves enough to be published, so a look that read the held row alone would see every one of them.
+        foreach (var total in new[] { 60, 56, 60, 56 })
+        {
+            Pass(jobs, clock, Step, () => PutCpu(clock, total, owned: 40));
+        }
+
+        // 14% outside is within 3 points of the held 16%, so the row is not published; it is a sample all the same.
+        clock.Advance(TimeSpan.FromSeconds(5));
+        var held = _state.Machine();
+        PutCpu(clock, 54, owned: 40);
+        _state.Machine().ShouldBeSameAs(held);
+
+        // A minute after the first busy sample, and busy again.
+        clock.Advance(TimeSpan.FromSeconds(10));
+        PutCpu(clock, 60, owned: 40);
+        Look(jobs);
+        Row(later).State.ShouldBe(JobState.Queued);
+        Row(bench).State.ShouldBe(JobState.Queued);
+
+        Pass(jobs, clock, Minute, () => PutCpu(clock, 60, owned: 40));
+        await Until(later, j => j.State == JobState.Running);
+        await gone(later);
+        await gone(first);
+    }
+
+    [Fact]
+    public async Task ASecondQueuedBenchCountsTheJobsThatStartedAheadOfBoth()
+    {
+        var (jobs, clock, told, gone) = Overtaken();
+        var first = HandBench(jobs, Echo("first"));
+        var second = HandBench(jobs, Echo("second"));
+        Pass(jobs, clock, Minute);
+        var run = await StartAhead(jobs);
+
+        // No dispatcher loop runs here, so the test hands it the withdrawal of the queued benchmark itself.
+        jobs.Dispatch(new JobRunner.Withdrawn(first, "controller"));
+        Row(first).State.ShouldBe(JobState.Cancelled);
+        Pass(jobs, clock, TimeSpan.FromMinutes(31));
+
+        BenchCards().ShouldHaveSingleItem().Subject.ShouldBe(Verbs.JobTarget(second));
+        told.ShouldHaveSingleItem().ShouldContain($"1 job started ahead of it: {run}.");
+        await gone(run);
+    }
+
+    [Fact]
+    public async Task ACardHeldForAnInvestigatorStaysHeldWhenToldAgain()
+    {
+        var (jobs, clock, told, gone) = Overtaken();
+        var bench = HandBench(jobs, Echo("bench"));
+        Pass(jobs, clock, TimeSpan.FromMinutes(31));
+        var raised = BenchCards().ShouldHaveSingleItem();
+        raised.Subject.ShouldBe(Verbs.JobTarget(bench));
+        _state.UpdateCard(raised.Id, raised.Title, Investigator.HeldLead + raised.Detail, raised.Choices, raised.Link);
+        var run = await StartAhead(jobs);
+
+        Pass(jobs, clock, TimeSpan.FromMinutes(31));
+
+        told.Count.ShouldBe(2);
+        var card = BenchCards().ShouldHaveSingleItem();
+        Investigator.IsHeld(card.Detail).ShouldBeTrue();
+        card.Detail.ShouldNotBeNull().ShouldContain($"1 job started ahead of it: {run}.");
+        await gone(run);
     }
 }
