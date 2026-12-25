@@ -389,7 +389,7 @@ public sealed partial class FlightCommander
         if (read is null)
         {
             // GitHub is the record both nodes share: a merged PR or a closed issue ends the wait whether or not the node answers (#753).
-            var (ended, pr) = await GitHubSaysAsync(WaitRepoPath(flight, wait), wait, cancellationToken);
+            var (ended, _, pr) = await GitHubSaysAsync(WaitRepoPath(flight, wait), wait, cancellationToken);
             if (ended)
             {
                 return (null, true, false);
@@ -489,17 +489,18 @@ public sealed partial class FlightCommander
     /// <summary>
     /// Whether GitHub says the waited-for flight is done (its PR merged, or its recorded issue closed), and its PR in words as that same
     /// look read it (<c>its PR #738 is open</c>, <c>no PR yet</c>). Not ended on doubt, an error or no github.
+    /// Asked is false when there was no answer (a failed read, or nothing to ask with), so a caller can tell it from "not done".
     /// </summary>
-    private async Task<(bool Ended, string Pr)> GitHubSaysAsync(string? repoPath, PeerConnection wait, CancellationToken cancellationToken)
+    private async Task<(bool Ended, bool Asked, string Pr)> GitHubSaysAsync(string? repoPath, PeerConnection wait, CancellationToken cancellationToken)
     {
         if (github is null)
         {
-            return (false, wait.PullRequest is { } known ? $"its PR is #{known}" : "no PR yet");
+            return (false, false, wait.PullRequest is { } known ? $"its PR is #{known}" : "no PR yet");
         }
         // A repo cloned nowhere on this node cannot be asked: not ended on doubt.
         if (repoPath is null)
         {
-            return (false, wait.PullRequest is { } seen ? $"its PR is #{seen}" : "no PR yet");
+            return (false, false, wait.PullRequest is { } seen ? $"its PR is #{seen}" : "no PR yet");
         }
         try
         {
@@ -507,15 +508,16 @@ public sealed partial class FlightCommander
             var pr = await github.PullRequestAsync(repoPath, branch, cancellationToken);
             if (pr is { State: "MERGED" } && (wait.PullRequest is null || pr.Number == wait.PullRequest))
             {
-                return (true, $"its PR #{pr.Number} is merged");
+                return (true, true, $"its PR #{pr.Number} is merged");
             }
             var words = pr is null ? "no PR yet" : $"its PR #{pr.Number} is {pr.State.ToLowerInvariant()}";
-            return (wait.Issue is > 0 and var issue && await github.IssueClosedAsync(repoPath, issue, cancellationToken) == true, words);
+            bool? closed = wait.Issue is > 0 and var issue ? await github.IssueClosedAsync(repoPath, issue, cancellationToken) : false;
+            return (closed == true, closed is not null, words);
         }
         catch (Exception e) when (e is not OperationCanceledException)
         {
             // FlightException from gh, or a failed process start (a missing folder): either way one wait's doubt never takes the look down.
-            return (false, "GitHub could not be asked about its PR");
+            return (false, false, "GitHub could not be asked about its PR");
         }
     }
 

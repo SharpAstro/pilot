@@ -169,6 +169,35 @@ public sealed class MergedHoldGraceTests
         Cards.ShouldBeEmpty();
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AFailedReadAtTheSecondAskDoesNotRestartTheGrace(bool thePrRead)
+    {
+        _github.CloseOnGitHub(PilotPath, 1);
+        await LookPastTheBoundAsync();
+
+        // The PR read throws, or the issue read cannot say.
+        if (thePrRead)
+        {
+            _github.PrFails = "gh could not reach GitHub";
+        }
+        else
+        {
+            _github.IssueUnreadable = true;
+        }
+        var asked = _asked;
+        await LookAfterAsync(FlightCommander.MergedHoldGrace);
+        _asked.ShouldBeGreaterThan(asked);
+        Cards.ShouldBeEmpty();
+
+        _github.PrFails = null;
+        _github.IssueUnreadable = false;
+        await LookAfterAsync(FlightCommander.MergedHoldRecheck);
+
+        Cards.ShouldHaveSingleItem().Title.ShouldContain("issue #1 closed");
+    }
+
     [Fact]
     public async Task APeerWaitWaitsOutTheSameGrace()
     {

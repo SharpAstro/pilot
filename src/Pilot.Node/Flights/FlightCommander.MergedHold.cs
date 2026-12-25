@@ -38,7 +38,7 @@ public sealed partial class FlightCommander
     /// The backstop of #818: a flight held more than <see cref="MergedHoldAfter"/> on a flight (of this node or another) whose PR merged or
     /// whose issue closed on GitHub, and still held <see cref="MergedHoldGrace"/> after GitHub first said so, rings one card for the held flight, with a line per such wait naming both
     /// flights, how long, and the disconnect that lifts it. GitHub is asked off the lock for each wait past the bound that has no line on the
-    /// card yet, at most once in <see cref="MergedHoldRecheck"/> while it says the wait is not done; once it says done, again when the grace is over. A line goes once its wait is gone, and the card with its last line.
+    /// card yet, at most once in <see cref="MergedHoldRecheck"/> while it says the wait is not done; once it says done, again when the grace is over. A read that fails counts as not done for that pacing, but leaves the grace as it was. A line goes once its wait is gone, and the card with its last line.
     /// </summary>
     internal async Task RingMergedHoldsAsync(CancellationToken cancellationToken)
     {
@@ -66,17 +66,21 @@ public sealed partial class FlightCommander
                 var age = now - since;
                 // A line on the card for another wait of the same flight is no answer for this one.
                 if (age <= MergedHoldAfter || HasMergedHoldCard(held.Code, on)
-                    || (_mergedAsked.TryGetValue((held.Code, on), out var asked) && now - asked < MergedHoldRecheck)
+                    || (_mergedAsked.TryGetValue((held.Code, on), out var last) && now - last < MergedHoldRecheck)
                     || (_mergedDone.TryGetValue((held.Code, on), out var done) && AwakeTime.Between(done, now, slept) < MergedHoldGrace))
                 {
                     continue;
                 }
                 // Both kinds are asked in the waited-for flight's own repo (#1978): a local connection by its row, a peer wait by its recorded repo.
                 var askIn = row is { RepoPath.Length: > 0 } ? row.RepoPath : WaitRepoPath(held, wait);
-                var (ended, pr) = await GitHubSaysAsync(askIn, wait, cancellationToken);
+                var (ended, asked, pr) = await GitHubSaysAsync(askIn, wait, cancellationToken);
                 if (!ended)
                 {
-                    _mergedDone.TryRemove((held.Code, on), out _);
+                    // Only an answer that says not done ends the grace: a failed read is no answer, and keeps what it has run (#2139).
+                    if (asked)
+                    {
+                        _mergedDone.TryRemove((held.Code, on), out _);
+                    }
                     _mergedAsked[(held.Code, on)] = now;
                     continue;
                 }
