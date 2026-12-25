@@ -48,6 +48,22 @@ public sealed class BenchSlotTests : JobTestsBase
 
     private static void Look(JobRunner jobs) => jobs.Dispatch(JobRunner.LookAgain.Instance);
 
+    private static readonly TimeSpan Step = TimeSpan.FromSeconds(15);
+
+    // Moves the clock on in the dispatcher's 15 s steps with a look at each, as the pump does, so the load is read in every sample of the span
+    // (PIL2136). sample puts the machine row a look then reads, where the hooks are not set.
+    private static void Pass(JobRunner jobs, Clock clock, TimeSpan span, Action? sample = null)
+    {
+        for (var passed = TimeSpan.Zero; passed < span; passed += Step)
+        {
+            clock.Advance(Step);
+            sample?.Invoke();
+            Look(jobs);
+        }
+    }
+
+    private static readonly TimeSpan Minute = TimeSpan.FromMinutes(1);
+
     private JobRow Row(string id) => _state.Jobs().Single(j => j.Id == id);
 
     [Fact]
@@ -130,13 +146,18 @@ public sealed class BenchSlotTests : JobTestsBase
     {
         double? outside = 90;
         _cpu = 95;
-        var (jobs, _, _, gone) = Idle(() => _cpu, () => outside);
+        var (jobs, clock, _, gone) = Idle(() => _cpu, () => outside);
         jobs.MaxRunning = 4;
         var first = Hand(jobs, Sleep(30));
         await Until(first, j => j.State == JobState.Running);
         var bench = HandBench(jobs, Echo("bench"));
 
         Row(bench).State.ShouldBe(JobState.Queued);
+        // Until the load has lasted the bench holds the node, and its step says it waits for the running job.
+        Row(bench).Step.ShouldNotBeNull().ShouldContain($"job {first} is running");
+        Row(bench).Step.ShouldNotBeNull().ShouldNotContain("other jobs run meanwhile");
+
+        Pass(jobs, clock, Minute);
         Row(bench).Step.ShouldNotBeNull().ShouldContain("waits for a quiet CPU (95% now, 90% outside pilot");
         Row(bench).Step.ShouldNotBeNull().ShouldContain("other jobs run meanwhile");
 
@@ -252,12 +273,13 @@ public sealed class BenchSlotTests : JobTestsBase
     {
         double? outside = 10;
         _cpu = 60;
-        var (jobs, _, _, gone) = Idle(() => _cpu, () => outside);
+        var (jobs, clock, _, gone) = Idle(() => _cpu, () => outside);
         jobs.MaxRunning = 4;
         var bench = HandBench(jobs, Echo("bench"));
         Row(bench).State.ShouldBe(JobState.Queued);
         Row(bench).Step.ShouldNotBeNull().ShouldContain("quiet CPU");
 
+        Pass(jobs, clock, Minute);
         var later = Hand(jobs, Sleep(30));
         await Until(later, j => j.State == JobState.Running);
         Row(bench).State.ShouldBe(JobState.Queued);
@@ -418,8 +440,7 @@ public sealed class BenchSlotTests : JobTestsBase
         var bench = HandBench(jobs, Echo("bench"));
         CardRow[] Busy() => [.. _state.Cards(openOnly: true).Where(c => c.Kind == JobRunner.BenchBusyKind)];
 
-        clock.Advance(TimeSpan.FromMinutes(31));
-        Look(jobs);
+        Pass(jobs, clock, TimeSpan.FromMinutes(31));
         Busy().ShouldHaveSingleItem();
         said.ShouldHaveSingleItem();
 
@@ -474,13 +495,14 @@ public sealed class BenchSlotTests : JobTestsBase
     {
         double? outside = 90;
         _cpu = 95;
-        var (jobs, _, _, gone) = Idle(() => _cpu, () => outside);
+        var (jobs, clock, _, gone) = Idle(() => _cpu, () => outside);
         jobs.MaxRunning = 1;
         var dirLib = Path.Combine(Path.GetTempPath(), "org-fake", "DIR.Lib");
         jobs.SiblingsOf = job => job.Command.Contains("shared") ? [dirLib] : [];
         var first = Hand(jobs, Sleep(30));
         await Until(first, j => j.State == JobState.Running);
         var bench = HandBench(jobs, "echo 'shared'; sleep 30");
+        Pass(jobs, clock, Minute);
         Row(bench).Step.ShouldNotBeNull().ShouldContain("waits for a quiet CPU");
 
         var later = Hand(jobs, "echo 'shared'; sleep 30");
@@ -488,5 +510,131 @@ public sealed class BenchSlotTests : JobTestsBase
         Row(later).State.ShouldBe(JobState.Queued);
         Row(later).Step.ShouldNotBeNull().ShouldNotContain($"waits behind job {bench}");
         await gone(first);
+    }
+
+    [Fact]
+    public async Task ABenchGivesWayToOutsideLoadOnlyOnceItHasLastedAMinuteInEverySample()
+    {
+        double? outside = 2;
+        _cpu = 40;
+        var (jobs, clock, _, gone) = Idle(() => _cpu, () => outside);
+        jobs.MaxRunning = 4;
+        var first = Hand(jobs, Sleep(30));
+        await Until(first, j => j.State == JobState.Running);
+        var bench = HandBench(jobs, Echo("bench"));
+
+        // One sample over the limit starts nothing behind it, nor do 45 s of them.
+        outside = 90;
+        _cpu = 95;
+        var later = Hand(jobs, Sleep(30));
+        Row(later).State.ShouldBe(JobState.Queued);
+        Pass(jobs, clock, TimeSpan.FromSeconds(45));
+        Row(later).State.ShouldBe(JobState.Queued);
+        Row(bench).Step.ShouldNotBeNull().ShouldNotContain("other jobs run meanwhile");
+
+        // One sample at the limit begins the minute again.
+        outside = 15;
+        Pass(jobs, clock, Step);
+        outside = 90;
+        Pass(jobs, clock, Minute);
+        Row(later).State.ShouldBe(JobState.Queued);
+
+        Pass(jobs, clock, Step);
+        await Until(later, j => j.State == JobState.Running);
+        Row(bench).State.ShouldBe(JobState.Queued);
+        Row(bench).Step.ShouldNotBeNull().ShouldContain("other jobs run meanwhile");
+
+        await gone(later);
+        await gone(first);
+    }
+
+    [Fact]
+    public async Task ABenchQueuedPastTheBoundGivesWayOnlyToLoadThatHasLastedFiveMinutes()
+    {
+        double? outside = 2;
+        _cpu = 40;
+        var (jobs, clock, _, gone) = Idle(() => _cpu, () => outside);
+        jobs.MaxRunning = 4;
+        var first = Hand(jobs, Sleep(30));
+        await Until(first, j => j.State == JobState.Running);
+        var bench = HandBench(jobs, Echo("bench"));
+        clock.Advance(TimeSpan.FromMinutes(31));
+        Look(jobs);
+
+        outside = 90;
+        _cpu = 95;
+        var later = Hand(jobs, Sleep(30));
+        Pass(jobs, clock, TimeSpan.FromMinutes(2));
+        Row(later).State.ShouldBe(JobState.Queued);
+        Pass(jobs, clock, TimeSpan.FromMinutes(3) - Step);
+        Row(later).State.ShouldBe(JobState.Queued);
+
+        Pass(jobs, clock, Step);
+        await Until(later, j => j.State == JobState.Running);
+        Row(bench).State.ShouldBe(JobState.Queued);
+
+        await gone(later);
+        await gone(first);
+    }
+
+    [Fact]
+    public async Task ABenchWhoseLastRunningJobEndsOnAStillBusyCpuStartsAtTheFirstQuietSample()
+    {
+        double? outside = 2;
+        _cpu = 80;
+        var (jobs, clock, _, gone) = Idle(() => _cpu, () => outside);
+        jobs.MaxRunning = 4;
+        var first = Hand(jobs, Sleep(30));
+        await Until(first, j => j.State == JobState.Running);
+        var bench = HandBench(jobs, Echo("bench"));
+        Pass(jobs, clock, TimeSpan.FromMinutes(10));
+        var later = Hand(jobs, Sleep(30));
+
+        // The 80% was the running job's own: the time it has lasted is counted only from when that job ended.
+        await gone(first);
+        Look(jobs);
+        Pass(jobs, clock, TimeSpan.FromSeconds(30));
+        Row(later).State.ShouldBe(JobState.Queued);
+        Row(bench).State.ShouldBe(JobState.Queued);
+
+        _cpu = 5;
+        Look(jobs);
+        await Until(bench, j => j.State == JobState.Succeeded);
+        Look(jobs);
+        await Until(later, j => j.State == JobState.Running);
+        await gone(later);
+    }
+
+    [Fact]
+    public async Task ScannerLoadBesideARunningJobStartsNothingAndWithNoPilotJobRunningABusyCpuDoes()
+    {
+        var (jobs, clock, _, gone) = Idle();
+        jobs.MaxRunning = 4;
+        double total = 60, owned = 40, serving = 20;
+        void Sample() => _state.PutMachine(new MachineRow
+        {
+            SampledAt = clock.GetUtcNow(), CpuPercent = total, OwnedCpuPercent = owned, ServingCpuPercent = serving,
+            Cores = 16, MemoryUsed = 1, MemoryTotal = 2, Processes = [],
+        });
+        Sample();
+        var first = Hand(jobs, Sleep(30));
+        await Until(first, j => j.State == JobState.Running);
+        var bench = HandBench(jobs, Echo("bench"));
+        var later = Hand(jobs, Sleep(30));
+
+        // All the load outside pilot is a scanner's, beside the job it scans for.
+        Pass(jobs, clock, TimeSpan.FromMinutes(10), Sample);
+        Row(later).State.ShouldBe(JobState.Queued);
+
+        // With no pilot job running the whole CPU counts, the scanner's share with it.
+        (total, owned, serving) = (40, 0, 40);
+        await gone(first);
+        Pass(jobs, clock, TimeSpan.FromSeconds(45), Sample);
+        Row(later).State.ShouldBe(JobState.Queued);
+
+        Pass(jobs, clock, TimeSpan.FromSeconds(75), Sample);
+        await Until(later, j => j.State == JobState.Running);
+        Row(bench).State.ShouldBe(JobState.Queued);
+        await gone(later);
     }
 }

@@ -1754,12 +1754,29 @@ starts while it runs (their steps say `a benchmark (<id>) holds the node`), and 
 A benchmark, queued or running, never holds a leg start: new leg workers, planners, reviewers and PR fixers start as
 admission allows. One bench job runs at a time.
 A queued bench holds the other jobs only while ordinary running jobs are in its way, which end on their own. It
-yields instead (its step says `other jobs run meanwhile`, and the jobs behind it start) when the CPU outside pilot is
-busy, when a running kept job is among what it waits for, or when no ordinary job runs and the CPU is still busy: holding
-the queue then drains nothing. A paused job counts for none of this. While a bench runs, `resume-job` of any other job
-is refused (`benchmark <id> runs alone: resume job <id> once it ends`), since nothing may thaw beside its measurement.
-A bench still queued after 30 minutes (`BenchQuietWait`) rings its owner once (`job-bench-busy`) with what it waits on: outside load,
-the busiest processes, and kept jobs by id with how long each may run. Jobs behind it run meanwhile, and cancelling the bench is the owner's choice.
+yields instead (its step says `other jobs run meanwhile`, and the jobs behind it start) when holding the queue would
+drain nothing for a long time:
+
+- a kept job is among what it waits for;
+- the CPU outside pilot has been over 15 % in **every sample for 1 minute** (`JobRunner.BenchYieldAfter`);
+- no ordinary job runs and the whole CPU has been over 15 % in every sample for that time.
+
+Once the bench has waited longer than 30 minutes (`BenchQuietWait`), the two loads must have lasted **5 minutes**
+(`BenchYieldAfterLongWait`): every job let in ahead of an old bench can push it back again. A sample at or under 15 %, or
+no reading, begins the time again, and one short burst starts nothing (PIL2136). Load that lasts still lets the jobs run
+(#759). The CPU of a running job is not counted as load that lasts: the time for the last rule starts when the last
+ordinary job ends.
+
+The CPU outside pilot is read for this rule without the share of `MsMpEng`, `MpDefenderCoreService`, `NisSrv` (Windows
+Defender), `SearchIndexer` (Windows Search) and `VBCSCompiler` (the .NET compiler server). They work because a job
+runs, so their load is no reason to start another one. With no ordinary job running the whole CPU counts, theirs
+included. What the machine row and `pilot status` show is unchanged, and the bench itself still starts only when both
+figures are at 15 % or less.
+
+A paused job counts for none of this. While a bench runs, `resume-job` of any other job is refused
+(`benchmark <id> runs alone: resume job <id> once it ends`), since nothing may thaw beside its measurement.
+A bench still queued after 30 minutes rings its owner once (`job-bench-busy`) with what it waits on: outside load, the
+busiest processes, and kept jobs by id with how long each may run. Cancelling the bench is the owner's choice.
 
 `pilot bench <repo> (--ref <ref> | --baseline <ref> --candidate <ref>) [--fetch <cmd>] [--pr <n>] [--timeout 2h] -- <command...>`
 is that job made for a repo. The node updates the repo from origin, checks each ref out in a short-path **detached
