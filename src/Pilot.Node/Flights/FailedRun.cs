@@ -13,6 +13,9 @@ public sealed record FailedRun(long Id, string Url, string[] FailedJobs, string 
 {
     /// <summary>The jobs GitHub force-cancelled while a step still ran (they kept no log); empty when none (in memory only, not a stored record).</summary>
     public IReadOnlyList<ForceCancelledJob> ForceCancelled { get; init; } = [];
+
+    /// <summary>When the run was made, which says which base it was built on (a rerun keeps it); null when not read.</summary>
+    public DateTimeOffset? CreatedAt { get; init; }
 }
 
 /// <summary>
