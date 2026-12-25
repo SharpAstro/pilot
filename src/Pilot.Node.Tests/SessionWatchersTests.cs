@@ -145,6 +145,23 @@ public sealed class SessionWatchersTests : IDisposable
     }
 
     [Fact]
+    public void AProcessStartedOneTickBeforeItsParentIsNotTaken()
+    {
+        _table.Add(1, 0, "claude", T0, "claude").Add(2, 1, "old", T0.AddTicks(-1));
+
+        CapturedUnder(1).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void AChildWhoseStartCannotBeReadIsNotTakenAndNothingBelowItIs()
+    {
+        _table.Add(1, 0, "claude", T0, "claude").Add(2, 1, "gone", T0).Add(3, 2, "later", T0.AddSeconds(1)).Add(4, 1, "pwsh", T0);
+        _table.Starts.Remove(2);
+
+        CapturedUnder(1).ShouldBe([4]);
+    }
+
+    [Fact]
     public void ARootWhoseStartCannotBeReadCapturesNothing()
     {
         _table.Add(1, 0, "claude", T0, "claude").Add(2, 1, "pwsh", T0);

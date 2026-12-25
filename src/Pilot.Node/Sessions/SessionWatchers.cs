@@ -17,7 +17,11 @@ public readonly record struct SessionWatcher(int Pid, string Name, DateTimeOffse
 /// </summary>
 public sealed class SessionWatchers(IProcessTable table)
 {
-    /// <summary>The descendants of <paramref name="pid"/> now, with their starts; empty when the table or the start of <paramref name="pid"/> cannot be read.</summary>
+    /// <summary>
+    /// The descendants of <paramref name="pid"/> now, with their starts. Empty when there are none to take, when the table or the
+    /// start of <paramref name="pid"/> cannot be read, or when <paramref name="pid"/> is itself a Claude Code daemon or pty host
+    /// (a claude whose command line cannot be read counts as one).
+    /// </summary>
     public IReadOnlyList<SessionWatcher> Capture(int pid)
     {
         try
