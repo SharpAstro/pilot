@@ -463,29 +463,47 @@ public sealed class FailureInvestigations(NodeState state, IGitHub github, Failu
             : failure.Test.Length > 0
             ? $"{FailureSignature.ShortOf(FailureSignature.NameOf(failure.Test))} failed {WhereWords(site.Where)}, cause unknown"
             : $"{LegCommander.OneLine(failure.Message)}: failed {WhereWords(site.Where)}, cause unknown";
-        if (open is null && failure.Test.Length > 0)
+        // An investigation that is over, with none live: it comes again after that one, which is named.
+        var ended = group.Select(f => ledger.LastEndedOf(site.Name, f.Signature)).Where(r => r is not null).OrderByDescending(r => r?.Ended).FirstOrDefault();
+        var again = "";
+        if (ended is not null)
         {
-            // An issue the finish (#752) filed for the test before: the failure is filed already, so that issue is the investigation.
+            var standing = (await StandingOfAsync(site.RepoPath, ended.Investigation, ended.Issue, cancellationToken)).Standing;
+            var how = standing switch { InvestigationStanding.Landed => "landed", InvestigationStanding.Dropped => "was withdrawn", _ => "is over" };
+            again = $"It came again after {site.Name}#{ended.Issue}{(ended.Investigation.Length > 0 ? $" ({ended.Investigation})" : "")}, whose investigation {how}.";
+        }
+        if (open is null && (ended is not null || failure.Test.Length > 0))
+        {
             try
             {
-                open = FiledByFinish(await github.IssuesAsync(site.RepoPath, cancellationToken), failure.Test);
+                var issues = await github.IssuesAsync(site.RepoPath, cancellationToken);
+                // The ended investigation's issue while it is open, else an issue the finish (#752) filed for the test before: the failure is
+                // filed already, so that issue is the investigation.
+                open = (ended is null ? null : issues.FirstOrDefault(i => i.Number == ended.Issue)) ?? (failure.Test.Length > 0 ? FiledByFinish(issues, failure.Test) : null);
             }
-            catch (FlightException ex)
+            catch (FlightException ex) when (ended is null)
             {
                 await Error.WriteLineAsync($"failures: {site.Name}: the open issues could not be read, so a new one is filed: {ex.Message}");
             }
+            catch (FlightException ex)
+            {
+                // Whether the old issue is open is not known, and a second issue beside an open one is worse than filing on a later look.
+                await Error.WriteLineAsync($"failures: {site.Name}: the open issues could not be read, so {title} was not filed again: {ex.Message}");
+                return null;
+            }
         }
+        var body = again.Length > 0 ? $"{Body(site, run, group)}\n\n{again}" : Body(site, run, group);
         IssueInfo issue;
         try
         {
             if (open is { } adopted)
             {
                 issue = adopted;
-                await github.CommentIssueAsync(site.RepoPath, issue.Number, $"{Body(site, run, group)}\n\nThis issue is now the investigation of this failure, with priority high.", cancellationToken);
+                await github.CommentIssueAsync(site.RepoPath, issue.Number, $"{body}\n\nThis issue is now the investigation of this failure, with priority high.", cancellationToken);
             }
             else
             {
-                issue = await github.CreateIssueAsync(site.RepoPath, title, Body(site, run, group), cancellationToken);
+                issue = await github.CreateIssueAsync(site.RepoPath, title, body, cancellationToken);
             }
         }
         catch (FlightException ex)
@@ -562,9 +580,9 @@ public sealed class FailureInvestigations(NodeState state, IGitHub github, Failu
         state.RaiseCard(CardBin.ForYou, CardKind, subject,
             $"{head}{test}{tail}",
             failure.CiFault ? $"{Place(site)}: {failure.Message}\n\nIt is a CI fault with a cause to find, not a test: a rerun that passes does not settle it. Filed as {site.Name}#{issue.Number} with priority high."
-            + (notes.Count > 0 ? $"\n\nNot done: {string.Join("; ", notes)}." : "") :
+            + (again.Length > 0 ? $"\n\n{again}" : "") + (notes.Count > 0 ? $"\n\nNot done: {string.Join("; ", notes)}." : "") :
             $"{Place(site)}: {run}, {WhereWords(site.Where)}.\n\n{(group.Count > 1 ? $"{group.Count} tests of {FailureSignature.ClassOf(failure.Test)} failed:\n{TestLines(group)}" : $"Test: {(failure.Test.Length > 0 ? failure.Test : "none, an error line")}\nAssertion message: {failure.Message}")}\n\nIt is a bug with a cause to find, filed as {site.Name}#{issue.Number} with priority high."
-            + (notes.Count > 0 ? $"\n\nNot done: {string.Join("; ", notes)}." : ""),
+            + (again.Length > 0 ? $"\n\n{again}" : "") + (notes.Count > 0 ? $"\n\nNot done: {string.Join("; ", notes)}." : ""),
             link: IssueLink(site, issue.Number));
         return (code, issue.Number);
     }
