@@ -149,6 +149,16 @@ public sealed partial class LegCommander
             }
             doneWhen = $"{doneWhen}\n{CheckScope.WholeSuiteMark}{wholeSuite}";
         }
+        // A step may ask for a whole suite beside a filtered check (or none): the reason is kept, or the node refuses the run the
+        // step asks for and the leg fails with its work done (#2143).
+        else if (wholeSuite is not null)
+        {
+            doneWhen = $"{doneWhen}\n{CheckScope.LegRunsMark}{wholeSuite}";
+        }
+        else if (items.FirstOrDefault(i => CheckScope.NamesWholeSuite(i.Text)) is { } step)
+        {
+            throw new FlightException(CheckScope.StepRefusal(step.Text));
+        }
 
         // The repo's invariant tests ride along any filtered dotnet test, so the stored check is the one that runs everywhere.
         if (check is not null)

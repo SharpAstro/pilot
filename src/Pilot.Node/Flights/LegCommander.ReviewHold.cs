@@ -636,7 +636,11 @@ public sealed partial class LegCommander
             "goal=make every one of the review's not-blocking notes in this flight",
             $"done-when=Each of the review's not-blocking notes is made in a commit: {string.Join("; ", clean)}. A note waits only when its change belongs in another repo or is a decision only the owner can make; size is no reason, so a test, a rename, a comment, a doc line or a refactor is made here. Answer every note in the leg's report under a ## Earlier points heading, one table row each, keyed by its id: `| {rowId} | addressed | file:line |` for a note made, or `| {rowId} | deferred: another repo | owner/name: why |` or `| {rowId} | deferred: owner decision | why |` for one that waits (it needs no commit). A report without a row for every note is refused at finish. The check passes.",
         };
-        if (legs.OrderBy(l => l.Order).LastOrDefault(l => l.Check is not null) is { Check: { } check } source)
+        // The leg whose check and reasons are carried on: the last with a check, else the last.
+        var ordered = legs.OrderBy(l => l.Order).ToList();
+        var source = ordered.LastOrDefault(l => l.Check is not null) ?? ordered.LastOrDefault();
+        var runsWholeSuite = false;
+        if (source is { Check: { } check })
         {
             args.Add($"check={check}");
             // The check's reasons go with it: plan-leg refuses a whole-suite or off-CI check with no reason (PIL1744c5, pilot #1754).
@@ -647,7 +651,8 @@ public sealed partial class LegCommander
             }
             if (CheckScope.WholeSuite(check) is not null)
             {
-                var why = CheckScope.ReasonAfter(source.DoneWhen, CheckScope.WholeSuiteMark)
+                runsWholeSuite = true;
+                var why = CheckScope.WholeSuiteReason(source.DoneWhen)
                     ?? $"the review-notes leg reruns {source.Name}'s check, which ran the whole suite";
                 args.Add($"{CheckScope.WholeSuiteKey}={why}");
             }
@@ -656,6 +661,17 @@ public sealed partial class LegCommander
                 var why = CheckScope.ReasonAfter(source.DoneWhen, CiShape.DiffersMark)
                     ?? $"the review-notes leg reruns {source.Name}'s check, which differs from CI";
                 args.Add($"ci-differs={why}");
+            }
+        }
+        // The steps are the reviewer's notes, so a note naming the option would be refused by plan-leg with no reason (#2143). A
+        // check that runs the whole suite has its reason above.
+        if (!runsWholeSuite)
+        {
+            var why = CheckScope.ReasonAfter(source?.DoneWhen, CheckScope.LegRunsMark)
+                ?? (clean.FirstOrDefault(CheckScope.NamesWholeSuite) is { } note ? $"a review note names {Verbs.WholeSuiteArg}: {note}" : null);
+            if (why is not null)
+            {
+                args.Add($"{CheckScope.WholeSuiteKey}={why}");
             }
         }
         args.AddRange(clean.Select(n => $"item={n}"));

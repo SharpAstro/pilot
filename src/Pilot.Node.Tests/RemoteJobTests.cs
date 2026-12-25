@@ -244,6 +244,25 @@ public sealed class RemoteJobTests : JobTestsBase
         _state.Jobs().ShouldBeEmpty();
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AFlightsSessionWhoseLegWasPlannedForItHandsAWholeSuiteToAPeer(bool mark)
+    {
+        await using var x = await PeerNodeAsync();
+        _state.PutLeg(new LegRow
+        {
+            Flight = "TIA1", Name = "parser", Order = 1, Goal = "g", State = LegState.Flying,
+            DoneWhen = mark ? $"d\n{CheckScope.LegRunsMark}emitter change" : "d",
+            Checklist = mark ? [] : [new CheckItem { Text = "the whole unit suite once, because the emitter changed (--whole-suite \"emitter change\")" }],
+        });
+
+        var result = await _jobs.HandOverAsync(HandOver(x, x.Folder, "dotnet test src/Pilot.Node.Tests", [Verbs.WholeSuiteArg, "emitter change"]), new ListFleet(new TestPeer(x)), Ct);
+
+        result.Ok.ShouldBeTrue(result.Error);
+        x.State.Jobs().ShouldHaveSingleItem().WholeSuite.ShouldBe("emitter change");
+    }
+
     [Fact]
     public async Task AQueuedMirrorRowIsNeverStartedHereAndARunningOneTakesNoSlotAndIsLeftUntouchedByRecovery()
     {

@@ -1497,11 +1497,11 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
     /// <see cref="CheckScope.Refusal"/> for a run of a whole suite, with the filter suggested from the owner's flight's plane changes
     /// when the owner has a flight with a plane, and the way past it for a run.
     /// </summary>
-    /// <summary>Whether <paramref name="session"/>'s leg was planned to run the whole suite (its done-when carries <see cref="CheckScope.WholeSuiteMark"/>).</summary>
+    /// <summary>Whether <paramref name="session"/>'s own leg was planned to run the whole suite (<see cref="CheckScope.MayRunWholeSuite"/>).</summary>
     private bool LegAllowsWholeSuite(SessionRow session) =>
         session.Flight is { Length: > 0 } flight && session.Leg is { Length: > 0 } leg
         && state.Legs(flight).FirstOrDefault(l => l.Name == leg) is { } row
-        && row.DoneWhen.Contains(CheckScope.WholeSuiteMark, StringComparison.Ordinal);
+        && CheckScope.MayRunWholeSuite(row);
 
     private string WholeSuiteRefusal(string segment, SessionRow? owner)
     {
