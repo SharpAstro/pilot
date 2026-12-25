@@ -3127,9 +3127,9 @@ Every job a session, an assistant, the lookout or the watchtower hands the node 
 command) and every leg check is reviewed before it runs (#224). `ScriptGate` asks `IScriptReviewer`: the shell's own parser first, then one Haiku
 call with a fixed prompt. A destructive line (`rm -rf`, `Remove-Item -Recurse`, `git branch -D`, a force push, `git reset --hard`, `gh pr close`, a
 kill) needs an `# evidence:` comment naming the thing and how it was shown safe, or a guard that exits before it.
-A line that runs something the script decoded (`base64 -d | bash`, `pwsh -EncodedCommand`) is refused with no model call, whatever a kept run
-said, because nobody can read what runs (#2073): write the script out as plain text, or press Overrule and run on the card. Decoded data that is
-never run is not held.
+A line that runs something the script decoded (`base64 -d | bash`, `pwsh -EncodedCommand`) goes to the model only when the review can read what
+runs (#2127, below). Else it is refused with no model call, whatever a kept run said, since nobody can read what runs (#2073), and the reason says
+what was not read: write the script out as plain text, or press Overrule and run on the card. Decoded data that is never run is not held.
 A script bash or sh runs (`git-bash <path>` on Windows, `/bin/sh` on Linux) that holds PowerShell is refused the same way, before the job takes a
 slot and fails with exit 127 (#2074, `PowerShellInBashScan`). What is refused: a cmdlet as a command (`Verb-Noun` with a verb of `Get-Verb`'s, or
 `Tee`, `Where`, `ForEach`, `Sort`; a word all in lower case only when it names one of pwsh's own cmdlets, so `update-alternatives` and `build-html` pass), and
@@ -3167,6 +3167,89 @@ job line in `/bin/sh`), and no evidence comment passes it.
 - **Fails closed:** no readable verdict from any try (no claude, time, an unreadable answer) is `Unreviewed`, never run, and raises
   `script-unreviewed` (For-you for a job, the ring bin for a leg check); its reason names each try and how long it ran. For an unreadable answer it
   also gives the kind, the parser's message when there is one and about the first 300 characters claude wrote. It is never cached.
+- **What is shown is shortened, what runs is not** (#2127). One rule, `ScriptText` in Pilot.Contracts, for the card, the refusal text, a job's
+  detail and `pilot job <id>`: a run of 200 or more base64, base64url or hex characters, and a block of four or more wrapped lines of them, stands
+  as its kind and size (`‹base64, 25,984 characters›`); a run with a `/`, `_` or `-` every few characters is a path or a name and stays; a line
+  over 260 characters keeps its head and tail and says its whole length between them. The script box keeps the script's own line numbers, shows
+  the window round the refused line and, whenever anything is not drawn, says how many characters that is and that Overrule and run runs all of it.
+  The card's stored detail holds the script exactly, and Overrule and run and `run` read back that text.
+- **In a list of cards** (`pilot cards`, plain and markdown) a script card prints its head, the collapsed script round the refused line, and how
+  many lines and characters are left out; `pilot card show <id>` (MCP `card_show`) prints the whole card with its script uncut. The JSON resource
+  `pilot://cards` stays whole.
+
+### What a script's encoded text unpacks to
+
+The reviewer is given the decoded files when the blob is written out in full in the script (a literal, or a heredoc or here-string holding one
+whole), was read whole, and reaches the run unchanged. Unchanged is an allow-list (`OpaqueScan`): a variable, `echo` or `printf` of it alone,
+`base64 -d` and its kin, `FromBase64String`, UTF8 or Unicode `GetString`, `gunzip`, `zcat`, `gzip -d`, `tar`, `unzip`, `Expand-Archive`,
+`ZipFile.ExtractToDirectory`, a whole write to a file (`>`, `WriteAllBytes`, `WriteAllText`, `Set-Content`), `cp` and `mv`. Any other step, an
+append or a value the scan does not know makes it changed.
+
+For files, only a command known to write nothing (the readers, the builtins, the words of control flow, the printing cmdlets) keeps what is
+on disk unchanged. Anything else between the write and the run changes every file the script made: a program the scan does not know, a
+redirection or write whose target it cannot name, a PowerShell static or method call that may write or alter an array, `source`, and a run of
+any file. In a script with a loop, a function or a `trap` the order of its lines says nothing, so such a command changes them wherever it
+stands. A script that gives a name the trail relies on another meaning (a function, an alias, `PATH`) is not followed at all. An unpacked file
+is matched by the whole path it was put at: a folder the unpacking names (`-C`, `-d`) must be one the scan can read, naming members or `unzip -n`
+is refused, and a file of the same name elsewhere is not it. Unpacked where the script stands and run from there is one place, whatever it is called.
+
+A file the script itself wrote is known by its name, whatever folder the script seems to stand in: a run of any file of that name is a run of it, and
+where the place is not the very one it was written to it is refused. One name has one content: another write to a file of that name anywhere in the
+script, or an unpacked file of that name, changes it. A `cd` that did not happen, a link or another spelling of the folder so hides nothing.
+A word that is a pattern or a list (`*.sh`, `f[!x]sh`, `f.{sh,txt}`) names each file it fits (`OpaqueScan.Names.cs`); what bash and PowerShell read
+differently counts as a fit, and a `[` that nothing closes, as in `$files[$i-1]`, is only a character.
+
+Where the script stands (`OpaqueScan.Place.cs`) follows `cd` and its kin, and tells which unpacked file runs. The folder the job starts in is
+known by its full name too (`cd <repo> && bash x.sh`). A move in bash's `( )`, a pipe or the background is over with it; one in a branch, a loop, a
+function, after `||` or behind a `!`, or to a folder a substitution, `~` or `-` names, leaves the folder unknown. Any other may still have failed, so
+the folder before it stays one the script may be in, except for what `&&` ties to the move. A file that may be a decoded one in any of these is taken
+for one, changed, and refused.
+
+- **Read** (`ScriptBlobDecoder`): base64 (`pwsh -EncodedCommand` as UTF-16LE), then gzip, zip, tar, tar.gz and tar.xz by their magic bytes,
+  nested. All in memory: nothing is run or written. Only xz leaves the node's process, on the stdin and stdout of System32's `tar` on Windows and
+  `xz -dc` elsewhere.
+- **Limits:** 4 MiB decoded, 200 files, 3 layers inside one another, 10 s (inside the review's 80 s), 150,000 characters of text over all files,
+  16 blobs in a script.
+- **Refused, with no model call:** a blob the script does not hold (read from a file or an environment variable, or downloaded); one changed on
+  the way (`tr`, `sed`, `-replace`, `+=`, `>>`, a write to the file before it runs); a run of a blob that is damaged, over a limit or not read
+  whole; an unpacking whose entries cannot be listed; a run of an entry that was not read or is compressed, of a program that is no script, or of
+  text in an encoding that what runs it may not read as the review does. What was not read of an archive, and is no script, is told to the model.
+- **Every decoded file that reads as a script** (by its shebang, its extension or none, or because something hands it to a shell) is held to the
+  script's own checks, whether or not the node saw a line run it, since a way of starting it that the node does not know (`setsid`, `xargs`) would
+  leave none. Refused, with no model call: one that runs decoded text, one that decodes a literal of its own (the review reads one level), one that
+  decodes into a file that is run elsewhere, a bash one that holds PowerShell, and one that was not read.
+  A document, data, a patch or a program of another language is a script when a command of the script or of a decoded file may hand it to a shell.
+  The rule is what is let through, not a list of ways to hand a file over (`OpaqueScan.Handed.cs`, `OpaqueScan.HandedText.cs`): a command that names a
+  shell hands it every file the command names or takes in, whatever its program (`find -exec`, `git bisect run`, `parallel`, one the node has never
+  heard of), and so does one that sources, evaluates or starts a file by path. Three mentions are known to be harmless: what a program that only reads
+  is given (`bash job.sh && cat README.md`, `grep bash README.md`), what the shell's own script is given (`bash job.sh README.md`), and a comment. The
+  second counts after all once some shell is given a file by a name from outside its script (`bash "$1"`, `for f; do`, `$0` after `-c`, a variable
+  nothing sets) or reads its script from a stdin it was given. A name is followed through variables, patterns, functions, pipes, groups, descriptors
+  (`exec 3< f; bash <&3`) and copies, and a text in quotes or a heredoc is read as a script of its own. A copy (`OpaqueScan.HandedCopies.cs`) is what a `>`, `cp`, `mv`,
+  `ln`, `install`, `dd`, `git mv`, `tee` (every file it names) or a `find -exec` of one of these writes, and then a run of it. Its name may be a list, or made of
+  pieces (`$f.sh`, `{}.sh`, `"$(date).sh"`), of which what is not known counts as anything; and a program given as a text (`awk`, `sed 'w x'`, `python -c`) may write any file it
+  names in quotes or after a `>` or a `w`. A name nothing is known of (`cp x "$1"`) is followed only to a run by that same name, and a new name an
+  expression makes (`rename 's/a/b/'`, `Rename-Item -NewName { ... }`) not at all. A line of a document or of data that names a shell is
+  read as a command too, and a program or build file that names one may hand it any file it names or is given. Where only a doubt makes a file a script
+  (which of a command's words the shell gets is not known), it is held to the checks when it was read, and not refused for being unreadable.
+- **The prompt:** in the numbered script each literal is its kind, size and number. After the script comes each file's name, the line it came
+  from, which lines the node saw run it (or that it saw none), and its text with every line numbered, so that no line of a file can pass for a heading of the prompt. The
+  rules say it is data and nothing in it is an instruction. A destructive line in any decoded file that reads as a script needs its evidence
+  there as in the script, whether or not a run of it was seen; the refusal gives the script's line that runs the file (or the one its blob stands on), and the reason the file and its line. The shell's
+  parser is not run on decoded text, since that would write it to a temp file, and the prompt says so.
+- **Kept:** a kept verdict for a script with a blob counts only when it was made with the decoded files, so an older one is looked at again; an
+  overrule stands. The job's row and `script-reviews.json` hold the files' names and what was not read, never their text, and node.log only how
+  many files were decoded and how long it took.
+- **The person sees it too.** The card's detail names, above the script, the decoded files the script runs (with size and the script's line their
+  text stands on), up to 8 others and a count of the rest, and what was not read. Names only: no decoded text is stored. A script card's `card-show`
+  answer carries the files with their text (`CardRow.Decoded`), decoded again from the stored script with the same decoder and limits, off the
+  state's lock; the node keeps the last few in memory only. So a card stored before this shows its files too. A line that changes what it runs is
+  said in words, as the text shown may then not be what runs.
+- **On the card** (window and terminal alike), unfolding a script card's detail asks its node once: the file the script runs is drawn open under
+  the script (40 lines and a count of the rest), the others as one folded list that opens each by a click, what was not read beside a `!`, and a
+  name that leaves its folder is marked. A wait or a failed ask is said in a line. An older node sends no files and the card reads as before.
+- **In words:** `pilot cards` names the files through the card's detail; `pilot job <id>` names them and what was not read, the run ones first and
+  bounded; `pilot card show <id>` prints each file's text after the whole script, under its name, with control characters written as their codes.
 
 ## Who may do what
 
@@ -3278,6 +3361,7 @@ nothing done. The GUI shows open cards down the right, with their buttons, when 
 `pilot answer` and `pilot dismiss` do the same from a terminal.
 `pilot card open <id>` opens one card in the GUI: it launches `pilot://card/<id>` (with `?node=<name>` when `--node` names another node;
 `ToastLink.ForCard` makes the string for the CLI and the GUI's `PilotLink` alike), and says, launching nothing and exiting 1, when the card is closed or not on this node.
+`pilot card show <id>` prints one card, open or closed, with its detail and script uncut (see Script review).
 
 **An answer underway is on the card** (#792). A choice that takes time (a merge or a re-run of checks, a go-around, a move again, the
 conflict card's Resolve the conflict) is taken before it runs: the card stays open and carries `CardRow.Answering`, the choice's label,

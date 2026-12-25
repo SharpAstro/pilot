@@ -20,7 +20,20 @@ public enum ReviewKind
 public sealed record ReviewMark(ReviewKind Kind, string Glyph, string Word, string Brief);
 
 /// <summary>A script card's detail read back into its parts (<c>ScriptGate.DetailOf</c> writes it).</summary>
-public sealed record ScriptCardDetail(string? Reason, int? Line, string? LineText, string Shell, string Folder, string HandedBy, string Script);
+public sealed record ScriptCardDetail(string? Reason, int? Line, string? LineText, string Shell, string Folder, string HandedBy, string Script)
+{
+    /// <summary>The decoded files the script runs, each as <c>name (size, from line n)</c> (#2127); empty on a card stored before the node said them.</summary>
+    public IReadOnlyList<string> DecodedRun { get; init; } = [];
+
+    /// <summary>The other decoded files the header names; more of them are counted by <see cref="DecodedMore"/>.</summary>
+    public IReadOnlyList<string> DecodedOther { get; init; } = [];
+
+    /// <summary>How many decoded files the header does not name.</summary>
+    public int DecodedMore { get; init; }
+
+    /// <summary>What of the script's encoded text was not read.</summary>
+    public IReadOnlyList<string> NotRead { get; init; } = [];
+}
 
 /// <summary>Words for a <see cref="ScriptReviewRow"/>; every member of the row may be null, so every reader here says so in words.</summary>
 public static class ScriptReviewWords
@@ -33,7 +46,7 @@ public static class ScriptReviewWords
             return null;
         }
         var overruled = review.OverruledBy is not null || review.Source is "overruled" or "runanyway";
-        var reason = review.Reason is { Length: > 0 } why ? why : null;
+        var reason = review.Reason is { Length: > 0 } why ? ScriptText.Collapse(why) : null;
         if (overruled)
         {
             var who = review.OverruledBy is { Length: > 0 } by ? $" by {by}" : "";
@@ -84,15 +97,23 @@ public static class ScriptReviewWords
         };
         if (review.Line is { } line)
         {
-            lines.Add($"  review line {line}: {review.LineText}");
+            lines.Add($"  review line {line}: {ScriptText.CutLine(review.LineText)}");
         }
         if (review.Reason is { Length: > 0 } reason)
         {
-            lines.Add($"  review reason: {reason}");
+            lines.Add($"  review reason: {ScriptText.Collapse(reason)}");
         }
         foreach (var evidence in review.EvidenceLines ?? [])
         {
-            lines.Add($"  review evidence: {evidence}");
+            lines.Add($"  review evidence: {ScriptText.Collapse(evidence)}");
+        }
+        foreach (var file in Bounded(review.Decoded, MaxRowFiles, "decoded files"))
+        {
+            lines.Add($"  review decoded: {file}");
+        }
+        foreach (var why in Bounded(review.NotRead, MaxNotRead, "things not read"))
+        {
+            lines.Add($"  review not read: {why}");
         }
         if (review.Tokens is { } tokens)
         {
@@ -101,11 +122,115 @@ public static class ScriptReviewWords
         return lines;
     }
 
+    /// <summary>The most decoded files of a review a job's lines and detail name.</summary>
+    public const int MaxRowFiles = 8;
+
+    /// <summary>The most things not read that are named.</summary>
+    public const int MaxNotRead = 5;
+
+    private const int MaxRunNamed = 4;
+    private const int MaxOtherNamed = 8;
+
+    private const string RunLabel = "Decoded file run: ";
+    private const string OtherLabel = "Decoded file: ";
+    private const string MoreLabel = "More decoded files: ";
+    private const string NotReadLabel = "Not read: ";
+
+    /// <summary>The first <paramref name="most"/> of <paramref name="all"/>, each on one cut line, and a count of the rest.</summary>
+    public static IEnumerable<string> Bounded(IReadOnlyList<string>? all, int most, string things)
+    {
+        if (all is null)
+        {
+            yield break;
+        }
+        foreach (var one in all.Take(most))
+        {
+            yield return ScriptText.CutLine(one);
+        }
+        if (all.Count > most)
+        {
+            yield return string.Create(System.Globalization.CultureInfo.InvariantCulture, $"and {all.Count - most:N0} more {things}");
+        }
+    }
+
+    /// <summary>
+    /// The lines a script card's header says of what its encoded text unpacks to (#2127): the files the script runs, the others (bounded, then
+    /// counted) and what was not read. Each is one line after its label, so no name can pass for another line of the header.
+    /// </summary>
+    /// <param name="files">Each file's name, size, the line its blob stands on and whether the script runs it.</param>
+    public static IEnumerable<string> DecodedHeader(IReadOnlyList<(string Name, long? Size, int Line, bool Run)> files, IReadOnlyList<string>? notRead)
+    {
+        static string Said(string name, long? size, string? from) =>
+            ScriptText.CutLine(name) + " (" + string.Join(", ", new[] { size is { } s ? Bytes(s) : null, from }.OfType<string>()) + ")";
+        var run = files.Where(f => f.Run).ToList();
+        var others = files.Where(f => !f.Run).ToList();
+        foreach (var f in run.Take(MaxRunNamed))
+        {
+            yield return RunLabel + Said(f.Name, f.Size, $"from line {f.Line}");
+        }
+        foreach (var f in others.Take(MaxOtherNamed))
+        {
+            yield return OtherLabel + Said(f.Name, f.Size, $"from line {f.Line}");
+        }
+        var more = Math.Max(0, run.Count - MaxRunNamed) + Math.Max(0, others.Count - MaxOtherNamed);
+        if (more > 0)
+        {
+            yield return MoreLabel + more.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        }
+        foreach (var why in Bounded(notRead, MaxNotRead, "things"))
+        {
+            yield return NotReadLabel + why;
+        }
+    }
+
+    /// <summary>A size in words: <c>1,234 bytes</c>.</summary>
+    public static string Bytes(long size) => string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{size:N0} {(size == 1 ? "byte" : "bytes")}");
+
+    /// <summary>
+    /// A script card's detail as a list of cards says it (#2127): the head, then the script collapsed in the window round the refused line, then
+    /// what is left out and how to print the whole. Null when the detail is no script card's or nothing of it needs shortening, so it prints as it is.
+    /// </summary>
+    public static string? ShownDetail(string cardId, string? detail)
+    {
+        if (detail is null || ParseCard(detail) is not { } card)
+        {
+            return null;
+        }
+        var whole = detail[..detail.IndexOf(ScriptMarker, StringComparison.Ordinal)];
+        // The refused line is cut, so a card stored whole is too; a sentence such as the reason is only collapsed.
+        var head = string.Join('\n', whole.Split('\n').Select(l => l.StartsWith(RefusedPrefix, StringComparison.Ordinal) ? ScriptText.CutLine(l) : ScriptText.Collapse(l)));
+        var lines = card.Script.Replace("\r\n", "\n").TrimEnd('\n').Split('\n');
+        var shown = ScriptText.Show(card.Script, card.Line);
+        var characters = shown.HiddenCharacters;
+        var left = shown.LinesBefore + shown.LinesAfter;
+        var rows = new List<string>();
+        foreach (var row in shown.Rows)
+        {
+            // A line of its own is cut from the script's text, so the cut says its true length; a wrapped block is its marker already.
+            var (text, cut) = ScriptText.Cut(row.First == row.Last ? lines[row.First - 1] : row.Text);
+            characters += cut;
+            left += row.Last - row.First;
+            var numbers = row.First == row.Last ? $"{row.First}" : $"{row.First}-{row.Last}";
+            var mark = card.Line >= row.First && card.Line <= row.Last ? "▶" : " ";
+            rows.Add($"{mark} {numbers}  {text}".TrimEnd());
+        }
+        if (characters == 0 && head == whole)
+        {
+            return null;
+        }
+        var said = string.Create(System.Globalization.CultureInfo.InvariantCulture,
+            $"{left:N0} {(left == 1 ? "line" : "lines")} and {characters:N0} {(characters == 1 ? "character" : "characters")} of the script left out; 'pilot card show {cardId}' prints the whole.");
+        return $"{head}{ScriptMarker}{string.Join('\n', rows)}\n{said}";
+    }
+
+    private const string ScriptMarker = "\n\nScript:\n";
+
+    private const string RefusedPrefix = "Refused line ";
+
     /// <summary>Reads a script card's detail: null for a detail that does not carry the script.</summary>
     public static ScriptCardDetail? ParseCard(string? detail)
     {
-        const string Marker = "\n\nScript:\n";
-        var at = detail?.IndexOf(Marker, StringComparison.Ordinal) ?? -1;
+        var at = detail?.IndexOf(ScriptMarker, StringComparison.Ordinal) ?? -1;
         if (detail is null || at < 0)
         {
             return null;
@@ -119,13 +244,19 @@ public static class ScriptReviewWords
         int? line = null;
         string? lineText = null;
         // The card writes "Refused line N: text", the number inside the label, so the field is read by its prefix.
-        const string RefusedPrefix = "Refused line ";
         if (head.FirstOrDefault(l => l.StartsWith(RefusedPrefix, StringComparison.Ordinal)) is { } refused
             && refused.IndexOf(':') is var colon && colon > RefusedPrefix.Length
             && int.TryParse(refused.AsSpan(RefusedPrefix.Length, colon - RefusedPrefix.Length), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var n))
         {
             (line, lineText) = (n, refused[(colon + 1)..].TrimStart());
         }
-        return new ScriptCardDetail(Field("Reason") ?? Field("Not reviewed"), line, lineText, shell, folder, by, detail[(at + Marker.Length)..]);
+        string[] All(string label) => [.. head.Where(l => l.StartsWith(label, StringComparison.Ordinal)).Select(l => l[label.Length..])];
+        return new ScriptCardDetail(Field("Reason") ?? Field("Not reviewed"), line, lineText, shell, folder, by, detail[(at + ScriptMarker.Length)..])
+        {
+            DecodedRun = All(RunLabel),
+            DecodedOther = All(OtherLabel),
+            DecodedMore = int.TryParse(All(MoreLabel).FirstOrDefault(), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var unnamed) ? unnamed : 0,
+            NotRead = All(NotReadLabel),
+        };
     }
 }

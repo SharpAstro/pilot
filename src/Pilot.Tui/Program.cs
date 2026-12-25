@@ -227,6 +227,20 @@ cards.OnAnswer = (card, number) => _ = CardAsync(Verbs.Answer, card, [number.ToS
 // Own words of a list card go the way the window sends them: the choice's number, then the words.
 cards.OnAnswerWords = (card, number, words) => _ = CardAsync(Verbs.Answer, card, [number.ToString(System.Globalization.CultureInfo.InvariantCulture), words]);
 cards.OnDismiss = card => _ = CardAsync(Verbs.Dismiss, card, []);
+// A script card unfolded asks its node, a peer's too, what the script's encoded text unpacks to (#2127).
+cards.FetchDecoded = (card, node, done) =>
+{
+    if (clients.For(node, command: false) is not { } from)
+    {
+        return false;
+    }
+    tracker.Run(async () =>
+    {
+        done(await LinkCardFetch.LookUpAsync(from.ShowCardAsync, card.Id, PendingLink.Deadline));
+        Redraw();
+    }, $"decoded files {card.Id}");
+    return true;
+};
 cards.CanTell = true;
 cards.OnOpen = url => DashboardCommands.Open(url);
 // The Chat page: the node's chat feed with the box that tells the watchtower; the panel's shortcut opens it with the keyboard in the box.

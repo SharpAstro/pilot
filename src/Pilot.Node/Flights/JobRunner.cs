@@ -679,7 +679,7 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
             }
             var how = HowOf(row);
             var lead = waits is null ? "" : $" and {waits}";
-            var text = $"Repeat: you were told this {Took(now - rowTold)} ago and have not acted on it{lead}. Your job {row.Id} (`{row.Command}`, in {row.Cwd}) {how}, after {row.RanWords(rowEnded)}. {JobLog.ReadWith(row, "the whole output")}. Carry on from here.";
+            var text = $"Repeat: you were told this {Took(now - rowTold)} ago and have not acted on it{lead}. Your job {row.Id} (`{ScriptText.CutLine(row.Command)}`, in {row.Cwd}) {how}, after {row.RanWords(rowEnded)}. {JobLog.ReadWith(row, "the whole output")}. Carry on from here.";
             string way;
             try
             {
@@ -882,7 +882,7 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
             var how = HowOf(row);
             var predecessor = replacement is null ? "" : $"Your predecessor {ownerRow.Name} ({ownerRow.Id}), the session you replaced, started this job; its result is passed on to you.\n";
             var text = $"{predecessor}Redo: sessions were not taking turns from {window.Since.ToLocalTime():HH:mm} to {window.Until.ToLocalTime():HH:mm}, so the earlier tell of this probably never reached you. "
-                + $"Your job {row.Id} (`{row.Command}`, in {row.Cwd}) {how}, after {row.RanWords(rowEnded)}. {JobLog.ReadWith(row, "the whole output")}. Carry on from here.";
+                + $"Your job {row.Id} (`{ScriptText.CutLine(row.Command)}`, in {row.Cwd}) {how}, after {row.RanWords(rowEnded)}. {JobLog.ReadWith(row, "the whole output")}. Carry on from here.";
             string way;
             try
             {
@@ -4578,7 +4578,7 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
         var lines = (job.State == JobState.Failed ? CompileErrorBlock(job) : "") + (last is { Length: > 0 } ? "\nIts last lines:\n" + string.Join('\n', last.TakeLast(12)) : "");
         var rerun = _rerunNotes.TryGetValue(job.Id, out var note) ? $" ({note})" : "";
         var onPeer = job.IsMirror ? $" on {job.Node}, as {job.RemoteId} there" : "";
-        var text = $"Your job {job.Id} (`{job.Command}`, in {job.Cwd}{onPeer}) {how}{rerun}, after {took}.{lines}\n{JobLog.ReadWith(job, "the whole output")}. Carry on from here.";
+        var text = $"Your job {job.Id} (`{ScriptText.CutLine(job.Command)}`, in {job.Cwd}{onPeer}) {how}{rerun}, after {took}.{lines}\n{JobLog.ReadWith(job, "the whole output")}. Carry on from here.";
         if (Ready is not null)
         {
             // Pilot #810: the judgement of the owner below reads the session rows, and until the tracker's first poll those are the

@@ -104,7 +104,7 @@ public sealed class RunAnywayTests : IAsyncLifetime
     [Fact]
     public async Task AHeldDecodedScriptRunsByOverruleAndRunAndTheSameTextRunsFromThenOn()
     {
-        const string Encoded = "echo ZWNobyBoaQ== | base64 -d | bash";
+        const string Encoded = "base64 -d x.b64 | bash";
         var reviewer = new ClaudeScriptReviewer(new Syntax(), new Model(), Node.App.Services.GetRequiredService<ScriptReviewCache>(), TimeProvider.System,
             Path.Combine(_root, "never-created-review"));
         Node.Reviewer.Decide = r => reviewer.ReviewAsync(r, Ct).GetAwaiter().GetResult();
@@ -119,6 +119,36 @@ public sealed class RunAnywayTests : IAsyncLifetime
         var again = await Send(Command(Verbs.Run, Verbs.NodeTarget, Assistant, true, _root, "0", Encoded));
         again.Ok.ShouldBeTrue(again.Error);
         Node.State.Jobs().Length.ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task AOneLineScriptWithALongBlobIsCutOnItsCardAndItsRefusalAndOverrulingQueuesTheExactText()
+    {
+        var bytes = new byte[19_488];
+        new Random(2127).NextBytes(bytes);
+        var script = $"echo {Convert.ToBase64String(bytes)} > job.b64; git branch -D old-branch";
+        Node.Reviewer.Decide = r => FakeScriptReviewer.Refuse(r, 1, "git branch -D has no '# evidence:' and no guard before it");
+
+        var refused = await Send(Command(Verbs.Run, Verbs.NodeTarget, Assistant, true, _root, "0", script));
+
+        refused.Ok.ShouldBeFalse();
+        var said = refused.Error.ShouldNotBeNull();
+        said.ShouldContain("‹base64, 25,984 characters›");
+        said.Length.ShouldBeLessThan(600);
+        ScriptGate.RefusalIn(said).ShouldNotBeNull().ShouldContain("‹base64, 25,984 characters›");
+        var card = Node.State.Cards(openOnly: true).ShouldHaveSingleItem();
+        var detail = card.Detail.ShouldNotBeNull();
+        detail[..detail.IndexOf("\n\nScript:\n", StringComparison.Ordinal)].Length.ShouldBeLessThan(600);
+        detail.ShouldContain("‹base64, 25,984 characters›");
+        var kept = ScriptGate.RequestOf(detail).ShouldNotBeNull().Script;
+        kept.ShouldBe(Node.Reviewer.Calls.ShouldHaveSingleItem().Script);
+        kept.ShouldContain(script);
+
+        var pressed = await Send(Command(Verbs.RunAnyway, Verbs.CardTarget(card.Id), "gui", false));
+
+        pressed.Ok.ShouldBeTrue(pressed.Error);
+        card.Choices.First().Args.ShouldBe([_root, "0", script]);
+        Node.State.Jobs().ShouldHaveSingleItem().Command.ShouldContain(script);
     }
 
     private sealed class Syntax : IShellSyntax

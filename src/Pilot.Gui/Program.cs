@@ -675,6 +675,20 @@ if (feed is not null && client is not null && clients is not null)
         () => CardCommandAsync(Verbs.Answer, card, [number.ToString(System.Globalization.CultureInfo.InvariantCulture)], $"card:{card.Id}:{number}"), $"answer {card.Id}");
     chrome.Cards.OnAnswerWords = (card, number, words) => tracker.Run(
         () => CardCommandAsync(Verbs.Answer, card, [number.ToString(System.Globalization.CultureInfo.InvariantCulture), words], $"card:{card.Id}:{number}"), $"answer {card.Id}");
+    // A script card unfolded asks its node, a peer's too, what the script's encoded text unpacks to (#2127).
+    chrome.Cards.FetchDecoded = (card, node, done) =>
+    {
+        if (clients.For(node, command: false) is not { } from)
+        {
+            return false;
+        }
+        tracker.Run(async () =>
+        {
+            done(await Pilot.Ui.LinkCardFetch.LookUpAsync(from.ShowCardAsync, card.Id, Pilot.Ui.PendingLink.Deadline));
+            Redraw();
+        }, $"decoded files {card.Id}");
+        return true;
+    };
     chrome.Cards.OnDismiss = card => tracker.Run(() => CardCommandAsync(Verbs.Dismiss, card, [], CardsView<VulkanContext>.DismissHit(card)), $"dismiss {card.Id}");
 
     // A page that draws text over text raises one for-you card on this window's node (the check's own once-per-page rule): through

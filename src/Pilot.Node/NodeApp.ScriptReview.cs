@@ -12,9 +12,12 @@ public static partial class NodeApp
         builder.Services.AddSingleton(new ScriptReviewCache(ScriptReviewCache.FileIn(options.DataFolder)));
         builder.Services.AddSingleton<IShellSyntax, ProcessShellSyntax>();
         builder.Services.AddSingleton<IScriptModel, ClaudeScriptModel>();
+        builder.Services.AddSingleton(services => new ScriptBlobDecoder(new ProcessXzReader(services.GetRequiredService<TimeProvider>()), services.GetRequiredService<TimeProvider>()));
+        builder.Services.AddSingleton(services => new ScriptCardDecoder(services.GetRequiredService<ScriptBlobDecoder>(), services.GetRequiredService<TimeProvider>()));
         builder.Services.AddSingleton<IScriptReviewer>(services => new ClaudeScriptReviewer(
             services.GetRequiredService<IShellSyntax>(), services.GetRequiredService<IScriptModel>(), services.GetRequiredService<ScriptReviewCache>(),
-            services.GetRequiredService<TimeProvider>(), Path.Combine(options.DataFolder, "script-review"))
+            services.GetRequiredService<TimeProvider>(), Path.Combine(options.DataFolder, "script-review"),
+            services.GetRequiredService<ScriptBlobDecoder>())
         {
             Ledger = services.GetRequiredService<SpendLedger>(),
             Log = line => logWriter.WriteLine(line),

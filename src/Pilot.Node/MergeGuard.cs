@@ -43,7 +43,7 @@ public static partial class MergeGuard
     /// <summary>Runs git in a folder and gives its trimmed output, or null when it failed; a test replaces it.</summary>
     public delegate string? GitQuery(string folder, IReadOnlyList<string> args);
 
-    private static readonly string[] Wrappers = ["sudo", "command", "env", "time", "nohup", "exec", "builtin", "nice", "timeout", "xargs"];
+    internal static readonly string[] Wrappers = ["sudo", "command", "env", "time", "nohup", "exec", "builtin", "nice", "timeout", "xargs"];
 
     /// <summary>The words of shell syntax that can stand in front of a command (<c>if gh pr checks 1; then gh pr merge 1; fi</c>, <c>! cmd</c>, <c>{ cmd; }</c>) and are not the program.</summary>
     private static readonly string[] Keywords = ["if", "then", "else", "elif", "while", "until", "do", "!", "{"];
@@ -761,9 +761,9 @@ public static partial class MergeGuard
                 if (quote == '\0' && c is '<' or '>' && !(powershell && c == '<' && i + 1 < command.Length && command[i + 1] == '#')
                     && !(c == '<' && i + 1 < command.Length && command[i + 1] == '<' && !(i + 2 < command.Length && command[i + 2] == '<')))
                 {
-                    if (c == '>' && inWord && word.ToString() is var fd && (fd == "&" || fd.All(char.IsAsciiDigit)))
+                    if (inWord && word.ToString() is var fd && (c == '>' && fd == "&" || fd.Length > 0 && fd.All(char.IsAsciiDigit)))
                     {
-                        // The 2 of 2> and the & of &> are the operator's, not a word.
+                        // The 2 of 2>, the 0 of 0< and the & of &> are the operator's, not a word.
                         trace.DropWord();
                         word.Clear();
                         inWord = false;
@@ -862,7 +862,17 @@ public static partial class MergeGuard
             }
             else if (!powershell && c == '<' && Heredoc(command, i) is { } heredoc)
             {
-                EndWord();
+                if (inWord && word.Length > 0 && word.ToString().All(char.IsAsciiDigit))
+                {
+                    // The 0 of 0<<X.
+                    trace?.DropWord();
+                    word.Clear();
+                    inWord = false;
+                }
+                else
+                {
+                    EndWord();
+                }
                 pending.Add(heredoc.Delimiter);
                 trace?.Heredoc(heredoc.Delimiter, command.AsSpan(i, heredoc.End - i + 1).IndexOfAny('\'', '"', '\\') >= 0);
                 i = heredoc.End;

@@ -521,11 +521,11 @@ public sealed class ScriptReviewTests
     }
 
     [Theory]
-    [InlineData("echo ZWNobyBoaQ== | base64 -d | bash", "/bin/sh", 1)]
-    [InlineData("s=$(echo ZWNobyBoaQ== | base64 -d)\neval \"$s\"", "/bin/sh", 2)]
+    [InlineData("base64 -d x.b64 | bash", "/bin/sh", 1)]
+    [InlineData("s=$(base64 -d x.b64)\neval \"$s\"", "/bin/sh", 2)]
     [InlineData("base64 -d x.b64 > f.sh\nbash f.sh", "/bin/sh", 2)]
-    [InlineData("echo hi\npwsh -EncodedCommand ZQBjAGgAbwA=", "pwsh", 2)]
-    [InlineData("iex ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('ZWNobyBoaQ==')))", "pwsh", 1)]
+    [InlineData("echo hi\npwsh -EncodedCommand $env:PAYLOAD", "pwsh", 2)]
+    [InlineData("iex ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($env:PAYLOAD)))", "pwsh", 1)]
     public async Task ALineThatRunsWhatWasDecodedIsRefusedWithNoModelCallThoughTheModelWouldSayRun(string script, string shell, int line)
     {
         var (reviewer, model, syntax) = Make();
@@ -534,7 +534,7 @@ public sealed class ScriptReviewTests
 
         (review.Verdict, review.Source, review.Line).ShouldBe((ScriptVerdict.Refuse, ReviewSource.Unreadable, line));
         review.LineText.ShouldBe(script.Split('\n')[line - 1]);
-        review.Reason.ShouldNotBeNull().ShouldContain("so what runs cannot be read from the script");
+        review.Reason.ShouldNotBeNull().ShouldContain("so what runs cannot be read from the script. Not read: ");
         model.Calls.ShouldBeEmpty();
         syntax.Calls.ShouldBe(0);
         var said = ScriptGate.RefusalText(review);
@@ -547,7 +547,7 @@ public sealed class ScriptReviewTests
     [Fact]
     public async Task ARunVerdictKeptFromBeforeTheScanDoesNotPassIt()
     {
-        var request = new ScriptReviewRequest("echo ZWNobyBoaQ== | base64 -d | bash", "/bin/sh", Cwd, "se1");
+        var request = new ScriptReviewRequest("base64 -d x.b64 | bash", "/bin/sh", Cwd, "se1");
         var cache = new ScriptReviewCache(null);
         var hash = ScriptReviewCache.HashOf(request.Shell, request.Cwd, request.Script);
         cache.Put(new ScriptReviewResult(ScriptVerdict.Run, null, null, null, [], 9, "haiku", ReviewSource.Model, hash, DateTimeOffset.UnixEpoch));
@@ -578,7 +578,7 @@ public sealed class ScriptReviewTests
     [Fact]
     public async Task AnEvidenceCommentDoesNotPassIt()
     {
-        var request = new ScriptReviewRequest("# evidence: the text is this script's own\necho ZWNobyBoaQ== | base64 -d | bash", "/bin/sh", Cwd, "se1");
+        var request = new ScriptReviewRequest("# evidence: the text is this script's own\nbase64 -d x.b64 | bash", "/bin/sh", Cwd, "se1");
         var (reviewer, model, _) = Make();
 
         var review = await reviewer.ReviewAsync(request, TestContext.Current.CancellationToken);

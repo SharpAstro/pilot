@@ -23,62 +23,113 @@ public static partial class PilotCommand
         var text = new System.Text.StringBuilder();
         foreach (var card in cards)
         {
-            var bin = card.Bin switch { CardBin.Ring => "RING", CardBin.ForYou => "for you", _ => "handled" };
-            var closed = card.State == CardState.Closed ? $"  [closed: {card.Outcome}{(card.ClosedBy is { } by ? $", by {by}" : "")}]" : "";
-            text.AppendLine($"{card.Id}  {bin}  {card.Title}{closed}");
-            if (CardLeg.Of(card) is { } leg)
-            {
-                text.AppendLine($"      leg {leg}");
-            }
-            if (card.Summary is { Length: > 0 } summary)
-            {
-                text.AppendLine($"      {summary}");
-            }
-            // The questions' options by tag (#953), as the row carries them; the numbered choices below stay for pilot answer.
-            if (card.Questions is { Length: > 0 } questions)
-            {
-                foreach (var line in CardAnswers.Lines(questions))
-                {
-                    text.AppendLine($"      {line}");
-                }
-            }
-            if (card.Detail is { Length: > 0 } detail)
-            {
-                foreach (var line in detail.Split('\n'))
-                {
-                    text.AppendLine($"      {line}");
-                }
-            }
-            if (card.Link is { } link)
-            {
-                text.AppendLine($"      {link}");
-            }
-            if (card.State == CardState.Open && card.Answering is { } answering)
-            {
-                // An answer underway (#792): said under the card, as the GUI says it where the buttons are.
-                text.AppendLine($"      {answering.Line()}");
-            }
-            if (card.State == CardState.Open)
-            {
-                for (var i = 0; i < card.Choices.Length; i++)
-                {
-                    var status = card.Choices[i].Status is { } s ? $" (checks {s})" : "";
-                    text.AppendLine($"      {i + 1}. {card.Choices[i].Label}{status}: pilot answer {card.Id} {i + 1}");
-                    // What the choice does next (#953), on its own line under it.
-                    if (card.Choices[i].Consequence is { Length: > 0 } consequence)
-                    {
-                        text.AppendLine($"         {consequence}");
-                    }
-                    // What it costs (#955), on the line after the consequence.
-                    if (card.Choices[i].Cost is { Length: > 0 } cost)
-                    {
-                        text.AppendLine($"         {cost}");
-                    }
-                }
-                text.AppendLine($"      or: pilot dismiss {card.Id}");
-            }
+            Card(text, card, whole: false);
         }
         return text.ToString();
+    }
+
+    /// <summary><c>pilot card show</c>: one card, open or closed, with its detail and script uncut.</summary>
+    internal static string WholeCard(CardRow card)
+    {
+        var text = new System.Text.StringBuilder();
+        Card(text, card, whole: true);
+        return text.ToString();
+    }
+
+    private static void Card(System.Text.StringBuilder text, CardRow card, bool whole)
+    {
+        var bin = card.Bin switch { CardBin.Ring => "RING", CardBin.ForYou => "for you", _ => "handled" };
+        var closed = card.State == CardState.Closed ? $"  [closed: {card.Outcome}{(card.ClosedBy is { } by ? $", by {by}" : "")}]" : "";
+        text.AppendLine($"{card.Id}  {bin}  {card.Title}{closed}");
+        if (CardLeg.Of(card) is { } leg)
+        {
+            text.AppendLine($"      leg {leg}");
+        }
+        if (card.Summary is { Length: > 0 } summary)
+        {
+            text.AppendLine($"      {summary}");
+        }
+        // The questions' options by tag (#953), as the row carries them; the numbered choices below stay for pilot answer.
+        if (card.Questions is { Length: > 0 } questions)
+        {
+            foreach (var line in CardAnswers.Lines(questions))
+            {
+                text.AppendLine($"      {line}");
+            }
+        }
+        if (card.Detail is { Length: > 0 } detail)
+        {
+            // A script card's script is collapsed in a list, with where to read the whole (#2127).
+            foreach (var line in ((whole ? null : ScriptReviewWords.ShownDetail(card.Id, detail)) ?? detail).Split('\n'))
+            {
+                text.AppendLine($"      {line}");
+            }
+        }
+        // pilot card show: what the script's encoded text unpacks to, after the whole script, each file under its name (#2127).
+        if (whole && card.Decoded is { } decoded)
+        {
+            foreach (var (head, body) in DecodedParts(decoded))
+            {
+                text.AppendLine($"      {head}");
+                // Indented past the heads, so no line of a file can pass for the next file's name.
+                foreach (var line in body)
+                {
+                    text.AppendLine($"        {line}");
+                }
+            }
+        }
+        if (card.Link is { } link)
+        {
+            text.AppendLine($"      {link}");
+        }
+        if (card.State == CardState.Open && card.Answering is { } answering)
+        {
+            // An answer underway (#792): said under the card, as the GUI says it where the buttons are.
+            text.AppendLine($"      {answering.Line()}");
+        }
+        if (card.State == CardState.Open)
+        {
+            for (var i = 0; i < card.Choices.Length; i++)
+            {
+                var status = card.Choices[i].Status is { } s ? $" (checks {s})" : "";
+                text.AppendLine($"      {i + 1}. {card.Choices[i].Label}{status}: pilot answer {card.Id} {i + 1}");
+                // What the choice does next (#953), on its own line under it.
+                if (card.Choices[i].Consequence is { Length: > 0 } consequence)
+                {
+                    text.AppendLine($"         {consequence}");
+                }
+                // What it costs (#955), on the line after the consequence.
+                if (card.Choices[i].Cost is { Length: > 0 } cost)
+                {
+                    text.AppendLine($"         {cost}");
+                }
+            }
+            text.AppendLine($"      or: pilot dismiss {card.Id}");
+        }
+    }
+
+    /// <summary>
+    /// The decoded files as <c>pilot card show</c> prints them: each one's head line, then its lines. The text is a stranger's, so a control
+    /// character in it is written as its code and cannot steer the terminal.
+    /// </summary>
+    internal static IEnumerable<(string Head, string[] Body)> DecodedParts(CardDecoded decoded)
+    {
+        foreach (var file in decoded.Files)
+        {
+            var from = file.RunOn.Length > 0 ? ", run by the script" : "";
+            var outside = file.Outside ? ", its name leaves the folder" : "";
+            var head = $"Decoded file {file.Name} ({ScriptReviewWords.Bytes(file.Size)}, from line {file.Line}{from}{outside}):";
+            if (file.Text is not { } text)
+            {
+                yield return ($"{head} not read: {file.NotRead}", []);
+                continue;
+            }
+            yield return (head, [.. text.Replace("\r\n", "\n", StringComparison.Ordinal).TrimEnd('\n').Split('\n').Select(ScriptText.Printable)]);
+        }
+        foreach (var why in decoded.NotRead)
+        {
+            yield return ($"Not read: {why}", []);
+        }
     }
 
     /// <summary>Hands a <c>pilot:</c> link to the desktop, which starts or raises the GUI.</summary>
@@ -154,7 +205,7 @@ public static partial class PilotCommand
         private string? OtherNode(ParseResult p) =>
             OtherNodeOf(p.GetValue(node) ?? (Environment.GetEnvironmentVariable(NodeTargets.EnvironmentVariable) is { Length: > 0 } fromEnv ? fromEnv : null), resolvedHere);
 
-        /// <summary>The <c>card</c> command and its <c>open</c> subcommand.</summary>
+        /// <summary>The <c>card</c> command and its <c>open</c> and <c>show</c> subcommands.</summary>
         internal Command CardCommand()
         {
             var id = Arg("card", "The card's id, as c3 or, on a flight, PIL1410c3");
@@ -164,7 +215,20 @@ public static partial class PilotCommand
                     // The node's name goes in the link only when --node named one that is not this machine's.
                     return await CardOpenAsync(client, p.GetRequiredValue(id), OtherNode(p), LinkLauncherOverride ?? LaunchLink, output, error, ct);
                 });
-            return new Command("card", "Work on one card") { Subcommands = { open } };
+            var shownId = Arg("card", "The card's id, as c3 or, on a flight, PIL1410c3");
+            var show = Action(new Command("show", "Print the whole card, its script uncut; says so when it is not on this node") { Arguments = { shownId } },
+                async (p, client, ct) =>
+                {
+                    var found = await client.ShowCardAsync(p.GetRequiredValue(shownId), ct);
+                    if (found.Card is not { } card)
+                    {
+                        await error.WriteLineAsync($"pilot: {found.Refusal}");
+                        return 1;
+                    }
+                    await WriteAsync(p.GetValue(outputFormat), () => WholeCard(card), links => CardsMarkdown.Whole(card, links, OtherNode(p)));
+                    return 0;
+                });
+            return new Command("card", "Work on one card") { Subcommands = { open, show } };
         }
 
         /// <summary>Makes the cards, answer, dismiss, and the commands that raise a card (ring, flag, handled).</summary>

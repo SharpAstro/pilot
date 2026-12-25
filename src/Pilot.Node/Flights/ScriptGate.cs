@@ -140,9 +140,9 @@ public sealed class ScriptGate(NodeState state, IScriptReviewer reviewer, Script
         return new CheckRun(NotRunExit, UnreviewedText(result)) { Review = row };
     }
 
-    /// <summary>A refusal's text: the line, its text, the reason and what to do.</summary>
+    /// <summary>A refusal's text: the line, its text, the reason and what to do. A long line is cut, so a blob in it does not fill the reader.</summary>
     public static string RefusalText(ScriptReviewResult result) =>
-        $"{RefusedWords}line {result.Line} ({result.LineText}): {result.Reason}. {result.Source switch
+        $"{RefusedWords}line {result.Line} ({ScriptText.CutLine(result.LineText)}): {ScriptText.Collapse(result.Reason)}. {result.Source switch
         {
             ReviewSource.Unreadable => PlainTextWords,
             ReviewSource.Parser => ParserWords,
@@ -150,7 +150,7 @@ public sealed class ScriptGate(NodeState state, IScriptReviewer reviewer, Script
         }}";
 
     private static string UnreviewedText(ScriptReviewResult result) =>
-        $"the script review could not be made: {result.Reason}. Nothing ran.";
+        $"the script review could not be made: {ScriptText.Collapse(result.Reason)}. Nothing ran.";
 
     /// <summary>The refusal a check's tail names (<c>line 3 (rm -rf x): why</c>), or null when the tail holds none.</summary>
     public static string? RefusalIn(string tail)
@@ -174,14 +174,21 @@ public sealed class ScriptGate(NodeState state, IScriptReviewer reviewer, Script
     {
         // The header is read back by its lines (RequestOf, CloseOwn): a reason or line text the model wrote over several lines is made one,
         // so a line in it such as "Folder: ..." or a blank line then "Script:" cannot be read as the header's own.
-        var reason = OneLine(result.Reason);
+        var reason = OneLine(ScriptText.Collapse(result.Reason));
         if (result.Source == ReviewSource.Unreadable)
         {
             reason = $"{reason}. {PlainTextWords}";
         }
+        // The header is for reading: the script after it is kept exactly, since it is what Overrule and run reads back and runs.
         var what = result.Verdict == ScriptVerdict.Refuse
-            ? $"Refused line {result.Line}: {OneLine(result.LineText)}\nReason: {reason}"
+            ? $"Refused line {result.Line}: {ScriptText.CutLine(result.LineText)}\nReason: {reason}"
             : $"Not reviewed: {reason}";
+        // What the script's encoded text unpacks to (#2127): names and reasons only, never a file's text.
+        var files = (result.Decoded ?? []).Where(f => f.Line > 0).Select(f => (f.Name, f.Size, f.Line, f.RunOn.Count > 0)).ToList();
+        foreach (var line in ScriptReviewWords.DecodedHeader(files, result.NotRead))
+        {
+            what += $"\n{OneLine(line)}";
+        }
         return $"{what}\n\nHanded over by: {request.HandedBy}\nShell: {request.Shell}\nFolder: {request.Cwd}\n\nScript:\n{request.Script}";
     }
 

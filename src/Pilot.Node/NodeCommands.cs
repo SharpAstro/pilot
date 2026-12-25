@@ -948,7 +948,7 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
         }
         if (command.Verb == Verbs.CardShow)
         {
-            return ShowCard(command);
+            return await ShowCardAsync(command, cancellationToken);
         }
         if (command.Verb is Verbs.Answer or Verbs.Dismiss)
         {
@@ -995,14 +995,26 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
     }
 
     /// <summary><c>card-show</c> (PIL1716): the card the target names, from the card state under its lock; no snapshot is built.</summary>
-    private CommandResult ShowCard(CommandRequest command)
+    private async Task<CommandResult> ShowCardAsync(CommandRequest command, CancellationToken cancellationToken)
     {
         var id = command.Target.StartsWith(Verbs.CardTargetPrefix, StringComparison.Ordinal) ? command.Target[Verbs.CardTargetPrefix.Length..] : command.Target;
         // A card the node closed and dropped from its state (#2038) is read from the disk, so a page or command that asks for it by id still finds it.
-        return (state.FindCard(id) ?? state.FindDroppedCard(id)?.Card) is not { } card
-                ? state.Complete(command, $"card {id} is not on this node (it may be on another; try --node <name>, or pilot cards --all).", way: RefusalWays.NotHere)
-            : NotFromElsewhere(command, card) is { } no ? state.Complete(command, no, way: RefusalWays.NotHere)
-            : state.Complete(command, null) with { Card = card };
+        if ((state.FindCard(id) ?? state.FindDroppedCard(id)?.Card) is not { } card)
+        {
+            return state.Complete(command, $"card {id} is not on this node (it may be on another; try --node <name>, or pilot cards --all).", way: RefusalWays.NotHere);
+        }
+        if (NotFromElsewhere(command, card) is { } no)
+        {
+            return state.Complete(command, no, way: RefusalWays.NotHere);
+        }
+        // A script card also says what its encoded text unpacks to (#2127): decoded here, off the state's lock, and only onto this answer.
+        if (card.Kind is CardKinds.ScriptRefused or CardKinds.ScriptUnreviewed && ScriptGate.RequestOf(card.Detail) is { } script)
+        {
+            var decoder = Get<ScriptCardDecoder>();
+            var decoded = await Task.Run(() => decoder.OfAsync(script, cancellationToken), cancellationToken);
+            card = card with { Decoded = decoded };
+        }
+        return state.Complete(command, null) with { Card = card };
     }
 
     /// <summary>Why <paramref name="command"/>, which another machine sent, gets nothing of <paramref name="card"/>, which is shown on this one only; null when it may have it.</summary>

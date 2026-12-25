@@ -102,7 +102,9 @@ internal sealed record JobLine
     {
         Row = job,
         Id = job.Id,
-        Command = job.Command,
+        // A blob stands as its kind and size wherever the command is shown, and the hover keeps the rest whole; a drawn line is cut where it is
+        // drawn. "Copy its command" reads the row.
+        Command = ScriptText.Collapse(job.Command),
         For = job.Kind == JobKind.Check && job.Flight is { } checkOf ? job.Leg is { } checked_ ? $"{checkOf}/{checked_}'s check" : $"{checkOf}'s check"
             : job.Flight is { } flight ? job.Leg is { } leg ? $"{flight}/{leg}" : flight : job.OwnerName ?? (job.Owner is null ? "a terminal" : job.Owner),
         State = job.State == JobState.Running && job.PausedAt is not null ? "paused" : job.State.ToString().ToLowerInvariant(),
@@ -820,15 +822,15 @@ internal sealed class JobsView<TSurface>(Renderer<TSurface> renderer) : PilotWid
             // narrow page never drops, so the mark is seen at every width; the whole of it, and how to read it there, on hover.
             line.Row.RunsOn is { } runsOn
                 ? Top(Layout.Builder.VStack(
-                    Layout.Builder.Text(line.Command, 14f, ended ? Dim : Body).Selectable().Whole(line.Command).RowH(22f),
+                    Layout.Builder.Text(ScriptText.CutLine(line.Command), 14f, ended ? Dim : Body).Selectable().Whole(line.Command).RowH(22f),
                     Layout.Builder.Text(runsOn, 11f, Dim).Selectable().WithTooltip($"{runsOn}: pilot job {line.Row.RemoteId} --node {line.Row.Node}").RowH(18f)))
                 : ScriptReviewWords.MarkOf(line.Row.Review) is { } reviewed
                     // The review's mark under the command (#224): a glyph and a word in ink that reads on every row background, then the line and reason;
                     // it ends in an ellipsis in a narrow column and the whole of it is on hover.
                     ? Top(Layout.Builder.VStack(
-                        Layout.Builder.Text(line.Command, 14f, ended ? Dim : Body).Selectable().Whole(line.Command).RowH(22f),
+                        Layout.Builder.Text(ScriptText.CutLine(line.Command), 14f, ended ? Dim : Body).Selectable().Whole(line.Command).RowH(22f),
                         ReviewMarkLine(reviewed).RowH(18f)))
-                    : Top(Layout.Builder.Text(line.Command, 14f, ended ? Dim : Body).Selectable().Whole(line.Command)),
+                    : Top(Layout.Builder.Text(ScriptText.CutLine(line.Command), 14f, ended ? Dim : Body).Selectable().Whole(line.Command)),
             Top(Layout.Builder.Text(line.For, 13f, Dim).Selectable().WithLegTip(line.For, leg)),
             Layout.Builder.VStack(
                 DoingOf(line) is { } doing
@@ -886,16 +888,24 @@ internal sealed class JobsView<TSurface>(Renderer<TSurface> renderer) : PilotWid
         }
         if (review.Line is { } line)
         {
-            yield return WrappedFact("line", $"{line}: {review.LineText}", Body);
+            yield return WrappedFact("line", $"{line}: {ScriptText.CutLine(review.LineText)}", Body);
         }
         if (review.Reason is { Length: > 0 } reason)
         {
-            yield return WrappedFact("reason", reason, Body);
+            yield return WrappedFact("reason", ScriptText.Collapse(reason), Body);
         }
         if (review.EvidenceLines is { Length: > 0 } evidence)
         {
             // One paragraph a line, each wrapped: an evidence line is a line of the script, whose own breaks are kept.
-            yield return Layout.Builder.VStack(Label("evidence").Selectable().RowH(20f), WrappedProse.Lines(evidence, 12f, Dim).HAuto()).HAuto();
+            yield return Layout.Builder.VStack(Label("evidence").Selectable().RowH(20f), WrappedProse.Lines(evidence.Select(ScriptText.Collapse).ToArray(), 12f, Dim).HAuto()).HAuto();
+        }
+        if (ScriptReviewWords.Bounded(review.Decoded, ScriptReviewWords.MaxRowFiles, "decoded files").ToArray() is { Length: > 0 } decoded)
+        {
+            yield return Layout.Builder.VStack(Label("decoded").Selectable().RowH(20f), WrappedProse.Lines(decoded, 12f, Body).HAuto()).HAuto();
+        }
+        if (ScriptReviewWords.Bounded(review.NotRead, ScriptReviewWords.MaxNotRead, "things not read").ToArray() is { Length: > 0 } notRead)
+        {
+            yield return Layout.Builder.VStack(Label("not read").Selectable().RowH(20f), WrappedProse.Lines(notRead, 12f, Body).HAuto()).HAuto();
         }
         if (review.Tokens is { } tokens)
         {
@@ -915,7 +925,7 @@ internal sealed class JobsView<TSurface>(Renderer<TSurface> renderer) : PilotWid
         var facts = new List<Layout.Node>
         {
             Label($"{job.Id} · {line.State}").RowH(20f),
-            Fact("runs", job.Command, Body),
+            Fact("runs", ScriptText.CutLine(job.Command), Body),
             Fact("in", job.Cwd, Dim),
             Fact("wakes", job.Kind == JobKind.Check ? $"nobody: the node's check of {line.For.Replace("'s check", "")}" : job.Owner is null && !line.For.StartsWith("for ", StringComparison.Ordinal) ? "nobody: handed over from a terminal" : $"{line.For}{(job.Told ? ", told" : job.EndedAt is null ? "" : ", not told yet")}", Dim, leg: Legs.Find(line)),
             // The terminal's detail line (#954): what the job's leg is for, its state and its flight; nothing in the window, which has the hover.

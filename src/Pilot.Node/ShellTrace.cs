@@ -24,6 +24,9 @@ public static partial class MergeGuard
         /// <summary>The commands of each substitution standing in the word.</summary>
         public List<List<ShellPart>> Subs { get; } = [];
 
+        /// <summary>Whether a <c>$( ... )</c> or backtick pair stands in it unquoted, so bash splits what it gives into words.</summary>
+        public bool Split { get; set; }
+
         /// <summary><c>&gt;</c>, <c>&gt;&gt;</c>, <c>2&gt;</c>, <c>&lt;</c> or <c>&lt;&lt;&lt;</c>; null for a word that is no redirection.</summary>
         public string? Operator { get; init; }
     }
@@ -53,11 +56,25 @@ public static partial class MergeGuard
         /// <summary>Whether <c>()</c> stands after it: the name of a function being defined, in bash.</summary>
         public bool Defines { get; set; }
 
+        /// <summary>Whether it stands right after a <c>)</c> that closed something other than a substitution.</summary>
+        public bool AfterGroup { get; set; }
+
         /// <summary>Whether its words stand in a bash array's <c>x=( ... )</c>, which are no command.</summary>
         public bool Element { get; set; }
 
         /// <summary>Whether it begins in a bash <c>case</c> pattern or inside <c>[[ ... ]]</c>: words to match, no command.</summary>
         public bool Pattern { get; set; }
+
+        /// <summary>Whether <c>&amp;&amp;</c> stands before it, or <c>||</c>.</summary>
+        public bool And { get; set; }
+
+        public bool Or { get; set; }
+
+        /// <summary>Whether a single <c>&amp;</c> after it puts it in the background, with the commands <c>&amp;&amp;</c> and <c>||</c> tie it to.</summary>
+        public bool Background { get; set; }
+
+        /// <summary>The bash <c>( ... )</c> or PowerShell <c>{ ... }</c> it stands in, outermost first, each by a number of its own.</summary>
+        public IReadOnlyList<int> Scopes { get; set; } = [];
     }
 
     // What Tokenize tells a trace, beside the parts it makes for Parse.
@@ -76,6 +93,22 @@ public static partial class MergeGuard
         private bool _pattern;
         private int _extglob;
         private bool _condition;
+
+        // The ( or { open here, and how many were ever opened.
+        private readonly List<int> _scopes = [];
+        private int _opened;
+
+        private void Scope(bool opens)
+        {
+            if (opens)
+            {
+                _scopes.Add(++_opened);
+            }
+            else if (_scopes.Count > 0)
+            {
+                _scopes.RemoveAt(_scopes.Count - 1);
+            }
+        }
 
         private int LineAt(int at) => line(command.AsSpan(0, Math.Min(at, command.Length)).Count('\n') + 1);
 
@@ -160,6 +193,7 @@ public static partial class MergeGuard
             if (_part.Words.Count > 0 || _part.Heredocs.Count > 0)
             {
                 _part.Element = _array;
+                _part.Scopes = [.. _scopes];
                 Parts.Add(_part);
                 _part = new ShellPart();
             }
@@ -181,9 +215,11 @@ public static partial class MergeGuard
                 array = !_part.Defines && last.Text.EndsWith('=');
             }
             EndPart();
+            _part.AfterGroup |= !opens;
             _array = opens && (_array || array);
             if (!_pattern)
             {
+                Scope(opens);
                 return;
             }
             // @( !( ?( *( +( open a group inside the pattern; the ( a pattern may start with is closed by the pattern's own ).
@@ -205,6 +241,23 @@ public static partial class MergeGuard
         {
             var c = text[at];
             var before = at > 0 ? text[at - 1] : '\0';
+            if (powershell && c is '{' or '}')
+            {
+                Scope(c == '{');
+            }
+            if (c is '|' or '&' && before == c)
+            {
+                (_part.And, _part.Or) = (c == '&', c == '|');
+            }
+            else if (c == ';')
+            {
+                (_part.And, _part.Or) = (false, false);
+            }
+            else if (c == '&' && before != '|' && !(at + 1 < text.Length && text[at + 1] == '&') && Parts.Count > 0
+                && text.AsSpan(0, at).TrimEnd([' ', '\t']) is [.., var last] && last is not ('\n' or '\r' or ';' or '|' or '&' or '{' or '(' or '=' or ','))
+            {
+                Parts[^1].Background = true;
+            }
             if (c == '|')
             {
                 _part.Piped = before != '|' && !(at + 1 < text.Length && text[at + 1] == '|');
@@ -270,12 +323,13 @@ public static partial class MergeGuard
                 return null;
             }
             Quote(at);
+            _word.Split |= quote == '\0' && c is '$' or '`';
             var first = text.AsSpan(0, from).Count('\n') + 1;
             _word.Subs.Add(Trace(text[from..end], powershell, n => line(first + n - 1)));
             return end;
         }
 
-        // A redirection operator at <at>; a descriptor's copy (2>&1, >&2) redirects to no file and is dropped.
+        // A redirection operator at <at>; a descriptor's copy (2>&1, >&2, <&3) redirects to no file and is dropped.
         public int Redirect(string text, int at, string descriptor)
         {
             var end = at;
@@ -284,6 +338,10 @@ public static partial class MergeGuard
             {
                 op = string.CompareOrdinal(text, at, "<<<", 0, 3) == 0 ? "<<<" : "<";
                 end = at + op.Length - 1;
+                if (op == "<" && CopiesDescriptor(text, ref end))
+                {
+                    return end;
+                }
             }
             else
             {
@@ -292,17 +350,9 @@ public static partial class MergeGuard
                 {
                     op = text[++end] == '>' ? ">>" : ">";
                 }
-                if (end + 1 < text.Length && text[end + 1] == '&')
+                if (CopiesDescriptor(text, ref end))
                 {
-                    end++;
-                    while (end + 1 < text.Length && (char.IsAsciiDigit(text[end + 1]) || text[end + 1] == '-'))
-                    {
-                        end++;
-                    }
-                    if (char.IsAsciiDigit(text[end]) || text[end] == '-')
-                    {
-                        return end;
-                    }
+                    return end;
                 }
                 if (descriptor == "2")
                 {
@@ -313,6 +363,21 @@ public static partial class MergeGuard
             word.Lines.Add(LineAt(at));
             _part.Words.Add(word);
             return end;
+        }
+
+        // Passes the & after a redirection operator that ends at <end>, and the descriptor after it where there is one.
+        private static bool CopiesDescriptor(string text, ref int end)
+        {
+            if (end + 1 >= text.Length || text[end + 1] != '&')
+            {
+                return false;
+            }
+            end++;
+            while (end + 1 < text.Length && (char.IsAsciiDigit(text[end + 1]) || text[end + 1] == '-'))
+            {
+                end++;
+            }
+            return char.IsAsciiDigit(text[end]) || text[end] == '-';
         }
 
         public void Heredoc((string Word, bool Tabs) delimiter, bool quoted)
