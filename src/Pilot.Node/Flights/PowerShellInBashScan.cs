@@ -18,7 +18,7 @@ public static partial class PowerShellInBashScan
 {
     public static IReadOnlyList<PowerShellInBashFinding> Scan(string script, string shell)
     {
-        if (shell.StartsWith("pwsh", StringComparison.OrdinalIgnoreCase))
+        if (shell.StartsWith("pwsh", StringComparison.OrdinalIgnoreCase) || shell == ScriptFile.PythonShell)
         {
             return [];
         }

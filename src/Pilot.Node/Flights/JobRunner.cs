@@ -1105,7 +1105,7 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
             0 => EmptyFilter.ErrorFromLog(job) is { } none
                 ? job with { State = JobState.Failed, ExitCode = 0, Error = none }
                 : job with { State = JobState.Succeeded, ExitCode = 0 },
-            { } code => job with { State = JobState.Failed, ExitCode = code, Error = $"exit {code}" },
+            { } code => job with { State = JobState.Failed, ExitCode = code, Error = ScriptPin.LineIn(code, job.Review, last) ?? $"exit {code}" },
             null => job with { State = JobState.Failed, Error = "ended while the node was down, no exit recorded" },
         };
         ended = ended with
@@ -1398,7 +1398,7 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
         {
             var sessions = state.Sessions();
             var inherited = state.LocalJobs().FirstOrDefault(j => (j.State == JobState.Queued || (j.State == JobState.Running && owner.Role == SessionRole.Reviewer)) && j.Kind == JobKind.Run && j.Owner is { Length: > 0 } && j.Owner != owner.Id
-                && j.Command == line && string.Equals(j.Cwd, cwd, StringComparison.OrdinalIgnoreCase)
+                && j.Command == line && string.Equals(j.Cwd, cwd, StringComparison.OrdinalIgnoreCase) && ScriptPin.Same(j.Review, review)
                 && sessions.FirstOrDefault(s => s.Id == j.Owner) is { } previous && Sessions.SessionMessenger.ReplacedBy(previous, sessions, state.CurrentWatchtower)?.Id == owner.Id);
             if (inherited is not null)
             {
@@ -1571,12 +1571,12 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
 
     /// <summary>As above, with the limit and where it came from, so a stop can say both.</summary>
     public Task<CheckRun> RunCheckAsync(string flight, string leg, string command, string cwd, CheckLimit limit, CancellationToken cancellationToken,
-        IReadOnlyDictionary<string, string>? environment = null)
+        IReadOnlyDictionary<string, string>? environment = null, ScriptReviewRow? review = null)
     {
         // The look for a carried check and the attach to it (or the queueing of a new one) are one step against a watch ending a check.
         lock (_checkEndLock)
         {
-            return RunCheckLockedAsync(flight, leg, command, cwd, limit, cancellationToken, environment);
+            return RunCheckLockedAsync(flight, leg, command, cwd, limit, cancellationToken, environment, review);
         }
     }
 
@@ -1620,17 +1620,17 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
     internal event Action<string>? SlotFreed;
 
     private async Task<CheckRun> RunCheckLockedAsync(string flight, string leg, string command, string cwd, CheckLimit limit, CancellationToken cancellationToken,
-        IReadOnlyDictionary<string, string>? environment)
+        IReadOnlyDictionary<string, string>? environment, ScriptReviewRow? review)
     {
         var budget = limit.Limit;
         // A check a previous node left queued (carried over the restart) is waited on, not queued again at the back, and so is the
         // result of one a carried run ended after this node started when nobody had taken it yet (pilot #737).
-        if (TakeKeptResult(flight, leg, command, cwd) is { } kept)
+        if (TakeKeptResult(flight, leg, command, cwd, review) is { } kept)
         {
             return kept;
         }
         var done = new TaskCompletionSource<CheckRun>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var jobId = state.Jobs().Where(j => j is { Kind: JobKind.Check, EndedAt: null } && j.Flight == flight && j.Leg == leg && j.Command == command && j.Cwd == cwd
+        var jobId = state.Jobs().Where(j => j is { Kind: JobKind.Check, EndedAt: null } && j.Flight == flight && j.Leg == leg && j.Command == command && j.Cwd == cwd && ScriptPin.Same(j.Review, review)
                 && (j.State == JobState.Queued || _mine.ContainsKey(j.Id)))
             .OrderBy(j => j.QueuedAt ?? j.StartedAt).Select(j => j.Id)
             .FirstOrDefault(id => _checkWaiters.TryAdd(id, done));
@@ -1665,6 +1665,7 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
             StartedAt = now,
             QueuedAt = now,
             MemoryKey = JobKey.Of(command, cwd).ToString(),
+            Review = review,
             ExtraEnvironment = environment is { Count: > 0 } ? new Dictionary<string, string>(environment, StringComparer.Ordinal) : null,
         };
         _checkWaiters[jobId] = done;
@@ -1717,7 +1718,7 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
     private readonly ConcurrentDictionary<string, (JobRow Row, CheckRun Run, DateTimeOffset At)> _keptResults = new(StringComparer.Ordinal);
     private static readonly TimeSpan KeptFor = TimeSpan.FromMinutes(30);
 
-    private CheckRun? TakeKeptResult(string flight, string leg, string command, string cwd)
+    private CheckRun? TakeKeptResult(string flight, string leg, string command, string cwd, ScriptReviewRow? review)
     {
         var now = time.GetUtcNow();
         foreach (var (id, kept) in _keptResults.ToList())
@@ -1726,7 +1727,7 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
             {
                 _keptResults.TryRemove(id, out _);
             }
-            else if (kept.Row.Flight == flight && kept.Row.Leg == leg && kept.Row.Command == command && kept.Row.Cwd == cwd && _keptResults.TryRemove(id, out _))
+            else if (kept.Row.Flight == flight && kept.Row.Leg == leg && kept.Row.Command == command && kept.Row.Cwd == cwd && ScriptPin.Same(kept.Row.Review, review) && _keptResults.TryRemove(id, out _))
             {
                 return kept.Run;
             }
@@ -3166,7 +3167,8 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
                 : job.Command;
             launched = Launcher.Start(new JobLaunch(job.Id, command, job.Cwd, job.LogPath, exitPath, job.Gui == true ? JobPriority.Normal : Priority, variables,
                 Flights.PlaneOutput.NoBuildNotice(PlaneOutput, job.Command, job.Cwd),
-                job.Kept is { RestartIf: { } condition, MaxRestarts: { } most } kept ? new KeptLoop(condition, most, KeptJob.MarkerOf(job.LogPath), kept.StopFile, KeptPause) : null));
+                job.Kept is { RestartIf: { } condition, MaxRestarts: { } most } kept ? new KeptLoop(condition, most, KeptJob.MarkerOf(job.LogPath), kept.StopFile, KeptPause) : null,
+                job.Review?.Files));
         }
         catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException or IOException or UnauthorizedAccessException or ArgumentException)
         {
@@ -3888,7 +3890,8 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
                         ? (empty.Error(latest) is { } none
                             ? latest with { State = JobState.Failed, ExitCode = 0, Error = none }
                             : latest with { State = JobState.Succeeded, ExitCode = 0 })
-                        : latest with { State = JobState.Failed, ExitCode = code, Error = $"exit {code}" };
+                        // A reviewed script file that changed says so itself (#2128), for a tell that carries no last lines.
+                        : latest with { State = JobState.Failed, ExitCode = code, Error = ScriptPin.LineIn(code, latest.Review, last) ?? $"exit {code}" };
                 }
                 else
                 {
