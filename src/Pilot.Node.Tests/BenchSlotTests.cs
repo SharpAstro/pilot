@@ -335,6 +335,109 @@ public sealed class BenchSlotTests : JobTestsBase
         said.Count(r => r.Args[0].Contains($"pilot job cancel {bench}", StringComparison.Ordinal)).ShouldBe(1);
     }
 
+    // A bench queued under load outside pilot that does not end, so jobs behind it start; told keeps what its owner's session was sent.
+    private (JobRunner Jobs, Clock Clock, List<string> Told, Func<string, Task> Gone) Overtaken()
+    {
+        _cpu = 95;
+        var (jobs, clock, _, gone) = Idle(() => _cpu, () => 90);
+        jobs.MaxRunning = 8;
+        var told = new List<string>();
+        jobs.Say = (request, _) =>
+        {
+            // A job's own end is told too: only the bench's tellings name its cancel.
+            if (request.Args[0].StartsWith("Your benchmark", StringComparison.Ordinal))
+            {
+                told.Add(request.Args[0]);
+            }
+            return Task.FromResult(new CommandResult { Seq = 0, Verb = request.Verb, Target = request.Target, Who = request.Who, Ok = true });
+        };
+        return (jobs, clock, told, gone);
+    }
+
+    private async Task<string> StartAhead(JobRunner jobs)
+    {
+        var id = Hand(jobs, Sleep(30));
+        await Until(id, j => j.State == JobState.Running);
+        return id;
+    }
+
+    private CardRow[] BenchCards() => [.. _state.Cards(openOnly: true).Where(c => c.Kind == JobRunner.BenchBusyKind)];
+
+    [Fact]
+    public async Task ABenchOwnerIsToldAgainAfterHalfAnHourWithTheNewCountOfJobsStartedAhead()
+    {
+        var (jobs, clock, told, gone) = Overtaken();
+        var bench = HandBench(jobs, Echo("bench"));
+        Pass(jobs, clock, Minute);
+        var ahead = new List<string>();
+        for (var i = 0; i < 4; i++)
+        {
+            ahead.Add(await StartAhead(jobs));
+        }
+
+        Pass(jobs, clock, TimeSpan.FromMinutes(30));
+        var card = BenchCards().ShouldHaveSingleItem();
+        card.RungAgainAt.ShouldBeNull();
+        var first = $"4 jobs started ahead of it, the last three {ahead[1]}, {ahead[2]} and {ahead[3]}.";
+        card.Detail.ShouldNotBeNull().ShouldContain(first);
+        told.ShouldHaveSingleItem().ShouldContain(first);
+
+        ahead.Add(await StartAhead(jobs));
+        Pass(jobs, clock, TimeSpan.FromMinutes(29));
+        told.Count.ShouldBe(1);
+
+        Pass(jobs, clock, TimeSpan.FromMinutes(2));
+        var second = $"5 jobs started ahead of it, the last three {ahead[2]}, {ahead[3]} and {ahead[4]}.";
+        told.Count.ShouldBe(2);
+        told[1].ShouldContain(second);
+        var again = BenchCards().ShouldHaveSingleItem();
+        again.Id.ShouldBe(card.Id);
+        again.Detail.ShouldNotBeNull().ShouldContain(second);
+        again.RungAgainAt.ShouldNotBeNull();
+        again.Title.ShouldNotBe(card.Title);
+
+        // No further job: no third telling, however long it waits.
+        Pass(jobs, clock, TimeSpan.FromHours(2));
+        told.Count.ShouldBe(2);
+        BenchCards().ShouldHaveSingleItem().RungAgainAt.ShouldBe(again.RungAgainAt);
+        Row(bench).State.ShouldBe(JobState.Queued);
+
+        foreach (var id in ahead)
+        {
+            await gone(id);
+        }
+    }
+
+    [Fact]
+    public async Task ADismissedBenchCardIsNotRaisedAgainWhileTheSessionIsStillTold()
+    {
+        var (jobs, clock, told, gone) = Overtaken();
+        HandBench(jobs, Echo("bench"));
+        Pass(jobs, clock, TimeSpan.FromMinutes(31));
+        told.ShouldHaveSingleItem().ShouldContain("No job has started ahead of it.");
+        _state.CloseCard(BenchCards().ShouldHaveSingleItem().Id, "dismissed", "owner").ShouldBeTrue();
+
+        var run = await StartAhead(jobs);
+        Pass(jobs, clock, TimeSpan.FromMinutes(31));
+        told.Count.ShouldBe(2);
+        told[1].ShouldContain($"1 job started ahead of it: {run}.");
+        BenchCards().ShouldBeEmpty();
+
+        await gone(run);
+    }
+
+    [Fact]
+    public async Task ABenchCardStillOpenFromBeforeARestartIsNotToldAgainAtOnce()
+    {
+        var (jobs, clock, told, _) = Overtaken();
+        var bench = HandBench(jobs, Echo("bench"));
+        Pass(jobs, clock, TimeSpan.FromMinutes(29));
+        _state.RaiseCard(CardBin.Ring, JobRunner.BenchBusyKind, Verbs.JobTarget(bench), "benchmark has waited", cause: bench);
+
+        Pass(jobs, clock, TimeSpan.FromMinutes(3));
+        told.ShouldBeEmpty();
+    }
+
     [Fact]
     public async Task ABenchPastTheBoundBehindARunningKeptJobOnAQuietCpuRingsOnceNamingItAndClosesWhenItStarts()
     {

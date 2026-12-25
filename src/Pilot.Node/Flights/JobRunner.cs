@@ -133,8 +133,28 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
     // Jobs a long-job card was raised for: once per job, across restarts (seeded from the stored cards at recovery, PIL1907).
     private readonly ConcurrentDictionary<string, byte> _longJobTold = new(StringComparer.Ordinal);
 
-    // Benches whose owner has been told they wait for a quiet CPU: once per bench.
-    private readonly ConcurrentDictionary<string, byte> _benchBusyTold = new(StringComparer.Ordinal);
+    // Each queued benchmark's wait: the jobs that started ahead of it, and when its owner was last told.
+    private readonly ConcurrentDictionary<string, BenchWaitNote> _benchWaits = new(StringComparer.Ordinal);
+
+    private sealed class BenchWaitNote
+    {
+        public DateTimeOffset? ToldAt { get; set; }
+
+        /// <summary>How many of <see cref="Ahead"/> the last telling counted.</summary>
+        public int ToldCount { get; set; }
+
+        public List<string> Ahead { get; } = [];
+
+        /// <summary>The count and the last three ids, as a sentence.</summary>
+        public string AheadWords() => Ahead.Count switch
+        {
+            0 => "No job has started ahead of it.",
+            1 => $"1 job started ahead of it: {Ahead[0]}.",
+            2 => $"2 jobs started ahead of it: {Ahead[0]} and {Ahead[1]}.",
+            3 => $"3 jobs started ahead of it: {Ahead[0]}, {Ahead[1]} and {Ahead[2]}.",
+            _ => $"{Ahead.Count} jobs started ahead of it, the last three {Ahead[^3]}, {Ahead[^2]} and {Ahead[^1]}.",
+        };
+    }
 
     /// <summary>How long a job may run unless its owner said otherwise.</summary>
     public static readonly TimeSpan DefaultTimeout = TimeSpan.FromHours(2);
@@ -2099,17 +2119,18 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
     }
 
     /// <summary>
-    /// A benchmark at the head of the queue that has waited past <see cref="BenchQuietWait"/> still waiting on a busy CPU (with no ordinary job running) or a running kept job rings its owner once (a Ring card on the job, and one say) naming why. The card closes when the bench starts
+    /// A benchmark at the head of the queue that has waited past <see cref="BenchQuietWait"/> still waiting on a busy CPU (with no ordinary job running) or a running kept job rings its owner (a Ring card on the job, and a say) naming why and which jobs started ahead of it.
+    /// It tells again, on the same card, once <see cref="BenchQuietWait"/> has passed since the last telling and another job has started ahead. The card closes when the bench starts
     /// or leaves the queue, or the CPU reads quiet; the bench keeps its place (the owner decides).
     /// </summary>
     private void CheckBenchBusy()
     {
         var head = _queue.Count > 0 && _queue[0].Kind == JobKind.Bench ? _queue[0] : null;
-        foreach (var told in _benchBusyTold.Keys)
+        foreach (var id in _benchWaits.Keys)
         {
-            if (!_queue.Any(j => j.Id == told))
+            if (!_queue.Any(j => j.Id == id))
             {
-                _benchBusyTold.TryRemove(told, out _);
+                _benchWaits.TryRemove(id, out _);
             }
         }
         foreach (var card in state.Cards(openOnly: true).Where(c => c.Kind == BenchBusyKind).ToList())
@@ -2139,10 +2160,21 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
             state.CloseCardsAbout(subject, "nothing holds the benchmark but jobs that end on their own", BenchBusyKind);
             return;
         }
-        if (head.QueuedAt is not { } queuedAt || time.GetUtcNow() - queuedAt <= BenchQuietWait || !_benchBusyTold.TryAdd(head.Id, 0))
+        var at = time.GetUtcNow();
+        if (head.QueuedAt is not { } queuedAt || at - queuedAt <= BenchQuietWait)
         {
             return;
         }
+        var note = _benchWaits.GetOrAdd(head.Id, _ => new BenchWaitNote());
+        var open = state.Cards(openOnly: true).FirstOrDefault(c => c.Kind == BenchBusyKind && c.Subject == subject);
+        // A card still open from before a restart was a telling: a new runner does not repeat it at once.
+        note.ToldAt ??= open?.RungAgainAt ?? open?.At;
+        if (note.ToldAt is { } told && (at - told <= BenchQuietWait || note.Ahead.Count <= note.ToldCount))
+        {
+            return;
+        }
+        note.ToldAt = at;
+        note.ToldCount = note.Ahead.Count;
         var parts = new List<string>();
         if (kept.Count > 0)
         {
@@ -2164,16 +2196,27 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
             parts.Add((cpu.Count > 0 ? string.Join(", ", cpu) : "the CPU is busy") + (names.Length > 0 ? ", the busiest being " + string.Join(", ", names) : ""));
         }
         var why = string.Join("; ", parts);
-        var waited = Took(time.GetUtcNow() - queuedAt);
+        var waited = Took(at - queuedAt);
         var owner = head.OwnerName ?? head.Owner ?? "the node";
         var meanwhile = yields
             ? "Other jobs run meanwhile, and it starts once that ends."
             : $"Jobs behind it wait unless the load lasts {Took(YieldWindow(head))}, and it starts once it ends.";
-        state.RaiseCard(CardBin.Ring, BenchBusyKind, subject, $"benchmark {head.Id} has waited {waited}: {why}",
-            $"`{head.Command}` ({owner}) waits for {string.Join(" and for ", new[] { busy ? $"a quiet CPU ({BenchQuietCpu:0}% or less)" : null, kept.Count > 0 ? (kept.Count == 1 ? "a kept job to end" : "kept jobs to end") : null }.OfType<string>())}. {meanwhile} Cancel the benchmark with `pilot job cancel {head.Id}` if it should not wait.");
+        var ahead = note.AheadWords();
+        var title = $"benchmark {head.Id} has waited {waited}: {why}";
+        var detail = $"`{head.Command}` ({owner}) waits for {string.Join(" and for ", new[] { busy ? $"a quiet CPU ({BenchQuietCpu:0}% or less)" : null, kept.Count > 0 ? (kept.Count == 1 ? "a kept job to end" : "kept jobs to end") : null }.OfType<string>())}. {meanwhile} {ahead} Cancel the benchmark with `pilot job cancel {head.Id}` if it should not wait.";
+        if (open is null)
+        {
+            // The cause is the benchmark: the title carries the time waited, and a person's dismissal holds through it (#853).
+            state.RaiseCard(CardBin.Ring, BenchBusyKind, subject, title, detail, cause: head.Id);
+        }
+        else
+        {
+            state.UpdateCard(open.Id, title, detail, open.Choices, open.Link);
+            state.RingAgain(open.Id);
+        }
         if (head.Owner is not null && Say is not null)
         {
-            var text = $"Your benchmark {head.Id} (`{head.Command}`) has waited {waited}: {why}. {meanwhile} Cancel it with 'pilot job cancel {head.Id}' if it should not wait.";
+            var text = $"Your benchmark {head.Id} (`{head.Command}`) has waited {waited}: {why}. {meanwhile} {ahead} Cancel it with 'pilot job cancel {head.Id}' if it should not wait.";
             var target = WakeTarget(head.Owner, head.OwnerName);
             _ = SayQuietlyAsync(new CommandRequest { Verb = Verbs.Say, Target = Verbs.SessionTarget(target), Args = [text], Who = LegWatch.Who });
         }
@@ -2270,6 +2313,10 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
                 state.PutJob(ended);
                 Finish(ended, null);
                 _ = TellAsync(ended, _stopping);
+            }
+            else if (at > 0 && _queue[0] is { Kind: JobKind.Bench } waiting)
+            {
+                _benchWaits.GetOrAdd(waiting.Id, _ => new BenchWaitNote()).Ahead.Add(next.Id);
             }
         }
     }

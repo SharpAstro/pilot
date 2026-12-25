@@ -1775,8 +1775,12 @@ figures are at 15 % or less.
 
 A paused job counts for none of this. While a bench runs, `resume-job` of any other job is refused
 (`benchmark <id> runs alone: resume job <id> once it ends`), since nothing may thaw beside its measurement.
-A bench still queued after 30 minutes rings its owner once (`job-bench-busy`) with what it waits on: outside load, the
-busiest processes, and kept jobs by id with how long each may run. Cancelling the bench is the owner's choice.
+A bench still queued after 30 minutes rings its owner (`job-bench-busy`) with what it waits on: outside load, the
+busiest processes, and kept jobs by id with how long each may run. The card and the message to the owner's session also
+say how many jobs started ahead of the bench, kept jobs included, and name the last three. Both are sent again 30 minutes
+after the last telling if at least one more job has started ahead since; with none, the owner is not told again. An open
+card gets the new words and rings again; a card the person dismissed is not raised again for that bench, while its session
+is still told. Cancelling the bench is the owner's choice.
 
 `pilot bench <repo> (--ref <ref> | --baseline <ref> --candidate <ref>) [--fetch <cmd>] [--pr <n>] [--timeout 2h] -- <command...>`
 is that job made for a repo. The node updates the repo from origin, checks each ref out in a short-path **detached
