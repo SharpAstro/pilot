@@ -44,6 +44,25 @@ public sealed record FailureLook(bool Read, IReadOnlyList<FailureFinding> Untouc
     public static FailureLook Nothing { get; } = new(false, []);
 }
 
+/// <summary>How an investigation stands (<see cref="FailureInvestigations.StandingOfAsync"/>).</summary>
+public enum InvestigationStanding
+{
+    /// <summary>Its flight is here and has not landed.</summary>
+    Flying,
+
+    /// <summary>Not flown here and its issue is open, or GitHub would not say: it counts as still investigating.</summary>
+    Elsewhere,
+
+    /// <summary>Its flight landed, or a PR closed its issue.</summary>
+    Landed,
+
+    /// <summary>Its issue was closed with no PR: nobody looks for the cause any more.</summary>
+    Dropped,
+}
+
+/// <summary>An investigation's standing, and for <see cref="InvestigationStanding.Landed"/> when, null when that is not known.</summary>
+public sealed record InvestigationState(InvestigationStanding Standing, DateTimeOffset? LandedAt = null);
+
 /// <summary>
 /// A failure in a test the PR does not touch is a bug with a cause to find, never chance: filed at once, from its first occurrence,
 /// as an investigation (an issue of priority high carrying the run, the test, its assertion message and the PRs it hit, and a flight
@@ -67,6 +86,63 @@ public sealed class FailureInvestigations(NodeState state, IGitHub github, Failu
 
     /// <summary>The failures kept so far.</summary>
     public FailureLedger Ledger => ledger;
+
+    /// <summary>
+    /// How the investigation flown as <paramref name="code"/> for <paramref name="issue"/> stands. A flight here says it itself, followed
+    /// through the flights it was folded into. With no live row here (never here, moved, or no code) its issue's closing says it, from
+    /// GitHub. A missing row alone is never read as withdrawn.
+    /// </summary>
+    public async Task<InvestigationState> StandingOfAsync(string repoPath, string code, int issue, CancellationToken cancellationToken)
+    {
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var at = code;
+        while (at.Length > 0 && seen.Add(at))
+        {
+            if (state.Flights().FirstOrDefault(f => string.Equals(f.Code, at, StringComparison.OrdinalIgnoreCase)) is { } row)
+            {
+                if (row.State != FlightState.Landed)
+                {
+                    return new InvestigationState(InvestigationStanding.Flying);
+                }
+                if (row.FoldedInto is { Length: > 0 } into)
+                {
+                    at = into;
+                    continue;
+                }
+                if (row.MovedTo is null)
+                {
+                    return new InvestigationState(InvestigationStanding.Landed, row.LandedAt);
+                }
+            }
+            else if (state.ArchivedRow(at) is { } archived)
+            {
+                if (archived.FoldedInto is { Length: > 0 } into)
+                {
+                    at = into;
+                    continue;
+                }
+                if (archived.MovedTo is null)
+                {
+                    return new InvestigationState(InvestigationStanding.Landed, archived.LandedAt);
+                }
+            }
+            break;
+        }
+        try
+        {
+            if (await github.IssueClosureAsync(repoPath, issue, cancellationToken) is { Closed: true } closure)
+            {
+                return closure.ClosedBy.Count > 0
+                    ? new InvestigationState(InvestigationStanding.Landed, closure.ClosedAt)
+                    : new InvestigationState(InvestigationStanding.Dropped);
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            await Error.WriteLineAsync($"failures: the closing of #{issue} could not be read, so its investigation counts as still looking: {ex.Message}");
+        }
+        return new InvestigationState(InvestigationStanding.Elsewhere);
+    }
 
     /// <summary>
     /// A PR's failed run, read now (a PR's own checks, or with <paramref name="mergeGroup"/> its merge queue run) and looked into. Called
