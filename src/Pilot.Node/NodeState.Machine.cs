@@ -279,10 +279,6 @@ public sealed partial class NodeState
         }
     }
 
-    /// <summary>
-    /// Puts the machine sampled when it changed meaningfully (<see cref="Pilot.Node.Flights.MachineSampler.Differs"/>): a sample every few
-    /// seconds would otherwise put a delta for each, and the journal would fill with CPU jitter.
-    /// </summary>
     // Every sample since the last TakeMachineSamples, one too like the held row to publish included; the oldest drop past the cap.
     private readonly List<MachineRow> _untaken = [];
     private const int UntakenCap = 64;
@@ -301,6 +297,10 @@ public sealed partial class NodeState
         }
     }
 
+    /// <summary>
+    /// Puts the machine sampled when it changed meaningfully (<see cref="Pilot.Node.Flights.MachineSampler.Differs"/>): a sample every few
+    /// seconds would otherwise put a delta for each, and the journal would fill with CPU jitter.
+    /// </summary>
     public void PutMachine(MachineRow sampled)
     {
         lock (_gate)
