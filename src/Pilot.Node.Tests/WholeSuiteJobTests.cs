@@ -122,6 +122,40 @@ public sealed class WholeSuiteJobTests : IDisposable
         _state.Jobs().ShouldBeEmpty();
     }
 
+    private const string SuiteStep = "Through pilot run: the whole unit suite once, because the emitter changed (--whole-suite \"emitter change\")";
+
+    private static LegRow Leg(string name, string doneWhen, params string[] steps) =>
+        new() { Flight = "TIA1", Name = name, Order = 1, Goal = "g", DoneWhen = doneWhen, Checklist = [.. steps.Select(s => new CheckItem { Text = s })], State = LegState.Flying };
+
+    [Fact]
+    public void ALegPlannedWithAReasonBesideAFilteredCheckHasItsRunAccepted()
+    {
+        _state.PutLeg(Leg("parser", $"d\n{CheckScope.LegRunsMark}emitter change"));
+
+        Run(Unfiltered, "emitter change").Error.ShouldBeNull();
+        _state.Jobs().ShouldHaveSingleItem().WholeSuite.ShouldBe("emitter change");
+    }
+
+    /// <summary>DOT390's leg, stored with the step and no mark (#2143).</summary>
+    [Fact]
+    public void AStoredLegWithAStepNamingTheOptionAndNoMarkHasItsRunAccepted()
+    {
+        _state.PutLeg(Leg("parser", "d", SuiteStep));
+
+        Run(Unfiltered, "emitter change").Error.ShouldBeNull();
+        _state.Jobs().ShouldHaveSingleItem();
+    }
+
+    [Fact]
+    public void AnotherLegOfTheFlightWithSuchAStepGivesThisOneNothing()
+    {
+        _state.PutLeg(Leg("parser", "d"));
+        _state.PutLeg(Leg("emitter", $"d\n{CheckScope.LegRunsMark}emitter change", SuiteStep));
+
+        Run(Unfiltered, "emitter change").Error.ShouldNotBeNull().ShouldContain("can't approve its own whole suite");
+        _state.Jobs().ShouldBeEmpty();
+    }
+
     [Fact]
     public void TheSameRunWithAWholeSuiteWhyIsAcceptedAndTheWhyStaysOnTheJobRow()
     {

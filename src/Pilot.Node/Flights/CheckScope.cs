@@ -1,3 +1,5 @@
+using Pilot.Contracts;
+
 namespace Pilot.Node.Flights;
 
 /// <summary>
@@ -11,13 +13,38 @@ public static class CheckScope
     /// <summary>The key of the plan-leg argument that says why a leg's check runs the whole suite.</summary>
     public const string WholeSuiteKey = "whole-suite";
 
-    /// <summary>What a leg planned with <see cref="WholeSuiteKey"/> says in its done-when; a run by its sessions may then take the whole suite.</summary>
+    /// <summary>What a leg planned with <see cref="WholeSuiteKey"/> and a check that runs a whole suite says in its done-when; a run by its sessions may then take the whole suite.</summary>
     public const string WholeSuiteMark = "The check runs the whole suite on purpose: ";
 
-    private static readonly string[] Marks = [WholeSuiteMark, CiShape.DiffersMark, FilterTerms.NewTestsMark];
+    /// <summary>
+    /// The same for a leg whose check stays filtered, or that has none (#2143): only the runs its own sessions ask for may take
+    /// the whole suite.
+    /// </summary>
+    public const string LegRunsMark = "The leg's own runs may take the whole suite: ";
+
+    private static readonly string[] Marks = [WholeSuiteMark, LegRunsMark, CiShape.DiffersMark, FilterTerms.NewTestsMark];
+
+    /// <summary>The reason a done-when gives for a whole suite, under <see cref="WholeSuiteMark"/> or <see cref="LegRunsMark"/>, or null.</summary>
+    public static string? WholeSuiteReason(string? doneWhen) => ReasonAfter(doneWhen, WholeSuiteMark) ?? ReasonAfter(doneWhen, LegRunsMark);
+
+    /// <summary>Whether a step's text names the option that runs a whole suite.</summary>
+    public static bool NamesWholeSuite(string step) => step.Contains(Verbs.WholeSuiteArg, StringComparison.Ordinal);
 
     /// <summary>
-    /// The reason a done-when gives after <paramref name="mark"/> (<see cref="WholeSuiteMark"/> or <see cref="CiShape.DiffersMark"/>),
+    /// Whether <paramref name="leg"/>'s sessions may run the whole suite: its done-when carries either mark, or a checklist step
+    /// names the option. The step counts because plan-leg is the only thing that writes a leg's steps (a tick only sets one done),
+    /// so the worker cannot give itself the suite. It is not always a planner's decision to run one: a review-notes leg's steps
+    /// are the reviewer's notes, which may only mention the option, so the reason the node gives that leg says to run a suite
+    /// only if a note asks for the run. A leg stored before plan-leg refused such a step without a reason is let through this way
+    /// (#2143).
+    /// </summary>
+    public static bool MayRunWholeSuite(LegRow leg) =>
+        leg.DoneWhen.Contains(WholeSuiteMark, StringComparison.Ordinal)
+        || leg.DoneWhen.Contains(LegRunsMark, StringComparison.Ordinal)
+        || leg.Checklist.Any(i => NamesWholeSuite(i.Text));
+
+    /// <summary>
+    /// The reason a done-when gives after <paramref name="mark"/> (<see cref="WholeSuiteMark"/>, <see cref="LegRunsMark"/> or <see cref="CiShape.DiffersMark"/>),
     /// to the next mark of another reason (plan-leg starts each on its own line) or the end, or null when the mark is absent or says nothing. A review-notes leg carries the source leg's reasons on.
     /// </summary>
     public static string? ReasonAfter(string? doneWhen, string mark)
@@ -118,6 +145,12 @@ public static class CheckScope
             $"a leg's check runs the tests of what it changes. {how[..1].ToUpperInvariant()}{how[1..]}. " +
             $"If this leg really needs the whole suite, say why with {WholeSuiteKey}=<why> (--whole-suite \"<why>\")";
     }
+
+    /// <summary>The refusal for a step that names the option on a leg not given the whole suite: its worker's run would be refused.</summary>
+    public static string StepRefusal(string step) =>
+        $"the step `{step}` names {Verbs.WholeSuiteArg}, but the leg is not given the whole suite, so the node would refuse the worker's run and the step could not be done. " +
+        $"Add {WholeSuiteKey}=<why> ({Verbs.WholeSuiteArg} \"<why>\") to the leg plan: the check stays as given, and only the leg's own runs may then take the whole suite. " +
+        "A step that only mentions the option, without running a suite, can be reworded";
 
     private static HashSet<string> TestFiles(string plane)
     {

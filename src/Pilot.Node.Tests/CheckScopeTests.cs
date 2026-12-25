@@ -116,6 +116,61 @@ public sealed class CheckScopeTests : IDisposable
         _state.Legs("TIA1").Single().DoneWhen.ShouldContain("runs the whole suite on purpose: the change is a rename across every test");
     }
 
+    private const string Filtered = "cd src && dotnet test Pilot.Node.Tests -c Release --filter FullyQualifiedName~FooTests";
+    private const string SuiteStep = "Through pilot run: the whole unit suite once, because the emitter changed (--whole-suite \"emitter change\")";
+
+    private Task<CommandResult> PlanWithStep(string? check, string? wholeSuite) =>
+        _legs.RunAsync(new CommandRequest
+        {
+            Verb = Verbs.PlanLeg, Target = "flight/TIA1", Who = "tests",
+            Args =
+            [
+                "name=parser", "goal=Parse", "done-when=The parser tests pass", $"item={SuiteStep}",
+                .. check is null ? [] : new[] { $"check={check}" }, .. wholeSuite is null ? [] : new[] { $"whole-suite={wholeSuite}" },
+            ],
+        }, Ct);
+
+    [Theory]
+    [InlineData(Filtered)]
+    [InlineData(null)]
+    public async Task AReasonBesideAFilteredCheckOrNoneIsKeptUnderItsOwnMarkAndTheCheckStaysAsGiven(string? check)
+    {
+        (await PlanWithStep(check, "emitter change")).Error.ShouldBeNull();
+
+        var leg = _state.Legs("TIA1").Single();
+        leg.Check.ShouldBe(check is null ? null : InvariantChecks.With(check));
+        leg.DoneWhen.ShouldContain(CheckScope.LegRunsMark + "emitter change");
+        leg.DoneWhen.ShouldNotContain(CheckScope.WholeSuiteMark);
+        CheckScope.WholeSuiteReason(leg.DoneWhen).ShouldBe("emitter change");
+        CheckScope.MayRunWholeSuite(leg with { Checklist = [] }).ShouldBeTrue();
+    }
+
+    [Theory]
+    [InlineData(Filtered)]
+    [InlineData(null)]
+    public async Task AStepNamingTheOptionIsRefusedWithoutTheReasonAndStoresNoLeg(string? check)
+    {
+        var error = (await PlanWithStep(check, null)).Error.ShouldNotBeNull();
+
+        error.ShouldContain(SuiteStep);
+        error.ShouldContain("refuse the worker's run");
+        error.ShouldContain("whole-suite=<why> (--whole-suite \"<why>\")");
+        error.ShouldContain("check stays as given");
+        _state.Legs("TIA1").ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void TheNewMarkEndsAnotherReasonAndNeitherMarkContainsTheOther()
+    {
+        var doneWhen = $"d\n{CiShape.DiffersMark}Debug only\n{CheckScope.LegRunsMark}emitter change\n{FilterTerms.NewTestsMark}FooTests";
+
+        CheckScope.ReasonAfter(doneWhen, CiShape.DiffersMark).ShouldBe("Debug only");
+        CheckScope.ReasonAfter(doneWhen, CheckScope.LegRunsMark).ShouldBe("emitter change");
+        CheckScope.WholeSuiteReason(doneWhen).ShouldBe("emitter change");
+        CheckScope.LegRunsMark.ShouldNotContain(CheckScope.WholeSuiteMark);
+        CheckScope.WholeSuiteMark.ShouldNotContain(CheckScope.LegRunsMark);
+    }
+
     [Theory]
     [InlineData("dotnet build src/Pilot.slnx -c Release", false)]
     [InlineData("dotnet test src/Pilot.Node.Tests -c Release", true)]
@@ -173,6 +228,7 @@ public sealed class CheckScopeTests : IDisposable
         brief.ShouldContain("test classes of the files the flight touches");
         brief.ShouldContain("The whole suite is CI's, on the PR");
         brief.ShouldContain("--whole-suite");
+        brief.ShouldContain("also with a filtered check, which stays filtered");
     }
 
     [Fact]
@@ -184,6 +240,7 @@ public sealed class CheckScopeTests : IDisposable
 
         brief.ShouldContain("never the whole suite");
         brief.ShouldContain("CI runs the whole suite on the PR");
+        brief.ShouldContain("only where your leg was planned for it");
     }
 
     private sealed class ChangedFilesGit : IGit
