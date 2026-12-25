@@ -539,6 +539,8 @@ public sealed class ConnectTests : OverlapTestsBase
         clock.Now += TimeSpan.FromHours(2) + TimeSpan.FromMinutes(1);
 
         await flights.LookAtPeerConnectionsAsync(Ct);
+        clock.Now += FlightCommander.MergedHoldGrace;
+        await flights.LookAtPeerConnectionsAsync(Ct);
         await flights.LookAtPeerConnectionsAsync(Ct);
 
         F("TIA2").State.ShouldBe(FlightState.Held);
@@ -547,7 +549,7 @@ public sealed class ConnectTests : OverlapTestsBase
         card.Title.ShouldContain("TIA2");
         card.Title.ShouldContain("TIA1");
         card.Title.ShouldContain("#77");
-        card.Title.ShouldContain("2 h 01 m");
+        card.Title.ShouldContain("2 h 06 m");
         card.Detail.ShouldNotBeNull().ShouldContain("mcp__pilot__flight_disconnect TIA2 TIA1");
     }
 
@@ -571,6 +573,8 @@ public sealed class ConnectTests : OverlapTestsBase
         var (flights, clock, _) = await HeldOnAMergedFlightAsync("OPEN");
         clock.Now += TimeSpan.FromHours(3);
 
+        await flights.LookAtPeerConnectionsAsync(Ct);
+        clock.Now += FlightCommander.MergedHoldGrace;
         await flights.LookAtPeerConnectionsAsync(Ct);
 
         MergedHoldCards().ShouldBeEmpty();
@@ -603,6 +607,8 @@ public sealed class ConnectTests : OverlapTestsBase
         var (flights, clock, _) = await HeldOnAMergedFlightAsync("MERGED");
         clock.Now += TimeSpan.FromHours(3);
         await flights.LookAtPeerConnectionsAsync(Ct);
+        clock.Now += FlightCommander.MergedHoldGrace;
+        await flights.LookAtPeerConnectionsAsync(Ct);
         MergedHoldCards().ShouldHaveSingleItem();
 
         (await flights.RunAsync(new CommandRequest { Verb = Verbs.Disconnect, Target = "flight/TIA2", Args = ["TIA1"], Who = "tests" }, Ct)).Ok.ShouldBeTrue();
@@ -619,6 +625,8 @@ public sealed class ConnectTests : OverlapTestsBase
     {
         var (flights, clock, _) = await HeldOnAMergedFlightAsync("MERGED");
         clock.Now += TimeSpan.FromHours(3);
+        await flights.LookAtPeerConnectionsAsync(Ct);
+        clock.Now += FlightCommander.MergedHoldGrace;
         await flights.LookAtPeerConnectionsAsync(Ct);
         var card = MergedHoldCards().ShouldHaveSingleItem();
         var old = card.Detail.ShouldNotBeNull().Replace("mcp__pilot__flight_disconnect ", "pilot flight disconnect ");
@@ -642,6 +650,8 @@ public sealed class ConnectTests : OverlapTestsBase
         await flights.LookAtPeerConnectionsAsync(Ct);
         clock.Now += TimeSpan.FromHours(3);
 
+        await flights.LookAtPeerConnectionsAsync(Ct);
+        clock.Now += FlightCommander.MergedHoldGrace;
         await flights.LookAtPeerConnectionsAsync(Ct);
 
         var card = MergedHoldCards().ShouldHaveSingleItem();
