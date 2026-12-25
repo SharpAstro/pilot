@@ -1766,7 +1766,8 @@ Once the bench has waited longer than 30 minutes (`BenchQuietWait`), the two loa
 no reading, begins the time again, and one short burst starts nothing (PIL2136). Load that lasts still lets the jobs run
 (#759). Every sample counts, one the node does not publish for moving too little included. The CPU of a running job, a
 kept one too, is not counted as load that lasts: the time for the last rule starts with the first sample taken after the
-last job ended.
+last job ended, however short that job was. More than 45 s without a sample (`SustainedLoad.LongestGap`: the machine
+slept, the sampler stopped) begins the time again as well, and a sample from before the node started never counts.
 
 The CPU outside pilot is read for this rule without the share of `MsMpEng`, `MpDefenderCoreService`, `NisSrv` (Windows
 Defender), `SearchIndexer` (Windows Search) and `VBCSCompiler` (the .NET compiler server). They work because a job

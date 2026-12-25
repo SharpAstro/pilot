@@ -121,7 +121,7 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
     private readonly SustainedLoad _outsideLoad = new();
     private readonly SustainedLoad _idleLoad = new();
 
-    // Whether a job has run since a look last found none running, and when that look was: a sample from before it still holds the job.
+    // Whether a job has run since the last look (NoteJobRan), and when a look last found that one had: a sample from before it still holds the job.
     private bool _jobRan;
     private DateTimeOffset _idleSince;
 
@@ -1101,6 +1101,7 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
         if (process is not null && process.IsAlive())
         {
             _running[job.Id] = process;
+            NoteJobRan();
             if (job.Kind == JobKind.Check && job.Pid is { } checkPid && !OperatingSystem.IsLinux())
             {
                 // Not on Linux: Contain cannot set PR_SET_PDEATHSIG on a running process, and Background would add the idle I/O class to a wrapper that Node.Lib's DetachedProcess already niced (for Idle it also sets the idle I/O class, ionice -c3). On macOS Idle is applied to the running wrapper (Node.Lib's SetNice and taskpolicy steps act on its main thread only, by its own report), which is what LimitsFor asks. A crash of this node must end it again, as for a check it started: the wrapper is held where it can still be
@@ -2325,8 +2326,6 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
             }
             else
             {
-                // It may end before the next look: that look must still know a job ran.
-                _jobRan = true;
                 // Every benchmark it started from behind, not only the head: the next one's owner is told of it too.
                 foreach (var waiting in _queue.Take(at).Where(j => j.Kind == JobKind.Bench))
                 {
@@ -3128,24 +3127,23 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
     /// <summary>
     /// Feeds the two loads a benchmark gives way on every sample put since the last look, with or without a benchmark queued, so one
     /// that began before it counts at once. The total CPU counts only while no job runs, a kept one included, and only in samples taken
-    /// since a look first found none running: an older one still holds the job that ended (pilot #2136).
+    /// since a look first found none running: an older one still holds the job that ended (pilot #2136). Only samples put since this runner
+    /// started are read, never the held row, which a restart restores from the store.
     /// </summary>
     private void NoteLoad()
     {
         var now = time.GetUtcNow();
-        var samples = state.TakeMachineSamples();
-        if (samples.Length == 0 && state.Machine() is { } held)
+        var samples = state.TakeMachineSamples().Where(s => s.SampledAt >= _startedAt).ToList();
+        // Taken before the running jobs are read, so a job that goes live in between is kept for the next look.
+        var ran = Interlocked.Exchange(ref _jobRan, false);
+        var running = LiveRunning().Count > 0;
+        if (running)
         {
-            samples = [held];
+            NoteJobRan();
         }
-        if (LiveRunning().Count > 0)
+        if (running || ran)
         {
-            _jobRan = true;
             _idleLoad.Clear();
-        }
-        else if (_jobRan)
-        {
-            _jobRan = false;
             _idleSince = now;
         }
         if (MachineOutsideCpu is { } readOutside)
@@ -3161,20 +3159,30 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
                 _outsideLoad.Add(sample.SampledAt, outside, BenchQuietCpu);
             }
         }
-        if (_jobRan)
+        _outsideLoad.EndIfStale(now);
+        if (running)
         {
             return;
         }
         if (MachineCpu is { } read)
         {
             _idleLoad.Add(now, read(), BenchQuietCpu);
-            return;
         }
-        foreach (var sample in samples.Where(s => s.SampledAt >= _idleSince))
+        else
         {
-            _idleLoad.Add(sample.SampledAt, sample.CpuPercent, BenchQuietCpu);
+            foreach (var sample in samples.Where(s => s.SampledAt >= _idleSince))
+            {
+                _idleLoad.Add(sample.SampledAt, sample.CpuPercent, BenchQuietCpu);
+            }
         }
+        _idleLoad.EndIfStale(now);
     }
+
+    /// <summary>
+    /// Says that a job went live (started, taken up after a restart or resumed), on whatever thread that was: the next <see cref="NoteLoad"/>
+    /// then knows one ran, though it may have ended before any look saw it.
+    /// </summary>
+    private void NoteJobRan() => Volatile.Write(ref _jobRan, true);
 
     /// <summary>The running jobs that are not paused: a paused job is frozen, uses no CPU and holds nothing a benchmark waits for.</summary>
     private List<string> LiveRunning()
@@ -3341,6 +3349,7 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
         LogNotHeld(job.Id, launched.NotHeld);
         // In _running before the Running row is put: a cancel that sees the row must find the process.
         _running[job.Id] = process;
+        NoteJobRan();
         state.PutJob(job);
         _watches[job.Id] = Task.Run(() => WatchAsync(job, process, fromEnd: false), CancellationToken.None);
         return null;
@@ -3490,6 +3499,10 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
             state.PutJob(pause
                 ? row with { PausedAt = now, Step = "paused" }
                 : row with { PausedAt = null, PausedFor = row.PausedFor + (row.PausedAt is { } pausedAt ? now - pausedAt : TimeSpan.Zero), Step = "resumed" });
+            if (!pause)
+            {
+                NoteJobRan();
+            }
             return state.Complete(command, null);
         }
     }

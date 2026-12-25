@@ -49,6 +49,42 @@ public sealed class SustainedLoadTests
     }
 
     [Fact]
+    public void ALongTimeWithNoSampleBeginsAgain()
+    {
+        var load = new SustainedLoad();
+        load.Add(Start, 80, 15);
+
+        load.Add(Start + Seconds(45), 80, 15).ShouldBe(Seconds(45));
+        load.Add(Start + Seconds(91), 80, 15).ShouldBe(TimeSpan.Zero);
+        load.Add(Start + Seconds(106), 80, 15).ShouldBe(Seconds(15));
+    }
+
+    [Fact]
+    public void ASpanWhoseLastSampleIsLongPastEnds()
+    {
+        var load = new SustainedLoad();
+        load.Add(Start, 80, 15);
+        load.Add(Start + Seconds(30), 80, 15);
+
+        load.EndIfStale(Start + Seconds(75));
+        load.Lasted.ShouldBe(Seconds(30));
+
+        load.EndIfStale(Start + Seconds(76));
+        load.Lasted.ShouldBe(TimeSpan.Zero);
+    }
+
+    [Fact]
+    public void ASampleFromAClockSetBackBeginsAgain()
+    {
+        var load = new SustainedLoad();
+        load.Add(Start, 80, 15);
+        load.Add(Start + Seconds(30), 80, 15);
+
+        load.Add(Start - Seconds(3600), 80, 15).ShouldBe(TimeSpan.Zero);
+        load.Add(Start - Seconds(3585), 80, 15).ShouldBe(Seconds(15));
+    }
+
+    [Fact]
     public void ClearForgetsTheSpan()
     {
         var load = new SustainedLoad();
