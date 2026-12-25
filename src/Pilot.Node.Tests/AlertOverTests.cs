@@ -234,6 +234,40 @@ public sealed class AlertOverTests : IDisposable
     }
 
     [Fact]
+    public async Task TwoAlertsNamedByIssuesShareOneCardAndReleasingOneKeepsTheOthers()
+    {
+        const string other = "Pilot.Node.Tests.OtherTests.AnotherThingFails";
+        await Alerted();
+        foreach (var (code, pr, head) in new[] { ("TIA81", 81, 'h'), ("TIA84", 84, 'i') })
+        {
+            Flight(code, pr, leg: LegState.Failed);
+            await _alerts.LookAtCheckAsync(new FailureSite("tianwen", "/r/tianwen", pr, code, Head(head), FailureWhere.LegCheck),
+                Log.Replace(Test, other), () => Task.FromResult<string[]>(["src/Pilot.Node/Flights/PrChecks.cs"]), Ct);
+        }
+        OpenAlerts().Length.ShouldBe(2);
+        Move("TIA901");
+        Move("TIA902");
+        IssueOpen(1);
+        IssueOpen(2);
+
+        await _alerts.ReleaseLandedAsync(Ct);
+
+        var shared = OpenAlerts().ShouldHaveSingleItem();
+        shared.Subject.ShouldBe("repo//r/tianwen");
+        shared.Title.ShouldStartWith("2 failures have the tower on alert: tianwen#1 on DE1, tianwen#2 on DE1 investigate, 4 flights held");
+
+        IssueClosed(1);
+        _time.Advance(TimeSpan.FromMinutes(11));
+        await _alerts.ReleaseLandedAsync(Ct);
+
+        var left = OpenAlerts().ShouldHaveSingleItem();
+        left.Id.ShouldBe(shared.Id);
+        left.Title.ShouldContain("tianwen#2 on DE1 investigates, 2 flights held");
+        _alerts.HoldOf("TIA71").ShouldBeNull();
+        _alerts.HoldOf("TIA81").ShouldNotBeNull();
+    }
+
+    [Fact]
     public async Task GitHubNotAnsweringKeepsTheHolds()
     {
         await Alerted();
