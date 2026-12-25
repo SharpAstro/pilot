@@ -34,16 +34,19 @@ internal static class ScriptCodeView
     public static RGBAColor32 Quiet(Palette p, RGBAColor32 bg) => Contrast.Readable(p.Dim, bg, p.Bright);
 
     /// <summary>
-    /// The script as rows: a header naming the shell and folder, the lines in the window round the refused one, and a count of what is left out. A long
+    /// The script as rows: a header naming the script file it is read from (#2128), or "script", with the shell and folder, the lines in the window round the refused one, and a count of what is left out. A long
     /// encoded run stands as its kind and size (#2127); whenever anything is not drawn the header says how much, so nobody overrules without knowing.
     /// </summary>
     public static Layout.Node Of(ScriptCardDetail detail, Palette p)
     {
         var shown = ScriptText.Show(detail.Script, detail.Line);
         var ground = Ground(p);
+        // A file's name stands where "script" does; its whole path is on hover, and the line numbers below are the file's own.
+        var (name, path) = detail.ScriptFile is { Length: > 0 } file ? (FileName(file), $"{file}\n") : ("script", "");
         var head = new List<Layout.Node>
         {
-            Layout.Builder.Text($"script · {detail.Shell} · {detail.Folder}", 11f, p.Dim).Selectable().WithTooltip($"{detail.Shell} in {detail.Folder}, handed over by {detail.HandedBy}").RowH(20f),
+            Layout.Builder.Text($"{name} · {detail.Shell} · {detail.Folder}", 11f, p.Dim).Selectable()
+                .WithTooltip($"{path}{detail.Shell} in {detail.Folder}, handed over by {detail.HandedBy}").RowH(20f),
         };
         if (shown.HiddenCharacters > 0)
         {
@@ -66,6 +69,13 @@ internal static class ScriptCodeView
         }
         // The box takes the card's width, so the ground is behind the code and a long line ends in its ellipsis inside it.
         return Layout.Builder.VStack([.. head, Layout.Builder.VStack([.. rows]).Bg(ground).Pad(6f, 4f).WStar().HAuto()]).WStar().HAuto();
+    }
+
+    // Either separator, whichever machine wrote the card.
+    private static string FileName(string path)
+    {
+        var name = path[(path.LastIndexOfAny(['/', '\\']) + 1)..];
+        return ScriptText.Printable(name.Length > 0 ? name : path);
     }
 
     /// <summary>The most other decoded files listed, and the most things not read said, before a count stands for the rest.</summary>

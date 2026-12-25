@@ -1794,6 +1794,11 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
                         var why = ScriptText.Collapse(reason);
                         found.Add(script.Line is null ? $"Not reviewed: {why}" : $"Reason: {why}");
                     }
+                    if (script.Command is { Length: > 0 } command)
+                    {
+                        // The command that runs the file the code is read from (#2128); a long one says that it was cut.
+                        found.Add($"Command: {ScriptText.CutLine(command)}");
+                    }
                     found.Add($"Handed over by: {script.HandedBy}");
                     lines.Add(WrappedProse.Lines(found, 11f, Body, legs: legs));
                     lines.Add(Layout.Builder.Spacer().RowH(4f));
