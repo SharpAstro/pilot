@@ -267,7 +267,7 @@ public sealed class FailureInvestigations(NodeState state, IGitHub github, Failu
                 }
                 continue;
             }
-            if (await FileAsync(site, runId, runUrl, [failure], cancellationToken) is { } filed)
+            if (await FileAsync(site, runId, runUrl, [failure], cancellationToken, runMade: runMade) is { } filed)
             {
                 faults.Add(new FailureFinding("", failure.Message, signature, filed.Code, filed.Issue, runId, others) { Over = over == filed.Issue });
             }
@@ -360,9 +360,9 @@ public sealed class FailureInvestigations(NodeState state, IGitHub github, Failu
         if (site.Pr is not null && site.Where is FailureWhere.Ci or FailureWhere.Queue && untouched.Count > 0)
         {
             // A PR's failure is filed as another's only with evidence: the ledger holds it from elsewhere, or the base's latest run failed it too.
-            // A withdrawn investigation's records count too: nothing was fixed. A landed one's do not for a run made since, which has its fix.
-            var unproven = untouched.Where(f => !ledger.Of(site.Name, f.Signature).Any(r => !(r.Fixed is { } landed && runMade > landed)
-                && (r.Issue > 0 || FailureLedger.IdentityOf(r.Flight, r.Pr) != FailureLedger.IdentityOf(site.Flight, site.Pr)))).ToList();
+            // A withdrawn investigation's records count too: nothing was fixed. What was seen before a landing does not count for a run made since.
+            var unproven = untouched.Where(f => !ledger.EvidenceFor(site.Name, f.Signature, runMade)
+                .Any(r => r.Issue > 0 || FailureLedger.IdentityOf(r.Flight, r.Pr) != FailureLedger.IdentityOf(site.Flight, site.Pr))).ToList();
             if (unproven.Count > 0)
             {
                 var baseRun = await github.BaseRunAsync(site.RepoPath, await BaseBranchAsync(site, cancellationToken), workflow, cancellationToken);
@@ -400,7 +400,7 @@ public sealed class FailureInvestigations(NodeState state, IGitHub github, Failu
                 }
                 continue;
             }
-            if (await FileAsync(site, runId, runUrl, fresh, cancellationToken) is { } filed)
+            if (await FileAsync(site, runId, runUrl, fresh, cancellationToken, runMade: runMade) is { } filed)
             {
                 findings.Add(new FailureFinding(first.Test, first.Message, first.Signature, filed.Code, filed.Issue, runId, others) { Over = overIssues.Contains(filed.Issue) });
             }
@@ -467,7 +467,8 @@ public sealed class FailureInvestigations(NodeState state, IGitHub github, Failu
         }
     }
 
-    private async Task<(string Code, int Issue)?> FileAsync(FailureSite site, long runId, string? runUrl, IReadOnlyList<Found> group, CancellationToken cancellationToken, IssueInfo? open = null)
+    private async Task<(string Code, int Issue)?> FileAsync(FailureSite site, long runId, string? runUrl, IReadOnlyList<Found> group, CancellationToken cancellationToken, IssueInfo? open = null,
+        DateTimeOffset? runMade = null)
     {
         var failure = group[0];
         var cls = failure.Test.Length > 0 ? FailureSignature.ClassOf(failure.Test) : "";
@@ -489,7 +490,7 @@ public sealed class FailureInvestigations(NodeState state, IGitHub github, Failu
             }
             foreach (var f in group)
             {
-                Keep(site, runId, f, existing.Investigation, existing.Issue);
+                Keep(site, runId, f, existing.Investigation, existing.Issue, runMade);
             }
             return (existing.Investigation, existing.Issue);
         }
@@ -606,7 +607,7 @@ public sealed class FailureInvestigations(NodeState state, IGitHub github, Failu
         }
         foreach (var f in group)
         {
-            Keep(site, runId, f, code, issue.Number);
+            Keep(site, runId, f, code, issue.Number, runMade);
         }
         var test = group.Count > 1 ? $"{cls}: {group.Count} tests" : failure.Test.Length > 0 ? FailureSignature.ShortOf(FailureSignature.NameOf(failure.Test)) : LegCommander.OneLine(failure.Message);
         var subject = code.Length > 0 ? Verbs.FlightTarget(code) : $"{Verbs.RepoTargetPrefix}{site.RepoPath}";
@@ -692,6 +693,6 @@ public sealed class FailureInvestigations(NodeState state, IGitHub github, Failu
         site.PrUrl is { } url && url.LastIndexOf("/pull/", StringComparison.Ordinal) is var at and > 0
             ? $"{url[..at]}/issues/{number.ToString(CultureInfo.InvariantCulture)}" : null;
 
-    private void Keep(FailureSite site, long runId, Found failure, string investigation, int issue) =>
-        ledger.Add(new FailureRecord(site.Name, site.Pr, site.Flight, site.Head, site.Where, runId, failure.Test, failure.Message, failure.Signature, investigation, issue, time.GetUtcNow()));
+    private void Keep(FailureSite site, long runId, Found failure, string investigation, int issue, DateTimeOffset? runMade) =>
+        ledger.Add(new FailureRecord(site.Name, site.Pr, site.Flight, site.Head, site.Where, runId, failure.Test, failure.Message, failure.Signature, investigation, issue, time.GetUtcNow(), Made: runMade));
 }

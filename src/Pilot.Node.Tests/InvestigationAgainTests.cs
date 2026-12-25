@@ -2,6 +2,7 @@ using System.Globalization;
 using Microsoft.Extensions.DependencyInjection;
 using Pilot.Contracts;
 using Pilot.Node.Flights;
+using Pilot.Node.Tests.Sessions;
 using Shouldly;
 using Xunit;
 
@@ -18,13 +19,15 @@ public sealed class InvestigationAgainTests : LegCommanderTestsBase
 
     private static readonly DateTimeOffset Landing = DateTimeOffset.Parse("2026-12-20T12:00:00Z", CultureInfo.InvariantCulture);
 
+    // Two hours before the landing, so what is seen first is seen before it.
+    private readonly ManualTime _time = new(Landing.AddHours(-2));
     private readonly FailureLedger _ledger = new();
     private readonly FailureInvestigations _failures;
 
     public InvestigationAgainTests()
     {
-        _failures = new FailureInvestigations(_state, _github, _ledger, TimeProvider.System) { CreateFlight = (command, token) => _flights.RunAsync(command, token) };
-        _flights.Withdrawn = (repo, code, issue) => _ledger.End(repo, code, issue, DateTimeOffset.UtcNow);
+        _failures = new FailureInvestigations(_state, _github, _ledger, _time) { CreateFlight = (command, token) => _flights.RunAsync(command, token) };
+        _flights.Withdrawn = (repo, code, issue) => _ledger.End(repo, code, issue, _time.GetUtcNow());
     }
 
     private static string Log => $"""
@@ -233,21 +236,75 @@ public sealed class InvestigationAgainTests : LegCommanderTestsBase
         await First();
         Land("TIA1");
         CloseIssue(1, 80);
-        _github.PrFiles[72] = ["README.md"];
-        _github.FailedRuns[(72, false)] = new FailedRun(5072, "https://github.com/x/tianwen/actions/runs/5072", ["build"], Log) { CreatedAt = Landing.AddMinutes(1) };
-        _github.BaseAnswer = new BaseRun(9001, true, "");
 
-        foreach (var _ in Enumerable.Range(0, 2))
-        {
-            var look = await _failures.LookAtRunAsync(Site(72), mergeGroup: false, Ct);
+        await IsItsOwn(72);
+        await IsItsOwn(72);
 
-            look.Read.ShouldBeTrue();
-            look.Untouched.ShouldBeEmpty();
-            look.Own.ShouldHaveSingleItem().ShouldBe(Test);
-        }
         _github.IssuesCreated.ShouldHaveSingleItem();
         _github.IssueComments.ShouldBeEmpty();
         _state.Flights().ShouldHaveSingleItem();
+    }
+
+    [Fact]
+    public async Task APrThatBreaksTheTestAfterAWithdrawalARefileAndALandingIsItsOwnToFix()
+    {
+        await First();
+        await Withdraw("TIA1");
+        CloseIssue(1);
+        FiledAnew(await Look(72), "was withdrawn");
+        Land("TIA11");
+        CloseIssue(11, 80);
+        _time.Advance(TimeSpan.FromHours(3));
+
+        await IsItsOwn(90);
+        await IsItsOwn(90);
+
+        _github.IssuesCreated.Count.ShouldBe(2);
+        _state.Flights().Where(f => f.State != FlightState.Landed).ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData(-1, true)]
+    [InlineData(1, false)]
+    public async Task AWithdrawnInvestigationOfALaterLookCountsOnlyWhenItsRunHadTheFix(int minutes, bool own)
+    {
+        await First();
+        Land("TIA1");
+        CloseIssue(1, 80);
+        _time.Advance(TimeSpan.FromHours(3));
+        await IsItsOwn(90);
+        // Seen after the landing, from a run made before or after it; its investigation is then withdrawn.
+        (await Look(72, Landing.AddMinutes(minutes))).Investigation.ShouldBe("TIA11");
+        await Withdraw("TIA11");
+        CloseIssue(11);
+
+        if (own)
+        {
+            await IsItsOwn(91);
+        }
+        else
+        {
+            (await LookWithAPassingBase(91)).Untouched.ShouldHaveSingleItem();
+            _github.IssuesCreated.Count.ShouldBe(3);
+        }
+    }
+
+    // A PR's failed run made after the landing, while the base passes.
+    private Task<FailureLook> LookWithAPassingBase(int pr)
+    {
+        _github.PrFiles[pr] = ["README.md"];
+        _github.FailedRuns[(pr, false)] = new FailedRun(5000 + pr, $"https://github.com/x/tianwen/actions/runs/{5000 + pr}", ["build"], Log) { CreatedAt = Landing.AddMinutes(30) };
+        _github.BaseAnswer = new BaseRun(9001, true, "");
+        return _failures.LookAtRunAsync(Site(pr), mergeGroup: false, Ct);
+    }
+
+    private async Task IsItsOwn(int pr)
+    {
+        var look = await LookWithAPassingBase(pr);
+
+        look.Read.ShouldBeTrue();
+        look.Untouched.ShouldBeEmpty();
+        look.Own.ShouldHaveSingleItem().ShouldBe(Test);
     }
 
     [Fact]
@@ -311,11 +368,13 @@ public sealed class InvestigationAgainTests : LegCommanderTestsBase
         ledger.InvestigationOf("tianwen", "s").ShouldNotBeNull().Ended.ShouldBeNull();
 
         ledger.End("tianwen", "TIA1", 1, Landing);
+        ledger.Add(new FailureRecord("tianwen", 72, null, "bbb", FailureWhere.Ci, 2, "T.A", "m", "other", "TIA2", 2, Landing, Made: Landing.AddHours(-1)));
 
         var reloaded = new FailureLedger(file);
         reloaded.InvestigationOf("tianwen", "s").ShouldBeNull();
         var ended = reloaded.LastEndedOf("tianwen", "s").ShouldNotBeNull();
-        (ended.Ended, ended.Fixed).ShouldBe((Landing, null));
+        (ended.Ended, ended.Fixed, ended.Made).ShouldBe((Landing, null, null));
+        reloaded.InvestigationOf("tianwen", "other").ShouldNotBeNull().Made.ShouldBe(Landing.AddHours(-1));
     }
 
     [Fact]

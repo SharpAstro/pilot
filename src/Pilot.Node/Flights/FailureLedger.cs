@@ -23,8 +23,9 @@ namespace Pilot.Node.Flights;
 /// When its investigation landed, for one ended by that landing: a run made later has the fix, so the record says nothing about it. Null
 /// otherwise (withdrawn, so nothing was fixed; or not ended).
 /// </param>
+/// <param name="Made">When the run it was read from was made; null for a leg check, or when that is not known. Absent in a file written before.</param>
 public sealed record FailureRecord(string Repo, int? Pr, string? Flight, string Head, string Where, long RunId, string Test, string Message,
-    string Signature, string Investigation, int Issue, DateTimeOffset At, DateTimeOffset? Ended = null, DateTimeOffset? Fixed = null);
+    string Signature, string Investigation, int Issue, DateTimeOffset At, DateTimeOffset? Ended = null, DateTimeOffset? Fixed = null, DateTimeOffset? Made = null);
 
 /// <summary>Where a failure was seen.</summary>
 public static class FailureWhere
@@ -161,6 +162,20 @@ public sealed class FailureLedger(string? file = null)
         }
     }
 
+    /// <summary>
+    /// The records of <paramref name="signature"/> in <paramref name="repo"/> that say something about a run made at <paramref name="runMade"/>,
+    /// oldest first. Once a landing the run has fixed the failure, what was seen before that landing says nothing about it, however the
+    /// investigation it belongs to ended (landed, or withdrawn before another one landed). With no such landing, or a run whose time is not
+    /// known, every record counts.
+    /// </summary>
+    public FailureRecord[] EvidenceFor(string repo, string signature, DateTimeOffset? runMade)
+    {
+        var records = Of(repo, signature);
+        return records.Where(r => r.Fixed < runMade).Max(r => r.Fixed) is { } landed
+            ? [.. records.Where(r => !(r.Fixed <= landed) && (r.Made ?? r.At) > landed)]
+            : records;
+    }
+
     /// <summary>What a failure's place is called when two are compared: the flight's code, else the PR's number.</summary>
     public static string IdentityOf(string? flight, int? pr) => flight is { Length: > 0 } ? flight : $"#{pr}";
 
@@ -214,8 +229,9 @@ public sealed class FailureLedger(string? file = null)
         }
         DateTimeOffset? ended = Text("ended") is { } over && DateTimeOffset.TryParse(over, CultureInfo.InvariantCulture, DateTimeStyles.None, out var end) ? end : null;
         DateTimeOffset? fixedAt = Text("fixed") is { } done && DateTimeOffset.TryParse(done, CultureInfo.InvariantCulture, DateTimeStyles.None, out var landed) ? landed : null;
+        DateTimeOffset? made = Text("made") is { } started && DateTimeOffset.TryParse(started, CultureInfo.InvariantCulture, DateTimeStyles.None, out var start) ? start : null;
         return new FailureRecord(repo, Int("pr"), Text("flight"), Text("head") ?? "", Text("where") ?? "", item.TryGetProperty("run", out var run) && run.TryGetInt64(out var id) ? id : 0,
-            Text("test") ?? "", Text("message") ?? "", signature, Text("investigation") ?? "", Int("issue") ?? 0, when, ended, fixedAt);
+            Text("test") ?? "", Text("message") ?? "", signature, Text("investigation") ?? "", Int("issue") ?? 0, when, ended, fixedAt, made);
     }
 
     private void Save(List<FailureRecord> records)
@@ -260,6 +276,10 @@ public sealed class FailureLedger(string? file = null)
                     if (r.Fixed is { } landed)
                     {
                         json.WriteString("fixed", landed.ToString("O", CultureInfo.InvariantCulture));
+                    }
+                    if (r.Made is { } made)
+                    {
+                        json.WriteString("made", made.ToString("O", CultureInfo.InvariantCulture));
                     }
                     json.WriteEndObject();
                 }
