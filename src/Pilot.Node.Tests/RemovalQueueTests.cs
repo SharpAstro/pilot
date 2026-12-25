@@ -91,6 +91,38 @@ public sealed class RemovalQueueTests : IDisposable
     }
 
     [Fact]
+    public void DeletingAFolderRemovesALinkInItAsALinkAndLeavesItsTargetAsItWas()
+    {
+        var elsewhere = Path.Combine(_root, "elsewhere");
+        Directory.CreateDirectory(elsewhere);
+        var keep = Path.Combine(elsewhere, "keep.bin");
+        File.WriteAllText(keep, "x");
+        var folder = Path.Combine(_root, "linked");
+        Directory.CreateDirectory(Path.Combine(folder, "sub"));
+        try
+        {
+            Directory.CreateSymbolicLink(Path.Combine(folder, "sub", "link"), elsewhere);
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
+        {
+            Assert.Skip("a symbolic link cannot be made here: " + ex.Message);
+        }
+        File.SetAttributes(keep, FileAttributes.ReadOnly);
+        try
+        {
+            RemovalQueue.TryDelete(folder, out var why).ShouldBeTrue(why);
+
+            Directory.Exists(folder).ShouldBeFalse();
+            File.Exists(keep).ShouldBeTrue();
+            File.GetAttributes(keep).HasFlag(FileAttributes.ReadOnly).ShouldBeTrue();
+        }
+        finally
+        {
+            File.SetAttributes(keep, FileAttributes.Normal);
+        }
+    }
+
+    [Fact]
     public async Task AReviewWhoseWorktreeIsHeldClosesAtOnceWithOneHandledLineAndAQueueEntry()
     {
         Assert.SkipUnless(OperatingSystem.IsWindows(), "a folder held open cannot be deleted on Windows only");

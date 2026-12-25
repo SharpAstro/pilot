@@ -1,5 +1,6 @@
 using Pilot.Contracts;
 using Pilot.Node.Flights;
+using Pilot.Node.Sessions;
 using Pilot.Node.Tests.Sessions;
 using Shouldly;
 using Xunit;
@@ -556,6 +557,159 @@ public sealed class DiskSweepTests : IDisposable
 
         Directory.Exists(plane).ShouldBeFalse();
         queue.Contains(plane).ShouldBeFalse();
+    }
+
+    // ---- the scratch of sessions in the temp folder's claude (#2146) ----
+
+    private string ProfileRoot => Path.Combine(_root, "profile");
+
+    private (DiskSweep Sweep, SessionLedger Ledger) ScratchSweep()
+    {
+        var ledger = new SessionLedger(null, _time);
+        var sweep = new DiskSweep(Jobs, Temp, _state, _time) { ScratchDays = () => 2, Ledger = ledger, Profile = new ClaudeProfile(ProfileRoot) };
+        return (sweep, ledger);
+    }
+
+    private static string Id(char c) => $"{new string(c, 8)}-0000-4000-8000-000000000000";
+
+    private static void Pilot(SessionLedger ledger, char c, string? flight, bool ended = true)
+    {
+        ledger.Started(new string(c, 8), "s-" + c, new SessionRoleInfo(SessionRole.Worker, flight, "l", null), SessionStartReasons.LegLaunch, null);
+        if (ended)
+        {
+            ledger.Stopped([Id(c)], SessionEndReasons.Finished, "tests");
+        }
+    }
+
+    // A scratch folder under <temp>/claude holding 100 bytes, all last written that long ago.
+    private string SessionFolder(TimeSpan age, params string[] parts)
+    {
+        var folder = Path.Combine([Temp, "claude", .. parts]);
+        Directory.CreateDirectory(Path.Combine(folder, "scratchpad"));
+        File.WriteAllBytes(Path.Combine(folder, "scratchpad", "x.bin"), new byte[100]);
+        Age(folder, age);
+        return folder;
+    }
+
+    private void Owns(char c, string digits) =>
+        SessionScratchTests.Transcript(ProfileRoot, Id(c), SessionScratchTests.Environment(SessionScratchTests.Scratchpad(digits)));
+
+    [Fact]
+    public async Task AnEndedPilotSessionsScratchGoesWhenItsFlightLandedOrItIsOldInBothLayoutsAndTheCardCountsIt()
+    {
+        var (sweep, ledger) = ScratchSweep();
+        Flight("PIL1", FlightState.Landed);
+        Flight("PIL2", FlightState.Flying);
+        Pilot(ledger, 'a', "PIL1");
+        Pilot(ledger, 'b', "PIL2");
+        var landed = SessionFolder(TimeSpan.FromMinutes(5), "proj", Id('a'));
+        var landedNumbered = SessionFolder(TimeSpan.FromMinutes(5), "s", "111111111111");
+        var old = SessionFolder(TimeSpan.FromDays(3), "proj", Id('b'));
+        var oldNumbered = SessionFolder(TimeSpan.FromDays(3), "s", "222222222222");
+        Owns('a', "111111111111");
+        Owns('b', "222222222222");
+
+        var (scratch, probes, bytes) = await sweep.SweepAsync(TestContext.Current.CancellationToken);
+
+        foreach (var gone in new[] { landed, landedNumbered, old, oldNumbered })
+        {
+            Directory.Exists(gone).ShouldBeFalse(gone);
+        }
+        (scratch, probes, bytes).ShouldBe((0, 0, 400));
+        _state.Cards().Single(c => c.Kind == "disk-swept").Detail.ShouldNotBeNull().ShouldContain("4 scratch folders of ended pilot sessions in the temp folder's claude");
+    }
+
+    [Fact]
+    public async Task EveryOtherScratchInTheTempFoldersClaudeStays()
+    {
+        var (sweep, ledger) = ScratchSweep();
+        Flight("PIL1", FlightState.Landed);
+        Flight("PIL2", FlightState.Flying);
+        var month = TimeSpan.FromDays(30);
+
+        // Live: by its ledger entry, and by a row that is still at work though the ledger has it ended.
+        Pilot(ledger, 'a', "PIL1", ended: false);
+        Pilot(ledger, 'b', "PIL1");
+        Session("bbbbbbbb", "PIL1", SessionState.Working);
+        // Ended, but a person's (no entry) or only adopted.
+        Session("cccccccc", null, SessionState.Ended);
+        ledger.Adopt(new SessionRow
+        {
+            Id = "dddddddd", SessionId = Id('d'), Name = "s-d", Kind = SessionKind.Background, Cwd = "/x", Role = SessionRole.Worker, Flight = "PIL1",
+            ContextTokens = 0, ContextWindow = 200_000, State = SessionState.Ended, SpendWeighted = 0, StartedAt = Start,
+        });
+        ledger.Stopped([Id('d')], SessionEndReasons.Finished, "tests");
+        // Stopped by the node to be resumed, so not ended yet.
+        Pilot(ledger, 'e', "PIL1", ended: false);
+        ledger.ResumeBegun([Id('e')], "tests", "carry on");
+        // Young, of a flight in the air.
+        Pilot(ledger, 'f', "PIL2");
+        Pilot(ledger, '1', "PIL1");
+
+        var kept = new List<string>
+        {
+            SessionFolder(month, "proj", Id('a')),
+            SessionFolder(month, "proj", Id('b')),
+            SessionFolder(month, "proj", Id('c')),
+            SessionFolder(month, "proj", Id('d')),
+            SessionFolder(month, "proj", Id('e')),
+            SessionFolder(TimeSpan.FromMinutes(5), "proj", Id('f')),
+            // No transcript owns it; one only mentions it; two own it and one of them is live.
+            SessionFolder(month, "s", "333333333333"),
+            SessionFolder(month, "s", "444444444444"),
+            SessionFolder(month, "s", "555555555555"),
+            // Not one of the two layouts.
+            SessionFolder(month, "proj", "probe"),
+            SessionFolder(month, "bundled-skills"),
+        };
+        SessionScratchTests.Transcript(ProfileRoot, Id('1'),
+            System.Text.Json.JsonSerializer.Serialize(new { type = "user", message = new { content = SessionScratchTests.Environment(SessionScratchTests.Scratchpad("444444444444")) } }),
+            SessionScratchTests.Environment(SessionScratchTests.Scratchpad("555555555555")));
+        Owns('a', "555555555555");
+
+        await sweep.SweepAsync(TestContext.Current.CancellationToken);
+
+        foreach (var folder in kept)
+        {
+            File.Exists(Path.Combine(folder, "scratchpad", "x.bin")).ShouldBeTrue(folder);
+        }
+        _state.Cards().ShouldNotContain(c => c.Kind == "disk-swept");
+    }
+
+    [Fact]
+    public async Task WithNoLedgerOrProfileNothingInTheTempFoldersClaudeIsDeleted()
+    {
+        var folder = SessionFolder(TimeSpan.FromDays(30), "proj", Id('a'));
+
+        await _sweep.SweepAsync(TestContext.Current.CancellationToken);
+
+        Directory.Exists(folder).ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task ALinkInsideADeletedSessionFolderLeavesItsTargetUntouched()
+    {
+        var (sweep, ledger) = ScratchSweep();
+        Flight("PIL1", FlightState.Landed);
+        Pilot(ledger, 'a', "PIL1");
+        var folder = SessionFolder(TimeSpan.FromMinutes(5), "proj", Id('a'));
+        var elsewhere = Path.Combine(_root, "elsewhere");
+        Directory.CreateDirectory(elsewhere);
+        var keep = Path.Combine(elsewhere, "keep.bin");
+        File.WriteAllBytes(keep, new byte[100]);
+        try
+        {
+            Directory.CreateSymbolicLink(Path.Combine(folder, "scratchpad", "link"), elsewhere);
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
+        {
+            Assert.Skip("a symbolic link cannot be made here: " + ex.Message);
+        }
+
+        await sweep.SweepAsync(TestContext.Current.CancellationToken);
+
+        Directory.Exists(folder).ShouldBeFalse();
+        File.Exists(keep).ShouldBeTrue();
     }
 
     // ---- obj folders of a flying flight's finished legs ----

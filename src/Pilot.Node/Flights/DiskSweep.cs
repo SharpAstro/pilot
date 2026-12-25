@@ -1,4 +1,5 @@
 using Pilot.Contracts;
+using Pilot.Node.Sessions;
 
 namespace Pilot.Node.Flights;
 
@@ -6,8 +7,10 @@ namespace Pilot.Node.Flights;
 /// Deletes what jobs and probes leave on disk (pilot #711): the <c>tmp</c> folder of a job (<c>~/.claude/jobs/&lt;id&gt;/tmp</c>)
 /// once its session has ended in a flight that landed, or once nothing in it was written for <see cref="ScratchDays"/>; and
 /// <c>p2o-*</c> probe outputs in the temp folder older than <see cref="ProbeAge"/>. Only <c>tmp</c> goes: a job's
-/// <c>state.json</c> and timeline stay, and no job whose session is live is touched. A sweep that freed something says
-/// so on one Handled card, the size counted by unique bytes (<see cref="DiskUsage"/>).
+/// <c>state.json</c> and timeline stay, and no job whose session is live is touched. Under the same rule it deletes the
+/// scratch Claude Code keeps in <c>&lt;temp&gt;/claude</c> (<see cref="SessionScratch"/>) of ended sessions pilot started,
+/// and of no others (#2146). A sweep that freed something says so on one Handled card, the size counted by unique bytes
+/// (<see cref="DiskUsage"/>).
 /// </summary>
 public sealed class DiskSweep(string jobsFolder, string tempFolder, NodeState state, TimeProvider time) : BackgroundService
 {
@@ -34,6 +37,14 @@ public sealed class DiskSweep(string jobsFolder, string tempFolder, NodeState st
 
     /// <summary>A token config younger than this is kept even with no row yet: <c>WithMcp</c> writes it before the tracker lists the session.</summary>
     public static readonly TimeSpan McpConfigGrace = TimeSpan.FromHours(1);
+
+    /// <summary>The sessions the node started; without it and <see cref="Profile"/> nothing in <c>&lt;temp&gt;/claude</c> is deleted.</summary>
+    public SessionLedger? Ledger { get; init; }
+
+    /// <summary>Claude Code's profile, whose transcripts name the owner of an <c>s/&lt;digits&gt;</c> scratch folder.</summary>
+    public ClaudeProfile? Profile { get; init; }
+
+    private readonly SessionScratch _sessionScratch = new();
 
     protected override async Task ExecuteAsync(CancellationToken stopping)
     {
@@ -85,6 +96,9 @@ public sealed class DiskSweep(string jobsFolder, string tempFolder, NodeState st
             }
         }
 
+        var (sessionFolders, sessionBytes) = SweepSessionScratch(sessions, landed, cutoff, cancellationToken);
+        bytes += sessionBytes;
+
         // A job's artifacts go with its log: once it ended longer ago than the scratch days. Found by the folder, not by a row in the state:
         // an ended job leaves the state after forget-ended-after (#2038), which may be sooner than the scratch days, and its folder stays.
         var localJobs = state.LocalJobs();
@@ -128,15 +142,16 @@ public sealed class DiskSweep(string jobsFolder, string tempFolder, NodeState st
             }
         }
 
-        if (scratch + probes + obj + artifacts > 0)
+        if (scratch + probes + obj + artifacts + sessionFolders > 0)
         {
+            var sessionDetail = sessionFolders > 0 ? $", {sessionFolders} scratch folders of ended pilot sessions in the temp folder's claude" : "";
             var objDetail = obj > 0 ? $", {obj} obj folders in planes whose legs are done and idle (bin kept)" : "";
             var artifactsDetail = artifacts > 0
                 ? $", {artifacts} artifacts folders in planes whose legs are done and idle (artifacts/obj, and the artifacts/bin of sibling projects that do not live in the plane; the bin of the plane's own projects kept)"
                 : "";
             state.RaiseCard(CardBin.Handled, Kind, Verbs.NodeTarget,
                 $"The disk sweep freed {Size(bytes)}",
-                $"Deleted {scratch} job scratch folders (jobs/<id>/tmp of landed flights' ended sessions, or older than the scratch-days setting) and {probes} p2o-* probe folders older than a day{objDetail}{artifactsDetail}; {Size(bytes)} by unique bytes. state.json and the timeline of each job stay.");
+                $"Deleted {scratch} job scratch folders (jobs/<id>/tmp of landed flights' ended sessions, or older than the scratch-days setting) and {probes} p2o-* probe folders older than a day{sessionDetail}{objDetail}{artifactsDetail}; {Size(bytes)} by unique bytes. state.json and the timeline of each job stay.");
         }
 
         var reclaimable = new List<(string Name, string Path)>();
@@ -193,6 +208,43 @@ public sealed class DiskSweep(string jobsFolder, string tempFolder, NodeState st
                 yield return earlier[..Math.Min(8, earlier.Length)];
             }
         }
+    }
+
+    // The scratch in <temp>/claude of sessions pilot started and that ended: every owner of a folder has to be one, and a
+    // session the ledger does not know is a person's, whose scratch is never deleted.
+    private (int Folders, long Bytes) SweepSessionScratch(IReadOnlyList<SessionRow> sessions, HashSet<string> landed, DateTimeOffset cutoff, CancellationToken cancellationToken)
+    {
+        int folders = 0;
+        long bytes = 0;
+        if (Ledger is not { } ledger || Profile is not { } profile)
+        {
+            return (folders, bytes);
+        }
+        var live = sessions.Where(s => s.State is not (SessionState.Ended or SessionState.Failed)).SelectMany(JobFolderNames).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        bool Live(string id) => live.Contains(id[..Math.Min(8, id.Length)]);
+        foreach (var folder in _sessionScratch.Find(tempFolder, profile, cancellationToken))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var owners = new List<SessionLedgerEntry>();
+            foreach (var id in folder.Owners)
+            {
+                if (!Live(id) && ledger.Find([id]) is { EndReason: not null, ResumeMark: null } entry
+                    && entry.StartReason != SessionStartReasons.BeforeLedger && !entry.SessionIds.Any(Live))
+                {
+                    owners.Add(entry);
+                }
+            }
+            if (owners.Count == 0 || owners.Count != folder.Owners.Count)
+            {
+                continue;
+            }
+            // Last, as it walks the folder: a landed flight's scratch goes at once, any other once it is old.
+            if (owners.All(e => e.Flight is { } code && landed.Contains(code)) || Newest(folder.Path) < cutoff)
+            {
+                Remove(folder.Path, ref folders, ref bytes);
+            }
+        }
+        return (folders, bytes);
     }
 
     // The last done leg's FinishedAt a plane was swept for: a plane is swept once per finished leg.
@@ -652,13 +704,16 @@ public sealed class DiskSweep(string jobsFolder, string tempFolder, NodeState st
         }
     }
 
+    // Every file and folder below, with no link or junction entered: what is behind one is not part of this folder.
+    private static readonly EnumerationOptions BelowNotThroughLinks = new() { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint, IgnoreInaccessible = false };
+
     // The newest write under a folder, the folder itself included.
     private static DateTimeOffset Newest(string folder)
     {
         var newest = Directory.GetLastWriteTimeUtc(folder);
         try
         {
-            foreach (var entry in new DirectoryInfo(folder).EnumerateFileSystemInfos("*", SearchOption.AllDirectories))
+            foreach (var entry in new DirectoryInfo(folder).EnumerateFileSystemInfos("*", BelowNotThroughLinks))
             {
                 if (entry.LastWriteTimeUtc > newest)
                 {
