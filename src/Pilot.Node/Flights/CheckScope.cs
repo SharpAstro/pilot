@@ -33,8 +33,10 @@ public static class CheckScope
     /// <summary>
     /// Whether <paramref name="leg"/>'s sessions may run the whole suite: its done-when carries either mark, or a checklist step
     /// names the option. The step counts because plan-leg is the only thing that writes a leg's steps (a tick only sets one done),
-    /// so it is the planner's decision and not the worker's. A leg stored before plan-leg refused such a step without a reason is
-    /// let through this way (#2143).
+    /// so the worker cannot give itself the suite. It is not always a planner's decision to run one: a review-notes leg's steps
+    /// are the reviewer's notes, which may only mention the option, so the reason the node gives that leg says to run a suite
+    /// only if a note asks for the run. A leg stored before plan-leg refused such a step without a reason is let through this way
+    /// (#2143).
     /// </summary>
     public static bool MayRunWholeSuite(LegRow leg) =>
         leg.DoneWhen.Contains(WholeSuiteMark, StringComparison.Ordinal)
@@ -42,7 +44,7 @@ public static class CheckScope
         || leg.Checklist.Any(i => NamesWholeSuite(i.Text));
 
     /// <summary>
-    /// The reason a done-when gives after <paramref name="mark"/> (<see cref="WholeSuiteMark"/> or <see cref="CiShape.DiffersMark"/>),
+    /// The reason a done-when gives after <paramref name="mark"/> (<see cref="WholeSuiteMark"/>, <see cref="LegRunsMark"/> or <see cref="CiShape.DiffersMark"/>),
     /// to the next mark of another reason (plan-leg starts each on its own line) or the end, or null when the mark is absent or says nothing. A review-notes leg carries the source leg's reasons on.
     /// </summary>
     public static string? ReasonAfter(string? doneWhen, string mark)

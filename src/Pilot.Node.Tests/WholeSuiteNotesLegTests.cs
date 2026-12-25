@@ -105,7 +105,9 @@ public sealed class WholeSuiteNotesLegTests : ReviewTestsBase
         var (flight, error) = await Reviewed(issue, check, workflow: false);
 
         var leg = NotesLeg(flight.Code);
-        CheckScope.WholeSuiteReason(leg.DoneWhen).ShouldNotBeNull().ShouldContain("R1.1");
+        CheckScope.WholeSuiteReason(leg.DoneWhen).ShouldNotBeNull().ShouldSatisfyAllConditions(
+            why => why.ShouldStartWith("only if a review note asks for such a run"),
+            why => why.ShouldContain("R1.1"));
         error.ToString().ShouldBeEmpty();
         _state.Cards(openOnly: false).ShouldNotContain(c => c.Kind == LegCommander.NotesUnmadeKind);
     }

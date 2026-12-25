@@ -668,7 +668,9 @@ public sealed partial class LegCommander
         if (!runsWholeSuite)
         {
             var why = CheckScope.ReasonAfter(source?.DoneWhen, CheckScope.LegRunsMark)
-                ?? (clean.FirstOrDefault(CheckScope.NamesWholeSuite) is { } note ? $"a review note names {Verbs.WholeSuiteArg}: {note}" : null);
+                ?? (clean.FirstOrDefault(CheckScope.NamesWholeSuite) is { } note
+                    ? $"only if a review note asks for such a run, not where one merely mentions {Verbs.WholeSuiteArg}: {note}"
+                    : null);
             if (why is not null)
             {
                 args.Add($"{CheckScope.WholeSuiteKey}={why}");

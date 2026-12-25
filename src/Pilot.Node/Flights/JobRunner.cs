@@ -1404,8 +1404,8 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
             return state.Complete(command, WholeSuiteRefusal(whole, owner));
         }
         // A flight's session can't approve its own whole suite: PIL801's worker gave itself a why and ran every test, the Slow ones
-        // included, for 23 min on a loaded node (j4444, 2026-11-10). Only a leg planned with whole-suite=<why> lets its sessions
-        // run one; the owner (a terminal) and the controller still can.
+        // included, for 23 min on a loaded node (j4444, 2026-11-10). Only a leg planned with whole-suite=<why>, or with a step
+        // naming --whole-suite (CheckScope.MayRunWholeSuite), lets its sessions run one; the owner (a terminal) and the controller still can.
         if (wholeSuiteWhy is not null && CheckScope.WholeSuite(line) is { } wholeAsked && owner is { Role: SessionRole.Worker or SessionRole.Reviewer or SessionRole.Planner } asker
             && !LegAllowsWholeSuite(asker))
         {
@@ -1531,16 +1531,16 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
     /// <summary>The git a refusal's suggested filter reads the flight's changes through; a test puts its own.</summary>
     public IGit Git { get; init; } = new GitCli();
 
-    /// <summary>
-    /// <see cref="CheckScope.Refusal"/> for a run of a whole suite, with the filter suggested from the owner's flight's plane changes
-    /// when the owner has a flight with a plane, and the way past it for a run.
-    /// </summary>
     /// <summary>Whether <paramref name="session"/>'s own leg was planned to run the whole suite (<see cref="CheckScope.MayRunWholeSuite"/>).</summary>
     private bool LegAllowsWholeSuite(SessionRow session) =>
         session.Flight is { Length: > 0 } flight && session.Leg is { Length: > 0 } leg
         && state.Legs(flight).FirstOrDefault(l => l.Name == leg) is { } row
         && CheckScope.MayRunWholeSuite(row);
 
+    /// <summary>
+    /// <see cref="CheckScope.Refusal"/> for a run of a whole suite, with the filter suggested from the owner's flight's plane changes
+    /// when the owner has a flight with a plane, and the way past it for a run.
+    /// </summary>
     private string WholeSuiteRefusal(string segment, SessionRow? owner)
     {
         string? suggestion = null;
