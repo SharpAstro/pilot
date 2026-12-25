@@ -53,6 +53,10 @@ public sealed class ScriptFileTests : IDisposable
     [InlineData("./tool.py", Pwsh, ScriptRunner.Bare, "./tool.py")]
     [InlineData("./x.sh a", Sh, ScriptRunner.Bare, "./x.sh")]
     [InlineData("bash \"my scripts/x.sh\"", Sh, ScriptRunner.Bash, "my scripts/x.sh")]
+    [InlineData("pwsh -w hidden -File x.ps1", Pwsh, ScriptRunner.Pwsh, "x.ps1")]
+    [InlineData("pwsh -of Text -File x.ps1", Pwsh, ScriptRunner.Pwsh, "x.ps1")]
+    [InlineData("pwsh -o Text -if Text -wo sub -v 7 x.ps1", Pwsh, ScriptRunner.Pwsh, "x.ps1")]
+    [InlineData("pwsh --NoProfile x.ps1 -enc abc", Pwsh, ScriptRunner.Pwsh, "x.ps1")]
     public void AScriptFileLineIsRecognised(string line, string shell, ScriptRunner runner, string file)
     {
         var found = ScriptFile.Recognise(line, shell).ShouldNotBeNull();
@@ -90,6 +94,13 @@ public sealed class ScriptFileTests : IDisposable
     [InlineData("\"./x.ps1\"", Pwsh)]
     [InlineData(". ./x.ps1", Pwsh)]
     [InlineData("git status", Pwsh)]
+    [InlineData("pwsh -NoProfile -ExecutionPolicy Bypass -EncodedCommand ZQBjAGgAbwA=", Pwsh)]
+    [InlineData("pwsh -ep Bypass -enc ZQBjAGgAbwA=", Sh)]
+    [InlineData("pwsh -ep Bypass -CommandWithArgs 'Write-Output hi'", Pwsh)]
+    [InlineData("pwsh -w hidden -c ./x.ps1", Pwsh)]
+    [InlineData("python tool.pyz", Sh)]
+    [InlineData("python tool.zip", Sh)]
+    [InlineData("python tool.pyc", Sh)]
     public void AnyOtherLineStaysAsItIs(string line, string shell) => ScriptFile.Recognise(line, shell).ShouldBeNull();
 
     [Fact]
@@ -195,8 +206,8 @@ public sealed class ScriptFileTests : IDisposable
         said.ShouldContain("inline");
         read.File.ShouldBeNull();
 
-        // Through the gate on this machine, where the line reads the same way, nothing is asked and nothing rings.
-        if (shell == Sh && !OperatingSystem.IsWindows())
+        // Through the gate on this machine nothing is asked and nothing rings. Off Windows the gate reads the Windows rows' lines another way.
+        if (shell == Sh || OperatingSystem.IsWindows())
         {
             var state = new NodeState(new InMemoryJournal(), TimeProvider.System);
             var reviewer = new FakeScriptReviewer();
@@ -205,6 +216,74 @@ public sealed class ScriptFileTests : IDisposable
             reviewer.Calls.ShouldBeEmpty();
             state.Cards().ShouldBeEmpty();
         }
+    }
+
+    [Theory]
+    [InlineData("pwsh -File bench.ps1 -Workers 4")]
+    [InlineData("pwsh -File bench.ps1 -WorkDir out")]
+    [InlineData("pwsh bench.ps1 -n 3 -wd")]
+    [InlineData("pwsh -File bench.ps1 /workspace/out")]
+    [InlineData("pwsh -File bench.ps1 -WorkingDirectory sub")]
+    public void TheScriptsOwnArgumentsDoNotMoveTheFolder(string line)
+    {
+        Put("bench.ps1", "exit 0\n");
+
+        var read = ScriptFile.Of(line, Pwsh, _root, windows: true).ShouldNotBeNull();
+
+        read.Refused.ShouldBeNull();
+        read.Text.ShouldBe("exit 0\n");
+    }
+
+    [Theory]
+    [InlineData("pwsh /NoProfile /File x.ps1", true, "x.ps1")]
+    [InlineData("pwsh /NoProfile x.ps1", false, "/NoProfile")]
+    public void ASlashStartsASwitchOnWindowsOnly(string line, bool windows, string file) =>
+        ScriptFile.Recognise(line, Pwsh, windows).ShouldNotBeNull().File.Text.ShouldBe(file);
+
+    [Theory]
+    [InlineData("pwsh -wd sub -File x.ps1")]
+    [InlineData("pwsh -WorkingDirectory sub x.ps1")]
+    [InlineData("pwsh -wo sub -File x.ps1")]
+    public void APwshSwitchThatMovesTheFolderRefusesARelativeFile(string line) =>
+        ScriptFile.Of(line, Pwsh, _root, windows: true).ShouldNotBeNull().Refused.ShouldNotBeNull().ShouldContain("changes the working folder");
+
+    [Theory]
+    [InlineData(@"& 'C:\Program Files\Git\bin\bash.exe' x.sh", @"git-bash C:\Program Files\Git\bin\bash.exe")]
+    [InlineData(@"& 'D:\msys\usr\bin\sh.exe' x.sh", @"git-bash D:\msys\usr\bin\sh.exe")]
+    [InlineData("& bash x.sh", @"git-bash E:\Git\bin\bash.exe")]
+    [InlineData("& sh x.sh", @"git-bash E:\Git\bin\bash.exe")]
+    public void APwshLineThatNamesBashIsSyntaxCheckedByGitBash(string line, string handed)
+    {
+        Put("x.sh", "echo hi\n");
+
+        ScriptFile.Of(line, Pwsh, _root, windows: true, () => @"E:\Git\bin\bash.exe").ShouldNotBeNull().Shell.ShouldBe(handed);
+    }
+
+    [Fact]
+    public void WithNoGitBashSuchALineIsReviewedAsItStands()
+    {
+        Put("x.sh", "echo hi\n");
+
+        ScriptFile.Of("& bash x.sh", Pwsh, _root, windows: true, () => null).ShouldBeNull();
+    }
+
+    [Fact]
+    public void AHomeInSingleQuotesIsTheFolderOfThatName()
+    {
+        var path = Put(Path.Combine("$HOME", "x.sh"), "echo here\n");
+
+        var read = ScriptFile.Of("bash '$HOME/x.sh'", Sh, _root, windows: false).ShouldNotBeNull();
+
+        read.Refused.ShouldBeNull();
+        read.File.ShouldNotBeNull().Path.ShouldBe(path);
+    }
+
+    [Fact]
+    public void AFolderPythonRunsIsReviewedAsTheLine()
+    {
+        Put(Path.Combine("app", "__main__.py"), "print(1)\n");
+
+        ScriptFile.Of("python app", Sh, _root, windows: false).ShouldBeNull();
     }
 
     [Fact]

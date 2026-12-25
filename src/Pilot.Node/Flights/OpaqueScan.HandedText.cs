@@ -18,6 +18,9 @@ public static partial class OpaqueScan
             : (at, null, at + 1);
     }
 
+    // Whether pwsh's switch, in lower case and without its dash, takes the word after it.
+    internal static bool PowerShellSwitchTakesValue(string flag) => Reader.TakesValue(flag);
+
     internal static (int? File, int? Text, int After) PowerShellArguments(List<Word> args, bool windows)
     {
         for (var i = 0; i < args.Count; i++)

@@ -181,7 +181,7 @@ public sealed class ScriptFilePinTests : IAsyncLifetime
         {
             return;
         }
-        var file = Script("it's.ps1");
+        var file = Script("it's Sam’s.ps1");
         var log = Path.Combine(_root, "j1.log");
         var loop = new KeptLoop("echo again", 1, log + ".stop", null, TimeSpan.FromSeconds(1));
 
@@ -194,7 +194,7 @@ public sealed class ScriptFilePinTests : IAsyncLifetime
             check.ShouldBeGreaterThan(0, text);
             check.ShouldBeLessThan(text.IndexOf(line, StringComparison.Ordinal), text);
             text.ShouldContain("[System.IO.FileShare]::Read");
-            text.ShouldContain("it''s.ps1");
+            text.ShouldContain("it''s Sam’’s.ps1");
             text.ShouldContain(file.Sha256.ShouldNotBeNull());
             text.ShouldContain($"exit {ScriptPin.ChangedExitCode}");
         }

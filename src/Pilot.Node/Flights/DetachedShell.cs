@@ -179,7 +179,8 @@ public sealed class DetachedShell : IDisposable
     private static string EnvironmentLines(IReadOnlyDictionary<string, string>? extra) =>
         string.Concat(BuildEnvironment.Variables.Concat(extra ?? new Dictionary<string, string>()).Select(v => $"$env:{v.Key} = {Quote(v.Value)}{Environment.NewLine}"));
 
-    private static string Quote(string text) => "'" + text.Replace("'", "''", StringComparison.Ordinal) + "'";
+    // pwsh ends a single-quoted string at a curly quote too, so each of those is doubled like the plain one.
+    private static string Quote(string text) => "'" + string.Concat(text.Select(c => ShellLine.SingleQuote(c) ? $"{c}{c}" : $"{c}")) + "'";
 
     private static string ShQuote(string text) => "'" + text.Replace("'", @"'\''", StringComparison.Ordinal) + "'";
 

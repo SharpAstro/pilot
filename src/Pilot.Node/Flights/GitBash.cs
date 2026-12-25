@@ -70,7 +70,7 @@ public static partial class GitBash
         return null;
     }
 
-    private static bool UnderFolder(string path, string? folder)
+    internal static bool UnderFolder(string path, string? folder)
     {
         if (string.IsNullOrEmpty(folder))
         {

@@ -181,6 +181,22 @@ public sealed class RunAnywayTests : IAsyncLifetime
         Node.Reviewer.Calls.Count.ShouldBe(1);
     }
 
+    [Fact]
+    public async Task AnOverruledConditionKeepsTheJobsRowOverruledWhenTheLinesFileIsReviewed()
+    {
+        File.WriteAllText(Path.Combine(_root, "train.ps1"), "exit 0\n");
+        Node.Reviewer.Decide = r => r.Script == Delete ? FakeScriptReviewer.Refuse(r, 1, "git branch -D has no guard") : FakeScriptReviewer.Run(r);
+        (await Send(Command(Verbs.Run, Verbs.NodeTarget, Assistant, true, Verbs.KeepArg, Verbs.RestartIfArg, Delete, _root, "0", "pwsh -File train.ps1"))).Ok.ShouldBeFalse();
+        var card = Node.State.Cards(openOnly: true).ShouldHaveSingleItem();
+
+        var pressed = await Send(Command(Verbs.RunAnyway, Verbs.CardTarget(card.Id), "gui", false));
+
+        pressed.Ok.ShouldBeTrue(pressed.Error);
+        var review = Node.State.Jobs().ShouldHaveSingleItem().Review.ShouldNotBeNull();
+        review.OverruledBy.ShouldBe("the person");
+        review.Files.ShouldNotBeNull().ShouldHaveSingleItem();
+    }
+
     [Theory]
     [InlineData("Remove-Item -Recurse obj\n")]
     [InlineData(null)]

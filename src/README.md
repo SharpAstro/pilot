@@ -3141,7 +3141,9 @@ job line in `/bin/sh`), and no evidence comment passes it.
 
 **Script files** (#2128). A line that is one command running one script file is reviewed on the file's text, in the file's own language, with the
 command beside it: `pwsh [switches] -File x.ps1`, `pwsh x.ps1`, `bash|sh [switches] x.sh`, `python|python3|py [switches] x.py` (`-W` and `-X` take a
-value; `-c`, `-m` and `-` are no file), and in pwsh a bare or `&`-called path to a `.ps1`. The program may be a full path or end in `.exe`, and
+value; `-c`, `-m` and `-` are no file, nor is a folder, `.pyz`, `.zip` or `.pyc` Python runs), and in pwsh a bare or `&`-called path to a `.ps1`.
+Only pwsh's switches before the file count; the words after it are the script's. A pwsh line that names bash by its path is syntax-checked by that
+bash, or by Git Bash, never by the bare `bash` Windows finds (WSL's). The program may be a full path or end in `.exe`, and
 redirections are allowed. A relative path is read from the job's folder, Git Bash's `/c/...` as `C:\...`. The row keeps each file's path and SHA-256
 (`ScriptReviewRow.Files`), a refusal names a line of the file, and the card says `Script file:` and `Command:`. The verdict is kept by the file's
 text, path and command, so changed text or other arguments are reviewed again. Off Windows a bare `.sh`, `.py` or `.ps1` path takes its language

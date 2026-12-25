@@ -82,7 +82,8 @@ public sealed class ScriptOverrule(NodeState state, ScriptReviewCache cache, Tim
                 }
                 row = outcome.Review;
             }
-            first ??= row;
+            // The job's row says who overruled: that review wins over the one of a line that was reviewed instead.
+            first = first?.OverruledBy is null && row?.OverruledBy is not null ? row : first ?? row;
             files.AddRange(row?.Files ?? []);
         }
         // Queued as that session's job: its owner, flight and leg are the session's, as when it ran the command itself.

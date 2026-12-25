@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -21,7 +22,9 @@ public enum ScriptRunner
 /// <param name="Runner">What runs the file.</param>
 /// <param name="File">The word that names it.</param>
 /// <param name="Command">The whole line, as it stands.</param>
-internal sealed record ScriptLine(ScriptRunner Runner, Word File, string Command);
+/// <param name="Program">The word that names the program; the file's own word for a bare path.</param>
+/// <param name="MovesFolder">Whether a switch of pwsh changes the folder a relative file is read from.</param>
+internal sealed record ScriptLine(ScriptRunner Runner, Word File, string Command, string Program, bool MovesFolder = false);
 
 /// <summary>The file a review read, kept on the request and on the card.</summary>
 /// <param name="Path">Its full path.</param>
@@ -45,6 +48,7 @@ public static partial class ScriptFile
     private const string WayOut = "Fix that, or hand the script's text over inline.";
 
     private static readonly string[] Extensions = [".ps1", ".sh", ".py"];
+    private static readonly SearchValues<char> AsciiLetters = SearchValues.Create("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ");
 
     /// <summary>
     /// The script file <paramref name="script"/> (the text a review would read, in <paramref name="shell"/>) runs, when it is one command of a known shape:
@@ -52,7 +56,8 @@ public static partial class ScriptFile
     /// <c>&amp;</c>-called path to a <c>.ps1</c> (a path to a <c>.sh</c> or <c>.py</c> is taken too, so it can be refused on Windows or read off it).
     /// Redirections are allowed; a chain, a pipe, a substitution or a second statement is not. Null for anything else.
     /// </summary>
-    internal static ScriptLine? Recognise(string script, string shell)
+    /// <param name="windows">Whether pwsh takes <c>/</c> switches; this machine's answer when left out.</param>
+    internal static ScriptLine? Recognise(string script, string shell, bool? windows = null)
     {
         var command = script.Trim();
         if (command.Length == 0 || command.AsSpan().IndexOfAny('\n', '\r') >= 0)
@@ -88,9 +93,10 @@ public static partial class ScriptFile
         }
         var program = words[0].Subs.Count == 0 ? MergeGuard.Name(words[0].Text).ToLowerInvariant() : "";
         var args = words[1..];
+        var movesFolder = false;
         var (runner, file) = program switch
         {
-            "pwsh" => (ScriptRunner.Pwsh, PwshFile(args)),
+            "pwsh" => (ScriptRunner.Pwsh, PwshFile(args, windows ?? OperatingSystem.IsWindows(), out movesFolder)),
             "bash" => (ScriptRunner.Bash, ShFile(args)),
             "sh" => (ScriptRunner.Sh, ShFile(args)),
             "python" or "python3" or "py" => (ScriptRunner.Python, PythonFile(args)),
@@ -98,31 +104,47 @@ public static partial class ScriptFile
         };
         if (file is not { } named || named.Text.Length == 0 || named.Text == "-"
             || Path.GetExtension(named.Text).ToLowerInvariant() is ".cmd" or ".bat"
+            // Python also runs a zip or compiled code, which is no one script file.
+            || runner == ScriptRunner.Python && Path.GetExtension(named.Text).ToLowerInvariant() is ".pyz" or ".zip" or ".pyc"
             // A substitution among the other words is no script-file line; one that names the file is refused by Of.
             || words.Exists(w => !ReferenceEquals(w, named) && w.Subs.Count > 0))
         {
             return null;
         }
-        return new ScriptLine(runner, named, command);
+        return new ScriptLine(runner, named, command, words[0].Text, movesFolder);
     }
 
-    private static Word? PwshFile(List<Word> args)
+    // pwsh's switches, walked once up to the word that names the file: the words after it are the script's own.
+    private static Word? PwshFile(List<Word> args, bool windows, out bool movesFolder)
     {
-        // -e, -ec and -EncodedCommand, and -CommandWithArgs, take a text that is no file.
-        foreach (var arg in args)
+        movesFolder = false;
+        for (var i = 0; i < args.Count; i++)
         {
-            var flag = arg.Text.StartsWith('-') ? arg.Text.TrimStart('-').ToLowerInvariant() : "";
-            if (flag.Length > 0 && (flag == "ec" || flag == "cwa" || "encodedcommand".StartsWith(flag, StringComparison.Ordinal) || "commandwithargs".StartsWith(flag, StringComparison.Ordinal) && flag.Length > 7))
+            var word = args[i].Text;
+            // pwsh takes one or two dashes, and on Windows a /, where /tmp/x.ps1 is a path.
+            var switched = word.StartsWith("--", StringComparison.Ordinal) ? word[2..]
+                : word.StartsWith('-') ? word[1..]
+                : windows && word.Length > 1 && word[0] == '/' && word.AsSpan(1).IndexOfAnyExcept(AsciiLetters) < 0 ? word[1..]
+                : null;
+            if (switched is null)
+            {
+                return args[i];
+            }
+            var flag = switched.ToLowerInvariant();
+            // A lone dash, -EncodedCommand, -Command and -CommandWithArgs take stdin or a text that is no file.
+            if (flag.Length == 0 || flag is "ec" or "cwa" || "encodedcommand".StartsWith(flag, StringComparison.Ordinal) || "command".StartsWith(flag, StringComparison.Ordinal)
+                || flag.Length > 7 && "commandwithargs".StartsWith(flag, StringComparison.Ordinal))
             {
                 return null;
             }
-            if (flag.Length == 0 || "file".StartsWith(flag, StringComparison.Ordinal))
+            if ("file".StartsWith(flag, StringComparison.Ordinal))
             {
-                break;
+                return i + 1 < args.Count ? args[i + 1] : null;
             }
+            movesFolder |= flag == "wd" || flag.Length > 1 && "workingdirectory".StartsWith(flag, StringComparison.Ordinal);
+            i += OpaqueScan.PowerShellSwitchTakesValue(flag) ? 1 : 0;
         }
-        var (file, _, _) = OpaqueScan.PowerShellArguments(args, windows: false);
-        return file is { } at ? args[at] : null;
+        return null;
     }
 
     private static Word? ShFile(List<Word> args)
@@ -185,9 +207,10 @@ public static partial class ScriptFile
     /// The file <paramref name="script"/> runs, read from <paramref name="cwd"/>: null when the line is not a script-file line. The bytes are read once,
     /// and the SHA-256 and the text are both made from them. A file that cannot be shown gives <see cref="ScriptFileRead.Refused"/>, in words.
     /// </summary>
-    public static ScriptFileRead? Of(string script, string shell, string cwd, bool windows)
+    /// <param name="gitBashOf">Finds Git Bash for a pwsh line that names bash; <see cref="GitBash.Resolve()"/> when left out.</param>
+    public static ScriptFileRead? Of(string script, string shell, string cwd, bool windows, Func<string?>? gitBashOf = null)
     {
-        if (Recognise(script, shell) is not { } line)
+        if (Recognise(script, shell, windows) is not { } line)
         {
             return null;
         }
@@ -203,7 +226,7 @@ public static partial class ScriptFile
             return Refuse($"the script file {written} is named by {why}: give its full path. {WayOut}");
         }
         // pwsh -WorkingDirectory moves where a relative path is read from, so the node cannot say which file it is.
-        if (line.Runner == ScriptRunner.Pwsh && !Path.IsPathFullyQualified(written) && MovesFolder(line.Command))
+        if (line.MovesFolder && !Path.IsPathFullyQualified(written))
         {
             return Refuse($"the script file {written} is relative and the line changes the working folder: give its full path. {WayOut}");
         }
@@ -211,7 +234,8 @@ public static partial class ScriptFile
         try
         {
             var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-            var shaped = written.StartsWith('~') && line.File.Code.StartsWith('~') || written.StartsWith('$') ? MergeGuard.ShellPath(written, windows, home)
+            // A $HOME in single quotes is the folder of that name, as the shell reads it.
+            var shaped = written.StartsWith('~') && line.File.Code.StartsWith('~') || written.StartsWith('$') && !line.File.Literals.Contains(0) ? MergeGuard.ShellPath(written, windows, home)
                 : gitBash ? MergeGuard.ShellPath(written, windows, "")
                 : written;
             path = Path.GetFullPath(shaped, cwd);
@@ -219,6 +243,22 @@ public static partial class ScriptFile
         catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
         {
             return Refuse($"{written} is not a path the node can read. {WayOut}");
+        }
+        // Python runs a folder by its __main__.py: no one script file, so the line is reviewed as it stands.
+        if (line.Runner == ScriptRunner.Python && Directory.Exists(path))
+        {
+            return null;
+        }
+        // A pwsh line that names bash is checked by the Git Bash it names, else by this machine's: the bare bash Windows finds is WSL's.
+        string? named = null;
+        if (windows && !gitBash && line.Runner is ScriptRunner.Bash or ScriptRunner.Sh)
+        {
+            var bash = IsNamedBash(line.Program) ? line.Program : (gitBashOf ?? GitBash.Resolve)();
+            if (bash is null)
+            {
+                return null;
+            }
+            named = ShellScript.ShellName(bash);
         }
         byte[] bytes;
         try
@@ -254,8 +294,8 @@ public static partial class ScriptFile
         {
             ScriptRunner.Pwsh => "pwsh",
             ScriptRunner.Python => PythonShell,
-            ScriptRunner.Bash => gitBash ? shell : "bash",
-            ScriptRunner.Sh => gitBash ? shell : ShellScript.UnixShell,
+            ScriptRunner.Bash => gitBash ? shell : named ?? "bash",
+            ScriptRunner.Sh => gitBash ? shell : named ?? ShellScript.UnixShell,
             _ => BareShell(text, extension, windows),
         };
         if (language == PythonShell && PythonCoding(text) is { } coding)
@@ -307,8 +347,9 @@ public static partial class ScriptFile
         return null;
     }
 
-    private static bool MovesFolder(string command) =>
-        WorkingDirectorySwitch().IsMatch(command);
+    // A full path to a bash that is not the Windows folder's (WSL's).
+    private static bool IsNamedBash(string program) =>
+        program.Length > 2 && program[1] == ':' && program[2] is '\\' or '/' && !GitBash.UnderFolder(program, Environment.GetEnvironmentVariable("SystemRoot"));
 
     private static string BareShell(string text, string extension, bool windows)
     {
@@ -385,7 +426,4 @@ public static partial class ScriptFile
 
     [GeneratedRegex(@"^\$(?:HOME|\{HOME\})(?:$|[/\\])")]
     private static partial Regex HomeAtStart();
-
-    [GeneratedRegex(@"\s[-/]+(?:wd|wor\w*)\b", RegexOptions.IgnoreCase)]
-    private static partial Regex WorkingDirectorySwitch();
 }

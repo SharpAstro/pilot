@@ -824,8 +824,8 @@ public static partial class OpaqueScan
 
         // Whether the switch of pwsh, in lower case and without its dash, takes the word after it.
         internal static bool TakesValue(string flag) =>
-            flag is "ep" or "ex" or "wd"
-            || flag.Length > 2 && new[] { "executionpolicy", "windowstyle", "workingdirectory", "inputformat", "outputformat", "version", "configurationname", "settingsfile", "custompipename" }.Any(v => v.StartsWith(flag, StringComparison.Ordinal));
+            flag is "ep" or "ex" or "wd" or "wo" or "w" or "o" or "of" or "if" or "v"
+            || flag.Length > 2 && new[] { "executionpolicy", "windowstyle", "workingdirectory", "inputformat", "outputformat", "version", "configurationname", "configurationfile", "settingsfile", "custompipename" }.Any(v => v.StartsWith(flag, StringComparison.Ordinal));
 
         private bool PowerShell(Part part, Word head, List<Word> args, bool input, Trail? stdin, List<Word> reads, int depth)
         {
