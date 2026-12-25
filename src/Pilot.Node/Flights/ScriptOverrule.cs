@@ -12,6 +12,9 @@ namespace Pilot.Node.Flights;
 /// </summary>
 public sealed class ScriptOverrule(NodeState state, ScriptReviewCache cache, TimeProvider time, IServiceProvider services)
 {
+    /// <summary>The refusal of an overrule whose file is no longer the text on the card (#2128); the card stays open.</summary>
+    public const string FileChanged = "the file changed since this card: the session hands it over again";
+
     public async Task<CommandResult> RunAsync(CommandRequest command, CancellationToken cancellationToken)
     {
         if (!command.Target.StartsWith(Verbs.CardTargetPrefix, StringComparison.Ordinal) || state.FindCard(command.Target[Verbs.CardTargetPrefix.Length..]) is not { } card)
@@ -48,20 +51,43 @@ public sealed class ScriptOverrule(NodeState state, ScriptReviewCache cache, Tim
             return state.Complete(command, $"card {card.Id} carries no run to repeat: the session runs it again once it is overruled");
         }
         var at = time.GetUtcNow();
-        ScriptReviewResult? first = null;
-        foreach (var handed in restartIf is null ? new[] { line } : [line, restartIf])
+        var shown = ScriptGate.RequestOf(card.Detail);
+        var lines = (restartIf is null ? new[] { line } : [line, restartIf]).Select(l => (Line: l, Now: ScriptGate.Handed(l, cwd, session.Name))).ToList();
+        // Nobody approves a text they were not shown: the file is read again, and must be what the card holds.
+        if (shown is { File: not null } && !lines.Exists(l => l.Now.Request?.CacheKey() == shown.CacheKey()))
         {
-            if (ShellScript.Reviewed(handed) is not var (script, shell))
+            return state.Complete(command, FileChanged);
+        }
+        ScriptReviewRow? first = null;
+        var files = new List<ScriptReviewFile>();
+        foreach (var (handed, (request, unshown)) in lines)
+        {
+            ScriptReviewRow? row;
+            if (request is null && unshown is null)
             {
                 // No Git Bash here: JobRunner refuses the run below, saying so.
                 continue;
             }
-            var overruled = cache.Overrule(ScriptReviewCache.HashOf(shell, cwd, script), by, at);
-            first ??= overruled;
+            if (request is { File: null } || request is not null && request.CacheKey() == shown?.CacheKey())
+            {
+                row = ScriptGate.RowOf(cache.Overrule(request.CacheKey(), by, at), request);
+            }
+            else
+            {
+                // A script file the card did not show is reviewed, not overruled.
+                var outcome = await services.GetRequiredService<ScriptGate>().ForJobAsync(handed, cwd, session.Name, session.Id, cancellationToken, args);
+                if (!outcome.Runs)
+                {
+                    return state.Complete(command, $"the review was overruled, but the job was not queued: {outcome.Stopped}");
+                }
+                row = outcome.Review;
+            }
+            first ??= row;
+            files.AddRange(row?.Files ?? []);
         }
         // Queued as that session's job: its owner, flight and leg are the session's, as when it ran the command itself.
         var queued = services.GetRequiredService<JobRunner>().Run(
-            new CommandRequest { Verb = Verbs.Run, Target = Verbs.SessionTarget(session.Id), Args = args, Who = session.Name, Agent = true }, first?.ToRow());
+            new CommandRequest { Verb = Verbs.Run, Target = Verbs.SessionTarget(session.Id), Args = args, Who = session.Name, Agent = true }, first is null || files.Count == 0 ? first : first with { Files = [.. files.Distinct()] });
         if (!queued.Ok)
         {
             return state.Complete(command, $"the review was overruled, but the job was not queued: {queued.Error}");
@@ -96,7 +122,11 @@ public sealed class ScriptOverrule(NodeState state, ScriptReviewCache cache, Tim
         {
             return state.Complete(command, $"card {card.Id} does not say which script was held, so nothing was run");
         }
-        cache.Overrule(ScriptReviewCache.HashOf(request.Shell, request.Cwd, request.Script), by, time.GetUtcNow());
+        if (request.File is { } file && ScriptGate.Handed(file.Command, request.Cwd, request.HandedBy).Request?.CacheKey() != request.CacheKey())
+        {
+            return state.Complete(command, FileChanged);
+        }
+        cache.Overrule(request.CacheKey(), by, time.GetUtcNow());
         // The leg's finish again, as its worker asked it: the check now runs (the gate lets the overruled text through) and the leg goes on.
         var finished = await services.GetRequiredService<LegCommander>().RunAsync(
             new CommandRequest

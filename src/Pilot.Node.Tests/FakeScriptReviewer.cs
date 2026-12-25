@@ -32,7 +32,7 @@ internal sealed class FakeScriptReviewer : IScriptReviewer
         return Decide is { } decide ? decide(request) : Run(request);
     }
 
-    private static string HashOf(ScriptReviewRequest request) => ScriptReviewCache.HashOf(request.Shell, request.Cwd, request.Script);
+    private static string HashOf(ScriptReviewRequest request) => request.CacheKey();
 
     public static ScriptReviewResult Run(ScriptReviewRequest request) =>
         new(ScriptVerdict.Run, null, null, null, [], 0, "fake", ReviewSource.Model, HashOf(request), DateTimeOffset.UnixEpoch);

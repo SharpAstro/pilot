@@ -28,9 +28,32 @@ public sealed class ScriptGate(NodeState state, IScriptReviewer reviewer, Script
     /// <summary>The label of the choice that overrules a refused or unreviewed script (#224); the verb is <see cref="Verbs.RunAnyway"/>.</summary>
     public const string RunAnywayLabel = "Overrule and run";
 
-    /// <summary>The overrule kept for <paramref name="script"/> in <paramref name="shell"/> and <paramref name="cwd"/>, as the review that lets it run; null when the person never overruled it.</summary>
-    private ScriptReviewResult? OverruleOf(string script, string shell, string cwd) =>
-        _overruled.TryGet(ScriptReviewCache.HashOf(shell, cwd, script)) is { OverruledBy: not null } kept ? kept : null;
+    /// <summary>The overrule kept for <paramref name="request"/>, as the review that lets it run; null when the person never overruled it.</summary>
+    private ScriptReviewResult? OverruleOf(ScriptReviewRequest request) =>
+        _overruled.TryGet(request.CacheKey()) is { OverruledBy: not null } kept ? kept : null;
+
+    /// <summary>
+    /// What a review of <paramref name="line"/> is asked for: the line's text, or, when it runs one script file (<see cref="ScriptFile"/>), the file's.
+    /// <c>Refused</c> says why that file cannot be shown; both null for a line that needs a Git Bash this machine has none of.
+    /// </summary>
+    internal static (ScriptReviewRequest? Request, string? Refused) Handed(string line, string cwd, string handedBy, bool readFiles = true)
+    {
+        if (ShellScript.Reviewed(line) is not var (script, shell))
+        {
+            return (null, null);
+        }
+        if (!readFiles || ScriptFile.Of(script, shell, cwd, OperatingSystem.IsWindows()) is not { } read)
+        {
+            return (new ScriptReviewRequest(script, shell, cwd, handedBy), null);
+        }
+        return read is { File: { } file, Text: { } text, Shell: { } language }
+            ? (new ScriptReviewRequest(text, language, cwd, handedBy, file), null)
+            : (null, read.Refused);
+    }
+
+    /// <summary>The row of <paramref name="result"/>, naming the script file it read.</summary>
+    internal static ScriptReviewRow RowOf(ScriptReviewResult result, ScriptReviewRequest request) =>
+        request.File is { } file ? result.ToRow() with { Files = [new ScriptReviewFile { Path = file.Path, Sha256 = file.Sha256 }] } : result.ToRow();
 
     /// <summary>Puts Run anyway first on <paramref name="card"/>: its target is the card's own id, which is only known once it is raised, and its args are the run's.</summary>
     private void AddRunAnyway(CardRow card, string[] runArgs) =>
@@ -55,20 +78,28 @@ public sealed class ScriptGate(NodeState state, IScriptReviewer reviewer, Script
     /// Reviews a job's <paramref name="line"/> for <paramref name="cwd"/>, handed over by <paramref name="handedBy"/>. <paramref name="sessionKey"/> is the
     /// session's id (or name when it has no row), the subject of the cards; null for a sender that is no session.
     /// </summary>
-    public async Task<GateOutcome> ForJobAsync(string line, string cwd, string handedBy, string? sessionKey, CancellationToken cancellationToken, string[]? runArgs = null)
+    /// <param name="readFiles">False for a line whose script file is not the one a review would find from <paramref name="cwd"/> (a bench's).</param>
+    public async Task<GateOutcome> ForJobAsync(string line, string cwd, string handedBy, string? sessionKey, CancellationToken cancellationToken, string[]? runArgs = null, bool readFiles = true)
     {
+        var (request, unshown) = Handed(line, cwd, handedBy, readFiles);
+        if (unshown is not null)
+        {
+            // Nothing to review: answered at once, with no model call and no card.
+            return new GateOutcome(null, unshown);
+        }
         // A bash or sh line on a Windows machine with no Git Bash is not reviewed: JobRunner refuses it with GitBash.NotFound before anything runs.
-        if (ShellScript.Reviewed(line) is not var (script, shell))
+        if (request is null)
         {
             return GateOutcome.Skipped;
         }
         // The person overruled this very text, shell and folder: it runs with no review call, its row saying who overruled it.
-        if (OverruleOf(script, shell, cwd) is { } overruledReview)
+        if (OverruleOf(request) is { } overruledReview)
         {
-            return new GateOutcome(overruledReview.ToRow(), null);
+            return new GateOutcome(RowOf(overruledReview, request), null);
         }
-        var result = await reviewer.ReviewAsync(new ScriptReviewRequest(script, shell, cwd, handedBy), cancellationToken);
-        var row = result.ToRow();
+        var result = await reviewer.ReviewAsync(request, cancellationToken);
+        var row = RowOf(result, request);
+        var named = request.File is { } read ? $"script {Path.GetFileName(read.Path)}" : "script";
         // One card per session and folder: the folder is part of the subject (under the session's, so its end closes them all).
         var subject = $"{Verbs.SessionTargetPrefix}{sessionKey ?? handedBy}/{ScriptReviewCache.HashOf("", cwd, "")[..8].ToLowerInvariant()}";
         switch (result.Verdict)
@@ -79,8 +110,8 @@ public sealed class ScriptGate(NodeState state, IScriptReviewer reviewer, Script
                 return new GateOutcome(row, null);
             case ScriptVerdict.Refuse:
                 CloseOwn(CardKinds.ScriptRefused, subject, cwd, "refused again");
-                var refused = state.RaiseCard(CardBin.ForYou, CardKinds.ScriptRefused, subject, $"{handedBy}'s script in {FolderName(cwd)} was refused at line {result.Line}",
-                    DetailOf(new ScriptReviewRequest(script, shell, cwd, handedBy), result),
+                var refused = state.RaiseCard(CardBin.ForYou, CardKinds.ScriptRefused, subject, $"{handedBy}'s {named} in {FolderName(cwd)} was refused at line {result.Line}",
+                    DetailOf(request, result),
                     [new CardChoice { Label = "Mark it read", Verb = Verbs.Dismiss, Target = "" }]);
                 if (runArgs is not null)
                 {
@@ -89,8 +120,8 @@ public sealed class ScriptGate(NodeState state, IScriptReviewer reviewer, Script
                 return new GateOutcome(row, RefusalText(result));
             default:
                 CloseOwn(CardKinds.ScriptUnreviewed, subject, cwd, "reviewed again");
-                var unreviewed = state.RaiseCard(CardBin.ForYou, CardKinds.ScriptUnreviewed, subject, $"{handedBy}'s script in {FolderName(cwd)} could not be reviewed, so it did not run",
-                    DetailOf(new ScriptReviewRequest(script, shell, cwd, handedBy), result),
+                var unreviewed = state.RaiseCard(CardBin.ForYou, CardKinds.ScriptUnreviewed, subject, $"{handedBy}'s {named} in {FolderName(cwd)} could not be reviewed, so it did not run",
+                    DetailOf(request, result),
                     [new CardChoice { Label = "Mark it read", Verb = Verbs.Dismiss, Target = "" }]);
                 if (runArgs is not null)
                 {
@@ -106,15 +137,20 @@ public sealed class ScriptGate(NodeState state, IScriptReviewer reviewer, Script
     /// </summary>
     public async Task<CheckRun?> RefusalForCheckAsync(string command, string cwd, string? flight, string? leg, CancellationToken cancellationToken)
     {
+        var handedBy = flight is { Length: > 0 } ? $"{flight}'s planner" : "the planner";
+        var (request, unshown) = Handed(command, cwd, handedBy);
+        if (unshown is not null)
+        {
+            // Nothing to review: a failed check saying why, with no card.
+            return new CheckRun(NotRunExit, unshown);
+        }
         // A bash or sh check on a Windows machine with no Git Bash cannot run at all: a failed check saying so, with no review asked.
-        if (ShellScript.Reviewed(command) is not var (script, shell))
+        if (request is null)
         {
             return new CheckRun(NotRunExit, GitBash.NotFound);
         }
-        var handedBy = flight is { Length: > 0 } ? $"{flight}'s planner" : "the planner";
-        var request = new ScriptReviewRequest(script, shell, cwd, handedBy);
         // Overruled by the person (Run anyway): the check runs with no review call.
-        if (OverruleOf(script, shell, cwd) is not null)
+        if (OverruleOf(request) is not null)
         {
             return null;
         }
@@ -123,7 +159,7 @@ public sealed class ScriptGate(NodeState state, IScriptReviewer reviewer, Script
         {
             return null;
         }
-        var row = result.ToRow();
+        var row = RowOf(result, request);
         if (result.Verdict == ScriptVerdict.Refuse)
         {
             return new CheckRun(NotRunExit, RefusalText(result)) { Review = row };
@@ -189,7 +225,8 @@ public sealed class ScriptGate(NodeState state, IScriptReviewer reviewer, Script
         {
             what += $"\n{OneLine(line)}";
         }
-        return $"{what}\n\nHanded over by: {request.HandedBy}\nShell: {request.Shell}\nFolder: {request.Cwd}\n\nScript:\n{request.Script}";
+        var file = request.File is { } read ? $"\nScript file: {OneLine(read.Path)}\nCommand: {OneLine(read.Command)}" : "";
+        return $"{what}\n\nHanded over by: {request.HandedBy}\nShell: {request.Shell}\nFolder: {request.Cwd}{file}\n\nScript:\n{request.Script}";
     }
 
     /// <summary><paramref name="text"/> on one line: each run of line breaks is a space.</summary>
@@ -207,7 +244,8 @@ public sealed class ScriptGate(NodeState state, IScriptReviewer reviewer, Script
         }
         string? Field(string name) => detail[..at].Split('\n').FirstOrDefault(l => l.StartsWith(name + ": ", StringComparison.Ordinal)) is { } l ? l[(name.Length + 2)..] : null;
         return Field("Shell") is { } shell && Field("Folder") is { } folder && Field("Handed over by") is { } by
-            ? new ScriptReviewRequest(detail[(at + Marker.Length)..], shell, folder, by)
+            ? new ScriptReviewRequest(detail[(at + Marker.Length)..], shell, folder, by,
+                Field("Script file") is { } path && Field("Command") is { } command ? new ScriptFileRef(path, command, null) : null)
             : null;
     }
 

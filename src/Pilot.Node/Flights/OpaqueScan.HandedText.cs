@@ -6,6 +6,41 @@ namespace Pilot.Node;
 
 public static partial class OpaqueScan
 {
+    // Which word of a POSIX shell's is its script's file, or the text it is given, and where the words for that script start. Neither: its stdin.
+    internal static (int? File, int? Text, int After) ShellArguments(List<Word> args)
+    {
+        // Start-Process bash -ArgumentList x.sh.
+        var skip = args.TakeWhile(a => a.Text.ToLowerInvariant() is "-argumentlist" or "-args").Count();
+        var (command, reads, at) = ShellOptions(args[skip..]);
+        at = Math.Min(at + skip, args.Count);
+        return at == args.Count || reads && !command ? (null, null, at)
+            : command ? (null, at, at + 1)
+            : (at, null, at + 1);
+    }
+
+    internal static (int? File, int? Text, int After) PowerShellArguments(List<Word> args, bool windows)
+    {
+        for (var i = 0; i < args.Count; i++)
+        {
+            var flag = args[i].Text.TrimStart('-').ToLowerInvariant();
+            if (!args[i].Text.StartsWith('-') || flag.Length == 0)
+            {
+                // A script to pwsh, a command to Windows PowerShell.
+                return flag.Length == 0 ? (null, null, i + 1) : windows ? (null, i, args.Count) : (i, i, i + 1);
+            }
+            if ("file".StartsWith(flag, StringComparison.Ordinal) && i + 1 < args.Count)
+            {
+                return (i + 1, null, i + 2);
+            }
+            if ("command".StartsWith(flag, StringComparison.Ordinal) && i + 1 < args.Count)
+            {
+                return args[(i + 1)..] is [{ Text: "-" }] ? (null, null, args.Count) : (null, i + 1, args.Count);
+            }
+            i += Reader.TakesValue(flag) ? 1 : 0;
+        }
+        return (null, null, args.Count);
+    }
+
     internal sealed partial class HandedFiles
     {
         private static readonly HashSet<string> ShellNames = new([.. MergeGuard.Shells, "ash", "ksh", "fish", "csh", "tcsh", "pwsh", "powershell"], StringComparer.OrdinalIgnoreCase);
@@ -474,8 +509,8 @@ public static partial class OpaqueScan
                 var pwsh = shell is "pwsh" or "powershell" || !ShellNames.Contains(shell) && level.PowerShell;
                 var (file, text, rest) = evaluates ? ((int?)null, args.Count > 0 ? 0 : (int?)null, args.Count)
                     : sources ? (args.Count > 0 ? 0 : null, null, Math.Min(1, args.Count))
-                    : pwsh ? PowerShellScript(args, shell == "powershell")
-                    : ShellScript(args);
+                    : pwsh ? PowerShellArguments(args, shell == "powershell")
+                    : ShellArguments(args);
                 if (file is { } stdin && Descriptor().IsMatch(args[stdin].Text))
                 {
                     file = null;
@@ -561,41 +596,6 @@ public static partial class OpaqueScan
                     }
                 }
                 Inner([string.Join(' ', words.Select(w => w.Text))], powershell, level.Depth, always: true);
-            }
-
-            // Which word of a POSIX shell's is its script's file, or the text it is given, and where the words for that script start. Neither: its stdin.
-            private static (int? File, int? Text, int After) ShellScript(List<Word> args)
-            {
-                // Start-Process bash -ArgumentList x.sh.
-                var skip = args.TakeWhile(a => a.Text.ToLowerInvariant() is "-argumentlist" or "-args").Count();
-                var (command, reads, at) = ShellOptions(args[skip..]);
-                at = Math.Min(at + skip, args.Count);
-                return at == args.Count || reads && !command ? (null, null, at)
-                    : command ? (null, at, at + 1)
-                    : (at, null, at + 1);
-            }
-
-            private static (int? File, int? Text, int After) PowerShellScript(List<Word> args, bool windows)
-            {
-                for (var i = 0; i < args.Count; i++)
-                {
-                    var flag = args[i].Text.TrimStart('-').ToLowerInvariant();
-                    if (!args[i].Text.StartsWith('-') || flag.Length == 0)
-                    {
-                        // A script to pwsh, a command to Windows PowerShell.
-                        return flag.Length == 0 ? (null, null, i + 1) : windows ? (null, i, args.Count) : (i, i, i + 1);
-                    }
-                    if ("file".StartsWith(flag, StringComparison.Ordinal) && i + 1 < args.Count)
-                    {
-                        return (i + 1, null, i + 2);
-                    }
-                    if ("command".StartsWith(flag, StringComparison.Ordinal) && i + 1 < args.Count)
-                    {
-                        return args[(i + 1)..] is [{ Text: "-" }] ? (null, null, args.Count) : (null, i + 1, args.Count);
-                    }
-                    i += Reader.TakesValue(flag) ? 1 : 0;
-                }
-                return (null, null, args.Count);
             }
 
             // Texts that may be scripts of their own: trap 'bash x' EXIT, a heredoc. Without <always>, only one that names a shell is read.

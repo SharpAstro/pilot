@@ -19,7 +19,7 @@ public sealed class ScriptCardDecoder(ScriptBlobDecoder decoder, TimeProvider ti
     /// <summary>The decoded files of <paramref name="request"/>'s script; null for one with nothing encoded that it runs or unpacks.</summary>
     public async Task<CardDecoded?> OfAsync(ScriptReviewRequest request, CancellationToken cancellationToken)
     {
-        var key = ScriptReviewCache.HashOf(request.Shell, request.Cwd, request.Script);
+        var key = request.CacheKey();
         lock (_kept)
         {
             var at = _kept.FindIndex(k => k.Key == key);

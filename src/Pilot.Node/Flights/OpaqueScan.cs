@@ -33,6 +33,11 @@ public static partial class OpaqueScan
     /// </summary>
     public static OpaqueReading Read(string script, string shell, Func<OpaqueBlob, ScriptBlob?>? blobs, string cwd = "")
     {
+        // Python is no shell: what it runs is the model's to judge (#2128).
+        if (shell == ScriptFile.PythonShell)
+        {
+            return new OpaqueReading([], []);
+        }
         var text = script.Replace("\r\n", "\n", StringComparison.Ordinal);
         var powershell = shell.StartsWith("pwsh", StringComparison.OrdinalIgnoreCase);
         var found = new SortedDictionary<int, OpaqueFinding>();
