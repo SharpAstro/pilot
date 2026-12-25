@@ -4,8 +4,12 @@ using Pilot.Node.Sessions;
 
 namespace Pilot.Node.Flights;
 
-/// <summary>A scratch folder under <c>&lt;temp&gt;/claude</c> and the sessions it belongs to; no owner means nobody can tell.</summary>
-public sealed record SessionScratchFolder(string Path, IReadOnlyList<string> Owners);
+/// <summary>
+/// A scratch folder under <c>&lt;temp&gt;/claude</c> and the sessions it belongs to; no owner means nobody can tell.
+/// <paramref name="OwnersUnread"/> says a transcript, or a folder of them, could not be read, so there may be an owner that is not
+/// listed: only ever for an <c>s/&lt;digits&gt;</c> folder, as the other layout names its owner itself.
+/// </summary>
+public sealed record SessionScratchFolder(string Path, IReadOnlyList<string> Owners, bool OwnersUnread = false);
 
 /// <summary>
 /// Finds the scratch Claude Code keeps per session under <c>&lt;temp&gt;/claude</c> and tells whose it is (#2146). Two layouts:
@@ -26,6 +30,9 @@ public sealed class SessionScratch
 
     /// <summary>Whether the last <see cref="Find"/> could not read <c>&lt;temp&gt;/claude</c>, or a folder in it; false when it is not there.</summary>
     public bool Unread { get; private set; }
+
+    // Whether the owners of this Find are short of a transcript, or a folder of them, that could not be read.
+    private bool _ownersUnread;
 
     /// <summary>The scratch folders of both layouts with their owners. Names only: nothing is sized, and no transcript is read unless there is an <c>s</c> folder.</summary>
     public IReadOnlyList<SessionScratchFolder> Find(string tempFolder, ClaudeProfile profile, CancellationToken cancellationToken = default)
@@ -63,7 +70,7 @@ public sealed class SessionScratch
         if (numbered.Count > 0)
         {
             var owners = Owners(profile, cancellationToken);
-            found.AddRange(numbered.Select(n => new SessionScratchFolder(n.Path, [.. owners[n.Digits]])));
+            found.AddRange(numbered.Select(n => new SessionScratchFolder(n.Path, [.. owners[n.Digits]], _ownersUnread)));
         }
         return found;
     }
@@ -73,6 +80,7 @@ public sealed class SessionScratch
     {
         var owners = new List<(string Digits, string Session)>();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        _ownersUnread = false;
         foreach (var project in List(() => Directory.EnumerateDirectories(Path.Combine(profile.Root, "projects"))))
         {
             foreach (var transcript in List(() => Directory.EnumerateFiles(project, "*.jsonl")))
@@ -119,6 +127,8 @@ public sealed class SessionScratch
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
+            // One gone since the listing has nothing to say; any other may name an owner nobody has read.
+            _ownersUnread |= ex is not (FileNotFoundException or DirectoryNotFoundException);
             return null;
         }
     }
@@ -256,7 +266,7 @@ public sealed class SessionScratch
         }
     }
 
-    private static IEnumerable<string> List(Func<IEnumerable<string>> list)
+    private IEnumerable<string> List(Func<IEnumerable<string>> list)
     {
         try
         {
@@ -264,6 +274,8 @@ public sealed class SessionScratch
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
+            // A folder that is not there holds no transcript.
+            _ownersUnread |= ex is not DirectoryNotFoundException;
             return [];
         }
     }

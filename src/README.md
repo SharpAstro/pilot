@@ -1332,14 +1332,17 @@ owner, and `s/<digits>/scratchpad`, whose owner is written only in that session'
 
 - **Deleted** by the disk sweep (not by idle maintenance): the folder of an ended session pilot itself started, at once when its
   flight has landed, else once nothing was written in it for `scratch-days`. A folder with a live or resumable owner, an owner
-  pilot did not start, or no known owner stays.
+  pilot did not start, or no known owner stays. So does every `s/<digits>` folder while a transcript, or a folder of them, cannot
+  be read: an owner may be missing.
 - **Only named**: the disk-low card lists the big ones of ended sessions beside its other items, sized by unique bytes. A session
   you started is "scratch of your ended session <id>" and its full path is in the card's detail: the node never deletes it, so
   look inside and delete the folder by hand. A big `s/<digits>` folder that no transcript claims is "scratch of a session not
   known", once it is as old as `scratch-days`. A session with no row and no known end counts as ended after a day without a write.
 
 The card looks only while free space is below the alert and no dismissal holds, and only when `<temp>/claude` is on the card's
-drive. It says the space is used outside pilot only when that folder was read or is not there.
+drive. It says the space is used outside pilot only when that folder was read or is not there, and no big folder in it was left
+out as still running or written too recently. When a folder or a transcript cannot be read the card says so, beside its list too;
+a folder read only in part is listed as "at least" its size, and an `s/<digits>` folder whose owners were not all read is not listed.
 
 ## Repo status
 

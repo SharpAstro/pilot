@@ -234,7 +234,8 @@ public sealed class DiskSweep(string jobsFolder, string tempFolder, NodeState st
                     owners.Add(entry);
                 }
             }
-            if (owners.Count == 0 || owners.Count != folder.Owners.Count)
+            // With a transcript unread, the owners read may not be all of them.
+            if (folder.OwnersUnread || owners.Count == 0 || owners.Count != folder.Owners.Count)
             {
                 continue;
             }
@@ -674,17 +675,19 @@ public sealed class DiskSweep(string jobsFolder, string tempFolder, NodeState st
                 reclaimable.Add(($"job scratch {Path.GetFileName(job)}", tmp, DiskUsage.UniqueBytes(tmp), false));
             }
         }
-        var (scratch, unread) = EndedSessionScratch(space.Name, cancellationToken);
+        var (scratch, unread, leftOut) = EndedSessionScratch(space.Name, cancellationToken);
         reclaimable.AddRange(scratch);
         // Only what would free real space is a finding (#797 rule 8): a list of items of a few bytes is no answer.
         var top = reclaimable.Where(r => r.Bytes >= BigItem).OrderByDescending(r => r.Bytes).Take(5).ToList();
-        var nothing = unread
-            ? "Nothing big found to reclaim, but the temp folder's claude could not be read, so what it holds is not counted."
+        const string notAllRead = "the temp folder's claude could not be read in full (a folder or a session's transcript)";
+        var nothing = unread ? $"Nothing big found to reclaim, but {notAllRead}, so what it holds is not all counted."
+            : leftOut ? "Nothing big to reclaim here yet: the temp folder's claude holds big scratch of sessions still running or written too recently to count as ended, which is not listed."
             : "Nothing big to reclaim here: the space is used outside pilot.";
+        var missed = unread ? $" The list may miss some: {notAllRead}." : "";
         // The first line names the items, the detail names the same ones with their paths.
         string Listed(bool paths) => top.Count == 0
             ? nothing
-            : $"Biggest items to reclaim, by unique bytes: {string.Join("; ", top.Select(r => $"{r.Name} {Size(r.Bytes)}{(paths ? $" ({r.Path})" : "")}"))}.";
+            : $"Biggest items to reclaim, by unique bytes: {string.Join("; ", top.Select(r => $"{r.Name} {Size(r.Bytes)}{(paths ? $" ({r.Path})" : "")}"))}.{missed}";
         var byHand = top.Any(r => r.ByHand) ? " " + ByHand : "";
         var maintenance = LastMaintenance is { } last ? " " + MaintenanceSentence(last()) : "";
         var title = $"Drive {space.Name} has {Size(space.Free)} free, below the {Size(threshold)} alert";
@@ -707,23 +710,24 @@ public sealed class DiskSweep(string jobsFolder, string tempFolder, NodeState st
             cause: cause);
     }
 
-    // The scratch in <temp>/claude of ended sessions that is big enough to name on the card, and whether it could not all be read.
-    // Nothing is deleted here, and a folder a live session owns is neither sized nor named.
-    private (List<(string Name, string Path, long Bytes, bool ByHand)> Found, bool Unread) EndedSessionScratch(string drive, CancellationToken cancellationToken)
+    // The scratch in <temp>/claude of ended sessions that is big enough to name on the card, whether it could not all be read, and whether something
+    // big was left out as still in use. Nothing is deleted here, and a folder a live session owns is never named.
+    private (List<(string Name, string Path, long Bytes, bool ByHand)> Found, bool Unread, bool LeftOut) EndedSessionScratch(string drive, CancellationToken cancellationToken)
     {
         var found = new List<(string Name, string Path, long Bytes, bool ByHand)>();
         var root = Path.Combine(tempFolder, "claude");
         if (FreeSpace(root) is { } on && !string.Equals(on.Name, drive, PathComparison))
         {
-            return (found, false);
+            return (found, false, false);
         }
         if (Profile is not { } profile)
         {
             // Nobody can tell whose anything is, so what is there was not looked at.
-            return (found, Path.Exists(root));
+            return (found, Path.Exists(root), false);
         }
         var folders = _sessionScratch.Find(tempFolder, profile, cancellationToken);
         var unread = _sessionScratch.Unread;
+        var leftOut = false;
         var now = time.GetUtcNow();
         var sessions = state.Sessions();
         var live = sessions.Where(s => s.State is not (SessionState.Ended or SessionState.Failed)).SelectMany(JobFolderNames).ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -733,12 +737,12 @@ public sealed class DiskSweep(string jobsFolder, string tempFolder, NodeState st
         {
             cancellationToken.ThrowIfCancellationRequested();
             var owners = folder.Owners.Select(id => (Id: id[..Math.Min(8, id.Length)], Entry: Ledger?.Find([id]))).ToList();
-            if (folder.Owners.Any(Live) || owners.Any(o => o.Entry is { ResumeMark: not null } || o.Entry?.SessionIds.Any(Live) == true))
+            var inUse = folder.Owners.Any(Live) || owners.Any(o => o.Entry is { ResumeMark: not null } || o.Entry?.SessionIds.Any(Live) == true);
+            var measured = Measure(folder.Path);
+            unread |= measured.Partial;
+            if (!inUse && folder.OwnersUnread)
             {
-                continue;
-            }
-            if (Measure(folder.Path) is not { } measured)
-            {
+                // An owner nobody read may be a live session, whose folder is never named.
                 unread = true;
                 continue;
             }
@@ -746,14 +750,19 @@ public sealed class DiskSweep(string jobsFolder, string tempFolder, NodeState st
             var quiet = owners.Count == 0 ? TimeSpan.FromDays(Math.Max(1, ScratchDays()))
                 : owners.All(o => ended.Contains(o.Id) || o.Entry?.EndReason is not null) ? TimeSpan.Zero
                 : NoRowQuiet;
-            if (measured.Length < BigItem || (quiet > TimeSpan.Zero && measured.Newest >= now - quiet))
+            if (measured.Length < BigItem)
             {
                 continue;
             }
+            if (inUse || (quiet > TimeSpan.Zero && measured.Newest >= now - quiet))
+            {
+                leftOut = true;
+                continue;
+            }
             var (name, byHand) = ScratchName(owners);
-            found.Add((name, folder.Path, DiskUsage.UniqueBytes(folder.Path), byHand));
+            found.Add((measured.Partial ? name + " at least" : name, folder.Path, DiskUsage.UniqueBytes(folder.Path), byHand));
         }
-        return (found, unread);
+        return (found, unread, leftOut);
     }
 
     // What the card calls a scratch folder, by its first owner: "your" unless pilot started every one of them. ByHand when it may be a
@@ -773,31 +782,41 @@ public sealed class DiskSweep(string jobsFolder, string tempFolder, NodeState st
     }
 
     // The plain file lengths under a folder, as the directory listing gives them (no file opened, no link followed), and the newest
-    // write in it; null when it cannot be read.
-    private static (long Length, DateTimeOffset Newest)? Measure(string folder)
+    // write in it. Partial says a folder in it could not be listed, so both are of what could be.
+    private static (long Length, DateTimeOffset Newest, bool Partial) Measure(string folder)
     {
-        try
+        long length = 0;
+        var newest = DateTime.MinValue;
+        var partial = false;
+        var pending = new Stack<string>([folder]);
+        while (pending.TryPop(out var current))
         {
-            long length = 0;
-            var newest = Directory.GetLastWriteTimeUtc(folder);
-            foreach (var entry in new DirectoryInfo(folder).EnumerateFileSystemInfos("*", BelowNotThroughLinks))
+            try
             {
-                if (entry is FileInfo file)
+                var written = Directory.GetLastWriteTimeUtc(current);
+                newest = written > newest ? written : newest;
+                foreach (var entry in new DirectoryInfo(current).EnumerateFileSystemInfos("*", OneFolderNoLinks))
                 {
-                    length += file.Length;
-                }
-                if (entry.LastWriteTimeUtc > newest)
-                {
-                    newest = entry.LastWriteTimeUtc;
+                    if (entry is FileInfo file)
+                    {
+                        length += file.Length;
+                        newest = entry.LastWriteTimeUtc > newest ? entry.LastWriteTimeUtc : newest;
+                    }
+                    else
+                    {
+                        pending.Push(entry.FullName);
+                    }
                 }
             }
-            return (length, new DateTimeOffset(newest, TimeSpan.Zero));
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                partial = true;
+            }
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            return null;
-        }
+        return (length, new DateTimeOffset(newest, TimeSpan.Zero), partial);
     }
+
+    private static readonly EnumerationOptions OneFolderNoLinks = new() { AttributesToSkip = FileAttributes.ReparsePoint, IgnoreInaccessible = false };
 
     private static void Remove(string folder, ref int count, ref long bytes)
     {

@@ -1,3 +1,5 @@
+using System.Security.AccessControl;
+using System.Security.Principal;
 using Pilot.Contracts;
 using Pilot.Node.Flights;
 using Pilot.Node.Sessions;
@@ -751,6 +753,7 @@ public sealed class DiskSweepTests : IDisposable
     }
 
     private const string NothingBig = "Nothing big to reclaim here: the space is used outside pilot.";
+    private const string LeftOut = "Nothing big to reclaim here yet: the temp folder's claude holds big scratch of sessions still running or written too recently";
 
     [Fact]
     public async Task ABigFolderOfAnEndedSessionThePersonStartedIsNamedWithItsPathAndSizeInBothLayoutsAndStays()
@@ -802,11 +805,137 @@ public sealed class DiskSweepTests : IDisposable
 
         var card = await DiskLowCard(sweep);
 
-        card.Detail.ShouldNotBeNull().ShouldContain(NothingBig);
+        var detail = card.Detail.ShouldNotBeNull();
+        detail.ShouldContain(LeftOut);
+        detail.ShouldNotContain("outside pilot");
         foreach (var folder in new[] { working, resuming, shared })
         {
+            detail.ShouldNotContain(folder);
             Directory.Exists(folder).ShouldBeTrue(folder);
         }
+    }
+
+    [Fact]
+    public async Task ABigFolderTooYoungToCountAsEndedIsNotCalledSpaceUsedOutsidePilot()
+    {
+        var (sweep, _, _) = LowScratchSweep();
+        var young = BigFolder(3000, TimeSpan.FromHours(1), "s", "333333333333");
+
+        var detail = (await DiskLowCard(sweep)).Detail.ShouldNotBeNull();
+
+        detail.ShouldContain(LeftOut);
+        detail.ShouldNotContain("outside pilot");
+        detail.ShouldNotContain(young);
+    }
+
+    [Fact]
+    public async Task ANumberedFolderStaysWhileATranscriptCannotBeRead()
+    {
+        var (sweep, ledger) = ScratchSweep();
+        Flight("PIL1", FlightState.Landed);
+        Pilot(ledger, 'a', "PIL1");
+        var byId = SessionFolder(TimeSpan.FromDays(3), "proj", Id('a'));
+        var numbered = SessionFolder(TimeSpan.FromDays(3), "s", "111111111111");
+        Owns('a', "111111111111");
+        using (LockedTranscript('b'))
+        {
+            await sweep.SweepAsync(TestContext.Current.CancellationToken);
+        }
+
+        Directory.Exists(numbered).ShouldBeTrue();
+        Directory.Exists(byId).ShouldBeFalse();
+
+        await sweep.SweepAsync(TestContext.Current.CancellationToken);
+
+        Directory.Exists(numbered).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task WithATranscriptUnreadTheCardNamesNoNumberedFolderAndSaysSoBesideItsList()
+    {
+        var (sweep, _, _) = LowScratchSweep();
+        var byId = BigFolder(3000, TimeSpan.FromDays(3), "proj", Id('c'));
+        var numbered = BigFolder(9000, TimeSpan.FromDays(3), "s", "333333333333");
+        using var locked = LockedTranscript('b');
+
+        var card = await DiskLowCard(sweep);
+
+        var detail = card.Detail.ShouldNotBeNull();
+        detail.ShouldContain(byId);
+        detail.ShouldNotContain(numbered);
+        detail.ShouldContain("The list may miss some: the temp folder's claude could not be read in full");
+        card.Summary.ShouldNotBeNull().ShouldContain("The list may miss some");
+    }
+
+    // A transcript another process holds so that nobody else can open it.
+    private FileStream LockedTranscript(char c) =>
+        new(SessionScratchTests.Transcript(ProfileRoot, Id(c), "{}"), FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+
+    [Fact]
+    public async Task AFolderReadOnlyInPartIsStillNamedByWhatCouldBeReadAndTheCardSaysSo()
+    {
+        var (sweep, _, _) = LowScratchSweep();
+        var folder = BigFolder(3000, TimeSpan.FromDays(3), "proj", Id('c'));
+        var closed = Path.Combine(folder, "closed");
+        Directory.CreateDirectory(closed);
+        Age(folder, TimeSpan.FromDays(3));
+        using var unlisted = Unlisted(closed);
+
+        var detail = (await DiskLowCard(sweep)).Detail.ShouldNotBeNull();
+
+        detail.ShouldContain($"scratch of your ended session cccccccc at least 2.9 KB ({folder}).");
+        detail.ShouldContain("The list may miss some");
+    }
+
+    // Takes away the right to list a folder until disposed; skips the test where that cannot be done (root lists anything).
+    private static Restore Unlisted(string folder)
+    {
+        Restore restore;
+        if (OperatingSystem.IsWindows())
+        {
+            var info = new DirectoryInfo(folder);
+            var rule = new FileSystemAccessRule(WindowsIdentity.GetCurrent().User ?? throw new InvalidOperationException("no user to deny"),
+                FileSystemRights.ListDirectory, AccessControlType.Deny);
+            var security = info.GetAccessControl();
+            security.AddAccessRule(rule);
+            info.SetAccessControl(security);
+            restore = new Restore(() =>
+            {
+                if (OperatingSystem.IsWindows())
+                {
+                    security.RemoveAccessRule(rule);
+                    info.SetAccessControl(security);
+                }
+            });
+        }
+        else
+        {
+            var mode = File.GetUnixFileMode(folder);
+            File.SetUnixFileMode(folder, UnixFileMode.None);
+            restore = new Restore(() =>
+            {
+                if (!OperatingSystem.IsWindows())
+                {
+                    File.SetUnixFileMode(folder, mode);
+                }
+            });
+        }
+        try
+        {
+            _ = Directory.GetFileSystemEntries(folder);
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return restore;
+        }
+        restore.Dispose();
+        Assert.Skip("the right to list a folder cannot be taken away here");
+        return restore;
+    }
+
+    private sealed class Restore(Action undo) : IDisposable
+    {
+        public void Dispose() => undo();
     }
 
     [Fact]
