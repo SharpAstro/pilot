@@ -181,9 +181,14 @@ internal sealed class FakeChecks : ICheckRunner
 
     public bool NodeStopping => Stopping;
 
-    public async Task<CheckRun> RunAsync(string command, string cwd, CancellationToken cancellationToken, string? flight = null, string? leg = null, IReadOnlyDictionary<string, string>? environment = null)
+    /// <summary>The review each run was handed, parallel to <see cref="Runs"/>; null for a run with none.</summary>
+    public List<ScriptReviewRow?> Reviews { get; } = [];
+
+    public async Task<CheckRun> RunAsync(string command, string cwd, CancellationToken cancellationToken, string? flight = null, string? leg = null, IReadOnlyDictionary<string, string>? environment = null,
+        ScriptReviewRow? review = null)
     {
         Runs.Add((command, cwd));
+        Reviews.Add(review);
         Environments.Add(environment);
         if (OnRun is { } wait)
         {

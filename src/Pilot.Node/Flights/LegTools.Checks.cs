@@ -56,8 +56,9 @@ public interface ICheckRunner
     /// <param name="flight">The flight whose leg's check this is, for the job that runs it; null for a check that is no leg's.</param>
     /// <param name="leg">The leg whose check it is.</param>
     /// <param name="environment">Variables added to the check's environment (a rerun without NuGet's HTTP cache); null adds none.</param>
+    /// <param name="review">The review the line passed: the script files it names are checked before the line starts (#2128); null checks none.</param>
     Task<CheckRun> RunAsync(string command, string cwd, CancellationToken cancellationToken, string? flight = null, string? leg = null,
-        IReadOnlyDictionary<string, string>? environment = null);
+        IReadOnlyDictionary<string, string>? environment = null, ScriptReviewRow? review = null);
 
     /// <summary>
     /// True while the node is stopping, so a run that ended cancelled is the node's end (its job is left for the next node) and not
@@ -82,8 +83,8 @@ public sealed class JobCheckRunner(JobRunner jobs) : ICheckRunner
     public bool NodeStopping => jobs.NodeStopping;
 
     public Task<CheckRun> RunAsync(string command, string cwd, CancellationToken cancellationToken, string? flight = null, string? leg = null,
-        IReadOnlyDictionary<string, string>? environment = null) =>
-        jobs.RunCheckAsync(flight ?? "", leg ?? "", command, cwd, jobs.CheckLimitFor(command, cwd), cancellationToken, environment);
+        IReadOnlyDictionary<string, string>? environment = null, ScriptReviewRow? review = null) =>
+        jobs.RunCheckAsync(flight ?? "", leg ?? "", command, cwd, jobs.CheckLimitFor(command, cwd), cancellationToken, environment, review);
 }
 
 /// <summary>
@@ -99,8 +100,11 @@ public sealed class ReviewedCheckRunner(ICheckRunner inner, ScriptGate gate) : I
         gate.RefusalForCheckAsync(command, cwd, flight, leg, cancellationToken);
 
     public async Task<CheckRun> RunAsync(string command, string cwd, CancellationToken cancellationToken, string? flight = null, string? leg = null,
-        IReadOnlyDictionary<string, string>? environment = null) =>
-        await RefusalAsync(command, cwd, flight, leg, cancellationToken) ?? await inner.RunAsync(command, cwd, cancellationToken, flight, leg, environment);
+        IReadOnlyDictionary<string, string>? environment = null, ScriptReviewRow? review = null)
+    {
+        var (refusal, passed) = await gate.ForCheckAsync(command, cwd, flight, leg, cancellationToken);
+        return refusal ?? await inner.RunAsync(command, cwd, cancellationToken, flight, leg, environment, passed ?? review);
+    }
 }
 
 /// <summary>
@@ -124,7 +128,7 @@ public sealed class ShellCheckRunner : ICheckRunner
     public JobPriority Priority { get; init; } = JobPriority.BelowNormal;
 
     public async Task<CheckRun> RunAsync(string command, string cwd, CancellationToken cancellationToken, string? flight = null, string? leg = null,
-        IReadOnlyDictionary<string, string>? environment = null)
+        IReadOnlyDictionary<string, string>? environment = null, ScriptReviewRow? review = null)
     {
         // No priority is given to ShellScript: Node.Lib's limits (ProcessContainment.LimitsFor) are the one source of the nice value on Linux
         // and macOS (Idle: nice 19 plus ionice -c3; BelowNormal: Background), and of the priority class on Windows.
@@ -140,6 +144,14 @@ public sealed class ShellCheckRunner : ICheckRunner
             {
                 start.Environment[name] = value;
             }
+        }
+
+        // Right before the start, and held until the check has ended (#2128).
+        var (pins, changed) = ScriptPin.Open(review?.Files);
+        using var held = pins;
+        if (changed is not null)
+        {
+            return new CheckRun(ScriptPin.ChangedExitCode, changed);
         }
 
         ProcessStarts.Observe("check", start);

@@ -135,34 +135,40 @@ public sealed class ScriptGate(NodeState state, IScriptReviewer reviewer, Script
     /// The failed run standing for a leg's <paramref name="command"/> when its review refuses it or cannot be made; null when it may run. A refused
     /// check is a failed check (its tail names the line and the reason), and one that could not be reviewed also rings the flight in the ring bin.
     /// </summary>
-    public async Task<CheckRun?> RefusalForCheckAsync(string command, string cwd, string? flight, string? leg, CancellationToken cancellationToken)
+    public async Task<CheckRun?> RefusalForCheckAsync(string command, string cwd, string? flight, string? leg, CancellationToken cancellationToken) =>
+        (await ForCheckAsync(command, cwd, flight, leg, cancellationToken)).Refusal;
+
+    /// <summary>
+    /// <see cref="RefusalForCheckAsync"/>, with the review a check that may run passed: the run checks the script files it names (#2128).
+    /// </summary>
+    internal async Task<(CheckRun? Refusal, ScriptReviewRow? Review)> ForCheckAsync(string command, string cwd, string? flight, string? leg, CancellationToken cancellationToken)
     {
         var handedBy = flight is { Length: > 0 } ? $"{flight}'s planner" : "the planner";
         var (request, unshown) = Handed(command, cwd, handedBy);
         if (unshown is not null)
         {
             // Nothing to review: a failed check saying why, with no card.
-            return new CheckRun(NotRunExit, unshown);
+            return (new CheckRun(NotRunExit, unshown), null);
         }
         // A bash or sh check on a Windows machine with no Git Bash cannot run at all: a failed check saying so, with no review asked.
         if (request is null)
         {
-            return new CheckRun(NotRunExit, GitBash.NotFound);
+            return (new CheckRun(NotRunExit, GitBash.NotFound), null);
         }
         // Overruled by the person (Run anyway): the check runs with no review call.
-        if (OverruleOf(request) is not null)
+        if (OverruleOf(request) is { } overruledReview)
         {
-            return null;
+            return (null, RowOf(overruledReview, request));
         }
         var result = await reviewer.ReviewAsync(request, cancellationToken);
+        var row = RowOf(result, request);
         if (result.Verdict == ScriptVerdict.Run)
         {
-            return null;
+            return (null, row);
         }
-        var row = RowOf(result, request);
         if (result.Verdict == ScriptVerdict.Refuse)
         {
-            return new CheckRun(NotRunExit, RefusalText(result)) { Review = row };
+            return (new CheckRun(NotRunExit, RefusalText(result)) { Review = row }, row);
         }
         if (flight is { Length: > 0 } && leg is { Length: > 0 })
         {
@@ -173,7 +179,7 @@ public sealed class ScriptGate(NodeState state, IScriptReviewer reviewer, Script
                 [new CardChoice { Label = Verbs.FreshWorker, Verb = Verbs.GoAround, Target = target, Args = ["the leg's check could not be reviewed; finish it again"] }]);
             AddRunAnyway(ring, []);
         }
-        return new CheckRun(NotRunExit, UnreviewedText(result)) { Review = row };
+        return (new CheckRun(NotRunExit, UnreviewedText(result)) { Review = row }, row);
     }
 
     /// <summary>A refusal's text: the line, its text, the reason and what to do. A long line is cut, so a blob in it does not fill the reader.</summary>
