@@ -10,7 +10,7 @@ namespace Pilot.Node.Flights;
 /// <c>state.json</c> and timeline stay, and no job whose session is live is touched. Under the same rule it deletes the
 /// scratch Claude Code keeps in <c>&lt;temp&gt;/claude</c> (<see cref="SessionScratch"/>) of ended sessions pilot started,
 /// and of no others (#2146). A sweep that freed something says so on one Handled card, the size counted by unique bytes
-/// (<see cref="DiskUsage"/>).
+/// (<see cref="DiskUsage"/>). Scratch there that it does not delete, a person's own included, the disk-low card only names.
 /// </summary>
 public sealed class DiskSweep(string jobsFolder, string tempFolder, NodeState state, TimeProvider time) : BackgroundService
 {
@@ -157,7 +157,7 @@ public sealed class DiskSweep(string jobsFolder, string tempFolder, NodeState st
         var reclaimable = new List<(string Name, string Path)>();
         await SweepWorktreesAsync(sessions, reclaimable, cancellationToken);
         RetryLandedPlanes(sessions, reclaimable);
-        RingDisk(reclaimable);
+        RingDisk(reclaimable, cancellationToken);
         return (scratch, probes, bytes);
     }
 
@@ -627,7 +627,13 @@ public sealed class DiskSweep(string jobsFolder, string tempFolder, NodeState st
     /// <summary>The default of <see cref="ReopenWithin"/>; the card retention sweep (#2038) keeps a closed card at least this long.</summary>
     public static readonly TimeSpan DefaultReopenWithin = TimeSpan.FromDays(1);
 
-    private void RingDisk(List<(string Name, string Path)> items)
+    // How long a folder whose owner has no row must have been left alone before it counts as an ended session's: ended rows leave
+    // the state after a day, so a session with none may just not be listed yet.
+    private static readonly TimeSpan NoRowQuiet = TimeSpan.FromDays(1);
+
+    private const string ByHand = "The node never deletes the scratch of a session you started, so look inside and delete the folder by hand.";
+
+    private void RingDisk(List<(string Name, string Path)> items, CancellationToken cancellationToken)
     {
         var probe = Repos().FirstOrDefault(Directory.Exists) ?? jobsFolder;
         if (FreeSpace(probe) is not { } space)
@@ -646,28 +652,6 @@ public sealed class DiskSweep(string jobsFolder, string tempFolder, NodeState st
             // Between the alert and the mark: an open card stays as it is and none is raised, so a drive hovering at the alert does not ring again.
             return;
         }
-        // Sized only now: unique bytes cost a file open each, so a pass with free space in hand skips it.
-        var reclaimable = items.Select(i => (i.Name, Bytes: DiskUsage.UniqueBytes(i.Path))).ToList();
-        foreach (var job in Safe(() => Directory.EnumerateDirectories(jobsFolder)))
-        {
-            var tmp = Path.Combine(job, "tmp");
-            if (Directory.Exists(tmp))
-            {
-                reclaimable.Add(($"job scratch {Path.GetFileName(job)}", DiskUsage.UniqueBytes(tmp)));
-            }
-        }
-        // Only what would free real space is a finding (#797 rule 8): a list of items of a few bytes is no answer.
-        var top = reclaimable.Where(r => r.Bytes >= BigItem).OrderByDescending(r => r.Bytes).Take(5).ToList();
-        var list = top.Count == 0
-            ? "Nothing big to reclaim here: the space is used outside pilot."
-            : $"Biggest items to reclaim, by unique bytes: {string.Join("; ", top.Select(r => $"{r.Name} {Size(r.Bytes)}"))}.";
-        var maintenance = LastMaintenance is { } last ? " " + MaintenanceSentence(last()) : "";
-        var title = $"Drive {space.Name} has {Size(space.Free)} free, below the {Size(threshold)} alert";
-        var detail = $"{space.Name} has {Size(space.Free)} free of {Size(space.Total)}; the alert is {Size(threshold)} (setting disk-alert-gb). {list}{maintenance}";
-        // The one thing the node can do on the person's word: the alert itself. Freeing space is by hand, and the panel's Dismiss
-        // already says "I have seen it": no second button says it again (the review of #797).
-        CardChoice[] choices = [new CardChoice { Label = "Lower the disk alert", Verb = Verbs.Set, Target = Verbs.NodeTarget, Args = [NodeSettings.DiskAlertGbKey], AsksFor = "The new alert, in GB" }];
-        var summary = $"Free some space on {space.Name}, or lower the alert. {list}";
         var earlier = state.CardsOf(DiskLowKind, space.Name);
         var now = time.GetUtcNow();
         // A person's dismissal holds for the day whatever the free size in the title: a card dismissed before the stable cause existed was
@@ -680,6 +664,35 @@ public sealed class DiskSweep(string jobsFolder, string tempFolder, NodeState st
         {
             return;
         }
+        // Sized only now: unique bytes cost a file open each, so a pass with free space in hand, or a shortage the person dismissed, skips it.
+        var reclaimable = items.Select(i => (i.Name, i.Path, Bytes: DiskUsage.UniqueBytes(i.Path), ByHand: false)).ToList();
+        foreach (var job in Safe(() => Directory.EnumerateDirectories(jobsFolder)))
+        {
+            var tmp = Path.Combine(job, "tmp");
+            if (Directory.Exists(tmp))
+            {
+                reclaimable.Add(($"job scratch {Path.GetFileName(job)}", tmp, DiskUsage.UniqueBytes(tmp), false));
+            }
+        }
+        var (scratch, unread) = EndedSessionScratch(space.Name, cancellationToken);
+        reclaimable.AddRange(scratch);
+        // Only what would free real space is a finding (#797 rule 8): a list of items of a few bytes is no answer.
+        var top = reclaimable.Where(r => r.Bytes >= BigItem).OrderByDescending(r => r.Bytes).Take(5).ToList();
+        var nothing = unread
+            ? "Nothing big found to reclaim, but the temp folder's claude could not be read, so what it holds is not counted."
+            : "Nothing big to reclaim here: the space is used outside pilot.";
+        // The first line names the items, the detail names the same ones with their paths.
+        string Listed(bool paths) => top.Count == 0
+            ? nothing
+            : $"Biggest items to reclaim, by unique bytes: {string.Join("; ", top.Select(r => $"{r.Name} {Size(r.Bytes)}{(paths ? $" ({r.Path})" : "")}"))}.";
+        var byHand = top.Any(r => r.ByHand) ? " " + ByHand : "";
+        var maintenance = LastMaintenance is { } last ? " " + MaintenanceSentence(last()) : "";
+        var title = $"Drive {space.Name} has {Size(space.Free)} free, below the {Size(threshold)} alert";
+        var detail = $"{space.Name} has {Size(space.Free)} free of {Size(space.Total)}; the alert is {Size(threshold)} (setting disk-alert-gb). {Listed(true)}{byHand}{maintenance}";
+        // The one thing the node can do on the person's word: the alert itself. Freeing space is by hand, and the panel's Dismiss
+        // already says "I have seen it": no second button says it again (the review of #797).
+        CardChoice[] choices = [new CardChoice { Label = "Lower the disk alert", Verb = Verbs.Set, Target = Verbs.NodeTarget, Args = [NodeSettings.DiskAlertGbKey], AsksFor = "The new alert, in GB" }];
+        var summary = $"Free some space on {space.Name}, or lower the alert. {Listed(false)}";
         if (!earlier.Any(c => c.State == CardState.Open)
             && earlier.FirstOrDefault() is { State: CardState.Closed, ClosedBy: "node", ClosedAt: { } closed } card
             && now - closed < ReopenWithin
@@ -692,6 +705,98 @@ public sealed class DiskSweep(string jobsFolder, string tempFolder, NodeState st
         state.RaiseCard(CardBin.ForYou, DiskLowKind, space.Name, title, detail, choices, summary: summary,
             // A stable cause: the title carries the free size, which changes, and a person's dismissal is kept by cause.
             cause: cause);
+    }
+
+    // The scratch in <temp>/claude of ended sessions that is big enough to name on the card, and whether it could not all be read.
+    // Nothing is deleted here, and a folder a live session owns is neither sized nor named.
+    private (List<(string Name, string Path, long Bytes, bool ByHand)> Found, bool Unread) EndedSessionScratch(string drive, CancellationToken cancellationToken)
+    {
+        var found = new List<(string Name, string Path, long Bytes, bool ByHand)>();
+        var root = Path.Combine(tempFolder, "claude");
+        if (FreeSpace(root) is { } on && !string.Equals(on.Name, drive, PathComparison))
+        {
+            return (found, false);
+        }
+        if (Profile is not { } profile)
+        {
+            // Nobody can tell whose anything is, so what is there was not looked at.
+            return (found, Path.Exists(root));
+        }
+        var folders = _sessionScratch.Find(tempFolder, profile, cancellationToken);
+        var unread = _sessionScratch.Unread;
+        var now = time.GetUtcNow();
+        var sessions = state.Sessions();
+        var live = sessions.Where(s => s.State is not (SessionState.Ended or SessionState.Failed)).SelectMany(JobFolderNames).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var ended = sessions.Where(s => s.State is SessionState.Ended or SessionState.Failed).SelectMany(JobFolderNames).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        bool Live(string id) => live.Contains(id[..Math.Min(8, id.Length)]);
+        foreach (var folder in folders)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var owners = folder.Owners.Select(id => (Id: id[..Math.Min(8, id.Length)], Entry: Ledger?.Find([id]))).ToList();
+            if (folder.Owners.Any(Live) || owners.Any(o => o.Entry is { ResumeMark: not null } || o.Entry?.SessionIds.Any(Live) == true))
+            {
+                continue;
+            }
+            if (Measure(folder.Path) is not { } measured)
+            {
+                unread = true;
+                continue;
+            }
+            // How long it must have been left alone: not at all when every owner is known to have ended.
+            var quiet = owners.Count == 0 ? TimeSpan.FromDays(Math.Max(1, ScratchDays()))
+                : owners.All(o => ended.Contains(o.Id) || o.Entry?.EndReason is not null) ? TimeSpan.Zero
+                : NoRowQuiet;
+            if (measured.Length < BigItem || (quiet > TimeSpan.Zero && measured.Newest >= now - quiet))
+            {
+                continue;
+            }
+            var (name, byHand) = ScratchName(owners);
+            found.Add((name, folder.Path, DiskUsage.UniqueBytes(folder.Path), byHand));
+        }
+        return (found, unread);
+    }
+
+    // What the card calls a scratch folder, by its first owner: "your" unless pilot started every one of them. ByHand when it may be a
+    // session the person started, which the node never deletes.
+    private static (string Name, bool ByHand) ScratchName(List<(string Id, SessionLedgerEntry? Entry)> owners)
+    {
+        if (owners.Count == 0)
+        {
+            return ("scratch of a session not known", true);
+        }
+        var yours = owners.Where(o => o.Entry is not { } e || e.StartReason == SessionStartReasons.BeforeLedger).ToList();
+        if (yours.Count > 0)
+        {
+            return ($"scratch of your ended session {yours[0].Id}", true);
+        }
+        return ($"scratch of ended session {(owners[0].Entry is { Name.Length: > 0 } entry ? entry.Name : owners[0].Id)}", false);
+    }
+
+    // The plain file lengths under a folder, as the directory listing gives them (no file opened, no link followed), and the newest
+    // write in it; null when it cannot be read.
+    private static (long Length, DateTimeOffset Newest)? Measure(string folder)
+    {
+        try
+        {
+            long length = 0;
+            var newest = Directory.GetLastWriteTimeUtc(folder);
+            foreach (var entry in new DirectoryInfo(folder).EnumerateFileSystemInfos("*", BelowNotThroughLinks))
+            {
+                if (entry is FileInfo file)
+                {
+                    length += file.Length;
+                }
+                if (entry.LastWriteTimeUtc > newest)
+                {
+                    newest = entry.LastWriteTimeUtc;
+                }
+            }
+            return (length, new DateTimeOffset(newest, TimeSpan.Zero));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
     }
 
     private static void Remove(string folder, ref int count, ref long bytes)

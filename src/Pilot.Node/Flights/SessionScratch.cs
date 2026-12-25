@@ -24,14 +24,20 @@ public sealed class SessionScratch
 
     private readonly Dictionary<string, Read> _transcripts = new(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>Whether the last <see cref="Find"/> could not read <c>&lt;temp&gt;/claude</c>, or a folder in it; false when it is not there.</summary>
+    public bool Unread { get; private set; }
+
     /// <summary>The scratch folders of both layouts with their owners. Names only: nothing is sized, and no transcript is read unless there is an <c>s</c> folder.</summary>
     public IReadOnlyList<SessionScratchFolder> Find(string tempFolder, ClaudeProfile profile, CancellationToken cancellationToken = default)
     {
         var found = new List<SessionScratchFolder>();
         var numbered = new List<(string Path, string Digits)>();
         var root = Path.Combine(tempFolder, "claude");
+        Unread = false;
         if (!IsFolder(root))
         {
+            // Something is there that is not a folder to look in (a file, a link, no access).
+            Unread = Path.Exists(root);
             return found;
         }
         foreach (var project in Folders(root))
@@ -237,8 +243,18 @@ public sealed class SessionScratch
     }
 
     // The folders in a folder that are not links.
-    private static IEnumerable<string> Folders(string folder) =>
-        List(() => new DirectoryInfo(folder).EnumerateDirectories().Where(d => !d.Attributes.HasFlag(FileAttributes.ReparsePoint)).Select(d => d.FullName));
+    private IEnumerable<string> Folders(string folder)
+    {
+        try
+        {
+            return [.. new DirectoryInfo(folder).EnumerateDirectories().Where(d => !d.Attributes.HasFlag(FileAttributes.ReparsePoint)).Select(d => d.FullName)];
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Unread = true;
+            return [];
+        }
+    }
 
     private static IEnumerable<string> List(Func<IEnumerable<string>> list)
     {
