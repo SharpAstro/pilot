@@ -65,49 +65,64 @@ public sealed record PairedBack
 }
 
 /// <summary>
-/// One machine of the fleet, or one that was taken out of it, as the machines of a fleet tell each other (<see cref="FleetWord"/>): a person pairs a machine with one of them, and the
-/// others let it command them, and command it, on that one's word.
-/// </summary>
-public sealed record FleetMember
-{
-    /// <summary>The machine's key, which is what it is known by: it proves it on every connection.</summary>
-    public required string Key { get; init; }
-
-    /// <summary>What its node is called: <c>SE1</c>.</summary>
-    public required string Name { get; init; }
-
-    /// <summary>What the machine itself is called, which its node is found by too.</summary>
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public string? Host { get; init; }
-
-    /// <summary>Where whoever says this last reached it (<c>host:port</c>), as a hint; empty when that is of no use to another machine.</summary>
-    public string Address { get; init => field = value ?? ""; } = "";
-
-    /// <summary>When it was paired, or taken out. Of two words on one machine the later counts.</summary>
-    public required DateTimeOffset At { get; init; }
-
-    /// <summary>The machine where a person did that: <c>DE1</c>.</summary>
-    public required string By { get; init; }
-
-    /// <summary>Whether it was taken out: no machine of the fleet lets it command any more, nor commands it. Null for one that is in it.</summary>
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public bool? Out { get; init; }
-}
-
-/// <summary>
-/// Who is in the fleet, and who was taken out of it, as one of its machines knows (<c>POST /api/v1/fleet</c>, over an encrypted connection only). The machine that is told answers
-/// with its own word, so that one call tells both.
+/// What the machines of a fleet tell each other (<c>POST /api/v1/fleet</c>, over an encrypted connection only): each says whom it was paired with itself, and which machines were taken out as far as it knows. Who is in the
+/// fleet each works out from that (the node's <c>FleetRoll</c>). The machine that is told answers with its own word, so that one call tells both.
 /// </summary>
 public sealed record FleetWord
 {
-    public required FleetMember[] Members { get; init; }
+    /// <summary>The machines that a person paired with the one that says this, both ways. Of nobody else's pairings is it believed.</summary>
+    public required FleetPairing[] Paired { get; init; }
+
+    /// <summary>The machines that were taken out, on whichever machine a person did it.</summary>
+    public required FleetRemoval[] TakenOut { get; init; }
 
     /// <summary>
     /// What the machine that says this is called now. Of a machine that is known already only its own word on that is taken: a name leads to a machine, so none may give or take another's.
-    /// Null in the file a node keeps this in.
+    /// Null to a machine that is not in the fleet.
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Called { get; init; }
+}
+
+/// <summary>A machine that the one that says this was paired with (<see cref="FleetWord.Paired"/>).</summary>
+public sealed record FleetPairing
+{
+    /// <summary>The other machine's key, which is what it is known by: it proves it on every connection.</summary>
+    public required string Key { get; init; }
+
+    /// <summary>What it is called: <c>SE1</c>.</summary>
+    public required string Name { get; init; }
+
+    /// <summary>What its computer is called, which its node is found by too.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Host { get; init; }
+
+    /// <summary>Where it was reached last (<c>host:port</c>), as a hint; empty when that is of no use to another machine.</summary>
+    public string Address { get; init => field = value ?? ""; } = "";
+
+    /// <summary>When the two were paired.</summary>
+    public required DateTimeOffset At { get; init; }
+}
+
+/// <summary>A machine that was taken out of the fleet (<see cref="FleetWord.TakenOut"/>): no machine of it lets that one command any more, nor commands it, until a person pairs it again.</summary>
+public sealed record FleetRemoval
+{
+    public required string Key { get; init; }
+
+    /// <summary>What it was called.</summary>
+    public required string Name { get; init; }
+
+    /// <summary>When that was. No pairing of it from before that counts any more.</summary>
+    public required DateTimeOffset At { get; init; }
+
+    /// <summary>The machine where a person did it: <c>DE1</c>.</summary>
+    public required string By { get; init; }
+
+    /// <summary>
+    /// The keys of the machines it came by to the one that says this, in that order: each adds the one it heard it from. So whoever says it falsely stands in it wherever it is told. Empty when a person did it on the one that
+    /// says this.
+    /// </summary>
+    public string[] Via { get; init => field = value ?? []; } = [];
 }
 
 /// <summary>
@@ -166,9 +181,13 @@ public sealed record GrantInfo
     public string? Key { get; init; }
 
     /// <summary>
-    /// Where a machine of this one's fleet was paired (<see cref="FleetMember.By"/>), this one or another. Taking its grant back takes it out of the fleet, on every machine of it.
+    /// The machine that one of this one's fleet was paired with, this one or another. Taking its grant back takes it out of the fleet, on every machine of it.
     /// Null for a grant that is this machine's alone.
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Fleet { get; init; }
+
+    /// <summary>The machines that are in the fleet through this one alone, by name: they go with it. Null when there is none.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string[]? Along { get; init; }
 }

@@ -15,6 +15,12 @@ public interface IFleet
     /// By default the same peers, for a fleet that keeps no presence.
     /// </summary>
     IReadOnlyList<IFleetPeer> PeersAsking() => Peers();
+
+    /// <summary>
+    /// A machine that nothing is held for, by <paramref name="was"/>, what was held for it until it went from the fleet: it may have to hear of a removal still (<see cref="FleetOut.Unheard"/>). Null for a fleet that reaches
+    /// none but its peers.
+    /// </summary>
+    IFleetPeer? At(HeldGrant was) => null;
 }
 
 /// <summary>One peer node: what is read of it to judge it, and the create-flight sent to it.</summary>
@@ -426,6 +432,8 @@ public sealed class HeldTokenFleet(string tokenFile, Func<IReadOnlyList<LanPeer>
         }
         return peers;
     }
+
+    public IFleetPeer? At(HeldGrant was) => new RemotePeer(new HeldGrantFile(tokenFile), was, was.Address, LoadsOf(was, was.Address));
 
     private sealed class RemotePeer(HeldGrantFile file, HeldGrant grant, string endpoint, PeerLoadStream loads, bool viaForward = false) : IFleetPeer
     {

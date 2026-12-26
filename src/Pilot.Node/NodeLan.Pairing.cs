@@ -308,6 +308,8 @@ public sealed partial class NodeLan
         }
         else
         {
+            // What it had here from the time when it was in the fleet has not to end any more.
+            _fleet.Ended(peer.ToString());
             await _grants.GrantAsync(agreed.Name, peer, cancellationToken);
             logger?.LogInformation("lan: paired with {Node}, which commands this one", agreed.Name);
         }
@@ -315,16 +317,6 @@ public sealed partial class NodeLan
         var said = new PairedBack { Unreached = unreached };
         _agreed[peer.ToString()] = agreed with { Done = said };
         return ResponseEnvelope<PairedBack>.Ok(said);
-    }
-
-    // Both halves of a pairing both ways on this machine: the other one may command this node, and this node keeps where that one's is. The token that was held for it until now, if any.
-    internal async Task<string?> LetInBothWaysAsync(HeldGrants held, string name, string at, string pairing, string? host, LanPeerKey peer, CancellationToken cancellationToken)
-    {
-        _pairedNow[peer.ToString()] = true;
-        await _grants.GrantAsync(name, peer, cancellationToken);
-        var token = held.SavePaired(name, at, pairing, host is not null && NodeTargets.IsHostName(host) ? host : null);
-        await PairedNowAsync(cancellationToken);
-        return token;
     }
 
     // Whether the node just paired answers at the address its machine comes from: why not, and whether something else does.

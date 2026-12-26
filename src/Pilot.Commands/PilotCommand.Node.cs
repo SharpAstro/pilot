@@ -371,8 +371,9 @@ public static partial class PilotCommand
                 return 1;
             }
             using var here = new NodeClient(NodeSocket.Resolve(hereSocket));
-            var kept = await NodeTargets.FleetGrantAsync(name, here, ct) is { } grant
-                ? $"it stays in the fleet, which pilot grants revoke {grant.Id} takes it out of" : NodeTargets.Forget(name) ? "the grant held under that name is forgotten" : "no grant was held under that name";
+            var (asked, found) = await NodeTargets.FleetGrantAsync(name, here, ct);
+            var kept = !asked ? $"what is held for it stays, as this machine's node does not answer, which knows whether {name} is in the fleet (pilot grants)"
+                : found is { } grant ? $"it stays in the fleet, which pilot grants revoke {grant.Id} takes it out of" : NodeTargets.Forget(name) ? "the grant held under that name is forgotten" : "no grant was held under that name";
             await output.WriteLineAsync($"removed {name}: the node ends its tunnel; {kept}");
             return 0;
         }

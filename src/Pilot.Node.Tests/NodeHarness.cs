@@ -206,7 +206,7 @@ internal sealed class NodeHarness : IAsyncDisposable
                 if (onTheNetwork)
                 {
                     builder.Services.AddSingleton(services => new NodeLan(services.GetRequiredService<NodeState>(), options with { LanLoopbackOnly = false },
-                        services.GetRequiredService<TimeProvider>(), services.GetRequiredService<ILogger<NodeLan>>()));
+                        services.GetRequiredService<TimeProvider>(), services.GetRequiredService<ILogger<NodeLan>>(), services.GetRequiredService<IWorkOfMachines>()));
                 }
                 // Nor starts ssh: a test node keeps SSH tunnels only when its test gives a launcher (and a probe, else it asks through the forward).
                 if (tunnelLauncher is not null)

@@ -761,7 +761,7 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
                 }
                 default:
                 {
-                    var (id, error) = args.Length == 0 ? (null, "schedule takes how often, then the text to say") : jobs.Add(args[0].Trim(), string.Join(' ', args.Skip(1)), command.Who);
+                    var (id, error) = args.Length == 0 ? (null, "schedule takes how often, then the text to say") : jobs.Add(args[0].Trim(), string.Join(' ', args.Skip(1)), command.Who, command.Machine);
                     return state.Complete(command, error, made: id);
                 }
             }

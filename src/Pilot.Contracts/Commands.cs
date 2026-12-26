@@ -36,6 +36,10 @@ public sealed record CommandRequest
     [JsonIgnore]
     public string? Grant { get; init; }
 
+    /// <summary>The key of the machine that <see cref="Grant"/> is of, set by the node's route as well: what it has the node go on with ends when the machine may not command this one any more. Null as that is.</summary>
+    [JsonIgnore]
+    public string? Machine { get; init; }
+
     /// <summary>
     /// The message the sender acted on, in its own words (<c>pilot merge … --why "…"</c>): what an assistant says it was
     /// asked to do. Kept in the black box and on the card an assistant's your-only command raises or leaves behind (#208);

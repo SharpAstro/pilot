@@ -150,6 +150,7 @@ public static partial class NodeApp
                 return false;
             }
             context.Items[NodeLan.GrantNameKey] = lan.NameOf(grant);
+            context.Items[NodeLan.GrantMachineKey] = grant.PeerKey?.ToString();
             return true;
         },
         RefuseAsync = (context, access) =>
@@ -492,7 +493,7 @@ public static partial class NodeApp
                 {
                     return Refuse(command.Verb == Verbs.RevokeAllow ? Standing.AllowListIsThePersons : Standing.AskIsThePersons);
                 }
-                command = command with { Who = $"{grant}/{command.Who}", Grant = grant, Agent = false };
+                command = command with { Who = $"{grant}/{command.Who}", Grant = grant, Machine = context.Items[NodeLan.GrantMachineKey] as string, Agent = false };
             }
 
             // A say takes seconds and runs off the state's lock. It is not cut short when its client goes: a session

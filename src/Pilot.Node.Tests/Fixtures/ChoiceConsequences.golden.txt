@@ -143,6 +143,9 @@ failure-retried [Handled]
 fleet-changed [Handled]
   (no choice names a verb in its raising call)
 
+fleet-unheard [ForYou]
+  revoke-grant: Takes that machine out: it may run nothing here any more, nor on the others of the fleet. You see it in the grants.
+
 flight-issue-closed [ForYou]
   unground: Lets the flight fly again. You see its next leg start.
   withdraw-flight: Withdraws the flight and frees its code and folder. You see it gone from the board.
@@ -294,6 +297,9 @@ leg-validating [Handled]
 
 machine-restart [ForYou|Handled]
   dismiss: Closes this card; nothing else runs and nothing is undone.
+
+machine-work-ended [Handled]
+  (no choice names a verb in its raising call)
 
 maintenance-first-run [ForYou]
   set: Changes the setting on this node. You see the new value in settings.

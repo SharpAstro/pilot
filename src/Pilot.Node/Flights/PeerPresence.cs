@@ -206,6 +206,9 @@ public sealed class PresenceFleet(IFleet inner, PeerPresence presence) : IFleet
     /// </summary>
     public IReadOnlyList<IFleetPeer> PeersAsking() => [.. inner.Peers().Select(p => (IFleetPeer)new Watched(p, presence, guarded: false))];
 
+    // Asked for now and then, and no peer of the ledger's.
+    public IFleetPeer? At(HeldGrant was) => inner.At(was);
+
     private sealed class Watched(IFleetPeer peer, PeerPresence presence, bool guarded) : IFleetPeer
     {
         public string Name => peer.Name;

@@ -3,6 +3,7 @@ using LAN.Lib;
 using Microsoft.Extensions.DependencyInjection;
 using Pilot.Commands;
 using Pilot.Contracts;
+using Pilot.Node.Flights;
 using Pilot.Node.Tests.Sessions;
 using Shouldly;
 using Xunit;
@@ -159,7 +160,7 @@ public sealed partial class PairedNodesTests : IAsyncLifetime
         // As the windows' Forget and pilot grants revoke do.
         Environment.SetEnvironmentVariable("PILOT_CLIENT_GRANTS", HeldFileOf("DE1"));
         (await NodeTargets.ForgetAsync("LE1", _nodes["DE1"].Client, "gui", Ct))
-            .ShouldBe((true, "LE1 is out of the fleet: it may no longer command this machine, nor this one it, and SE1 is told the same"));
+            .ShouldBe((true, "LE1 is out of the fleet: it may no longer command this machine, nor this one it. SE1 knows"));
 
         HeldOn("DE1").ShouldBe(["SE1"]);
         await UntilAsync(async () => HeldOn("SE1") is ["DE1"] && (await GrantsOnAsync("SE1")).Length == 1, "SE1 hears that LE1 is out");
@@ -185,8 +186,38 @@ public sealed partial class PairedNodesTests : IAsyncLifetime
         HeldOn("SE1").ShouldBeEmpty();
         (await GrantsOnAsync("SE1")).ShouldHaveSingleItem().Fleet.ShouldBeNull();
         Environment.SetEnvironmentVariable("PILOT_CLIENT_GRANTS", HeldFileOf("DE1"));
+        // Only the node knows whether it is in the fleet, and so what forgetting it takes.
+        using (var nobody = new NodeClient(Path.Combine(Path.GetTempPath(), "p2t", "none.sock")))
+        {
+            (await NodeTargets.ForgetAsync("SE1", nobody, "gui", Ct)).ShouldBe((false,
+                "SE1 is held as before: this machine's node does not answer, which knows whether SE1 is in the fleet and takes it out of it. Start it, then try again"));
+        }
+        HeldOn("DE1").ShouldBe(["SE1"]);
         (await NodeTargets.ForgetAsync("SE1", _nodes["DE1"].Client, "gui", Ct)).ShouldBe((true, "forgot SE1"));
         HeldOn("DE1").ShouldBeEmpty();
+    }
+
+    /// <summary>What a machine has this one go on with by itself would outlast it.</summary>
+    [Fact]
+    public async Task WhatAMachineHadGoingHereEndsWithItAndALineSaysWhat()
+    {
+        _nodes["SE1"] = await NodeHarness.StartAsync(Ct, lanPort: PairedTestMachine.FreePort(), machine: "SE1", onTheNetwork: true, watchtower: true);
+        await StartAsync("DE1");
+        await PairAsync("DE1", "SE1");
+        var (exit, said) = await CliAsync("DE1", "schedule", "1h", "look at the disk", "--node", "SE1");
+        exit.ShouldBe(0, said);
+        (await CliAsync("SE1", "schedule", "2h", "its own")).Exit.ShouldBe(0);
+        var schedules = _nodes["SE1"].App.Services.GetRequiredService<StandingJobs>();
+        var key = (await GrantsOnAsync("SE1")).ShouldHaveSingleItem().Key;
+        schedules.Standing().Select(j => (j.Text, j.Machine)).ShouldBe([("look at the disk", key), ("its own", null)]);
+
+        (exit, said) = await CliAsync("SE1", "grants", "revoke", (await GrantsOnAsync("SE1"))[0].Id);
+        exit.ShouldBe(0, said);
+
+        schedules.Standing().ShouldHaveSingleItem().Text.ShouldBe("its own");
+        var line = _nodes["SE1"].State.Cards().Single(c => c.Kind == CardKinds.MachineWorkEnded);
+        (line.Bin, line.Title).ShouldBe((CardBin.Handled, "What DE1 had going here was stopped"));
+        line.Detail.ShouldBe("DE1 may not command this machine any more, so schedule sj1, which it had asked for, ended. Start again what you still want (pilot run, pilot schedule).");
     }
 
     [Fact]
