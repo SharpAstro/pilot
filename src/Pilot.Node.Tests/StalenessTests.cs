@@ -45,6 +45,21 @@ public class StalenessTests
         Staleness.Read(flights ?? [], legs ?? [], cards ?? [], jobs ?? [], prs, Now, bounds ?? Bounds, TimeZoneInfo.Utc);
 
     [Fact]
+    public void AFlightWaitingForThePrThatHoldsItsFixIsNoStaleFlight()
+    {
+        var flight = Flight(age: TimeSpan.FromHours(19)) with
+        {
+            PlannerAsks = new PlannerQuestion { Session = "s", Question = "PR #12", At = Now, NothingToPlan = true, FixPr = new FixPrWait { Number = 12, Since = Now } },
+        };
+
+        var reading = Read([flight]);
+
+        reading.Stale.ShouldBeEmpty();
+        reading.Nearing.ShouldBeEmpty();
+        Staleness.WaitsOn(flight, [], [], [], null, [flight], Now).ShouldBe("PR #12 to merge, which holds its whole fix");
+    }
+
+    [Fact]
     public void AFlightOpenPastItsBoundIsStale()
     {
         var reading = Read([Flight(age: TimeSpan.FromHours(19))], [Leg("DIR178")]);

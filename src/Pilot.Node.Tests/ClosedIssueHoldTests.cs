@@ -47,6 +47,52 @@ public sealed class ClosedIssueHoldTests
 
     private CardRow[] Cards(string code) => [.. _state.Cards(openOnly: false).Where(c => c.Kind == ClosedIssueHold.Kind && c.Subject == Verbs.FlightTarget(code))];
 
+    // #2167: a flight that waits for a PR, or saw it merge, whose issue that PR closed: its nothing-to-plan card says so, so there is no second card.
+    private void WaitsForPr(string code, int pr, string? mergedAs)
+    {
+        _state.UpdateFlight(code, f => f with
+        {
+            PlannerAsks = new PlannerQuestion
+            {
+                Session = "none", Question = "the fix is in a PR", At = DateTimeOffset.UnixEpoch, NothingToPlan = true,
+                FixPr = new FixPrWait { Number = pr, Since = DateTimeOffset.UnixEpoch, MergedAs = mergedAs },
+            },
+        });
+        if (mergedAs is not null)
+        {
+            _state.RaiseCard(CardBin.Ring, LegCommander.NothingToPlanKind, Verbs.FlightTarget(code), "nothing to plan", "d", []);
+        }
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("abc1234")]
+    public async Task TheAwaitedPrClosingTheIssueHoldsNothing(string? mergedAs)
+    {
+        Fly(7);
+        WaitsForPr("TIA7", 1404, mergedAs);
+        ClosedBy(7, 1404);
+
+        await Sweep([1]);
+
+        F("TIA7").OnHold.ShouldBeNull();
+        Cards("TIA7").ShouldBeEmpty();
+        _state.Cards(openOnly: true).Count(c => c.Subject == Verbs.FlightTarget("TIA7")).ShouldBe(mergedAs is null ? 0 : 1);
+    }
+
+    [Fact]
+    public async Task AnotherCloserHoldsAWaitingFlightAsBefore()
+    {
+        Fly(7);
+        WaitsForPr("TIA7", 1404, null);
+        ClosedBy(7, 99);
+
+        await Sweep([1]);
+
+        F("TIA7").OnHold.ShouldNotBeNull();
+        Cards("TIA7").ShouldHaveSingleItem();
+    }
+
     [Fact]
     public async Task AFlightWhoseIssueAnotherPrClosedIsHeldWithItsPlanCardClosedAndOneCardNamingThePr()
     {

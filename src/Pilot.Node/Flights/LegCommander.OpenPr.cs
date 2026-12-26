@@ -411,8 +411,10 @@ public sealed partial class LegCommander
     }
 
     /// <summary>The branch a PR goes into: its base without the remote (<c>origin/main</c> is <c>main</c>).</summary>
-    private static string BaseBranch(FlightRow flight) =>
-        flight.Base.StartsWith("origin/", StringComparison.Ordinal) ? flight.Base["origin/".Length..] : flight.Base;
+    private static string BaseBranch(FlightRow flight) => BranchOfBase(flight.Base);
+
+    private static string BranchOfBase(string flightBase) =>
+        flightBase.StartsWith("origin/", StringComparison.Ordinal) ? flightBase["origin/".Length..] : flightBase;
 
     /// <summary>The PR's title: the code and the given or flight's title; a Shortcut story's id is in it too, as the integration reads it there.</summary>
     internal static string PrTitle(FlightRow flight, string given)

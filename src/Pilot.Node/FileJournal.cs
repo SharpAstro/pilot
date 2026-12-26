@@ -174,6 +174,7 @@ public sealed class FileJournal : INodeJournal, IDisposable
     /// Not bumped for <c>outsideIdleCpuPercent</c> and <c>outsideBelowNormalCpuPercent</c> on the machine row (pilot #2156): nullable, and an older node that drops the two only counts all outside load again.
     /// Not bumped for <c>machine</c> on a job row: nullable, and an older node ends no job with the machine that asked for it, as before.
     /// Not bumped for <c>madeOn</c> on a leg's artifact: nullable, and an older node that drops it when it compacts the snapshot opens every artifact as one made here, as it did before there was a name; nothing breaks.
+    /// Not bumped for <c>fixPr</c> on a planner question (pilot #2167): nullable, and an older node that drops it shows the wait as a nothing-to-plan report, whose card it never raised, so Plan again or Withdraw still end it.
     /// </remarks>
     public const int StoreContract = 20;
 

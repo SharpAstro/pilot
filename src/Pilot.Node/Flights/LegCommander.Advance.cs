@@ -176,13 +176,18 @@ public sealed partial class LegCommander
         }
         // A planner held by the window goes by itself once it has reset: the same start, said again by the node.
         // Also a planner admission holds (queued on its flight, as a node restarted meanwhile has lost its memory of it), in the order admission gives.
-        foreach (var queued in state.Flights().Where(f => f is { State: FlightState.Flying, Queued: not null, OnHold: null } && state.Legs(f.Code).Length == 0))
+        foreach (var queued in state.Flights().Where(f => f is { State: FlightState.Flying, Queued: not null, OnHold: null } && state.Legs(f.Code).Length == 0 && !FlightWaiting.WaitsForFixPr(f)))
         {
             _plannersWaiting.TryAdd(queued.Code, true);
         }
         foreach (var code in Slots.Order(_plannersWaiting.Keys).ToList())
         {
             _plannersWaiting.TryRemove(code, out _);
+            if (state.Flights().FirstOrDefault(f => f.Code == code) is { } waits && FlightWaiting.WaitsForFixPr(waits))
+            {
+                // Waiting for a fix PR (#2167): the watch starts its planner if the PR will not bring the fix.
+                continue;
+            }
             if (state.Flights().FirstOrDefault(f => f.Code == code) is { State: FlightState.Held })
             {
                 // Waiting for a connected flight: kept quietly, with no plan-flight asked every minute; the release to Flying starts it.

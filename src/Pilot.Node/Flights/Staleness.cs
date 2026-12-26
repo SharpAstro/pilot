@@ -108,7 +108,7 @@ public sealed record StalenessReading(IReadOnlyList<StaleItem> Stale, IReadOnlyL
 
 /// <summary>
 /// A pure reading of what has gone stale (#736; a flight on the owner's hold is skipped, it is parked on purpose and the digest and summary say so; a flight
-/// waiting its turn (PIL1422) or held on a connected flight still waited on (PIL1458) or only just landed (#2135), see <see cref="HeldOnConnection"/>, gets no flight or PR item): no I/O, the time passed in. A flight open too long, a PR with green CI open too long, a
+/// waiting its turn (PIL1422) or held on a connected flight still waited on (PIL1458) or only just landed (#2135), see <see cref="HeldOnConnection"/>, or waiting for the PR that holds its fix (#2167), gets no flight or PR item): no I/O, the time passed in. A flight open too long, a PR with green CI open too long, a
 /// leg rechecking too long, a card ringing too long, a hold that passed its timeout more than once.
 /// </summary>
 public static class Staleness
@@ -158,7 +158,8 @@ public static class Staleness
             // A flight waiting its turn for admission is in line, not stuck: no flight item (a stuck holder has its own). Nor is one held on
             // a connected flight still waited on (PIL1458): the flight it connects from has its own line when stuck. Nor one whose connected
             // flight has only just landed (#2135): its release is on its way.
-            var parked = WaitsItsTurn(flight, mine) || HeldOnConnection(flight, flights, now, slept);
+            // Nor one that waits for the PR that holds its whole fix (#2167): the PR is not the flight's to move.
+            var parked = WaitsItsTurn(flight, mine) || HeldOnConnection(flight, flights, now, slept) || FlightWaiting.WaitsForFixPr(flight);
             if (!parked && idle >= TimeSpan.FromHours(bounds.FlightHours) / 2)
             {
                 Add(new StaleItem
@@ -514,6 +515,10 @@ public static class Staleness
         if (cards.FirstOrDefault(c => c is { Bin: CardBin.Ring, State: CardState.Open }) is { } ringing)
         {
             return ($"a ringing card ({ringing.Id}: {ringing.Title})", $"answer card {ringing.Id}");
+        }
+        if (FlightWaiting.WaitsForFixPr(flight) && flight.PlannerAsks?.FixPr is { } fix)
+        {
+            return ($"{fix.Text()} to merge, which holds its whole fix", $"see PR #{fix.Number}; the flight needs no press while it is open");
         }
         if (WaitsItsTurn(flight, legs) && FlightPhases.QueuedWhy(flight, legs) is { } why)
         {

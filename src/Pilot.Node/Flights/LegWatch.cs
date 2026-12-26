@@ -1964,6 +1964,8 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
             // #1929: a planner that reported blocked is asking the person; nothing replaces, tells or rings it while the question stands.
             if (LookAtPlannerQuestion(flight, planner, sessions, now))
             {
+                await LookAtFixPrAsync(flight, now, cancellationToken);
+                await LookAtNothingToPlanCardAsync(flight, now, cancellationToken);
                 continue;
             }
             if (planner is { State: SessionState.Working })

@@ -216,7 +216,7 @@ public sealed record PriorityRead(bool HasField, IssuePriority? Level)
 }
 
 /// <summary>The GitHub calls a merge needs, so a test decides what GitHub says.</summary>
-public interface IGitHub
+public partial interface IGitHub
 {
     /// <summary>The Priority field of issue <paramref name="number"/>: <see cref="PriorityRead.NoField"/> where the repo has none or gh cannot read it, a null level where it is unset.</summary>
     Task<PriorityRead> IssuePriorityAsync(string repoPath, int number, CancellationToken cancellationToken);
