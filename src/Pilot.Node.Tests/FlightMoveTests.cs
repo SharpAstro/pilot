@@ -130,7 +130,7 @@ public abstract class FlightMoveTestsBase : IAsyncDisposable
         return FlightMoves.Gather(_sender, Code, "SE1");
     }
 
-    private protected static CommandRequest Under(FlightMove move, string grant = "SE1") => move.Command("SE1/node") with { Grant = grant };
+    private protected static CommandRequest Under(FlightMove move, string grant = "SE1") => move.Command("SE1/node") with { Grant = grant, OfFleet = true };
 
     // The flight's advance runs after the receive-flight is answered; a test looks at what it did once it has finished.
     private protected async Task<CommandResult> Receive(FlightMove move, string grant = "SE1")
@@ -323,7 +323,7 @@ public abstract class FlightMoveTestsBase : IAsyncDisposable
                     Waiting = "still running after 90 s; its outcome follows on the stream, check pilot status",
                 };
             }
-            var result = await receiver.RunAsync(command with { Grant = "SE1" }, cancellationToken);
+            var result = await receiver.RunAsync(command with { Grant = "SE1", OfFleet = true }, cancellationToken);
             // Over the wire the receiver goes on after it has answered; what it did then is what a test looks at.
             await receiver.WhenAdvancedAsync();
             AfterReceive?.Invoke();
@@ -355,7 +355,7 @@ public abstract class FlightMoveTestsBase : IAsyncDisposable
         public Task<FleetLoad> LoadAsync(CancellationToken cancellationToken) => throw new NotSupportedException();
 
         public Task<CommandResult> SendAsync(CommandRequest command, CancellationToken cancellationToken) =>
-            receiver.RunAsync(command with { Grant = "SE1" }, cancellationToken);
+            receiver.RunAsync(command with { Grant = "SE1", OfFleet = true }, cancellationToken);
     }
 
 }
@@ -363,6 +363,23 @@ public abstract class FlightMoveTestsBase : IAsyncDisposable
 /// <summary>Part 1 of FlightMoveTests: the class is split so its tests run side by side, not one after another.</summary>
 public sealed class FlightMoveTests1 : FlightMoveTestsBase
 {
+    [Fact]
+    public async Task AFlightIsTakenOverFromAMachineOfTheFleetAloneAndTheRefusalSaysWhatToDoInstead()
+    {
+        // SE1 may command DE1, and is in no fleet with it.
+        var outside = Under(Sent()) with { OfFleet = false };
+
+        (await _flights.RunAsync(outside, Ct)).Error.ShouldBe("DE1 takes a flight over, with its legs and their checks, from a machine of its fleet only: "
+            + "pair the two both ways (pilot connect), or plan the flight anew here (mcp__pilot__flight_create)");
+        NothingTaken();
+
+        // A node that is reached over SSH alone is in no fleet: there it is taken from whoever its own person let in.
+        _flights.OverSshAlone = true;
+        (await _flights.RunAsync(outside, Ct)).Ok.ShouldBeTrue();
+        await _flights.WhenAdvancedAsync();
+        _state.Flights().ShouldHaveSingleItem().Code.ShouldBe(Code);
+    }
+
     [Fact]
     public async Task WhatWasMadeForAHandedFlightNamesTheMachineItIsOnUnlessThatIsThisOne()
     {
@@ -1018,7 +1035,7 @@ public sealed class FlightMoveTests3 : FlightMoveTestsBase
 
         // The receive finishes late, on DE1: the next look finds it there, and the flight is DE1's alone.
         _peer.Reply = Lost.None;
-        (await _flights.RunAsync(_peer.Sent[0] with { Grant = "SE1" }, Ct)).Ok.ShouldBeTrue();
+        (await _flights.RunAsync(_peer.Sent[0] with { Grant = "SE1", OfFleet = true }, Ct)).Ok.ShouldBeTrue();
         await _flights.WhenAdvancedAsync();
         await SweepSenderAsync();
         MovedAway();
@@ -1048,7 +1065,7 @@ public sealed class FlightMoveTests3 : FlightMoveTestsBase
 
         // The receive had in fact arrived late: the retry is answered taken by the same hand-over's idempotence, and the flight is DE1's only.
         _peer.Reply = Lost.None;
-        (await _flights.RunAsync(_peer.Sent[0] with { Grant = "SE1" }, Ct)).Ok.ShouldBeTrue();
+        (await _flights.RunAsync(_peer.Sent[0] with { Grant = "SE1", OfFleet = true }, Ct)).Ok.ShouldBeTrue();
         await _flights.WhenAdvancedAsync();
         var retried = await Retry(card);
         retried.Ok.ShouldBeTrue(retried.Error);

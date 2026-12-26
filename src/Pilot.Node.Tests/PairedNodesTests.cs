@@ -90,6 +90,10 @@ public sealed partial class PairedNodesTests : IAsyncLifetime
     /// <summary>The machines whose reads and word the node of <paramref name="on"/> takes, of those that it reaches.</summary>
     private string[] InFleetOf(string on) => [.. _nodes[on].App.Services.GetRequiredService<PresenceFleet>().Peers().Where(p => p.InFleet).Select(p => p.Name).Order(StringComparer.Ordinal)];
 
+    /// <summary>What <paramref name="to"/> answers when <paramref name="from"/> tells it, as the keeper of the shared count, which sessions it has. That the sender calls itself one of the fleet does not go over the wire.</summary>
+    private Task<CommandResult> SyncAsync(string from, string to) => _nodes[from].App.Services.GetRequiredService<PresenceFleet>().Peers().Single(p => p.Name == to)
+        .SendAsync(new CommandRequest { Verb = Verbs.AdmissionSync, Target = Verbs.NodeTarget, Who = from, Args = [from], OfFleet = true }, Ct);
+
     private async Task ShouldCommandAsync(string from, string to)
     {
         var (exit, said) = await CliAsync(from, "note", $"from {from}", "--node", to);
@@ -162,6 +166,7 @@ public sealed partial class PairedNodesTests : IAsyncLifetime
         await ShouldCommandAsync("DE1", "LE1");
         await ShouldCommandAsync("LE1", "DE1");
         await UntilAsync(() => Task.FromResult(InFleetOf("DE1") is ["LE1", "SE1"]), "DE1 has both in its fleet");
+        (await SyncAsync("SE1", "DE1")).Ok.ShouldBeTrue("the two keep one count");
         var (_, list) = await CliAsync("DE1", "grants");
         list.Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries).ShouldSatisfyAllConditions(
             l => l.Length.ShouldBe(2), l => l.ShouldAllBe(line => line.Contains("  in the fleet, paired on ", StringComparison.Ordinal) && line.EndsWith(", encrypted", StringComparison.Ordinal)));
@@ -193,6 +198,7 @@ public sealed partial class PairedNodesTests : IAsyncLifetime
         pairing.Said.ShouldContain("One way only: this machine's own node is not on the network (pilot settings set lan on)");
         pairing.There.Title.ShouldStartWith("me@de1 asks to pair with this node: code ");
         await ShouldCommandAsync("DE1", "SE1");
+        (await SyncAsync("DE1", "SE1")).Error.ShouldNotBeNull().ShouldStartWith("only the machines of a fleet share the count");
         HeldOn("SE1").ShouldBeEmpty();
         (await GrantsOnAsync("SE1")).ShouldHaveSingleItem().Fleet.ShouldBeNull();
         Environment.SetEnvironmentVariable("PILOT_CLIENT_GRANTS", HeldFileOf("DE1"));

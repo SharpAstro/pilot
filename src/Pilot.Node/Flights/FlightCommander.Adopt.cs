@@ -49,7 +49,7 @@ public sealed partial class FlightCommander
 
     /// <summary>
     /// Takes over a flight whose node has gone down (<see cref="Verbs.AdoptFlight"/>, #894), from this node's last copy of that node's flights
-    /// and legs (<see cref="FleetCopy"/>). Refused while the old node answers now or was heard within <c>adopt-after</c> (saying when it was
+    /// and legs (<see cref="FleetCopy"/>). Refused for a machine outside the fleet (<see cref="IFleetPeer.InFleet"/>), whose legs and checks are not taken, while the old node answers now or was heard within <c>adopt-after</c> (saying when it was
     /// last heard), when the copy has no such flight, when the flight is landed, when this node holds the code already, and when it has no
     /// checkout of the repo. Otherwise the plane is made from the branch the old node pushed, the flight is put as adopted from it, a leg that
     /// was flying there is planned again so it restarts here, the pilot node label moves to this node, the issue and the PR say who adopted
@@ -70,6 +70,11 @@ public sealed partial class FlightCommander
         if (string.Equals(from, Machine, StringComparison.OrdinalIgnoreCase))
         {
             throw new FlightException($"{code} is asked for from {from}, which is this node: there is nothing to adopt");
+        }
+
+        if (Fleet?.Peers().Any(p => p.InFleet && string.Equals(p.Name, from, StringComparison.OrdinalIgnoreCase)) != true)
+        {
+            throw new FlightException($"{from} is not in {Machine}'s fleet, and a flight is adopted, with its legs and their checks, from a machine of the fleet only: {PairOrPlanAnew}");
         }
 
         // The node must be down: one that answers now flies its flights itself, and one heard from lately may only be out of reach for a moment.
@@ -174,10 +179,10 @@ public sealed partial class FlightCommander
         StartHead = null,
     };
 
-    /// <summary>Whether a peer this node holds a grant for answers now, naming itself <paramref name="node"/>. One that cannot be asked is not answering.</summary>
+    /// <summary>Whether a machine of the fleet answers now, naming itself <paramref name="node"/>. One that cannot be asked is not answering.</summary>
     private async Task<bool> AnswersNowAsync(string node, CancellationToken cancellationToken)
     {
-        var peers = (Fleet?.Peers() ?? []).Where(p => p.HasGrant).ToList();
+        var peers = (Fleet?.Peers() ?? []).Where(p => p.InFleet).ToList();
         if (peers.Count == 0)
         {
             return false;

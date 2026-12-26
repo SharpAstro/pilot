@@ -97,6 +97,9 @@ public sealed partial class NodeLan
         }
     }
 
+    /// <summary>Whether a request comes from a machine of the fleet: one that proved its key on an encrypted connection (<see cref="SealedPeer"/>), and is in it by <see cref="IsOfFleet(LanPeerKey)"/>.</summary>
+    public bool IsOfFleet(HttpContext context) => context.Features.Get<SealedPeer>() is { } peer && IsOfFleet(peer.Key);
+
     /// <summary>The other machines of the fleet, by name, but for those called <paramref name="but"/> and the one with the key <paramref name="key"/>; none when that cannot be read.</summary>
     private string[] FleetNames(string? but = null, string? key = null)
     {

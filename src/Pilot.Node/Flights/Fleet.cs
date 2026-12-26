@@ -30,7 +30,7 @@ public interface IFleetPeer
     bool HasGrant { get; }
 
     /// <summary>
-    /// Whether it is a machine of this one's fleet (<see cref="NodeLan.IsOfFleet"/>). What such a machine read from GitHub, and what it says of its flights, is taken here. One that this machine only
+    /// Whether it is a machine of this one's fleet (<see cref="NodeLan.IsOfFleet(LanPeerKey)"/>). What such a machine read from GitHub, and what it says of its flights, is taken here. One that this machine only
     /// commands (paired one way, or reached over SSH) is given work and asked as any other, but what it says starts nothing here. A peer that does not say is none.
     /// </summary>
     bool InFleet => false;
