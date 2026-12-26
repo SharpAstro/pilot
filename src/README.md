@@ -2691,7 +2691,9 @@ else that a machine says of itself stands beside a pairing's code. A name says w
 - **A paired node is found by its key, wherever it is** (`Whereabouts`, `PairedSearch`). Anybody on the network can announce any name at any address, so an address
   says where to look and never who is there. A connection tries the address at which the node was proved last, and its SSH forward when it has one. Half a second
   later, or once those have failed, it tries beside them what is announced under the node's name or its computer's. The first at which the node proves its key is
-  taken, and kept as the address it was proved at last. Eight are tried at most, those on record always among them, and when more are announced chance says which.
+  taken, and kept as the address it was proved at last. Where it was before stays on record beside that (`HeldGrant.Before`) and is tried at the same time, until the
+  node answers there again or a person pairs with it anew: what was announced can be a machine that passes on what goes to the node, and may stop doing so.
+  Eight are tried at most, those on record always among them, and when more are announced chance says which.
   An announcement that is not the node's costs one attempt and changes nothing else: the others do not wait for it, and a node that is away is said to be not
   reached, whoever has its name. The node's calls to the others, their event streams, `--node`, `pilot mcp` and the windows all find a node so. One that is given by
   its address alone is asked for there and nowhere else, but for a window, which asks it its name as it starts and goes by that.

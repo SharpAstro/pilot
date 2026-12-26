@@ -120,6 +120,10 @@ public sealed class PairedSearchTests : IAsyncLifetime
 
         public IReadOnlyList<string> Recorded() => recorded;
 
+        public IReadOnlyList<string> Earlier() => WasAt;
+
+        public string[] WasAt { get; init; } = [];
+
         public Task<IReadOnlyList<string>> AnnouncedAsync(CancellationToken cancellationToken) => Task.FromResult<IReadOnlyList<string>>(announced());
 
         public void Proved(string address)
@@ -154,6 +158,27 @@ public sealed class PairedSearchTests : IAsyncLifetime
         address.ShouldBe(there.At);
     }
 
+    /// <summary>An address that was announced is on record once the key was proved there, and whoever announced it may pass nothing on any more. Where the machine was before is tried at the same time.</summary>
+    [Fact]
+    public async Task WhereItWasBeforeIsTriedBesideWhatIsOnRecordAndWhatComesOfThatIsNotTold()
+    {
+        using var silent = new TcpListener(IPAddress.Loopback, 0);
+        silent.Start();
+        var there = Start(_se1);
+        var nobody = Nobody();
+
+        var (connection, address) = await FindAsync(new Places([silent.LocalEndpoint.ToString() ?? ""], () => throw new InvalidOperationException("the network was asked where it is")) { WasAt = [there.At] }, Long);
+
+        await using (connection)
+        {
+            address.ShouldBe(there.At);
+        }
+        // Another machine may have that address since, and says nothing of this one by that.
+        var ex = await Should.ThrowAsync<Exception>(FindAsync(new Places([nobody]) { WasAt = ["", Start().At] }));
+        SealedRefusedException.In(ex).ShouldBeNull();
+        ex.Message.ShouldNotContain("did not prove");
+    }
+
     [Fact]
     public async Task OneConnectionIsKeptWhenItProvesItsKeyAtTwoAddressesAndTheOtherIsClosed()
     {
@@ -180,10 +205,12 @@ public sealed class PairedSearchTests : IAsyncLifetime
         var announced = Enumerable.Range(0, 3 * PairedSearch.MostTried).Select(_ => Start()).ToArray();
 
         // Each is told once, however often and in whatever case it is listed.
-        await Should.ThrowAsync<SealedRefusedException>(FindAsync(new Places([recorded.At, recorded.At], [.. announced.Select(a => a.At), recorded.At, .. announced.Select(a => a.At)])));
+        var earlier = Start();
+        await Should.ThrowAsync<SealedRefusedException>(FindAsync(new Places([recorded.At, recorded.At], [.. announced.Select(a => a.At), recorded.At, earlier.At, .. announced.Select(a => a.At)]) { WasAt = [earlier.At, recorded.At] }));
 
         recorded.Connections.Taken.ShouldBe(1);
-        announced.Sum(a => a.Connections.Taken).ShouldBe(PairedSearch.MostTried - 1);
+        earlier.Connections.Taken.ShouldBe(1);
+        announced.Sum(a => a.Connections.Taken).ShouldBe(PairedSearch.MostTried - 2);
         announced.ShouldAllBe(a => a.Connections.Taken <= 1);
     }
 

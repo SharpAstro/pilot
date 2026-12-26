@@ -10,6 +10,9 @@ public interface IPairedPlaces
     /// <summary>The addresses this machine has on record for it, the one it was proved at last before the others.</summary>
     IReadOnlyList<string> Recorded();
 
+    /// <summary>The addresses where it was before (<see cref="HeldGrant.Before"/>). They are tried beside those on record, and what comes of them is not told.</summary>
+    IReadOnlyList<string> Earlier() => [];
+
     /// <summary>The addresses that are announced for it on the network, where anybody can announce anything.</summary>
     Task<IReadOnlyList<string>> AnnouncedAsync(CancellationToken cancellationToken);
 
@@ -19,9 +22,9 @@ public interface IPairedPlaces
 
 /// <summary>
 /// Finds a paired machine by its key (<see cref="SealedConnection"/>). An address says where to look and never who is there, so all that may be right are tried side by side, and the first at which the key is proved is the one.
-/// <para><b>What goes first.</b> The addresses on record, all at once. Those that are announced follow when none of the others has proved the key within <see cref="HeadStart"/>, or when all of them have failed. So a machine that is
+/// <para><b>What goes first.</b> The addresses on record and where it was before, all at once. Those that are announced follow when none of the others has proved the key within <see cref="HeadStart"/>, or when all of them have failed. So a machine that is
 /// where it was is not looked for elsewhere, and one that has moved is found a moment later.</para>
-/// <para><b>What an announcement can do.</b> It adds one attempt, which holds up no other. It takes the place of no address on record. There are <see cref="MostTried"/> attempts in all, and when more are announced than are left of
+/// <para><b>What an announcement can do.</b> It adds one attempt, which holds up no other. It takes the place of no address on record: when the key was proved where it says, the address before stays beside it. There are <see cref="MostTried"/> attempts in all, and when more are announced than are left of
 /// them, chance says which: whatever is announced beside it, an address has its turn after a while. And when nobody proves the key, what is said is what came of the addresses on record.</para>
 /// </summary>
 internal static class PairedSearch
@@ -32,7 +35,9 @@ internal static class PairedSearch
     /// <summary>How many addresses one connection tries at most.</summary>
     public const int MostTried = 8;
 
-    private sealed record Attempt(string Address, bool Recorded, SealedStream? Connection, Exception? Failure);
+    private enum Place { Recorded, Earlier, Announced }
+
+    private sealed record Attempt(string Address, Place Place, SealedStream? Connection, Exception? Failure);
 
     /// <summary>The connection to the machine that holds <paramref name="peer"/>, and the address it was found at.</summary>
     /// <param name="headStart">A test's own <see cref="HeadStart"/>.</param>
@@ -42,8 +47,10 @@ internal static class PairedSearch
         using var over = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         var stop = over.Token;
         string[] recorded = [.. places.Recorded().Where(NodeClient.IsAddress).Distinct(StringComparer.OrdinalIgnoreCase).Take(MostTried)];
+        string[] earlier = [.. places.Earlier().Where(NodeClient.IsAddress).Except(recorded, StringComparer.OrdinalIgnoreCase).Take(MostTried - recorded.Length)];
         var (running, failed) = (new List<Task<Attempt>>(), new List<Attempt>());
-        running.AddRange(recorded.Select(at => TryAsync(at, recorded: true, own, peer, name, stop)));
+        running.AddRange(recorded.Select(at => TryAsync(at, Place.Recorded, own, peer, name, stop)));
+        running.AddRange(earlier.Select(at => TryAsync(at, Place.Earlier, own, peer, name, stop)));
         try
         {
             var found = await FirstAsync(running, failed, Task.Delay(headStart ?? HeadStart, stop)).ConfigureAwait(false);
@@ -54,8 +61,8 @@ internal static class PairedSearch
                 found = await FirstAsync(running, failed, asked).ConfigureAwait(false);
                 if (found is null)
                 {
-                    var announced = (await asked.ConfigureAwait(false)).Where(NodeClient.IsAddress).Except(recorded, StringComparer.OrdinalIgnoreCase);
-                    running.AddRange(Some(announced, MostTried - recorded.Length).Select(at => TryAsync(at, recorded: false, own, peer, name, stop)));
+                    var announced = (await asked.ConfigureAwait(false)).Where(NodeClient.IsAddress).Except([.. recorded, .. earlier], StringComparer.OrdinalIgnoreCase);
+                    running.AddRange(Some(announced, MostTried - recorded.Length - earlier.Length).Select(at => TryAsync(at, Place.Announced, own, peer, name, stop)));
                     found = await FirstAsync(running, failed, until: null).ConfigureAwait(false);
                 }
             }
@@ -105,8 +112,8 @@ internal static class PairedSearch
         return null;
     }
 
-    // Never throws: whatever goes wrong at an address is that address's. At an announced one the key has to be proved within the time to connect, so that what only takes the connection is not waited for longer than a machine that is off.
-    private static async Task<Attempt> TryAsync(string address, bool recorded, LanDeviceKey own, LanPeerKey peer, string name, CancellationToken cancellationToken)
+    // Never throws: whatever goes wrong at an address is that address's. At one that is not on record the key has to be proved within the time to connect, so that what only takes the connection is not waited for longer than a machine that is off.
+    private static async Task<Attempt> TryAsync(string address, Place place, LanDeviceKey own, LanPeerKey peer, string name, CancellationToken cancellationToken)
     {
         Socket? socket = null;
         try
@@ -115,12 +122,12 @@ internal static class PairedSearch
             limit.CancelAfter(NodeClient.ConnectLimit);
             socket = new Socket(SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
             await socket.ConnectAsync(NodeClient.EndPointOf(address), limit.Token).ConfigureAwait(false);
-            return new(address, recorded, await SealedConnection.AskAsync(new NetworkStream(socket, ownsSocket: true), own, peer, name, recorded ? cancellationToken : limit.Token).ConfigureAwait(false), null);
+            return new(address, place, await SealedConnection.AskAsync(new NetworkStream(socket, ownsSocket: true), own, peer, name, place == Place.Recorded ? cancellationToken : limit.Token).ConfigureAwait(false), null);
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
             socket?.Dispose();
-            return new(address, recorded, null, ex switch
+            return new(address, place, null, ex switch
             {
                 OperationCanceledException when !cancellationToken.IsCancellationRequested => new TimeoutException($"nothing answered at {address} within {NodeClient.ConnectLimit.TotalSeconds:0} s", ex),
                 SealedRefusedException refused => new SealedRefusedException(refused.Message, refused) { At = address },
@@ -144,8 +151,8 @@ internal static class PairedSearch
     // Why there is no connection. The addresses on record count: another machine that answers there says more than nobody there does. What answers elsewhere is only told of beside it, as anybody can announce the machine's name.
     private static Exception Nobody(string name, string[] recorded, List<Attempt> failed)
     {
-        var here = failed.Where(f => f.Recorded).OrderBy(f => f.Failure is not SealedRefusedException).ThenBy(f => Array.IndexOf(recorded, f.Address)).FirstOrDefault()?.Failure;
-        var elsewhere = failed.FirstOrDefault(f => f is { Recorded: false, Failure: SealedRefusedException })?.Address;
+        var here = failed.Where(f => f.Place == Place.Recorded).OrderBy(f => f.Failure is not SealedRefusedException).ThenBy(f => Array.IndexOf(recorded, f.Address)).FirstOrDefault()?.Failure;
+        var elsewhere = failed.FirstOrDefault(f => f is { Place: Place.Announced, Failure: SealedRefusedException })?.Address;
         if (here is SealedRefusedException refused && elsewhere is not null)
         {
             return new SealedRefusedException($"{refused.Message.TrimEnd('.')}. Nor did what is announced as {name} at {elsewhere}: when that is {name} now, set up anew, it is the one to pair with", refused) { At = refused.At };
@@ -157,6 +164,6 @@ internal static class PairedSearch
         var said = here?.Message.TrimEnd('.') ?? $"no address of {name} is known here";
         return new IOException(elsewhere is not null
             ? $"{said}, and what is announced as {name} at {elsewhere} did not prove the key it was paired with. If {name} was set up anew, pair the two again: pilot connect {elsewhere}"
-            : $"{said}, and {(failed.Count == 0 ? "nothing announces it on the network" : $"nobody answered where {name} is announced")}", here);
+            : $"{said}, and {(failed.All(f => f.Place != Place.Announced) ? "nothing announces it on the network" : $"nobody answered where {name} is announced")}", here);
     }
 }

@@ -131,6 +131,30 @@ public sealed class HeldGrantsTests : IDisposable
         NodeTargets.Held(HeldFile).Entries.ShouldBe([new HeldGrant("VM1", "", first), new HeldGrant("VM2", "127.0.0.1:50123", second)]);
     }
 
+    /// <summary>What it is found at may have been announced by anybody. So where it was stays on record beside that, for however many addresses it is found at, until it answers there again or a person pairs with it.</summary>
+    [Fact]
+    public void WhereAMachineIsFoundTakesThePlaceOfNoAddressOnRecord()
+    {
+        var pairing = PairedTestMachine.PairingWithSomebody();
+        new HeldGrants(HeldFile).SavePaired("SE1", "192.168.1.20:47731", pairing, "HOST");
+        // Each time read from the file afresh, as another program does.
+        HeldGrant Found(string at)
+        {
+            var held = new HeldGrants(HeldFile);
+            held.KeepProved(held.Entries.ShouldHaveSingleItem(), at);
+            return new HeldGrants(HeldFile).Entries.ShouldHaveSingleItem();
+        }
+
+        Found("10.0.0.7:47731").ShouldBe(new HeldGrant("SE1", "10.0.0.7:47731", pairing) { Host = "HOST", Before = "192.168.1.20:47731" });
+        Found("10.0.0.8:47731").ShouldBe(new HeldGrant("SE1", "10.0.0.8:47731", pairing) { Host = "HOST", Before = "192.168.1.20:47731" });
+        Found("192.168.1.20:47731").ShouldBe(new HeldGrant("SE1", "192.168.1.20:47731", pairing) { Host = "HOST" });
+        File.ReadAllText(HeldFile).ShouldNotContain("before");
+
+        Found("10.0.0.7:47731");
+        new HeldGrants(HeldFile).SavePaired("SE1", "192.168.1.30:47731", pairing, "HOST");
+        new HeldGrants(HeldFile).Entries.ShouldBe([new HeldGrant("SE1", "192.168.1.30:47731", pairing) { Host = "HOST" }]);
+    }
+
     [Fact]
     public void AMachineHasOneNameHereAndIsForgottenByItsKey()
     {

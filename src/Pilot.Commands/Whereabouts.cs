@@ -5,7 +5,7 @@ namespace Pilot.Commands;
 
 /// <summary>
 /// Where the machines that this one is paired with are looked for, by all that talk to them: the node (its peers, their event streams, the word to the fleet), the command line, <c>pilot mcp</c> and the windows. They name a machine,
-/// and each connection finds it (<see cref="NodeClient.Paired"/>). Tried are the address it was proved at last, its SSH forward, and what is announced under its name or its computer's. Anybody can announce any name at any address,
+/// and each connection finds it (<see cref="NodeClient.Paired"/>). Tried are the address it was proved at last and the one before that, its SSH forward, and what is announced under its name or its computer's. Anybody can announce any name at any address,
 /// so nothing goes by an announcement but one more attempt. The address at which it proves its key is kept with what is held for it, where every program of this user finds it.
 /// </summary>
 /// <param name="held">What is held for them, with where each was proved last.</param>
@@ -64,6 +64,8 @@ public sealed class Whereabouts(HeldGrants held, NodeTargets.PeerDiscovery disco
         private HeldGrant Now => of.Held(machine);
 
         public IReadOnlyList<string> Recorded() => [.. of.RecordedFor(Now, given)];
+
+        public IReadOnlyList<string> Earlier() => [Now.Before];
 
         public Task<IReadOnlyList<string>> AnnouncedAsync(CancellationToken cancellationToken) => of.AnnouncedAsync(Now, cancellationToken);
 

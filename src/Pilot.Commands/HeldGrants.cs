@@ -80,7 +80,7 @@ public sealed class HeldGrants(string path)
         return Keep(entries, name, endpoint, pairing, host);
     });
 
-    private static bool Keep(List<HeldGrant> entries, string name, string endpoint, string pairing, string? host)
+    private static bool Keep(List<HeldGrant> entries, string name, string endpoint, string pairing, string? host, string before = "")
     {
         var address = endpoint.ToLowerInvariant();
         entries.RemoveAll(e => Same(e.Name, name));
@@ -97,7 +97,7 @@ public sealed class HeldGrants(string path)
                 entries[i] = entries[i] with { Host = null };
             }
         }
-        entries.Add(new HeldGrant(name, address, pairing) { Host = host });
+        entries.Add(new HeldGrant(name, address, pairing) { Host = host, Before = before });
         return true;
     }
 
@@ -231,10 +231,12 @@ public sealed class HeldGrants(string path)
 
     /// <summary>
     /// Makes <paramref name="address"/> the hint of <paramref name="proved"/>, a paired node that proved its key there, as long as that pairing is still the one held:
-    /// proving takes seconds, and a pairing made or forgotten meanwhile is not written over or brought back. The file is written only when the node was somewhere else before.
+    /// proving takes seconds, and a pairing made or forgotten meanwhile is not written over or brought back. The file is written only when the node was somewhere else before, and where that was stays
+    /// on record beside it (<see cref="HeldGrant.Before"/>).
     /// </summary>
     internal void KeepProved(HeldGrant proved, string address) => _file.Update(current =>
-        current.FirstOrDefault(e => e.Token == proved.Token) is { } now && !Same(now.Address, address) && Keep(current, now.Name, address, now.Token, now.Host));
+        current.FirstOrDefault(e => e.Token == proved.Token) is { } now && !Same(now.Address, address)
+        && Keep(current, now.Name, address, now.Token, now.Host, Same(now.Before, address) ? "" : now.Before is { Length: > 0 } before ? before : now.Address));
 
     private async Task<bool> ProvesItselfAsync(string address, HeldGrant paired, CancellationToken cancellationToken)
     {

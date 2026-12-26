@@ -609,7 +609,12 @@ public sealed partial class PairingTests : IAsyncLifetime
     }
 
     /// <summary>SE1 is not where it was proved last: nobody is there now.</summary>
-    private static void HasMoved() => NodeTargets.Held().KeepProved(NodeTargets.Held().Entries.Single(e => e.Name == "SE1"), $"127.0.0.1:{PairedTestMachine.FreePort()}");
+    private static void HasMoved()
+    {
+        var se1 = NodeTargets.Held().Entries.Single(e => e.Name == "SE1");
+        // Nor is it known where it was before.
+        NodeTargets.Held().SavePaired(se1.Name, $"127.0.0.1:{PairedTestMachine.FreePort()}", se1.Token, se1.Host);
+    }
 
     /// <summary>Anybody can announce any name on any computer: it says where to look, and neither which machine that is nor that it is this one.</summary>
     [Fact]
@@ -713,6 +718,27 @@ public sealed partial class PairingTests : IAsyncLifetime
         NodeTargets.Held().Entries.Select(e => (e.Name, e.Address)).ShouldBe([("SE1", relay.Endpoint), ("SE2", "")], ignoreOrder: true);
         relay.Passed.ShouldNotBeEmpty();
         relay.Passed.ShouldNotContain("HTTP/1.1");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task APairedNodeIsReachedWhereItWasWhenWhatWasAnnouncedForItPassesNothingOnAnyMore(bool waiting)
+    {
+        await PairAsync();
+        var held = NodeTargets.Held();
+        string found;
+        await using (var relay = new RecordingRelay(Se1.Options.LanPort))
+        {
+            found = relay.Endpoint;
+            held.KeepProved(held.Entries.ShouldHaveSingleItem(), found);
+        }
+
+        using var client = waiting ? await NodeTargets.ConnectAsync($"SE1@{found}", null, Ct, discover: Announced(found)) : NodeTargets.Connect($"SE1@{found}", null, discover: Announced(found));
+        (await client.SendAsync(Note("where it was"), Ct)).Response.ShouldNotBeNull().Ok.ShouldBeTrue();
+
+        Se1.State.Snapshot().Notes.ShouldHaveSingleItem().Text.ShouldBe("where it was");
+        held.Entries.ShouldHaveSingleItem().ShouldSatisfyAllConditions(e => e.Address.ShouldBe(There), e => e.Before.ShouldBe(""));
     }
 
     [Fact]
