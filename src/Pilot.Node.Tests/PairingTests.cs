@@ -1,6 +1,8 @@
 using System.Net;
+using System.Net.Http.Json;
 using System.Text.RegularExpressions;
 using LAN.Lib;
+using Microsoft.Extensions.DependencyInjection;
 using Pilot.Commands;
 using Pilot.Contracts;
 using Pilot.Node.Flights;
@@ -11,8 +13,8 @@ using Xunit;
 namespace Pilot.Node.Tests;
 
 /// <summary>
-/// <c>pilot connect</c> pairs this machine (DE1 here) with another (SE1): both show a code, a person on each says that it is the same, and only then does either keep
-/// the other's key. Each has a node of its own; what this machine holds is in DE1's data folder, as a user's is beside their node's.
+/// <c>pilot connect</c> pairs this machine (DE1 here) with another (SE1): each shows a code, a person types it on the other one, and only then does either keep the
+/// other's key. Each has a node of its own; what this machine holds is in DE1's data folder, as a user's is beside their node's.
 /// </summary>
 [Collection(ClientGrantsCollection.Name)]
 public sealed partial class PairingTests : IAsyncLifetime
@@ -83,8 +85,8 @@ public sealed partial class PairingTests : IAsyncLifetime
         var (output, error) = (new StringWriter(), new StringWriter());
         string[] args = ["connect", endpoint, "--node-socket", De1.SocketPath, .. more];
         var exit = Task.Run(() => PilotCommand.InvokeCoreAsync(args, Path.GetTempPath(), output, error, "cli", bySession: true, console: false, Ct, agent: agent, nodeClock: _time, prompt: person), Ct);
-        // One wait for SE1's answer, and one for the card's here when there is no terminal to ask at.
-        await Task.WhenAny(exit, _time.WhenWaiting(person is null || agent ? 2 : 1));
+        // It waits for the pairing to end, and at a terminal for what is typed there too.
+        await Task.WhenAny(exit, _time.WhenWaiting(1));
         return new Connecting(exit, output, error);
     }
 
@@ -95,12 +97,11 @@ public sealed partial class PairingTests : IAsyncLifetime
         return await connecting.Exit.WaitAsync(TimeSpan.FromSeconds(20), Ct);
     }
 
-    /// <summary>Pairs DE1 with SE1, both people saying yes.</summary>
+    /// <summary>Pairs DE1 with SE1, a person typing the code of each on the other.</summary>
     private async Task PairAsync()
     {
         var connecting = await ConnectAsync();
-        await PairedTestMachine.AllowAsync(Se1);
-        await PairedTestMachine.AllowAsync(De1, CardKinds.PairCode);
+        await PairedTestMachine.TypeBothAsync(De1, Se1);
         (await EndAsync(connecting)).ShouldBe(0, connecting.Said);
     }
 
@@ -129,21 +130,25 @@ public sealed partial class PairingTests : IAsyncLifetime
     private async Task<GrantInfo[]> GrantsThereAsync() => (await Se1.Client.GrantsAsync(Ct)).Response.ShouldNotBeNull();
 
     [Fact]
-    public async Task BothPeopleSeeTheSameCodeAndOnceBothSaidSoTheMachinesTalkEncrypted()
+    public async Task EachMachinesCodeIsTypedOnTheOtherAndThenTheTwoTalkEncrypted()
     {
         var connecting = await ConnectAsync();
 
         var (asked, asking) = (Card(Se1, CardKinds.PairAsked), Card(De1, CardKinds.PairCode));
-        (asked.Bin, asking.Bin).ShouldBe((CardBin.Ring, CardBin.Ring));
-        var code = Code().Match(asked.Title).Value;
-        asked.Title.ShouldBe($"Code {code}: DE1 asks to pair with this node");
-        asking.Title.ShouldBe($"Pairing with SE1: does its card show {code}?");
-        connecting.Said.ShouldContain(code);
-        NodeTargets.Held().Entries.ShouldBeEmpty("nothing is kept before both have said yes");
-        (await GrantsThereAsync()).ShouldBeEmpty();
+        (asked.Bin, asking.Bin, asked.ThisMachineOnly, asking.ThisMachineOnly).ShouldBe((CardBin.Ring, CardBin.Ring, true, true));
+        var code = asking.Pairing.ShouldNotBeNull().Show.ShouldNotBeNull();
+        code.ShouldMatch(@"^\d{3} \d{3}$");
+        (asked.Title, asked.Pairing).ShouldBe(("DE1 wants to pair with this machine", new PairingRow { Name = "DE1", Waits = true }));
+        (asking.Title, asking.Pairing).ShouldBe(($"Pairing with SE1: type {code} there", new PairingRow { Name = "SE1", Show = code, Waits = true }));
+        connecting.Said.ShouldContain($"type {code} there");
 
-        await PairedTestMachine.AllowAsync(Se1);
-        await PairedTestMachine.AllowAsync(De1, CardKinds.PairCode);
+        await PairedTestMachine.TypeAsync(Se1, CardKinds.PairAsked, code);
+        // SE1 took the code, and lets nobody in for that yet.
+        var reply = Card(Se1, CardKinds.PairReply);
+        (reply.Title, reply.Pairing).ShouldBe(($"Type {reply.Pairing.ShouldNotBeNull().Show} on DE1", new PairingRow { Name = "DE1", Show = reply.Pairing.ShouldNotBeNull().Show }));
+        (await GrantsThereAsync()).ShouldBeEmpty();
+        NodeTargets.Held().Entries.ShouldBeEmpty("nothing is kept before both codes were typed");
+        await PairedTestMachine.TypeAsync(De1, CardKinds.PairCode, reply.Pairing.ShouldNotBeNull().Show.ShouldNotBeNull());
         (await EndAsync(connecting)).ShouldBe(0, connecting.Said);
 
         connecting.Said.ShouldContain("paired: commands go to SE1");
@@ -153,57 +158,138 @@ public sealed partial class PairingTests : IAsyncLifetime
         (await NoteThereAsync("over the pairing")).Ok.ShouldBeTrue();
         Se1.State.Snapshot().Notes.ShouldHaveSingleItem().Who.ShouldBe("DE1/tests");
         (await GrantsThereAsync()).ShouldHaveSingleItem().Paired.ShouldBe(true);
-        (Asks(Se1, CardKinds.PairAsked), Asks(De1, CardKinds.PairCode)).ShouldBe((false, false));
+        Se1.State.Cards().Concat(De1.State.Cards()).Where(c => c.Pairing is not null).Select(c => (c.Kind, c.State, c.Outcome.ShouldNotBeNull().Split(':')[0])).ShouldBe(
+            [(CardKinds.PairAsked, CardState.Closed, "the code was right"), (CardKinds.PairReply, CardState.Closed, "DE1 is paired with this machine"), (CardKinds.PairCode, CardState.Closed, "paired")], ignoreOrder: true);
+    }
+
+    /// <summary>Every program on a machine can read its cards, so what is waited for there is in none of them, nor in what it answers.</summary>
+    [Fact]
+    public async Task NeitherMachineTellsTheCodeThatItWaitsFor()
+    {
+        using var asker = new PairedTestMachine();
+        var (_, who) = await asker.AskAsync(Se1, "LE2");
+        string Everything(NodeHarness node) => System.Text.Json.JsonSerializer.Serialize(node.State.Snapshot(), PilotJsonContext.Default.SnapshotEvent) + File.ReadAllText(Path.Combine(node.Options.DataFolder, "logs", "node.log"));
+
+        foreach (var code in new[] { who.Code, who.Reply })
+        {
+            Everything(Se1).ShouldNotContain(code);
+            Everything(Se1).ShouldNotContain(PairedNode.ShowCode(code));
+        }
+        var wrong = (await PairedTestMachine.AnswerAsync(Se1, CardKinds.PairAsked, 0, words: who.Code == "000000" ? "000001" : "000000")).Error.ShouldNotBeNull();
+        wrong.ShouldContain("that is not the code on LE2's screen; 2 tries left");
+        Everything(Se1).ShouldNotContain(PairedNode.ShowCode(who.Code));
     }
 
     [Fact]
-    public async Task AtATerminalThePersonIsAskedThereAndNoCardRingsHere()
+    public async Task AtATerminalThePersonTypesTheOtherMachinesCodeThere()
     {
         var person = new Person();
         var connecting = await ConnectAsync(person);
-        var code = Code().Match(Card(Se1, CardKinds.PairAsked).Title).Value;
-        Asks(De1, CardKinds.PairCode).ShouldBeFalse();
+        connecting.Error.ToString().ShouldEndWith("Then type the code that SE1 shows (Enter alone stops): ");
 
-        person.Says("y");
-        // It looks at SE1's answer once more now, and then waits again: only past that wait does the clock's next step end it.
-        await Task.WhenAny(connecting.Exit, _time.WhenWaiting(2));
-        await PairedTestMachine.AllowAsync(Se1);
+        await PairedTestMachine.TypeAsync(Se1, CardKinds.PairAsked, PairedTestMachine.ShownBy(De1, CardKinds.PairCode));
+        person.Says(PairedTestMachine.ShownBy(Se1, CardKinds.PairReply).Replace(" ", "-"));
         (await EndAsync(connecting)).ShouldBe(0, connecting.Said);
 
-        connecting.Error.ToString().ShouldContain($"Does the card on SE1 show {code} too? [y/N]");
+        connecting.Said.ShouldContain("paired: commands go to SE1");
         NodeTargets.Held().Entries.ShouldHaveSingleItem().Paired.ShouldBeTrue();
     }
 
+    [Fact]
+    public async Task OnTheMachineThatWasAskedTheCodeIsTypedAtATerminalToo()
+    {
+        var connecting = await ConnectAsync();
+        async Task<(int Exit, string Said)> ThereAsync(string code)
+        {
+            var said = new StringWriter();
+            return (await PilotCommand.InvokeCoreAsync(["connect", "--code", code, "--node-socket", Se1.SocketPath], Path.GetTempPath(), said, said, "cli", bySession: true, console: false, Ct, agent: false, nodeClock: _time), said.ToString());
+        }
+        var code = PairedTestMachine.ShownBy(De1, CardKinds.PairCode);
+
+        (await ThereAsync(code == "000 000" ? "000001" : "000000")).ShouldSatisfyAllConditions(r => r.Exit.ShouldBe(1), r => r.Said.ShouldContain("refused: that is not the code on DE1's screen; 2 tries left"));
+        var right = await ThereAsync(code);
+        right.Exit.ShouldBe(0, right.Said);
+        right.Said.ShouldContain($"that is right. Now type {PairedTestMachine.ShownBy(Se1, CardKinds.PairReply)} on DE1");
+        await PairedTestMachine.TypeAsync(De1, CardKinds.PairCode, PairedTestMachine.ShownBy(Se1, CardKinds.PairReply));
+        (await EndAsync(connecting)).ShouldBe(0, connecting.Said);
+        (await ThereAsync(code)).Said.ShouldContain("no machine asks to be paired with this one now");
+    }
+
     [Theory]
-    [InlineData("n")]
     [InlineData("")]
     [InlineData(null)]
-    public async Task AnythingButAYesAtTheTerminalPairsNothing(string? said)
+    public async Task EnterAloneAtTheTerminalStopsThePairing(string? said)
     {
         var person = new Person();
         var connecting = await ConnectAsync(person);
 
         person.Says(said);
 
-        (await connecting.Exit).ShouldBe(1);
-        connecting.Said.ShouldContain("not paired: you did not say that the codes are the same. Refuse the card on SE1");
+        (await EndAsync(connecting)).ShouldBe(1);
+        connecting.Said.ShouldContain("not paired: stopped here");
+        NodeTargets.Held().Entries.ShouldBeEmpty();
+        Asks(De1, CardKinds.PairCode).ShouldBeFalse();
+    }
+
+    /// <summary>Somebody between the two machines has a pairing with each, so the codes of the two differ, and no word of theirs reaches a screen.</summary>
+    [Fact]
+    public async Task WithSomebodyInBetweenTheCodeOfOneMachineIsWrongOnTheOther()
+    {
+        using var between = new PairedTestMachine();
+        var connecting = await ConnectAsync();
+        var onDe1 = PairedTestMachine.ShownBy(De1, CardKinds.PairCode);
+        // DE1's own ask is refused on SE1, as if it had not come, and another one comes in its name.
+        (await PairedTestMachine.AnswerAsync(Se1, CardKinds.PairAsked, 1)).Success.ShouldBeTrue();
+        var (_, theirs) = await between.AskAsync(Se1, "DE1");
+        PairedNode.ShowCode(theirs.Code).ShouldNotBe(onDe1);
+        var card = Card(Se1, CardKinds.PairAsked);
+        (card.Title, card.Pairing).ShouldBe(("DE1 wants to pair with this machine", new PairingRow { Name = "DE1", Waits = true }));
+
+        for (var left = 2; left >= 0; left--)
+        {
+            var refused = await PairedTestMachine.AnswerAsync(Se1, CardKinds.PairAsked, 0, words: onDe1);
+            refused.Error.ShouldNotBeNull().ShouldContain(left > 0 ? $"{left} {(left == 1 ? "try" : "tries")} left" : "that was the third wrong code, so the pairing is over");
+        }
+
+        Asks(Se1, CardKinds.PairAsked).ShouldBeFalse();
+        Se1.State.FindCard(card.Id).ShouldNotBeNull().Outcome.ShouldBe("that was the third wrong code, so the pairing is over");
+        (await Se1.Client.SendAsync(new CommandRequest { Verb = Verbs.AnswerGrant, Target = Verbs.NodeTarget, Args = [card.Choices[0].Args[0], "code", theirs.Code], Who = "gui" }, Ct)).Success.ShouldBeFalse("the right code comes too late");
+        (await GrantsThereAsync()).ShouldBeEmpty();
+        _time.Advance(LanAsk.DefaultInterval);
+        connecting.Exit.IsCompleted.ShouldBeFalse();
+        (await PairedTestMachine.AnswerAsync(De1, CardKinds.PairCode, 1)).Success.ShouldBeTrue();
+        (await EndAsync(connecting)).ShouldBe(1);
         NodeTargets.Held().Entries.ShouldBeEmpty();
     }
 
     [Fact]
-    public async Task ANoHereAfterAYesThereSaysToTakeTheYesBack()
+    public async Task WhatWasNeverFinishedLetsNobodyIn()
     {
-        var connecting = await ConnectAsync();
-        await PairedTestMachine.AllowAsync(Se1);
-        _time.Advance(LanAsk.DefaultInterval);
-        // SE1's yes is read, and only the card here is waited for.
-        await Task.WhenAny(connecting.Exit, _time.WhenWaiting(2));
+        using var asker = new PairedTestMachine();
+        var (id, who) = await asker.AskAsync(Se1, "LE2");
+        using var early = NodeClient.Remote(There, PairedNode.Held(who.Peer, _time.GetUtcNow()), "SE1", asker.Keys);
 
-        (await PairedTestMachine.AnswerAsync(De1, CardKinds.PairCode, 1)).Response.ShouldNotBeNull().Ok.ShouldBeTrue();
-        (await EndAsync(connecting)).ShouldBe(1);
+        (await early.PairBackAsync(new PairBack { Id = id, Name = "LE2", Host = "HOST" }, Ct)).Error.ShouldBe("nobody here has just typed that machine's code");
+        await PairedTestMachine.TypeAsync(Se1, CardKinds.PairAsked, who.Code);
 
-        connecting.Said.ShouldContain("SE1 has allowed it already, so take that back there");
-        NodeTargets.Held().Entries.ShouldBeEmpty();
+        (await GrantsThereAsync()).ShouldBeEmpty();
+        (await early.SendAsync(Note("before the other code was typed"), Ct)).Success.ShouldBeFalse();
+        // Nor is another machine let in on that code, or this one under another name.
+        using var other = new PairedTestMachine();
+        await other.Keys.ReadOrMakeAsync(Ct);
+        using var fromOther = NodeClient.Remote(There, PairedNode.Held(who.Peer, _time.GetUtcNow()), "SE1", other.Keys);
+        (await fromOther.PairBackAsync(new PairBack { Id = id, Name = "LE2", Host = "HOST" }, Ct)).Success.ShouldBeFalse();
+        (await early.PairBackAsync(new PairBack { Id = id, Name = "LE3", Host = "HOST" }, Ct)).Error.ShouldBe("it asked as LE2, and now it says LE3");
+        (await early.PairBackAsync(new PairBack { Id = "another", Name = "LE2", Host = "HOST" }, Ct)).Success.ShouldBeFalse();
+        (await GrantsThereAsync()).ShouldBeEmpty();
+
+        (await early.PairBackAsync(new PairBack { Id = id, Name = "LE2", Host = "HOST" }, Ct)).Success.ShouldBeTrue();
+        var grant = (await GrantsThereAsync()).ShouldHaveSingleItem();
+        // An answer that was lost is given again, and not to one that was taken out since.
+        (await early.PairBackAsync(new PairBack { Id = id, Name = "LE2", Host = "HOST" }, Ct)).Success.ShouldBeTrue();
+        (await Se1.Client.SendAsync(new CommandRequest { Verb = Verbs.RevokeGrant, Target = Verbs.NodeTarget, Args = [grant.Id], Who = "gui" }, Ct)).Success.ShouldBeTrue();
+        (await early.PairBackAsync(new PairBack { Id = id, Name = "LE2", Host = "HOST" }, Ct)).Error.ShouldBe("LE2 was taken out here since");
+        (await GrantsThereAsync()).ShouldBeEmpty();
     }
 
     [Fact]
@@ -212,20 +298,34 @@ public sealed partial class PairingTests : IAsyncLifetime
         var connecting = await ConnectAsync();
 
         (await PairedTestMachine.AnswerAsync(Se1, CardKinds.PairAsked, 1)).Response.ShouldNotBeNull().Ok.ShouldBeTrue();
+        await UntilAsync(() => !Asks(De1, CardKinds.PairCode), "DE1 hears of it");
         (await EndAsync(connecting)).ShouldBe(1);
 
-        connecting.Said.ShouldContain("denied by SE1's person");
-        Asks(De1, CardKinds.PairCode).ShouldBeFalse();
+        connecting.Said.ShouldContain("not paired: SE1 refused, or the code was typed wrong there three times");
         (await GrantsThereAsync()).ShouldBeEmpty();
         NodeTargets.Held().Entries.ShouldBeEmpty();
     }
 
-    [Fact]
-    public async Task ADismissedCardIsANo()
+    private static async Task UntilAsync(Func<bool> condition, string what)
+    {
+        var until = DateTime.UtcNow.AddSeconds(20);
+        while (!condition())
+        {
+            (DateTime.UtcNow < until).ShouldBeTrue($"it never came to that: {what}");
+            await Task.Delay(50, Ct);
+        }
+    }
+
+    [Theory]
+    [InlineData(CardKinds.PairCode)]
+    [InlineData(CardKinds.PairAsked)]
+    public async Task ADismissedCardIsANo(string kind)
     {
         var connecting = await ConnectAsync();
+        var node = kind == CardKinds.PairCode ? De1 : Se1;
 
-        (await De1.Client.SendAsync(new CommandRequest { Verb = Verbs.Dismiss, Target = Verbs.CardTarget(Card(De1, CardKinds.PairCode).Id), Who = "gui" }, Ct)).Success.ShouldBeTrue();
+        (await node.Client.SendAsync(new CommandRequest { Verb = Verbs.Dismiss, Target = Verbs.CardTarget(Card(node, kind).Id), Who = "gui" }, Ct)).Success.ShouldBeTrue();
+        await UntilAsync(() => !Asks(De1, CardKinds.PairCode), "DE1's card goes");
         (await EndAsync(connecting)).ShouldBe(1);
 
         connecting.Said.ShouldContain("not paired");
@@ -233,47 +333,43 @@ public sealed partial class PairingTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task OnlyThePersonAtAMachineSaysThatTheCodesAreTheSameThere()
+    public async Task OnlyThePersonAtAMachineTypesACodeThere()
     {
         // SE2 may command SE1 already, as another machine of the fleet does.
         using var se2 = new PairedTestMachine();
         using var fromSe2 = NodeClient.Remote(There, await se2.PairWithAsync(Se1, "SE2"), "SE1", se2.Keys);
         var connecting = await ConnectAsync();
-        var allow = Card(Se1, CardKinds.PairAsked);
+        var code = PairedTestMachine.ShownBy(De1, CardKinds.PairCode);
+        var asked = Card(Se1, CardKinds.PairAsked);
 
-        // A session, on either machine, by the card or by the verb; and a person at another machine, over its grant.
-        foreach (var (node, kind) in new[] { (Se1, CardKinds.PairAsked), (De1, CardKinds.PairCode) })
-        {
-            (await PairedTestMachine.AnswerAsync(node, kind, 0, who: "a-session", agent: true)).Response.ShouldNotBeNull().Error.ShouldNotBeNull().ShouldContain(NodeLan.CodesAreThePersons);
-            var choice = Card(node, kind).Choices[0];
-            (await node.Client.SendAsync(new CommandRequest { Verb = choice.Verb, Target = choice.Target, Args = choice.Args, Who = "a-session", Agent = true }, Ct))
-                .Response.ShouldNotBeNull().Error.ShouldBe(NodeLan.CodesAreThePersons);
-            // Nor the watchtower, whoever's word it says it has.
-            var lookout = $"{node.Options.Machine.ToLowerInvariant()}-watchtower";
-            (await node.Client.SendAsync(new CommandRequest { Verb = choice.Verb, Target = choice.Target, Args = choice.Args, Who = lookout, PersonsWord = "yes, they are the same" }, Ct))
-                .Response.ShouldNotBeNull().Error.ShouldNotBeNull();
-        }
-        (await fromSe2.SendAsync(new CommandRequest { Verb = Verbs.Answer, Target = Verbs.CardTarget(allow.Id), Args = [allow.Choices[0].Label], Who = "gui" }, Ct)).Success.ShouldBeFalse();
+        // A session, by the card or by the verb, and the watchtower, whoever's word it says it has.
+        (await PairedTestMachine.AnswerAsync(Se1, CardKinds.PairAsked, 0, who: "a-session", agent: true, words: code)).Error.ShouldNotBeNull().ShouldContain(NodeLan.CodesAreThePersons);
+        var typed = new CommandRequest { Verb = Verbs.AnswerGrant, Target = Verbs.NodeTarget, Args = [.. asked.Choices[0].Args, code], Who = "a-session", Agent = true };
+        (await Se1.Client.SendAsync(typed, Ct)).Response.ShouldNotBeNull().Error.ShouldBe(NodeLan.CodesAreThePersons);
+        (await Se1.Client.SendAsync(typed with { Agent = false, Who = "se1-watchtower", PersonsWord = "type it" }, Ct)).Response.ShouldNotBeNull().Error.ShouldNotBeNull();
+        // And a person at another machine, over its grant.
+        (await fromSe2.SendAsync(new CommandRequest { Verb = Verbs.Answer, Target = Verbs.CardTarget(asked.Id), Args = [asked.Choices[0].Label, code], Who = "gui" }, Ct)).Success.ShouldBeFalse();
+        (await fromSe2.SendAsync(typed with { Agent = false, Who = "gui" }, Ct)).Success.ShouldBeFalse();
+        (await fromSe2.SendAsync(new CommandRequest { Verb = Verbs.Pair, Target = Verbs.NodeTarget, Args = [There], Who = "gui" }, Ct)).Error.ShouldBe("pair is for this machine only");
 
         (await GrantsThereAsync()).ShouldHaveSingleItem().Name.ShouldBe("SE2");
-        // The cards still ask, and the person's own answers count.
-        await PairedTestMachine.AllowAsync(Se1);
-        await PairedTestMachine.AllowAsync(De1, CardKinds.PairCode);
+        // None of that used up a try, and the person's own typing counts.
+        await PairedTestMachine.TypeBothAsync(De1, Se1);
         (await EndAsync(connecting)).ShouldBe(0, connecting.Said);
     }
 
     [Fact]
     public async Task ASessionsConnectAsksThePersonOnThisMachinesCardAndNeverAtItsTerminal()
     {
-        // What it runs in has a terminal, and whoever types there is the session: its yes, given at once, is not asked for.
+        // What it runs in has a terminal, and whoever types there is the session: it is asked for nothing.
         var session = new Person();
-        session.Says("y");
+        session.Says("123456");
         var connecting = await ConnectAsync(session, agent: true);
 
-        connecting.Error.ToString().ShouldNotContain("[y/N]");
+        connecting.Error.ToString().ShouldNotContain("type the code");
+        connecting.Said.ShouldContain("in pilot's window on this machine");
         Asks(De1, CardKinds.PairCode).ShouldBeTrue();
-        await PairedTestMachine.AllowAsync(Se1);
-        await PairedTestMachine.AllowAsync(De1, CardKinds.PairCode);
+        await PairedTestMachine.TypeBothAsync(De1, Se1);
         (await EndAsync(connecting)).ShouldBe(0, connecting.Said);
     }
 
@@ -283,11 +379,10 @@ public sealed partial class PairingTests : IAsyncLifetime
         var token = await HoldTokenAsync();
         (await NoteThereAsync("with the token")).Ok.ShouldBeTrue();
 
-        // Until both have said yes the token goes on working.
+        // Until both codes were typed the token goes on working.
         var connecting = await ConnectAsync();
         (await NoteThereAsync("while they are asked")).Ok.ShouldBeTrue();
-        await PairedTestMachine.AllowAsync(Se1);
-        await PairedTestMachine.AllowAsync(De1, CardKinds.PairCode);
+        await PairedTestMachine.TypeBothAsync(De1, Se1);
         (await EndAsync(connecting)).ShouldBe(0, connecting.Said);
 
         NodeTargets.Held().Entries.ShouldHaveSingleItem().Paired.ShouldBeTrue();
@@ -318,7 +413,7 @@ public sealed partial class PairingTests : IAsyncLifetime
         var before = NodeTargets.Held().Entries.ShouldHaveSingleItem();
 
         var connecting = await ConnectAsync();
-        await PairedTestMachine.AllowAsync(Se1);
+        await PairedTestMachine.TypeAsync(Se1, CardKinds.PairAsked, PairedTestMachine.ShownBy(De1, CardKinds.PairCode));
         (await PairedTestMachine.AnswerAsync(De1, CardKinds.PairCode, 1)).Response.ShouldNotBeNull().Ok.ShouldBeTrue();
         (await EndAsync(connecting)).ShouldBe(1);
 
@@ -330,68 +425,57 @@ public sealed partial class PairingTests : IAsyncLifetime
     public async Task APairedMachineMayPairAnew()
     {
         var first = await ConnectAsync();
-        await PairedTestMachine.AllowAsync(Se1);
-        await PairedTestMachine.AllowAsync(De1, CardKinds.PairCode);
+        await PairedTestMachine.TypeBothAsync(De1, Se1);
         (await EndAsync(first)).ShouldBe(0, first.Said);
         var before = NodeTargets.Held().Entries.ShouldHaveSingleItem();
 
-        _time.Advance(TimeSpan.FromSeconds(1));
+        // What is held names the second it was paired in, by the node's own clock.
+        await Task.Delay(TimeSpan.FromSeconds(1.1), Ct);
         var again = await ConnectAsync();
-        Card(De1, CardKinds.PairCode).Summary.ShouldBeNull("it takes nobody's place");
-        await PairedTestMachine.AllowAsync(Se1);
-        await PairedTestMachine.AllowAsync(De1, CardKinds.PairCode);
+        Card(De1, CardKinds.PairCode).Pairing.ShouldNotBeNull().Warning.ShouldBeNull("it takes nobody's place");
+        await PairedTestMachine.TypeBothAsync(De1, Se1);
         (await EndAsync(again)).ShouldBe(0, again.Said);
         var after = NodeTargets.Held().Entries.ShouldHaveSingleItem();
         after.Token.ShouldNotBe(before.Token, "a window that was refused sees that it was paired again");
         (await GrantsThereAsync()).ShouldHaveSingleItem("the same machine has one grant, however often it is paired");
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task WhoPairsASecondMachineOfANameThatIsPairedHereIsToldWhoseThatNameIsBeforeTheyAnswer(bool atTerminal)
+    [Fact]
+    public async Task WhoPairsASecondMachineOfANameThatIsPairedHereIsToldWhoseThatNameIsBeforeTheyType()
     {
         var first = PairedTestMachine.PairingWithSomebody();
         NodeTargets.Held().SavePaired("SE1", "192.168.1.20:47731", first);
-        var person = atTerminal ? new Person() : null;
 
-        var connecting = await ConnectAsync(person);
+        var connecting = await ConnectAsync(new Person());
 
         const string Replaces = "This one takes the place of the SE1 that is paired here now, which this machine then commands no more. That is right when SE1 was set up anew. "
             + "When they are two machines, say no, and give one of them another name first (pilot settings set machine).";
-        if (person is not null)
-        {
-            connecting.Error.ToString().ShouldEndWith($" too? {Replaces} [y/N] ");
-            person.Says("n");
-        }
-        else
-        {
-            var card = Card(De1, CardKinds.PairCode);
-            card.Summary.ShouldBe(Replaces);
-            card.Choices[0].Consequence.ShouldBe("Puts this SE1 in the place of the one paired before, which this machine then commands no more.");
-            CardLint.Consequence(card.Choices[0].Label, card.Choices[0].Consequence).ShouldBeEmpty();
-            (await PairedTestMachine.AnswerAsync(De1, CardKinds.PairCode, 1)).Response.ShouldNotBeNull().Ok.ShouldBeTrue();
-        }
+        var card = Card(De1, CardKinds.PairCode);
+        (card.Summary, card.Pairing.ShouldNotBeNull().Warning).ShouldBe((Replaces, Replaces));
+        connecting.Said.ShouldContain(Replaces);
+        card.Choices[0].Consequence.ShouldBe("Puts this SE1 in the place of the one paired before, which this machine then commands no more.");
+        CardLint.Consequence(card.Choices[0].Label, card.Choices[0].Consequence).ShouldBeEmpty();
+        (await PairedTestMachine.AnswerAsync(De1, CardKinds.PairCode, 1)).Response.ShouldNotBeNull().Ok.ShouldBeTrue();
         (await EndAsync(connecting)).ShouldBe(1);
         NodeTargets.Held().Entries.ShouldHaveSingleItem().Token.ShouldBe(first);
     }
 
     /// <summary>What a node is called is read in the clear before the two are paired, where anybody on the way can change it. A person who was asked about SE9 has not said that SE1 may go.</summary>
     [Fact]
-    public async Task AMachineThatIsCalledOtherwiseOnceEncryptedDoesNotTakeAnothersPlace()
+    public async Task AMachineThatIsCalledOtherwiseOnceEncryptedIsNotKept()
     {
         var first = PairedTestMachine.PairingWithSomebody();
         NodeTargets.Held().SavePaired("SE1", "192.168.1.20:47731", first);
-        var asking = new PairingAsk(There, "SE9", NodeTargets.Held(), _time, (_, _, _) => Task.FromResult<string?>(null)).RunAsync("DE1", _ => Task.CompletedTask, Ct);
-        await Task.WhenAny(asking, _time.WhenWaiting(1));
-        await PairedTestMachine.AllowAsync(Se1);
-        _time.Advance(LanAsk.DefaultInterval);
+        De1.App.Services.GetRequiredService<NodeLan>().AskBack = async (client, ct) => (await client.GetNodeAsync(ct)) with { CallsItself = "SE9" };
+        var connecting = await ConnectAsync();
+        await PairedTestMachine.TypeAsync(Se1, CardKinds.PairAsked, PairedTestMachine.ShownBy(De1, CardKinds.PairCode));
 
-        var result = await asking.WaitAsync(TimeSpan.FromSeconds(20), Ct);
+        var refused = await PairedTestMachine.AnswerAsync(De1, CardKinds.PairCode, 0, words: PairedTestMachine.ShownBy(Se1, CardKinds.PairReply));
 
-        result.Paired.ShouldBeFalse(result.Said);
-        result.Said.ShouldContain("over the encrypted connection SE9 says that it is called SE1, so what was held before is kept");
+        refused.Error.ShouldNotBeNull().ShouldContain("the code is right, but over the encrypted connection SE1 says that it is called SE9: nothing was kept");
+        (await EndAsync(connecting)).ShouldBe(1);
         NodeTargets.Held().Entries.ShouldHaveSingleItem().Token.ShouldBe(first);
+        (await GrantsThereAsync()).ShouldBeEmpty();
     }
 
     [Fact]
@@ -405,6 +489,23 @@ public sealed partial class PairingTests : IAsyncLifetime
         pairing.Said.ShouldContain("refused: the pilot on SE0 is older than this one's way of pairing: update it there");
         older.Asked.ShouldBeEmpty();
         NodeTargets.Held().Entries.ShouldBeEmpty();
+    }
+
+    /// <summary>An older asker has the person say whether two codes are the same, and one is shown here only once the other was typed: it is told so before anything rings.</summary>
+    [Theory]
+    [InlineData(null)]
+    [InlineData(NodeWire.PairsByTyping - 1)]
+    public async Task AnAskerThatPairsTheOlderWayIsToldToUpdateAndKeepsNobodyWaiting(int? wire)
+    {
+        using (var http = new HttpClient())
+        using (var response = await http.PostAsJsonAsync($"http://{There}{NodeWire.GrantsRoute}", new GrantRequest { Name = "LE1", Pair = true, BothWays = true, Wire = wire }, PilotJsonContext.Default.GrantRequest, Ct))
+        {
+            response.StatusCode.ShouldBe(HttpStatusCode.Conflict);
+            (await response.Content.ReadFromJsonAsync(PilotJsonContext.Default.ResponseEnvelopeGrantTicket, Ct)).ShouldNotBeNull().Error.ShouldBe(NodeLan.PairsByTyping);
+        }
+        Se1.State.Cards(openOnly: true).ShouldBeEmpty();
+
+        await PairAsync();
     }
 
     [Fact]
@@ -467,10 +568,10 @@ public sealed partial class PairingTests : IAsyncLifetime
     }
 
     [Theory]
-    [InlineData("""{"label":"DE1) asks to pair with this node: code 111 222","pair":true,"node":"DE1"}""")]
-    [InlineData("""{"name":"DE1 code 111 222","pair":true,"bothWays":true}""")]
+    [InlineData("""{"label":"DE1) asks to pair with this node: code 111 222","pair":true,"node":"DE1","wire":50}""")]
+    [InlineData("""{"name":"DE1 code 111 222","pair":true,"bothWays":true,"wire":50}""")]
     [InlineData("""{"name":"DE111222"}""")]
-    [InlineData("""{"pair":true}""")]
+    [InlineData("""{"pair":true,"wire":50}""")]
     public async Task AnAskThatSaysMoreThanAMachinesNameRingsNoCard(string body)
     {
         using var http = new HttpClient();
@@ -696,7 +797,7 @@ public sealed partial class PairingTests : IAsyncLifetime
         relay.Passed.ShouldNotContain("dotnet test");
     }
 
-    /// <summary>Each <c>pilot connect</c> is a process of its own, so only the file knows what the ones before it showed.</summary>
+    /// <summary>They are counted in a file, so that a node that starts again does not start the count over.</summary>
     [Fact]
     public async Task ACodeThatEarlierProgramsUsedUpIsNotShown()
     {
@@ -704,8 +805,8 @@ public sealed partial class PairingTests : IAsyncLifetime
         using var node = LanDeviceKey.Create();
         for (var i = 0; i < LanPairingLimit.InARow; i++)
         {
-            var earlier = new LanPairingAsker(laptop, new LanPairingLimit(_time, PairingAsk.CodesFileBeside(NodeTargets.TokenFile)));
-            earlier.TryShowKey(new LanPairingAnswerer(node, new LanPairingLimit(_time)).Commitment, out _, out _).ShouldBeTrue($"code {i + 1}");
+            var earlier = new LanPairingAsker(laptop, new LanPairingLimit(TimeProvider.System, Path.Combine(De1.Options.DataFolder, "pairing-codes.txt")));
+            earlier.TryShowKey(new LanPairingAnswerer(node, new LanPairingLimit(TimeProvider.System)).Commitment, out _, out _).ShouldBeTrue($"code {i + 1}");
         }
 
         var refused = await ConnectAsync();
@@ -719,7 +820,7 @@ public sealed partial class PairingTests : IAsyncLifetime
     public async Task ACodeThatCannotBeCountedIsNotShown()
     {
         // A folder where the file should be.
-        Directory.CreateDirectory(PairingAsk.CodesFileBeside(NodeTargets.TokenFile));
+        Directory.CreateDirectory(Path.Combine(De1.Options.DataFolder, "pairing-codes.txt"));
 
         var refused = await ConnectAsync();
         (await refused.Exit.WaitAsync(TimeSpan.FromSeconds(20), Ct)).ShouldNotBe(0);
@@ -839,7 +940,7 @@ public sealed partial class PairingTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task WithoutATerminalOrANodeHereThereIsNobodyToAskSoSe1IsNotAsked()
+    public async Task WithoutANodeHereNothingPairsSoSe1IsNotAsked()
     {
         await De1.StopKeepingFolderAsync();
         _here = null;
@@ -849,7 +950,7 @@ public sealed partial class PairingTests : IAsyncLifetime
             (await PilotCommand.InvokeCoreAsync(["connect", There, "--node-socket", Path.Combine(Path.GetTempPath(), "p2t", "nobody.sock")], Path.GetTempPath(), output, output, "cli", bySession: true, console: false, Ct, agent: true, nodeClock: _time))
                 .ShouldBe(1);
 
-            output.ToString().ShouldContain($"or run pilot connect {There} in a terminal");
+            output.ToString().ShouldContain("refused: no node answers on this machine, and it is the one that pairs: start it, then ask again");
             Asks(Se1, CardKinds.PairAsked).ShouldBeFalse();
         }
         finally
@@ -913,12 +1014,13 @@ public sealed class PairingAskedTests : IDisposable
     private CardRow[] Open => _state.Cards(openOnly: true);
 
     [Fact]
-    public async Task NoCardRingsBeforeThereIsACodeToCompare()
+    public async Task NoCardRingsBeforeThereIsACodeToType()
     {
         var ticket = (await _lan.AskPairingAsync("LE2", bothWays: false, Ct)).Response.ShouldNotBeNull();
 
         Open.ShouldBeEmpty();
-        (await _lan.AnswerAsync(ticket.Id, allow: true, byPerson: true, Ct)).ShouldNotBeNull().ShouldContain("no code to compare");
+        (await _lan.TypeAsync(ticket.Id, "123456", byPerson: true, Ct)).Error.ShouldNotBeNull().ShouldContain("not waiting any more");
+        (await _lan.AnswerAsync(ticket.Id, allow: true, Ct)).ShouldBe("two machines are paired by their codes: type the one that the other machine shows");
         (await _lan.GrantsAsync(Ct)).ShouldBeEmpty();
     }
 
@@ -926,7 +1028,7 @@ public sealed class PairingAskedTests : IDisposable
     public async Task ACodeIsGoodForFiveMinutesAndNotLongerHoweverLongItsAskerWaits()
     {
         var (id, code) = await AskAsync();
-        Open.ShouldHaveSingleItem().Title.ShouldStartWith($"Code {code}: ");
+        Open.ShouldHaveSingleItem().Title.ShouldBe("LE2 wants to pair with this machine");
 
         for (var waited = TimeSpan.Zero; waited < NodeLan.CodeLifetime; waited += TimeSpan.FromSeconds(20))
         {
@@ -938,21 +1040,21 @@ public sealed class PairingAskedTests : IDisposable
         _lan.Ticket(id).Outcome.ShouldBe("withdrawn");
         _lan.Sweep();
         Open.ShouldBeEmpty();
-        (await _lan.AnswerAsync(id, allow: true, byPerson: true, Ct)).ShouldNotBeNull().ShouldContain("not waiting any more");
+        (await _lan.TypeAsync(id, code, byPerson: true, Ct)).Error.ShouldNotBeNull().ShouldContain("not waiting any more");
         (await _lan.GrantsAsync(Ct)).ShouldBeEmpty();
     }
 
     [Fact]
     public async Task AnAskWhoseAskerWentAwayClosesItsCardAndGivesNothing()
     {
-        var (id, _) = await AskAsync();
+        var (id, code) = await AskAsync();
         _time.Advance(NodeLan.PresenceLapse + TimeSpan.FromSeconds(1));
 
         _lan.Sweep();
 
         Open.ShouldBeEmpty();
         _state.Cards().Single().Outcome.ShouldBe("the asker went away");
-        (await _lan.AnswerAsync(id, allow: true, byPerson: true, Ct)).ShouldNotBeNull().ShouldContain("not waiting any more");
+        (await _lan.TypeAsync(id, code, byPerson: true, Ct)).Error.ShouldNotBeNull().ShouldContain("not waiting any more");
     }
 
     [Fact]
@@ -968,9 +1070,10 @@ public sealed class PairingAskedTests : IDisposable
         (await _lan.AskPairingAsync("SO2", bothWays: false, Ct)).StatusCode.ShouldBe(409);
         _lan.Ask("SO2").StatusCode.ShouldBe(409);
 
-        Open.ShouldHaveSingleItem().Title.ShouldStartWith($"Code {code}: ");
-        (await _lan.AnswerAsync(id, allow: true, byPerson: true, Ct)).ShouldBeNull();
+        Open.ShouldHaveSingleItem().Title.ShouldBe("LE2 wants to pair with this machine");
+        (await _lan.TypeAsync(id, code, byPerson: true, Ct)).Error.ShouldBeNull();
         _lan.Ticket(id).ShouldSatisfyAllConditions(t => t.Outcome.ShouldBe("accepted"), t => t.Token.ShouldBeNull());
+        (await _lan.FinishAsync(_asker.Public, IPAddress.Loopback, new PairBack { Id = id, Name = "LE2", Host = "H" }, Ct)).Success.ShouldBeTrue();
         (await _lan.GrantsAsync(Ct)).ShouldHaveSingleItem().ShouldSatisfyAllConditions(g => g.Name.ShouldBe("LE2"), g => g.Paired.ShouldBe(true));
     }
 
@@ -980,7 +1083,7 @@ public sealed class PairingAskedTests : IDisposable
         for (var i = 0; i < 5; i++)
         {
             var (id, _) = await AskAsync();
-            (await _lan.AnswerAsync(id, allow: false, byPerson: true, Ct)).ShouldBeNull();
+            (await _lan.AnswerAsync(id, allow: false, Ct)).ShouldBeNull();
         }
         var ticket = (await _lan.AskPairingAsync("LE2", bothWays: false, Ct)).Response.ShouldNotBeNull();
         var asker = new LanPairingAsker(_asker, new LanPairingLimit(_time));
@@ -993,21 +1096,77 @@ public sealed class PairingAskedTests : IDisposable
         await AskAsync();
     }
 
+    /// <summary>Whoever sits here sees nothing of an ask that is turned away over there, so a line says what stands in its way, once however often it comes.</summary>
     [Fact]
-    public void TheQuestionHereEndsWhenNobodyReadsItsAnswerAnyMoreAndOneIsAskedAtATime()
+    public async Task AnAskThatIsTurnedAwayIsSaidHereOnce()
     {
-        var question = new CodeQuestion { Name = "SE1", Code = "123456" };
-        var asked = _lan.AskCode(question).Response.ShouldNotBeNull();
-        Open.ShouldHaveSingleItem().Title.ShouldBe("Pairing with SE1: does its card show 123 456?");
-        _lan.AskCode(question with { Name = "SE2" }).StatusCode.ShouldBe(409);
-        _lan.CodeTicket(asked.Id).Outcome.ShouldBe("pending");
+        await AskAsync("XX9");
 
-        _time.Advance(NodeLan.PresenceLapse + TimeSpan.FromSeconds(1));
+        for (var i = 0; i < 3; i++)
+        {
+            (await _lan.AskPairingAsync("LE2", bothWays: true, Ct)).StatusCode.ShouldBe(409);
+        }
+
+        var line = _state.Cards().Single(c => c.Kind == CardKinds.PairTurnedAway);
+        (line.Bin, line.Title, line.ThisMachineOnly).ShouldBe((CardBin.Handled, "LE2 asked to pair and was turned away", true));
+        line.Detail.ShouldBe("An ask of XX9 waits here, and one is taken at a time. When that is not yours, refuse it, or start the pairing on this machine.");
+    }
+
+    [Fact]
+    public async Task OneThatAsksAndShowsNoKeyDoesNotKeepOthersOut()
+    {
+        var silent = (await _lan.AskPairingAsync("XX9", bothWays: true, Ct)).Response.ShouldNotBeNull();
+        for (var waited = TimeSpan.Zero; waited <= NodeLan.KeyLimit; waited += TimeSpan.FromSeconds(5))
+        {
+            _lan.Ticket(silent.Id).Outcome.ShouldBe("pending");
+            _time.Advance(TimeSpan.FromSeconds(5));
+        }
+
+        await AskAsync();
+
+        _lan.Ticket(silent.Id).Outcome.ShouldBe("withdrawn");
+        Open.ShouldHaveSingleItem().Title.ShouldBe("LE2 wants to pair with this machine");
+    }
+
+    [Fact]
+    public async Task ACodeThatWasTypedIsWaitedForNoLongerThanTheOther()
+    {
+        var (id, code) = await AskAsync();
+        (await _lan.TypeAsync(id, code, byPerson: true, Ct)).Error.ShouldBeNull();
+        Open.ShouldHaveSingleItem().Kind.ShouldBe(CardKinds.PairReply);
+
+        _time.Advance(NodeLan.CodeLifetime + TimeSpan.FromSeconds(1));
         _lan.Sweep();
 
         Open.ShouldBeEmpty();
-        _lan.AnswerCode(asked.Id, same: true, byPerson: true).ShouldNotBeNull().ShouldContain("not waiting any more");
-        _lan.CodeTicket(asked.Id).Outcome.ShouldBe("withdrawn");
-        _lan.AskCode(question with { Name = "SE2" }).Success.ShouldBeTrue();
+        _state.Cards().Single(c => c.Kind == CardKinds.PairReply).Outcome.ShouldBe("nobody typed the code on LE2 in time, so nothing was let in");
+        (await _lan.FinishAsync(_asker.Public, IPAddress.Loopback, new PairBack { Id = id, Name = "LE2", Host = "H" }, Ct)).StatusCode.ShouldBe(409);
+        (await _lan.GrantsAsync(Ct)).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task APairingIsStoppedHereEvenAfterItsCodeWasTyped()
+    {
+        var (id, code) = await AskAsync();
+        (await _lan.TypeAsync(id, code, byPerson: true, Ct)).Error.ShouldBeNull();
+
+        (await _lan.AnswerAsync(id, allow: false, Ct)).ShouldBeNull();
+
+        Open.ShouldBeEmpty();
+        (await _lan.FinishAsync(_asker.Public, IPAddress.Loopback, new PairBack { Id = id, Name = "LE2", Host = "H" }, Ct)).StatusCode.ShouldBe(409);
+        (await _lan.GrantsAsync(Ct)).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void APairingThatANodeWasInAsItStoppedIsOverWhenItStartsAgain()
+    {
+        foreach (var kind in new[] { CardKinds.PairAsked, CardKinds.PairCode, CardKinds.PairReply })
+        {
+            _state.RaiseCard(CardBin.Ring, kind, Verbs.NodeTarget, kind, thisMachineOnly: true, pairing: new PairingRow { Name = "SE1", Waits = true });
+        }
+
+        _lan.Sweep();
+
+        Open.ShouldBeEmpty();
     }
 }

@@ -191,10 +191,10 @@ public static partial class NodeApp
             || path.StartsWith(NodeWire.AttachmentsRoute + "/", StringComparison.Ordinal)
             || path.StartsWith(NodeWire.JobsRoute + "/", StringComparison.Ordinal) && (path.EndsWith("/log", StringComparison.Ordinal) || path.Contains("/artifacts/", StringComparison.Ordinal)));
         // To ask is open, and so is the asker's half of a pairing, which comes to nothing without this node's person. So is the fleet's talk: it answers only a machine whose key it
-        // knows, and one that was taken out, which has no grant any more, is told so there.
-        var asking = post && (path is NodeWire.GrantsRoute or NodeWire.FleetRoute || path.StartsWith(NodeWire.GrantsRoute + "/", StringComparison.Ordinal) && path.EndsWith("/key", StringComparison.Ordinal));
+        // knows, and one that was taken out, which has no grant any more, is told so there. And so is the end of a pairing, which lets in only a machine whose code was typed here, by its key.
+        var asking = post && (path is NodeWire.GrantsRoute or NodeWire.FleetRoute or NodeWire.PairBackRoute || path.StartsWith(NodeWire.GrantsRoute + "/", StringComparison.Ordinal) && path.EndsWith("/key", StringComparison.Ordinal));
         return meeting || asking ? NodeRouteAccess.Open
-            : (post && path is NodeWire.CommandsRoute or NodeWire.AttachmentsRoute or NodeWire.PairBackRoute) || granted ? NodeRouteAccess.Command
+            : (post && path is NodeWire.CommandsRoute or NodeWire.AttachmentsRoute) || granted ? NodeRouteAccess.Command
             : NodeRouteAccess.ThisMachineOnly;
     }
 
@@ -482,7 +482,7 @@ public static partial class NodeApp
             // on this list, so a person labels a peer from any machine under its grant.
             if (context.Items[NodeLan.GrantNameKey] is string grant)
             {
-                if (command.Verb is Verbs.AnswerGrant or Verbs.GrantPaired or Verbs.RevokeGrant or Verbs.Set or Verbs.Setup or Verbs.SetupRepo && !MaintenanceSwitch(command))
+                if (command.Verb is Verbs.AnswerGrant or Verbs.Pair or Verbs.RevokeGrant or Verbs.Set or Verbs.Setup or Verbs.SetupRepo && !MaintenanceSwitch(command))
                 {
                     return Refuse($"{command.Verb} is for this machine only");
                 }
@@ -568,21 +568,23 @@ public static partial class NodeApp
             {
                 return Results.Json(ResponseEnvelope<GrantTicket>.Fail($"The body is not an ask: {ex.Message}"), PilotJsonContext.Default.ResponseEnvelopeGrantTicket, statusCode: 400);
             }
-            return Ticket(ask?.Pair == true ? await lan.AskPairingAsync(ask.Name, ask.BothWays == true, context.RequestAborted) : lan.Ask(ask?.Name));
+            return Ticket(ask?.Pair != true ? lan.Ask(ask?.Name)
+                : ask.Wire >= NodeWire.PairsByTyping ? await lan.AskPairingAsync(ask.Name, ask.BothWays == true, context.RequestAborted)
+                : ResponseEnvelope<GrantTicket>.Fail(NodeLan.PairsByTyping, 409));
         });
         app.MapPost(NodeWire.GrantKeyPattern, async (string id, HttpContext context, NodeLan lan) =>
             Ticket(await ReadAsync(context, PilotJsonContext.Default.PairingKey) is { } shown ? lan.ShowKey(id, shown.Key) : ResponseEnvelope<GrantTicket>.Fail("The body is no key")));
         app.MapGet(NodeWire.GrantsRoute + "/{id}", async (string id, HttpContext context, NodeLan lan) =>
         {
-            // A machine just paired reads its ticket once more, encrypted, and hands back the token it had, which this ends. It is told who commands it from here.
-            var paired = await lan.VerifyAsync(context) is { PeerKey: not null };
+            // A machine just paired reads its ticket once more, encrypted, and hands back the token it had, which looking at it ends.
+            await lan.VerifyAsync(context);
             return Ticket(ResponseEnvelope<GrantTicket>.Ok(lan.Ticket(id)));
         });
         app.MapPost(NodeWire.PairBackRoute, async (HttpContext context, NodeLan lan) =>
         {
             var kept = await ReadAsync(context, PilotJsonContext.Default.PairBack) is { } back
-                ? await lan.KeepWayBackAsync(context.Features.Get<SealedPeer>()?.Key, context.Connection.RemoteIpAddress, back, context.RequestAborted)
-                : ResponseEnvelope<PairedBack>.Fail("The way back needs a node's name, its machine's and its port");
+                ? await lan.FinishAsync(context.Features.Get<SealedPeer>()?.Key, context.Connection.RemoteIpAddress, back, context.RequestAborted)
+                : ResponseEnvelope<PairedBack>.Fail("The end of a pairing needs the ask it ends, and what the asker's machine is called");
             return Results.Json(kept, PilotJsonContext.Default.ResponseEnvelopePairedBack, statusCode: kept.Success ? StatusCodes.Status200OK : kept.StatusCode);
         });
         app.MapPost(NodeWire.FleetRoute, async (HttpContext context, NodeLan lan) =>
@@ -590,15 +592,6 @@ public static partial class NodeApp
             var word = await lan.AnswerFleetAsync(context.Features.Get<SealedPeer>()?.Key, context.Connection.RemoteIpAddress is { } from && System.Net.IPAddress.IsLoopback(from),
                 () => ReadAsync(context, PilotJsonContext.Default.FleetWord), context.RequestAborted);
             return Results.Json(word, PilotJsonContext.Default.ResponseEnvelopeFleetWord, statusCode: word.Success ? StatusCodes.Status200OK : word.StatusCode);
-        });
-        app.MapPost(NodeWire.CodesRoute, async (HttpContext context, NodeLan lan) =>
-            Ticket(await ReadAsync(context, PilotJsonContext.Default.CodeQuestion) is { Name.Length: > 0, Code.Length: > 0 } question
-                ? lan.AskCode(question) : ResponseEnvelope<GrantTicket>.Fail("A question about a code needs the other machine's name and the code")));
-        app.MapGet(NodeWire.CodesRoute + "/{id}", (string id, NodeLan lan) => Ticket(ResponseEnvelope<GrantTicket>.Ok(lan.CodeTicket(id))));
-        app.MapDelete(NodeWire.CodesRoute + "/{id}", (string id, NodeLan lan) =>
-        {
-            lan.WithdrawCode(id);
-            return Results.NoContent();
         });
         app.MapGet(NodeWire.GrantsRoute, async (NodeLan lan, CancellationToken cancellationToken) =>
             Results.Json(ResponseEnvelope<GrantInfo[]>.Ok(await lan.GrantsAsync(cancellationToken)), PilotJsonContext.Default.ResponseEnvelopeGrantInfoArray));

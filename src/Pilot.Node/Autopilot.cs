@@ -153,7 +153,7 @@ public sealed class Autopilot(NodeState state, IServiceProvider services)
             Verbs.RestartNode => ($"restart the node{(words.Length > 0 ? " " + words : "")}", $"restarted the node{(words.Length > 0 ? " " + words : "")}"),
             Verbs.RestartWatchtower => ("restart the watchtower", "restarted the watchtower"),
             Verbs.AnswerGrant => ($"answer a LAN ask ({words})", $"answered a LAN ask ({words})"),
-            Verbs.GrantPaired => ($"let {args.ElementAtOrDefault(1)} command this node", $"let {args.ElementAtOrDefault(1)} command this node, as the two machines were paired both ways"),
+            Verbs.Pair => ($"pair this machine with the node at {words}", $"asked the node at {words} to be paired with this machine"),
             Verbs.RevokeGrant => ($"revoke the LAN grant {words}", $"revoked the LAN grant {words}"),
             Verbs.RunAnyway => ($"run {ScriptCardOf(target)} anyway, overruling its script review", $"ran {ScriptCardOf(target)} anyway, overruling its script review"),
             Verbs.Dismiss => ($"dismiss {target}", $"dismissed {target}"),

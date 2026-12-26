@@ -703,14 +703,20 @@ public static class Verbs
 
     public static string JobTarget(string id) => JobTargetPrefix + id;
 
-    /// <summary><c>answer-grant node &lt;ask id&gt; allow|deny</c>: answers a LAN client's ask for control. This machine only.</summary>
+    /// <summary>
+    /// <c>answer-grant node &lt;ask id&gt; allow|deny</c>: answers a LAN client's ask for control. For a pairing it is <c>code &lt;six digits&gt;</c>, the code that the other machine shows, on either of the two, or
+    /// <c>deny</c>. This machine only, and the code is the person's alone to type.
+    /// </summary>
     public const string AnswerGrant = "answer-grant";
 
+    /// <summary>In the place of an ask's id: the pairing that another machine asked for and that waits here, of which there is one at a time.</summary>
+    public const string WaitingAsk = "waiting";
+
     /// <summary>
-    /// <c>grant-paired node &lt;key&gt; &lt;name&gt;</c>: lets the machine with that key, called that, command this node, which paired with it both ways: the asking side's half, sent by the program that
-    /// asked (<c>pilot connect</c>). On the person's word that the codes were the same. This machine only.
+    /// <c>pair node &lt;host:port&gt;</c>: this node asks the one there to be paired with it. Its way is the id of the card that shows the code to type over there and takes the one of that machine
+    /// (<see cref="CardKinds.PairCode"/>). This machine only; an assistant may start it, and only the person ends it well.
     /// </summary>
-    public const string GrantPaired = "grant-paired";
+    public const string Pair = "pair";
 
     /// <summary><c>revoke-grant node &lt;grant id&gt;</c>: takes a LAN client's control away. This machine only.</summary>
     public const string RevokeGrant = "revoke-grant";
@@ -1597,6 +1603,9 @@ public static class RefusalWays
     /// <summary>Another command had calls out for the flight (merging its base, rerunning a check, pushing): asked again once it is free, it runs.</summary>
     public const string Busy = "busy";
 
+    /// <summary>What the command was about has ended with it (a pairing whose last try was wrong): asked again it is refused again, and the card it came from stays closed.</summary>
+    public const string Over = "over";
+
     /// <summary>
     /// A push GitHub refused as a protected branch (GH006) that the node could not clear: the PR was not queued, or it was taken out and
     /// the branch stayed locked, or a ruleset protects it. Asked again unchanged, it is refused again (PIL836).
@@ -1632,7 +1641,7 @@ public static class RefusalWays
     public const string CutOff = "cut-off";
 
     /// <summary>Whether <paramref name="way"/> is one of these.</summary>
-    public static bool Is(string? way) => way is Busy or ProtectedBranch or HandedOn or RateLimited or Unreachable or WaitsForCi or NotHere or Moved or CutOff;
+    public static bool Is(string? way) => way is Busy or Over or ProtectedBranch or HandedOn or RateLimited or Unreachable or WaitsForCi or NotHere or Moved or CutOff;
 }
 
 /// <summary>The ways an <c>edit-idea</c> went (<see cref="CommandResult.Way"/>).</summary>

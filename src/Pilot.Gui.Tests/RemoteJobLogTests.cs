@@ -31,7 +31,7 @@ public sealed class RemoteJobLogTests
         using var node = new LogNode("j43", ["Restore complete"]);
         var le1 = new NodeMark(node.Endpoint, node.Endpoint, "LE1", Here: false);
         using var here = NodeClient.Remote("127.0.0.1:1");
-        using var clients = new FleetClients(here, _ => false, e => NodeClient.Remote(e));
+        using var clients = new FleetClients(here, _ => false, e => NodeClient.Remote(e, "tok"));
         using var vessel = new RgbaImageRenderer(1, 1);
         var jobs = new PilotChrome<RgbaImage>(vessel, new SessionsView<RgbaImage>(vessel)) { FontPath = SessionsCapture.FontPath }.Jobs;
         var changed = new SemaphoreSlim(0);
@@ -72,7 +72,7 @@ public sealed class RemoteJobLogTests
     {
         var le1 = new NodeMark("127.0.0.1:1", "127.0.0.1:1", "LE1", Here: false);
         using var here = NodeClient.Remote("127.0.0.1:1");
-        using var clients = new FleetClients(here, _ => false, e => NodeClient.Remote(e));
+        using var clients = new FleetClients(here, _ => false, e => NodeClient.Remote(e, "tok"));
         using var vessel = new RgbaImageRenderer(1, 1);
         var jobs = new PilotChrome<RgbaImage>(vessel, new SessionsView<RgbaImage>(vessel)) { FontPath = SessionsCapture.FontPath }.Jobs;
         var changed = new SemaphoreSlim(0);

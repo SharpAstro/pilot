@@ -65,7 +65,6 @@ public sealed class StandingTests
             (Verbs.Setup, Verbs.NodeTarget, ["firewall"]),
             (Verbs.SetupRepo, "repo/tianwen", []),
             (Verbs.AnswerGrant, Verbs.NodeTarget, ["x", "allow"]),
-            (Verbs.GrantPaired, Verbs.NodeTarget, ["x", "se1"]),
             (Verbs.RevokeGrant, Verbs.NodeTarget, ["x"]),
             (Verbs.Update, Verbs.NodeTarget, ["install"]),
             (Verbs.RestartNode, Verbs.NodeTarget, ["settings changed"]),

@@ -168,7 +168,7 @@ go-around-cap [Ring]
 grant-asked [Ring]
   answer-grant: Answers the other node's request for access. It gets what you allowed and you see it on the nodes list.
   "Allow SE2 to run commands" (answer-grant id-1 allow): Lets the other node run commands here until you take that back. You see it on the nodes list.
-  "Refuse SE2" (answer-grant id-1 deny): Refuses the other node's request; it can run nothing here. You see the card close.
+  "Refuse SE2" (answer-grant id-1 deny): Ends it here: the other machine can run nothing on this one. You see the card close.
 
 grounded-sessions-ended [Handled]
   (no choice names a verb in its raising call)
@@ -399,8 +399,14 @@ pair-asked [Ring]
 
 pair-code [Ring]
   answer-grant: Answers the other node's request for access. It gets what you allowed and you see it on the nodes list.
-  "Yes, it shows 123 456" (answer-grant id-1 same): Pairs the two machines once the other one's person allows it too. You see it on the nodes list.
-  "No: stop the pairing" (answer-grant id-1 different): Stops the pairing; nothing is kept. If it was allowed on the other machine, take that back there.
+  "Pair with SE1" (answer-grant id-1 code): Pairs the two machines once the code of each was typed on the other. You see it on the nodes list.
+  "Stop the pairing" (answer-grant id-1 deny): Ends it here: the other machine can run nothing on this one. You see the card close.
+
+pair-reply [Ring]
+  answer-grant: Answers the other node's request for access. It gets what you allowed and you see it on the nodes list.
+
+pair-turned-away [Handled]
+  (no choice names a verb in its raising call)
 
 peer-away [Handled]
   (no choice names a verb in its raising call)

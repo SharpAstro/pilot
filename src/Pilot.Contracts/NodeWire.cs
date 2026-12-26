@@ -22,11 +22,13 @@ public static class NodeWire
     /// 48: the <c>flight-order</c> verb (<see cref="Verbs.FlightOrder"/>, #260), which puts a flight at a level and in the person's place inside it and which an older node refuses. (<see cref="FlightRow.QueuePlace"/> is optional, so it does not raise it alone.) Unraised: <see cref="NodeRow.Tunnels"/> and <see cref="NodeInfo.Tunnels"/> (PIL672), the SSH tunnels a node keeps, are optional, so an older reader skips them and an older node says none.
     /// 49: a machine asks as what it is called (<see cref="GrantRequest.Name"/>, <see cref="GrantRequest.BothWays"/>) and not under a label of its own, and the machines of a fleet tell each other no label either
     /// (<see cref="FleetMember"/>). Neither a machine of 48 nor one of 49 takes the other's ask or word: the older is updated first, and pairings stay as they are.
+    /// 50: the codes of a pairing are typed, each on the other machine, and the one that was asked lets the asker in only once both were (<see cref="PairBack"/>); the nodes do it themselves (<see cref="Verbs.Pair"/>), so
+    /// the <c>/api/v1/codes</c> route and the <c>grant-paired</c> verb are gone. Two machines pair when both have it.
     /// </summary>
-    public const int Version = 49;
+    public const int Version = 50;
 
-    /// <summary>The first wire whose nodes are asked for a pairing as this one's are.</summary>
-    public const int PairsByName = 49;
+    /// <summary>The first wire whose nodes pair as this one does.</summary>
+    public const int PairsByTyping = 50;
 
     /// <summary>Which node this is. A machine on the LAN with no grant is told who it is and how the two are paired, and no more (<see cref="NodeInfo.Unpaired"/>).</summary>
     public const string NodeRoute = "/api/v1/node";
@@ -158,12 +160,6 @@ public static class NodeWire
 
     /// <summary>The route pattern of <see cref="GrantKeyRoute"/>, as the node maps it.</summary>
     public const string GrantKeyPattern = GrantsRoute + "/{id}/key";
-
-    /// <summary>
-    /// <c>POST</c> a <see cref="CodeQuestion"/> to have this machine's person compare a pairing's code; <c>GET /&lt;id&gt;</c> for their answer, a
-    /// <see cref="GrantTicket"/>; <c>DELETE /&lt;id&gt;</c> when nobody needs it any more. This machine only.
-    /// </summary>
-    public const string CodesRoute = "/api/v1/codes";
 
     /// <summary>
     /// <c>POST</c> a <see cref="PairBack"/>: a machine that was just paired with this node, both ways, says where its own is; <see cref="PairedBack"/>. Over the encrypted connection only,

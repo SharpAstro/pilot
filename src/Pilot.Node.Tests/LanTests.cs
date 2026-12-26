@@ -138,8 +138,8 @@ public sealed class LanTests
         // Nor does it hand out grants.
         (await granted.SendAsync(new CommandRequest { Verb = Verbs.AnswerGrant, Target = Verbs.NodeTarget, Args = ["x", "allow"], Who = "tests" }, Ct))
             .Error.ShouldBe("answer-grant is for this machine only");
-        (await granted.SendAsync(new CommandRequest { Verb = Verbs.GrantPaired, Target = Verbs.NodeTarget, Args = ["x", "se2"], Who = "tests" }, Ct))
-            .Error.ShouldBe("grant-paired is for this machine only");
+        (await granted.SendAsync(new CommandRequest { Verb = Verbs.Pair, Target = Verbs.NodeTarget, Args = ["10.0.0.2:47731"], Who = "tests" }, Ct))
+            .Error.ShouldBe("pair is for this machine only");
         // Nor change this node's settings or setup, nor read them.
         (await granted.SendAsync(new CommandRequest { Verb = Verbs.Set, Target = Verbs.NodeTarget, Args = ["lan", "off"], Who = "tests" }, Ct))
             .Error.ShouldBe("set is for this machine only");
@@ -381,7 +381,7 @@ public sealed class GrantAskCardTests : IDisposable
         using var lan = new NodeLan(state, new NodeOptions("/s", _data, LanLoopbackOnly: true), time);
         CardRow AskCard() => state.Cards(openOnly: true).ShouldHaveSingleItem();
 
-        var first = lan.Ask("se1-gui").Response.ShouldNotBeNull();
+        var first = lan.Ask("SE2").Response.ShouldNotBeNull();
         AskCard().Choices.First().Args[0].ShouldBe(first.Id);
 
         // Its asker reads the ticket, so it waits; then it gives up (pilot connect stopped), and the sweep closes its card.
@@ -395,9 +395,9 @@ public sealed class GrantAskCardTests : IDisposable
         state.Cards().Single().Outcome.ShouldBe("the asker went away");
 
         // A newer ask, the earlier card's sweep not yet run: the earlier card closes, and the new one names the new ask.
-        var second = lan.Ask("se1-gui").Response.ShouldNotBeNull();
+        var second = lan.Ask("SE2").Response.ShouldNotBeNull();
         time.Advance(NodeLan.PresenceLapse + TimeSpan.FromSeconds(1));
-        var third = lan.Ask("se1-gui").Response.ShouldNotBeNull();
+        var third = lan.Ask("SE2").Response.ShouldNotBeNull();
         third.Id.ShouldNotBe(second.Id);
         AskCard().Choices.Select(c => c.Args[0]).ShouldAllBe(id => id == third.Id);
         state.Cards().Count(c => c.Kind == NodeLan.AskedKind).ShouldBe(3);

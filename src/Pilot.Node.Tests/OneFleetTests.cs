@@ -143,7 +143,7 @@ public sealed class OneFleetTests : IDisposable
 
     public void Dispose() => _all.ForEach(m => m.Dispose());
 
-    /// <summary>A person at <paramref name="asker"/> pairs it with <paramref name="asked"/>, and one there says yes; both ways unless told otherwise. What was asked on the card there.</summary>
+    /// <summary>A person at <paramref name="asker"/> pairs it with <paramref name="asked"/>, a person typing the code of each on the other; both ways unless told otherwise. The card there.</summary>
     private async Task<CardRow> PairAsync(Machine asker, Machine asked, bool bothWays = true)
     {
         // Codes are counted, and a person takes a moment.
@@ -154,17 +154,21 @@ public sealed class OneFleetTests : IDisposable
         asking.TryShowKey(ticket.Commitment.ShouldNotBeNull(), out var key, out _).ShouldBeTrue();
         asking.TryFinish(asked.Lan.ShowKey(ticket.Id, key.ShouldNotBeNull()).Response.ShouldNotBeNull().Reveal.ShouldNotBeNull(), out var found, out _).ShouldBeTrue();
         var card = asked.State.Cards(openOnly: true).Single(c => c.Kind == CardKinds.PairAsked);
-        (await asked.Lan.AnswerAsync(ticket.Id, allow: true, byPerson: true, Ct)).ShouldBeNull();
-        var peer = found.ShouldNotBeNull().Peer;
-        asker.Held.SavePaired(asked.Name, asked.Endpoint, PairedNode.Held(peer, _time.GetUtcNow()), asked.Name + "-HOST");
+        found = found.ShouldNotBeNull();
+        (await asked.Lan.TypeAsync(ticket.Id, found.Code, byPerson: true, Ct)).Error.ShouldBeNull();
+        asked.Lan.AskBack = (_, _) => Task.FromResult(new NodeInfo
+        {
+            WireVersion = NodeWire.Version, Version = "3", MachineName = asker.Name + "-HOST", MachinePrefix = asker.Name, ProcessId = 1, StartedAt = DateTimeOffset.UnixEpoch, DataFolder = "/d", SocketPath = "/s", Stream = "s",
+        });
+        (await asked.Lan.FinishAsync(own.Public, IPAddress.Parse(asker.Ip), new PairBack { Id = ticket.Id, Name = asker.Name, Host = asker.Name + "-HOST", Port = bothWays ? 47731 : null }, Ct)).ShouldSatisfyAllConditions(r => r.Success.ShouldBeTrue(r.Error));
+        var pairing = PairedNode.Held(found.Peer, _time.GetUtcNow());
         if (bothWays)
         {
-            (await asker.Lan.GrantPairedAsync(peer.ToString(), asked.Name, byPerson: true, Ct)).ShouldBeNull();
-            asked.Lan.AskBack = (_, _) => Task.FromResult(new NodeInfo
-            {
-                WireVersion = NodeWire.Version, Version = "3", MachineName = asker.Name + "-HOST", MachinePrefix = asker.Name, ProcessId = 1, StartedAt = DateTimeOffset.UnixEpoch, DataFolder = "/d", SocketPath = "/s", Stream = "s",
-            });
-            (await asked.Lan.KeepWayBackAsync(own.Public, IPAddress.Parse(asker.Ip), new PairBack { Name = asker.Name, Host = asker.Name + "-HOST", Port = 47731 }, Ct)).Success.ShouldBeTrue();
+            await asker.Lan.LetInBothWaysAsync(asker.Held, asked.Name, asked.Endpoint, pairing, asked.Name + "-HOST", found.Peer, Ct);
+        }
+        else
+        {
+            asker.Held.SavePaired(asked.Name, asked.Endpoint, pairing, asked.Name + "-HOST");
         }
         return card;
     }
@@ -253,9 +257,9 @@ public sealed class OneFleetTests : IDisposable
         await SettleAsync();
         var third = await PairAsync(le1, se1);
 
-        alone.Detail.ShouldNotBeNull().ShouldContain("Allowing makes DE1, this machine and every machine that DE1 is in a fleet with one fleet: each may run any command on the others");
-        third.Detail.ShouldNotBeNull().ShouldContain("Allowing makes LE1, this machine, DE1 and every machine that LE1 is in a fleet with one fleet");
-        third.Choices[0].Label.ShouldEndWith(" too: pair with LE1");
+        alone.Detail.ShouldNotBeNull().ShouldStartWith("It makes DE1, this machine and every machine that DE1 is in a fleet with one fleet: each may run any command on the others");
+        third.Detail.ShouldNotBeNull().ShouldStartWith("It makes LE1, this machine, DE1 and every machine that LE1 is in a fleet with one fleet");
+        third.Choices[0].Label.ShouldBe("Pair with LE1");
     }
 
     [Fact]
@@ -421,11 +425,11 @@ public sealed class OneFleetTests : IDisposable
         await SettleAsync();
 
         // First on the card: the windows fold its longer text.
-        card.Summary.ShouldNotBeNull().ShouldStartWith(Replaces + "\nSay yes only when the screen of LE1 shows ");
+        (card.Summary, card.Pairing.ShouldNotBeNull().Warning).ShouldBe((Replaces, Replaces));
         card.Choices[0].Consequence.ShouldBe(PutsInPlace);
         CardLint.Consequence(card.Choices[0].Label, PutsInPlace).ShouldBeEmpty();
         // The one that goes is not among those that stay.
-        card.Detail.ShouldNotBeNull().ShouldContain("Allowing makes LE1, this machine, DE1 and every machine that LE1 is in a fleet with one fleet");
+        card.Detail.ShouldNotBeNull().ShouldStartWith("It makes LE1, this machine, DE1 and every machine that LE1 is in a fleet with one fleet");
         se1.Told[^1].ShouldBe("The LE1 that was paired before is out of the fleet");
         de1.Told[^2..].ShouldBe(["LE1 was taken out of the fleet on SE1", "LE1 joined the fleet, paired on SE1"]);
         foreach (var machine in new[] { de1, se1 })
@@ -443,33 +447,19 @@ public sealed class OneFleetTests : IDisposable
 
     private const string PutsInPlace = "Puts this LE1 in the place of the one paired before, which leaves the fleet. Each machine of the fleet may command the others.";
 
-    /// <summary>The card a machine's person is asked on when the pairing with <paramref name="with"/> is started there, as <c>pilot connect</c> has its node ask it.</summary>
-    private static async Task<CardRow> AskedHereAsync(Machine on, Machine with)
-    {
-        var key = (await with.KeyAsync()).Public;
-        var ticket = on.Lan.AskCode(new CodeQuestion { Name = with.Name, Code = "123456", Key = key.ToString(), TakesPlace = on.Held.IsAnothers(with.Name, key) }).Response.ShouldNotBeNull();
-        var card = on.State.Cards(openOnly: true).Single(c => c.Kind == CardKinds.PairCode);
-        on.Lan.WithdrawCode(ticket.Id);
-        card.Detail.ShouldNotBeNull().ShouldContain("that makes LE1, this machine, SE1 and every machine that LE1 is in a fleet with one fleet");
-        return card;
-    }
-
     [Fact]
-    public async Task PairedFromHereASecondMachineOfAMembersNameTakesItsPlaceAndThePersonHereIsToldBeforeAndAfter()
+    public async Task PairedFromHereASecondMachineOfAMembersNameTakesItsPlaceAndThePersonHereIsTold()
     {
         var (de1, se1, first) = (Start("DE1"), Start("SE1"), Start("LE1"));
         await PairAsync(de1, se1);
         await PairAsync(first, se1);
         await SettleAsync();
-        // The same machine paired once more takes nobody's place.
-        (await AskedHereAsync(de1, first)).ShouldSatisfyAllConditions(c => c.Summary.ShouldBeNull(), c => c.Choices[0].Consequence.ShouldNotBeNull().ShouldStartWith("Makes one fleet of the two"));
 
         var second = Start("LE1");
-        (await AskedHereAsync(de1, second)).ShouldSatisfyAllConditions(c => c.Summary.ShouldBe(Replaces), c => c.Choices[0].Consequence.ShouldBe(PutsInPlace));
         var there = await PairAsync(de1, second);
         await SettleAsync();
 
-        there.Summary.ShouldBeNull("nobody has the name DE1 there");
+        there.Pairing.ShouldNotBeNull().Warning.ShouldBeNull("nobody has the name DE1 there");
         de1.Told[^1].ShouldBe("The LE1 that was paired before is out of the fleet");
         se1.Told[^2..].ShouldBe(["LE1 was taken out of the fleet on DE1", "LE1 joined the fleet, paired on DE1"]);
         (await TiesAsync(de1)).ShouldBe(($"LE1@{second.Ip} SE1", $"LE1@{second.Ip} SE1"));

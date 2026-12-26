@@ -127,26 +127,26 @@ public sealed class MachineNamesTests
 
     [Theory]
     [InlineData("SE1 shows 111 222 too? [y/N] \u001b[8m", "gives no name (two letters and a number of up to three digits, as in DE1), so it is not paired with")]
-    [InlineData("SE1", "refused: no [2J The card on SE1 shows 111 222 too")]
+    [InlineData("SE1", "refused: no [2J Type 111 222 on SE1")]
     public async Task PilotConnectPrintsNothingOfItThatATerminalWouldActOn(string name, string said)
     {
-        await using var stranger = await Stranger.StartAsync(name, refusal: "no\u001b[2J\r\nThe card on SE1 shows 111 222 too");
-        var folder = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "p2t", "mn-" + Guid.NewGuid().ToString("N")[..8])).FullName;
-        Environment.SetEnvironmentVariable("PILOT_CLIENT_GRANTS", Path.Combine(folder, "client-grants.json"));
+        await using var stranger = await Stranger.StartAsync(name, refusal: "no\u001b[2J\r\nType 111 222 on SE1");
+        await using var own = await NodeHarness.StartAsync(Ct, machine: "DE1");
+        Environment.SetEnvironmentVariable("PILOT_CLIENT_GRANTS", Path.Combine(own.Options.DataFolder, "client-grants.json"));
         try
         {
             var output = new StringWriter();
-            var exit = await PilotCommand.InvokeCoreAsync(["connect", stranger.Endpoint, "--node-socket", Path.Combine(folder, "none.sock")], folder, output, output, "cli", bySession: true, console: false, Ct,
-                agent: false, prompt: new StringReader("y"));
+            var exit = await PilotCommand.InvokeCoreAsync(["connect", stranger.Endpoint, "--node-socket", own.SocketPath], own.Options.DataFolder, output, output, "cli", bySession: true, console: false, Ct,
+                agent: false, prompt: new StringReader("123456"));
 
             exit.ShouldBe(1);
             output.ToString().ShouldContain(said);
             output.ToString().ShouldNotContain("\u001b");
+            own.State.Cards(openOnly: true).ShouldNotContain(c => c.Kind == CardKinds.PairCode, "no pairing has begun, so there is no code to type anywhere");
         }
         finally
         {
             Environment.SetEnvironmentVariable("PILOT_CLIENT_GRANTS", null);
-            TestDirs.DeleteTree(folder);
         }
     }
 }

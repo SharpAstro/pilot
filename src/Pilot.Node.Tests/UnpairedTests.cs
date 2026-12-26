@@ -99,7 +99,7 @@ public sealed class UnpairedTests : IDisposable
 
         routes.Count.ShouldBeGreaterThan(30);
         open.Select(r => $"{r.Method} {r.Path}").Order(StringComparer.Ordinal)
-            .ShouldBe(["GET /api/v1/grants/1", "GET /api/v1/node", "POST /api/v1/fleet", "POST /api/v1/grants", "POST /api/v1/grants/1/key"]);
+            .ShouldBe(["GET /api/v1/grants/1", "GET /api/v1/node", "POST /api/v1/fleet", "POST /api/v1/grants", "POST /api/v1/grants/1/key", "POST /api/v1/pair-back"]);
     }
 
     [Fact]

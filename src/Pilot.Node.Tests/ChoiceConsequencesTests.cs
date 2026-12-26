@@ -73,9 +73,9 @@ public sealed class ChoiceConsequencesTests
         new("watchtower-ask", "Always allow", Verbs.AnswerAsk, ["id-1", "always"], "keeps a rule", false),
         new("watchtower-ask", "Deny it", Verbs.AnswerAsk, ["id-1", "deny"], "nothing runs", false),
         new("grant-asked", "Allow SE2 to run commands", Verbs.AnswerGrant, ["id-1", "allow"], "run commands here", false),
-        new("grant-asked", "Refuse SE2", Verbs.AnswerGrant, ["id-1", "deny"], "Refuses", false),
-        new("pair-code", "Yes, it shows 123 456", Verbs.AnswerGrant, ["id-1", "same"], "Pairs the two machines", false),
-        new("pair-code", "No: stop the pairing", Verbs.AnswerGrant, ["id-1", "different"], "nothing is kept", false),
+        new("grant-asked", "Refuse SE2", Verbs.AnswerGrant, ["id-1", "deny"], "can run nothing on this one", false),
+        new("pair-code", "Pair with SE1", Verbs.AnswerGrant, ["id-1", "code"], "Pairs the two machines", false),
+        new("pair-code", "Stop the pairing", Verbs.AnswerGrant, ["id-1", "deny"], "Ends it here", false),
         new("disk-low", "Lower the disk alert", Verbs.Set, [NodeSettings.DiskAlertGbKey], "free space", false),
         new("toasts-broken", "Turn toasts off", Verbs.Set, [NodeSettings.ToastsKey, "off"], "Stops the desktop toasts", false),
     ];

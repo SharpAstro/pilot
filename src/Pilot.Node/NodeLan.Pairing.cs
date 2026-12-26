@@ -8,52 +8,56 @@ using Pilot.Contracts;
 namespace Pilot.Node;
 
 /// <summary>
-/// Pairing (LAN.Lib's): another machine and this one show each other their keys, each works out the same six digits from them, and a person sees on both screens
-/// that they are the same. From then on the two talk encrypted (<see cref="SealedLan"/>), each knowing the other by its key, over any network.
-/// <para><b>This node is asked</b> (<see cref="AskPairingAsync"/>, <see cref="ShowKey"/>): the ask is one of <see cref="_asks"/> like one for a token, and its card
-/// rings once there is a code.</para>
-/// <para><b>This machine asks</b> another: the program that does it works out the code itself, and where it has no terminal of its own its question rings here
-/// (<see cref="AskCode"/>).</para>
-/// <para><b>Whose word it is.</b> Only the person at this machine says that two codes are the same (<see cref="CodesAreThePersons"/>). An assistant does not see the other
-/// screen. A person at another machine would read there what somebody in between may have made of the card, so no other machine is sent it (<see cref="CardRow.ThisMachineOnly"/>).</para>
-/// <para><b>Both ways.</b> Two nodes that other machines reach are paired both ways at once: each machine may command the other, as both cards say. The asker's node grants the
-/// asked machine's key (<see cref="GrantPairedAsync"/>), and the asked node keeps where the asker's is (<see cref="KeepWayBackAsync"/>), as each would have if the other had asked. That
-/// makes them one fleet, with every other machine that either is in one with (NodeLan.Fleet.cs).</para>
+/// Pairing (LAN.Lib's): another machine and this one show each other their keys, and each works out the same two codes from them. Each machine shows one, a person types it on the other, and that one compares it with its
+/// own. From then on the two talk encrypted (<see cref="SealedLan"/>), each knowing the other by its key, over any network.
+/// <para><b>This node is asked</b> (<see cref="AskPairingAsync"/>, <see cref="ShowKey"/>): the ask is one of <see cref="_asks"/> like one for a token. Its card says that a machine wants to pair, and opens the pairing's
+/// window, where the code of that machine's screen is typed (<see cref="TypeAsync"/>). Only when it is right does this machine show its own, to be typed over there.</para>
+/// <para><b>This node asks</b> another: see <see cref="PairAsync"/> (NodeLan.Asking.cs).</para>
+/// <para><b>Nothing is granted before both codes were typed.</b> The asker says that they were, over the encrypted connection (<see cref="FinishAsync"/>). A pairing that ends before that leaves nothing behind.</para>
+/// <para><b>Whose word it is.</b> Only the person at this machine types a code here (<see cref="CodesAreThePersons"/>): they are the one who sees both screens. The code that is waited for stands on no card, as every
+/// program here can read those. Nor is any other machine sent a pairing's card (<see cref="CardRow.ThisMachineOnly"/>).</para>
+/// <para><b>Both ways.</b> Two nodes that other machines reach are paired both ways at once: each machine may command the other, as both windows say. That makes them one fleet, with every other machine that either is in one
+/// with (NodeLan.Fleet.cs).</para>
 /// </summary>
 public sealed partial class NodeLan
 {
-    /// <summary>How long a pairing waits once its code is shown.</summary>
+    /// <summary>How long a pairing waits for the codes to be typed.</summary>
     public static readonly TimeSpan CodeLifetime = TimeSpan.FromMinutes(5);
 
-    public const string CodesAreThePersons = "whether the two codes are the same is for the person to say who sees both screens: press it on the card, on this machine";
+    /// <summary>What an asker is told whose pilot has the person compare two codes, and not type them: it would wait for an answer that never comes.</summary>
+    public const string PairsByTyping = "This node's pilot pairs in a newer way than the one that asks: update pilot there (pilot update) and ask again";
 
-    // What this machine's person is asked about pairings this machine asked for, and the card that asks it; the asks of others are _asks.
-    private readonly LanInvites<CodeQuestion> _codes = new(time, PresenceLapse);
-    private string? _codeCard;
+    public const string CodesAreThePersons = "the code that the other machine shows is for the person to type, who sees both screens: in pilot's window on this machine, or at a terminal here";
 
     // One for as long as the node runs: somebody between two machines has to be kept from trying codes until two match.
     private readonly LanPairingLimit _codesGiven = new(time);
 
-    // The pairing asked for last, which is the open one while its ask is.
+    // The pairing that this node was asked for last, which is the open one while its ask is.
     private Pairing? _pairing;
 
-    // The machines allowed here a pairing both ways, by key: each may say once where its own node is.
-    private readonly ConcurrentDictionary<string, WayBack> _waysBack = new(StringComparer.Ordinal);
+    // The machines whose code was typed right here, by key: each is let in once it says that this machine's code was typed right over there.
+    private readonly ConcurrentDictionary<string, Agreed> _agreed = new(StringComparer.Ordinal);
 
-    // The keys that this machine's person said the code of, on a card here, for a pairing both ways, and when: whoever asked for it, an assistant too, may have them granted.
-    private readonly ConcurrentDictionary<string, DateTimeOffset> _compared = new(StringComparer.Ordinal);
+    // When it was last said that an ask was turned away: whoever asks decides how often that is.
+    private DateTimeOffset _saidTurnedAway;
 
-    /// <summary>How long the node of a machine that was just paired is waited for (<see cref="KeepWayBackAsync"/>): its program waits for the answer.</summary>
+    /// <summary>How long an asker has to show its key: a program does that at once, and one that does not keeps others out.</summary>
+    public static readonly TimeSpan KeyLimit = TimeSpan.FromSeconds(20);
+
+    /// <summary>How long the node of a machine that is being paired is waited for (<see cref="FinishAsync"/>): the other one waits for the answer.</summary>
     private static readonly TimeSpan ReachLimit = TimeSpan.FromSeconds(6);
 
     // What asks that node who it is. A test has it say that nobody answers: there is no network to try that on.
     internal Func<NodeClient, CancellationToken, Task<NodeInfo>> AskBack { get; set; } = static (client, cancellationToken) => client.GetNodeAsync(cancellationToken);
 
-    private sealed record WayBack(string Name, DateTimeOffset At);
+    /// <param name="Done">What it was told when it was let in; null before.</param>
+    private sealed record Agreed(string Id, string Name, bool BothWays, string Card, DateTimeOffset At, PairedBack? Done = null);
 
-    private sealed class Pairing(string id, LanPairingAnswerer answerer, string name, bool bothWays)
+    private sealed class Pairing(string id, LanPairingAnswerer answerer, string name, bool bothWays, DateTimeOffset at)
     {
         public string Id => id;
+
+        public DateTimeOffset At => at;
 
         public LanPairingAnswerer Answerer => answerer;
 
@@ -65,12 +69,22 @@ public sealed partial class NodeLan
 
         /// <summary>Set once the asker's key is here.</summary>
         public volatile Shown? Shown;
-
-        /// <summary>Set once the asker is granted: its ticket says accepted only then, as it connects at once.</summary>
-        public volatile bool Granted;
     }
 
-    private sealed record Shown(LanPairingCandidate Who, string Card, DateTimeOffset At);
+    // Not a record: what it holds is not to be printed by accident.
+    private sealed class Shown(LanPairingCandidate who, string card, DateTimeOffset at)
+    {
+        public LanPeerKey Peer => who.Peer;
+
+        /// <summary>The code to show here once <see cref="Entry"/> has taken the other one.</summary>
+        public string Reply => PairedNode.ShowCode(who.Reply);
+
+        public LanCodeEntry Entry { get; } = new(who.Code);
+
+        public string Card => card;
+
+        public DateTimeOffset At => at;
+    }
 
     private Pairing? PairingOf(string id) => Volatile.Read(ref _pairing) is { } pairing && pairing.Id == id ? pairing : null;
 
@@ -99,21 +113,39 @@ public sealed partial class NodeLan
         {
             return ResponseEnvelope<GrantTicket>.Fail($"This node cannot be paired with now. {ex.Message}", 500);
         }
+        EndPairing();
         if (!_asks.TryOffer(name, name, out var invite))
         {
+            SayTurnedAway(name);
             return AnotherWaits();
         }
         var answerer = new LanPairingAnswerer(own, _codesGiven);
         // This node does not reach out to one that asks it over SSH, which is the only way to it.
-        Volatile.Write(ref _pairing, new Pairing(invite.Id, answerer, name, bothWays && !GivesTokens));
+        Volatile.Write(ref _pairing, new Pairing(invite.Id, answerer, name, bothWays && !GivesTokens, time.GetUtcNow()));
         state.CloseCardsAbout(Verbs.NodeTarget, "a newer ask came", AskedKind, CardKinds.PairAsked);
         StartSweeping();
         return ResponseEnvelope<GrantTicket>.Ok(new GrantTicket { Id = invite.Id, Outcome = "pending", Commitment = answerer.Commitment });
     }
 
+    // The person who starts a pairing on the other machine sees there that it was turned away; whoever sits here learns that somebody else's ask stands in its way.
+    private void SayTurnedAway(string name)
+    {
+        var now = time.GetUtcNow();
+        lock (_agreed)
+        {
+            if (now - _saidTurnedAway < CodeLifetime)
+            {
+                return;
+            }
+            _saidTurnedAway = now;
+        }
+        state.RaiseCard(CardBin.Handled, CardKinds.PairTurnedAway, Verbs.NodeTarget, $"{name} asked to pair and was turned away",
+            $"{(_asks.Pending is { } waits ? $"An ask of {waits.Label} waits here, and one is taken at a time" : "Another ask was waiting")}. When that is not yours, refuse it, or start the pairing on this machine.", thisMachineOnly: true);
+    }
+
     public static ResponseEnvelope<GrantTicket> AnotherWaits() => ResponseEnvelope<GrantTicket>.Fail("Another ask is waiting for this node's person; try again shortly", 409);
 
-    /// <summary>The asker's key for the pairing <paramref name="id"/>: this node's comes back, and the card with the code rings.</summary>
+    /// <summary>The asker's key for the pairing <paramref name="id"/>: this node's comes back, and the card rings.</summary>
     public ResponseEnvelope<GrantTicket> ShowKey(string id, byte[] key)
     {
         if (PairingOf(id) is not { } pairing || !_asks.Seen(id))
@@ -135,25 +167,17 @@ public sealed partial class NodeLan
             _asks.Withdraw(id);
             return ResponseEnvelope<GrantTicket>.Fail($"Another machine is called {called} here: give one of the two another name (pilot settings set machine), or take that one out first (pilot grants)", 409);
         }
-        var code = PairedNode.ShowCode(who.Code);
-        // The code comes first, and is on the button: what the person has to compare stands before all else.
-        var card = state.RaiseCard(CardBin.Ring, CardKinds.PairAsked, Verbs.NodeTarget, $"Code {code}: {called} asks to pair with this node",
-            $"The screen of {called} shows a code too. Allow it only when that is {code} as well: another one means that somebody is between the two machines, and would be let in. "
-            + (pairing.BothWays
-                ? $"Allowing {OneFleet(called, who.Peer.ToString())}."
-                : $"Allowing lets it run any command here as {called}/… until you revoke it (pilot grants), and everything between the two is encrypted."),
-            [
-                new CardChoice { Label = $"It shows {code} too: {(pairing.BothWays ? "pair with" : "allow")} {called}", Verb = Verbs.AnswerGrant, Target = Verbs.NodeTarget, Args = [id, "allow"],
-                    Consequence = ConsequenceOf(called, pairing.BothWays, takesPlace) },
-                new CardChoice { Label = $"Refuse {called}", Verb = Verbs.AnswerGrant, Target = Verbs.NodeTarget, Args = [id, "deny"] },
-            ],
-            // The windows show a summary whole, and fold the text above after three lines.
-            summary: takesPlace ? $"{HeldGrants.TakesPlace(called, bothWays: true)}\nSay yes only when the screen of {called} shows {code} too." : null, thisMachineOnly: true);
+        var card = state.RaiseCard(CardBin.Ring, CardKinds.PairAsked, Verbs.NodeTarget, $"{called} wants to pair with this machine",
+            pairing.BothWays ? $"It {OneFleet(called, who.Peer.ToString())}."
+                : $"It may then run any command here as {called}/… until you revoke it (pilot grants), and everything between the two is encrypted.",
+            CodeChoices(id, called, $"Refuse {called}", pairing.BothWays, takesPlace),
+            summary: takesPlace ? HeldGrants.TakesPlace(called, bothWays: true) : null, thisMachineOnly: true,
+            pairing: new PairingRow { Name = called, Waits = true, Warning = takesPlace ? HeldGrants.TakesPlace(called, bothWays: true) : null });
         pairing.Shown = new Shown(who, card.Id, time.GetUtcNow());
         return ResponseEnvelope<GrantTicket>.Ok(new GrantTicket { Id = id, Outcome = "pending", Reveal = reveal });
     }
 
-    // What a pairing both ways does, on the card of either machine. Not among those that stay are the machine itself, which may be paired anew, and the one that had its name.
+    // What a pairing both ways does, in the window of either machine. Not among those that stay are the machine itself, which may be paired anew, and the one that had its name.
     private string OneFleet(string called, string key)
     {
         var others = FleetNames(called, key);
@@ -161,54 +185,146 @@ public sealed partial class NodeLan
             + "until it is taken out (pilot grants), and everything between them is encrypted";
     }
 
-    // What a yes does, in the line under it. Null where the table of all choices has it (ChoiceConsequences).
+    // What the right code does, in the line under it. Null where the table of all choices has it (ChoiceConsequences).
     private static string? ConsequenceOf(string called, bool bothWays, bool takesPlace) =>
         takesPlace ? $"Puts this {called} in the place of the one paired before, which {(bothWays ? "leaves the fleet. Each machine of the fleet may command the others." : "this machine then commands no more.")}"
         : bothWays ? "Makes one fleet of the two and of all that either is paired with: each may command the others. You see it on the nodes list."
         : null;
 
-    // The yes to a pairing: the key this node was shown is granted, over any grant it had.
-    private async Task GrantAsync(Pairing pairing, Shown shown, CancellationToken cancellationToken)
+    /// <summary>
+    /// <c>answer-grant node &lt;id&gt; code &lt;digits&gt;</c>: what the person at this machine typed from the other one's screen, for a pairing that this node was asked for or asked for itself. What came of it, or why it is
+    /// refused; <c>Over</c> when the pairing has ended with that.
+    /// </summary>
+    /// <param name="byPerson">Whether the person at this machine typed it (<see cref="CodesAreThePersons"/>).</param>
+    public async Task<(string? Error, string? Way, bool Over)> TypeAsync(string id, string typed, bool byPerson, CancellationToken cancellationToken)
     {
-        if (pairing.BothWays)
+        if (!byPerson)
         {
-            var key = shown.Who.Peer.ToString();
-            _pairedNow[key] = true;
-            _waysBack[key] = new WayBack(pairing.Name, time.GetUtcNow());
+            return (CodesAreThePersons, null, false);
         }
-        await _grants.GrantAsync(pairing.Name, shown.Who.Peer, cancellationToken);
-        pairing.Granted = true;
+        EndPairing();
+        if (id == Verbs.WaitingAsk)
+        {
+            if (Volatile.Read(ref _pairing) is not { Shown: not null } waits || _asks.OutcomeOf(waits.Id) != LanInviteOutcome.Pending)
+            {
+                return ("no machine asks to be paired with this one now: start it there (pilot connect <host:port>, or Pair on this machine's Fleet row)", null, false);
+            }
+            id = waits.Id;
+        }
+        if (AskingOf(id) is { } asking)
+        {
+            return await TypeReplyAsync(asking, typed, cancellationToken);
+        }
+        if (PairingOf(id) is not { Shown: { } shown } pairing || _asks.OutcomeOf(id) != LanInviteOutcome.Pending)
+        {
+            return (NotWaiting, null, true);
+        }
+        if (!shown.Entry.TryEnter(typed, out var left))
+        {
+            if (left > 0)
+            {
+                return (WrongCode(pairing.Name, left), null, false);
+            }
+            _asks.Answer(id, false);
+            EndCard(shown.Card, WrongTooOften);
+            return ($"{WrongTooOften}. Nothing was let in; start it again from {pairing.Name}", null, true);
+        }
+        if (_asks.Answer(id, true) is null)
+        {
+            return (NotWaiting, null, true);
+        }
+        EndCard(shown.Card, "the code was right");
+        var card = state.RaiseCard(CardBin.Ring, CardKinds.PairReply, Verbs.NodeTarget, $"Type {shown.Reply} on {pairing.Name}",
+            $"{pairing.Name} asks for it now. Once it was typed there the two are paired; nothing is let in before that.",
+            [new CardChoice { Label = "Stop the pairing", Verb = Verbs.AnswerGrant, Target = Verbs.NodeTarget, Args = [id, "deny"] }],
+            thisMachineOnly: true, pairing: new PairingRow { Name = pairing.Name, Show = shown.Reply });
+        _agreed[shown.Peer.ToString()] = new Agreed(id, pairing.Name, pairing.BothWays, card.Id, time.GetUtcNow());
+        return (null, $"that is right. Now type {shown.Reply} on {pairing.Name}", false);
+    }
+
+    private const string NotWaiting = "that pairing is not waiting any more: it ended, or the code was typed";
+
+    private const string WrongTooOften = "that was the third wrong code, so the pairing is over";
+
+    private static string WrongCode(string name, int left) =>
+        $"that is not the code on {name}'s screen; {left} {(left == 1 ? "try" : "tries")} left. When it was typed as it stands there, somebody is between the two machines: stop, and pair them on another network";
+
+    // A pairing whose code was typed right here is stopped before the other machine is let in. False when that is none, or it is in.
+    private bool StopAgreed(string id)
+    {
+        var (key, agreed) = _agreed.FirstOrDefault(a => a.Value.Id == id && a.Value.Done is null);
+        if (agreed is null || !_agreed.TryRemove(new(key, agreed)))
+        {
+            return false;
+        }
+        EndCard(agreed.Card, "stopped here");
+        return true;
+    }
+
+    // Ends a pairing's card with what came of it, also when the answer that did it has closed the card already.
+    private void EndCard(string card, string outcome)
+    {
+        if (!state.CloseCard(card, outcome, "node"))
+        {
+            state.NoteOutcome(card, outcome);
+        }
     }
 
     /// <summary>
-    /// The way back of a pairing that goes both ways: the machine that proved <paramref name="peer"/>, just allowed here, says where its own node is, and this node keeps that among
-    /// what its user holds for other nodes, as if they had asked from here. Once for each yes, and only under the name that was on the card. What is held is found by its name, so
-    /// under another one that machine would get the commands that are meant for a third.
+    /// The end of a pairing: the machine that proved <paramref name="peer"/>, whose code was typed right here, says that this machine's was typed right over there. It is let in now, and for a pairing both ways this node keeps
+    /// where that machine's own is, among what its user holds for other nodes, as if they had asked from here. Only under the name it asked by. Said again, as after an answer that was lost, it is answered as before, unless the
+    /// machine was taken out since.
     /// </summary>
     /// <param name="from">Where the machine comes from, which is where its node is looked for.</param>
-    public async Task<ResponseEnvelope<PairedBack>> KeepWayBackAsync(LanPeerKey? peer, IPAddress? from, PairBack back, CancellationToken cancellationToken)
+    public async Task<ResponseEnvelope<PairedBack>> FinishAsync(LanPeerKey? peer, IPAddress? from, PairBack back, CancellationToken cancellationToken)
     {
-        if (peer is null || from is null || !_waysBack.TryRemove(peer.ToString(), out var way) || time.GetUtcNow() - way.At > CodeLifetime)
+        if (peer is null || from is null || !_agreed.TryGetValue(peer.ToString(), out var agreed) || agreed.Id != back.Id || time.GetUtcNow() - agreed.At > CodeLifetime)
         {
-            return ResponseEnvelope<PairedBack>.Fail("nobody here has just allowed that machine a pairing both ways", 409);
+            return ResponseEnvelope<PairedBack>.Fail("nobody here has just typed that machine's code", 409);
         }
-        if (!Same(way.Name, back.Name) || back.Port is < 1 or > 65535)
+        if (!Same(agreed.Name, back.Name) || agreed.BothWays && back.Port is not (>= 1 and <= 65535))
         {
-            return ResponseEnvelope<PairedBack>.Fail($"the card here said that it is {way.Name}, and now it says {MachinePrefixes.Normalise(back.Name) ?? "nothing that is a name"}, port {back.Port}", 409);
+            return ResponseEnvelope<PairedBack>.Fail($"it asked as {agreed.Name}, and now it says {MachinePrefixes.Normalise(back.Name) ?? "nothing that is a name"}{(back.Port is { } port ? $", port {port}" : "")}", 409);
         }
-        var at = new IPEndPoint(from.IsIPv4MappedToIPv6 ? from.MapToIPv4() : from, back.Port).ToString();
-        var pairing = PairedNode.Held(peer, time.GetUtcNow());
-        var held = new HeldGrants(_heldFile);
-        var (another, unreached) = await ReachAsync(held, at, way.Name, pairing, cancellationToken);
-        // A machine that comes over a forward of SSH seems to be at this machine's own loopback, where its node is not.
-        if (another || unreached is not null && IPAddress.IsLoopback(from))
+        await EnsureLoadedAsync(cancellationToken);
+        if (agreed.Done is { } done)
         {
-            return ResponseEnvelope<PairedBack>.Fail($"its node is not at {at}, where it comes from ({unreached})", 409);
+            return _grants.TryFind(peer, out _) ? ResponseEnvelope<PairedBack>.Ok(done) : ResponseEnvelope<PairedBack>.Fail($"{agreed.Name} was taken out here since", 409);
         }
-        held.SavePaired(way.Name, at, pairing, NodeTargets.IsHostName(back.Host) ? back.Host : null);
+        string? unreached = null;
+        if (agreed.BothWays && back.Port is { } listens)
+        {
+            var at = new IPEndPoint(from.IsIPv4MappedToIPv6 ? from.MapToIPv4() : from, listens).ToString();
+            var pairing = PairedNode.Held(peer, time.GetUtcNow());
+            var held = new HeldGrants(_heldFile);
+            (var another, unreached) = await ReachAsync(held, at, agreed.Name, pairing, cancellationToken);
+            // A machine that comes over a forward of SSH seems to be at this machine's own loopback, where its node is not.
+            if (another || unreached is not null && IPAddress.IsLoopback(from))
+            {
+                return ResponseEnvelope<PairedBack>.Fail($"its node is not at {at}, where it comes from ({unreached})", 409);
+            }
+            await LetInBothWaysAsync(held, agreed.Name, at, pairing, back.Host, peer, cancellationToken);
+            logger?.LogInformation("lan: paired with {Node} at {Address}, both ways{Unreached}", agreed.Name, at, unreached is null ? "" : $"; not reached there yet: {unreached}");
+        }
+        else
+        {
+            await _grants.GrantAsync(agreed.Name, peer, cancellationToken);
+            logger?.LogInformation("lan: paired with {Node}, which commands this one", agreed.Name);
+        }
+        EndCard(agreed.Card, $"{agreed.Name} is paired with this machine");
+        var said = new PairedBack { Unreached = unreached };
+        _agreed[peer.ToString()] = agreed with { Done = said };
+        return ResponseEnvelope<PairedBack>.Ok(said);
+    }
+
+    // Both halves of a pairing both ways on this machine: the other one may command this node, and this node keeps where that one's is. The token that was held for it until now, if any.
+    internal async Task<string?> LetInBothWaysAsync(HeldGrants held, string name, string at, string pairing, string? host, LanPeerKey peer, CancellationToken cancellationToken)
+    {
+        _pairedNow[peer.ToString()] = true;
+        await _grants.GrantAsync(name, peer, cancellationToken);
+        var token = held.SavePaired(name, at, pairing, host is not null && NodeTargets.IsHostName(host) ? host : null);
         await PairedNowAsync(cancellationToken);
-        logger?.LogInformation("lan: paired with {Node} at {Address}, both ways{Unreached}", way.Name, at, unreached is null ? "" : $"; not reached there yet: {unreached}");
-        return ResponseEnvelope<PairedBack>.Ok(new PairedBack { Unreached = unreached });
+        return token;
     }
 
     // Whether the node just paired answers at the address its machine comes from: why not, and whether something else does.
@@ -222,132 +338,47 @@ public sealed partial class NodeLan
             var says = HeldGrants.NameOf(await AskBack(client, limit.Token));
             return Same(says, name) ? (false, null) : (true, says is null ? "the one there gives no name" : $"the one there is called {says}");
         }
-        catch (Exception ex) when (ex is HttpRequestException or IOException or JsonException || ex is OperationCanceledException && !cancellationToken.IsCancellationRequested)
+        catch (Exception ex) when (Unanswered(ex, cancellationToken))
         {
             return SealedRefusedException.In(ex) is { } refused ? (true, refused.Message)
                 : (false, ex is OperationCanceledException ? $"nothing answered within {ReachLimit.TotalSeconds:0} s" : ex.GetBaseException().Message);
         }
     }
 
+    private static bool Unanswered(Exception ex, CancellationToken cancellationToken) =>
+        ex is HttpRequestException or IOException or JsonException || ex is OperationCanceledException && !cancellationToken.IsCancellationRequested;
+
     private static bool Same(string? a, string? b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
 
-    /// <summary>
-    /// <c>grant-paired node &lt;key&gt; &lt;name&gt;</c>, from the program on this machine that paired it with another, both ways: the machine with that key, called that, may command this node.
-    /// Null when done, else why not.
-    /// </summary>
-    /// <param name="byPerson">Whether the person at this machine sent it. An assistant may as well, for a key whose code the person said was the same, on the card here (<see cref="AskCode"/>).</param>
-    public async Task<string?> GrantPairedAsync(string key, string name, bool byPerson, CancellationToken cancellationToken)
-    {
-        if (!LanPeerKey.TryParse(key, out var peer))
-        {
-            return "that is no key of a machine that this pilot can read";
-        }
-        if (MachinePrefixes.Normalise(name) is not { } called || Same(called, options.Machine))
-        {
-            return $"a machine is called by {MachinePrefixes.Form}, and by another name than this one";
-        }
-        var compared = _compared.TryRemove(peer.ToString(), out var at) && time.GetUtcNow() - at <= CodeLifetime;
-        if (!byPerson && !compared)
-        {
-            return CodesAreThePersons;
-        }
-        await EnsureLoadedAsync(cancellationToken);
-        _pairedNow[peer.ToString()] = true;
-        await _grants.GrantAsync(called, peer, cancellationToken);
-        await PairedNowAsync(cancellationToken);
-        return null;
-    }
-
-    // Under a pairing the ask is over when its card is dismissed, which is a no, and when its code is too old.
+    // An ask is over when its card is dismissed, which is a no, when its asker does not show a key, and when its codes are too old; so is a pairing that waits for the other machine.
     private void EndPairing()
     {
-        if (Volatile.Read(ref _pairing) is not { Shown: { } shown } pairing || _asks.OutcomeOf(pairing.Id) != LanInviteOutcome.Pending)
+        var now = time.GetUtcNow();
+        if (Volatile.Read(ref _pairing) is { } pairing && _asks.OutcomeOf(pairing.Id) == LanInviteOutcome.Pending)
         {
-            return;
+            if (pairing.Shown is { } shown && Dismissed(shown.Card))
+            {
+                _asks.Answer(pairing.Id, false);
+            }
+            else if (pairing.Shown is { } waits ? now - waits.At > CodeLifetime : now - pairing.At > KeyLimit)
+            {
+                _asks.Withdraw(pairing.Id);
+            }
         }
-        if (Dismissed(shown.Card))
+        if (Volatile.Read(ref _asking) is { Over: false } asking && now - asking.At > CodeLifetime)
         {
-            _asks.Answer(pairing.Id, false);
+            End(asking, $"nobody typed the code of {asking.Name} in time, so nothing was let in");
         }
-        else if (time.GetUtcNow() - shown.At > CodeLifetime)
+        foreach (var (key, agreed) in _agreed)
         {
-            _asks.Withdraw(pairing.Id);
+            if (now - agreed.At > CodeLifetime && _agreed.TryRemove(new(key, agreed)))
+            {
+                // Closed already, with what came of it, when the pairing was finished.
+                state.CloseCard(agreed.Card, $"nobody typed the code on {agreed.Name} in time, so nothing was let in", "node");
+            }
         }
     }
 
     // Not whether it is closed: a card is closed by its answer a moment before the answer is given here.
     private bool Dismissed(string card) => state.FindCard(card) is { } found && NodeState.IsPersonsDismissal(found);
-
-    /// <summary>
-    /// Asks this machine's person whether the machine named in <paramref name="question"/> shows the same code: a card here, answered on this machine. One question at a time,
-    /// and only while whoever asked reads its ticket, as with an ask from another machine.
-    /// </summary>
-    public ResponseEnvelope<GrantTicket> AskCode(CodeQuestion question)
-    {
-        if (question.Key is { } key && !LanPeerKey.TryParse(key, out _))
-        {
-            return ResponseEnvelope<GrantTicket>.Fail("That is no key of a machine that this node can read");
-        }
-        var digits = question.Code.Replace(" ", "", StringComparison.Ordinal);
-        if (MachinePrefixes.Normalise(question.Name) is not { } called || digits.Length != 6 || !digits.All(char.IsAsciiDigit))
-        {
-            return ResponseEnvelope<GrantTicket>.Fail($"A question about a code has a machine's name ({MachinePrefixes.Form}) and six digits");
-        }
-        question = question with { Name = called, Code = digits };
-        if (!_codes.TryOffer(called, question, out var asked))
-        {
-            return ResponseEnvelope<GrantTicket>.Fail("Another pairing waits for its answer on this machine: answer its card first", 409);
-        }
-        state.CloseCardsAbout(Verbs.NodeTarget, "a newer pairing came", CardKinds.PairCode);
-        StartSweeping();
-        var code = PairedNode.ShowCode(question.Code);
-        var card = state.RaiseCard(CardBin.Ring, CardKinds.PairCode, Verbs.NodeTarget, $"Pairing with {question.Name}: does its card show {code}?",
-            $"A card on {question.Name} asks its person to pair the two machines, and shows a code. When it is {code}, and it is allowed there, "
-            + (question.Key is null ? "everything between the two is encrypted from then on" : $"that {OneFleet(question.Name, question.Key)}")
-            + ". Another code means that somebody is between them, so say no.",
-            [
-                new CardChoice { Label = $"Yes, it shows {code}", Verb = Verbs.AnswerGrant, Target = Verbs.NodeTarget, Args = [asked.Id, "same"],
-                    Consequence = ConsequenceOf(question.Name, question.Key is not null, question.TakesPlace) },
-                new CardChoice { Label = "No: stop the pairing", Verb = Verbs.AnswerGrant, Target = Verbs.NodeTarget, Args = [asked.Id, "different"] },
-            ], summary: question.TakesPlace ? HeldGrants.TakesPlace(question.Name, question.Key is not null) : null, thisMachineOnly: true);
-        Volatile.Write(ref _codeCard, card.Id);
-        return ResponseEnvelope<GrantTicket>.Ok(new GrantTicket { Id = asked.Id, Outcome = "pending" });
-    }
-
-    /// <summary>What this machine's person said of the code <paramref name="id"/> asks about; a card that was dismissed is a no.</summary>
-    public GrantTicket CodeTicket(string id)
-    {
-        if (_codes.Seen(id) && Volatile.Read(ref _codeCard) is { } card && Dismissed(card))
-        {
-            _codes.Answer(id, false);
-        }
-        return new GrantTicket { Id = id, Outcome = _codes.OutcomeOf(id).ToString().ToLowerInvariant() };
-    }
-
-    /// <summary>Nobody waits for the answer to <paramref name="id"/> any more: the other machine said no, or whoever asked stopped.</summary>
-    public void WithdrawCode(string id)
-    {
-        if (_codes.Withdraw(id))
-        {
-            state.CloseCardsAbout(Verbs.NodeTarget, "the pairing ended", CardKinds.PairCode);
-        }
-    }
-
-    /// <summary><c>answer-grant node &lt;id&gt; same|different</c>, from this machine: null when done, else why not.</summary>
-    public string? AnswerCode(string id, bool same, bool byPerson)
-    {
-        if (same && !byPerson)
-        {
-            return CodesAreThePersons;
-        }
-        if (_codes.Answer(id, same) is not { } asked)
-        {
-            return "that pairing is not waiting any more: it ended, or was answered";
-        }
-        if (same && LanPeerKey.TryParse(asked.Payload.Key, out var peer))
-        {
-            _compared[peer.ToString()] = time.GetUtcNow();
-        }
-        return null;
-    }
 }

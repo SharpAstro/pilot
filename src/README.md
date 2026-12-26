@@ -2616,19 +2616,23 @@ the node treats as remote, so it still needs a grant, and only such a node gives
 `pilot connect <host>:47731`, and **Pair** on a node's Fleet row, pair this machine with that node. It works
 over any network that reaches the node's port.
 
-1. The two machines show each other their keys, and each works out the same six digits from them.
-2. A card on the node shows them, before all else: `Code 123 456: SE2 asks to pair with this node`. On this machine the terminal shows
-   them and asks whether the card has the same; with no terminal (a window, a session) a card here does, `Pairing with SE1: does
-   its card show 123 456?`.
-3. A person looks at both screens and says yes on each machine. **Two different codes mean that somebody is between the two
-   machines: refuse both.**
+1. The two machines show each other their keys, and each works out the same two codes from them, of six digits each.
+2. **This machine shows the first one:** `Pairing with SE1: type 123 456 there`.
+3. **On SE1** a card says `DE1 wants to pair with this machine`, and no more. **Open** leads to the pairing's window, where a person types that code. SE1 compares
+   it with its own, and only when it is right does it show the second one.
+4. **That one is typed on this machine**, in the pairing's window here or at the terminal `pilot connect` runs in, and this machine compares it. Then the two are paired.
+
+**The machines compare, and nobody has to.** With somebody between the two, each has a pairing with them and none with the other, so the codes differ and the first one
+that is typed is wrong. After three wrong ones the pairing is over, and it is over after five minutes too. A click on a card neither pairs nor refuses anything.
+**Nothing is let in before both codes were typed:** this machine says that they were, over the encrypted connection (`POST /api/v1/pair-back`), and a pairing that ends earlier leaves nothing behind.
+
+At SE1's own terminal, over ssh too, `pilot connect --code 123456` types the code, and prints the one to type here.
 
 From then on commands, chats, transcripts, files and the event stream go between the two encrypted, on the port the node has
-always used. This user's windows, command line and node share one pairing.
+always used. This user's windows, command line and node share one pairing. The nodes do the pairing themselves (`NodeLan.Asking.cs`, `NodeLan.Pairing.cs`), so one runs on each machine.
 
 **One pairing goes both ways.** When the nodes of both machines are on the network, each may command the other from then on, as both
-cards say, and `pilot connect` ends with `paired both ways`. This machine's node grants the other its key (`grant-paired`), and the
-other keeps where this machine's node is (`POST /api/v1/pair-back`), as it would have if it had asked. It goes one way only, and says
+windows say, and `pilot connect` ends with `paired both ways`. It goes one way only, and says
 why, when this machine's node is not on the network or the other one is reached over SSH.
 
 **A machine has one name** (`MachinePrefixes`): two letters and a number of up to three digits, such as `DE1`. It is the first two letters of the
@@ -2641,8 +2645,10 @@ else that a machine says of itself stands beside a pairing's code. A name says w
 - **A node is called here what it is held under,** whatever it says of itself (`NodeClient.GetNodeAsync`): the name was given when a person paired it, and its key
   proves that it is that machine. Which node is this machine's own that one says itself, and no announcement on the network.
 
-- **Only the person at a machine says yes there.** An assistant cannot, nor the watchtower at the person's word
-  (`NodeLan.CodesAreThePersons`): neither has looked at both screens. A no is taken from either.
+- **Only the person at a machine types a code there.** An assistant may ask for a pairing, and cannot end it well, nor can the watchtower at the person's word
+  (`NodeLan.CodesAreThePersons`): neither sees the other screen. The code that is waited for is on no card and in no answer, as every program here can read those. A no is taken from either.
+- **One ask is taken at a time.** One whose machine shows no key ends after 20 seconds. When another machine is turned away meanwhile, a Handled line says so and whose
+  ask stands in its way, so whoever sits here can refuse that one, or start the pairing from this side.
 - **Each card shows on its own machine only** (`CardRow.ThisMachineOnly`). A window lists the cards of every node it is paired with, and would show
   the two of one pairing side by side. So the node sends no other machine such a card, nor what was answered on it or a line about it, and takes no
   command on it from there (an answer, a `tell`, a `ring`), whatever else that machine may command. Nor does it say anything of it where other
@@ -2671,9 +2677,9 @@ else that a machine says of itself stands beside a pairing's code. A name says w
   asked anything: a window opens no connection to a node that nothing is held for.
 - **A node with an older pilot tells everybody what goes on there,** until it is updated: that is on its side.
 - **A window opened with `--node` before the two were paired** shows only that they are not: open it again.
-- A code is good for five minutes, and a machine gives out five and then one a minute, so nobody between two machines can try until two
-  codes match. Asking and being asked are counted apart: what `pilot connect` asked for is kept in `pairing-codes.txt` in the data
-  folder, and what the node was asked for is counted while it runs. A pairing that goes one way is taken back as a token is: `pilot grants revoke` on the node,
+- A machine gives out codes for five pairings and then for one a minute, so nobody between two machines can try until two
+  codes match. Asking and being asked are counted apart: what this node asked for is kept in `pairing-codes.txt` in the data
+  folder, and what it was asked for is counted while it runs. A pairing that goes one way is taken back as a token is: `pilot grants revoke` on the node,
   **Forget** on this machine. For one both ways, see below.
 
 The encryption is LAN.Lib's
@@ -2689,7 +2695,7 @@ an encrypted connection from plain HTTP by its first byte.
 Machines that are paired both ways are one **fleet**. A new machine is paired once, with any one of them, and is in with all of them, so
 four machines take three pairings (`NodeLan.Fleet.cs`).
 
-- **What the yes lets in is on the card:** it names the machines of the fleet. Each may run any command on the new one, and the new one on
+- **What a pairing lets in is in its window:** it names the machines of the fleet. Each may run any command on the new one, and the new one on
   each. No machine gets more by that than it could have had before: of two that command each other, either could let a third in on both.
 - **The others hear of it from the one it was paired with,** over the encrypted connection the two have (`POST /api/v1/fleet`), at once,
   and with the next round (one a minute) when they were off or away. A Handled line says it on each: `LE1 joined the fleet, paired on
@@ -2700,8 +2706,8 @@ four machines take three pairings (`NodeLan.Fleet.cs`).
 - **Pairings from before there was a fleet count:** two machines that were paired in both directions are one once both have this version.
   A machine that is paired one way, or reached over SSH, is in no fleet: it is told nothing, and what it says is not read.
 - **A machine that was set up anew has a new key,** so it is paired again; under the same name it takes the place of the one before, which is taken
-  out of the fleet. It may also be a second machine of that name, so whoever pairs the two is told this before the yes, on the card of either and at
-  the terminal. Then the answer is no, and one of the two is given another name first. When another node already has the name of a machine that
+  out of the fleet. It may also be a second machine of that name, so whoever pairs the two is told this before they type, in the window of either and at
+  the terminal. Then the pairing is stopped, and one of the two is given another name first. When another node already has the name of a machine that
   joins, the line about it says that it cannot be commanded from there until one of the two is renamed.
 - **A name is one machine's.** A machine that was given another name (`pilot settings set machine`) says so to each of the others itself, and is called that there
   from then on, with a line: `SE1 is called SE2 now`. What one machine says of the name of another that is known already is not taken. Nor is a name that another machine
@@ -2730,7 +2736,7 @@ A node on a machine that is not on the LAN, such as a cloud VM, is reached throu
    encrypted the way there and proved who is at both ends. The token goes to the forward and nowhere else, whatever the LAN
    announces under that node's name. A node this machine is paired with already keeps its pairing, over the forward too, and is
    not asked. A far node that is on a network of its own as well (step 1 left out) gives no tokens, so `nodes add` pairs the
-   two through the forward (above), and says how to read that node's card and answer it over ssh.
+   two through the forward (above), and prints the line that types the code there over ssh.
 
 `ssh` itself is yours: it needs a **key or an agent** (BatchMode asks no password), and the **host key accepted once by hand**
 (run `ssh me@vm` once). A failure says ssh's own line with what to do for a known one.
@@ -2752,7 +2758,8 @@ beacon too; the address route works either way.
 
 ```bash
 pilot nodes                                    # the nodes announcing themselves on the LAN, by host:port
-pilot connect 192.168.1.20:47731               # pairs this machine with that node: a code to compare on both screens
+pilot connect 192.168.1.20:47731               # pairs this machine with that node: each shows a code to type on the other
+pilot connect --code 123456                    # on the machine that was asked: types the code the other one shows
 pilot --node 192.168.1.20:47731 status         # any command, against that node (or PILOT_NODE=...)
 pilot-gui --node 192.168.1.20:47731            # the whole window, its buttons and chat, on that node
 pilot grants / pilot grants revoke <id>        # on the node: who may command it, paired or by a token, and taking that back

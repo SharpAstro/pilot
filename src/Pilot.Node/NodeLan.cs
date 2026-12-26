@@ -14,6 +14,7 @@ internal sealed class GrantsAtStart(NodeLan lan, ILogger<GrantsAtStart> logger) 
         try
         {
             await lan.EnsureLoadedAsync(cancellationToken);
+            lan.Sweep();
         }
         // What a damaged file, a newer pilot's or one that cannot be opened throws. Nothing counts as loaded then, so the next command from the network reads it again.
         catch (Exception ex) when (ex is JsonException or FormatException or KeyNotFoundException or InvalidOperationException or IOException or UnauthorizedAccessException)
@@ -69,9 +70,14 @@ public sealed partial class NodeLan(NodeState state, NodeOptions options, TimePr
         {
             state.CloseCardsAbout(Verbs.NodeTarget, "the asker went away", AskedKind, CardKinds.PairAsked);
         }
-        if (_codes.Pending is null && state.Cards(openOnly: true).Any(c => c.Kind == CardKinds.PairCode))
+        // Left open by a node that stopped in the middle: a pairing ends with it.
+        if (Volatile.Read(ref _asking) is not { Over: false } && state.Cards(openOnly: true).Any(c => c.Kind == CardKinds.PairCode))
         {
             state.CloseCardsAbout(Verbs.NodeTarget, "the pairing ended", CardKinds.PairCode);
+        }
+        if (_agreed.IsEmpty && state.Cards(openOnly: true).Any(c => c.Kind == CardKinds.PairReply))
+        {
+            state.CloseCardsAbout(Verbs.NodeTarget, "the pairing ended", CardKinds.PairReply);
         }
     }
 
@@ -262,10 +268,6 @@ public sealed partial class NodeLan(NodeState state, NodeOptions options, TimePr
         {
             state.CloseCardsAbout(Verbs.NodeTarget, "the asker went away", AskedKind, CardKinds.PairAsked);
         }
-        if (outcome == LanInviteOutcome.Accepted && PairingOf(id) is { Granted: false })
-        {
-            outcome = LanInviteOutcome.Pending;
-        }
         return new GrantTicket
         {
             Id = id,
@@ -274,30 +276,24 @@ public sealed partial class NodeLan(NodeState state, NodeOptions options, TimePr
         };
     }
 
-    /// <summary><c>answer-grant node &lt;id&gt; allow|deny</c>, from this machine: null when done, else why not.</summary>
-    /// <param name="byPerson">Whether the person at this machine said so themselves, which a pairing's allow has to be (<see cref="CodesAreThePersons"/>).</param>
-    public async Task<string?> AnswerAsync(string id, bool allow, bool byPerson, CancellationToken cancellationToken)
+    /// <summary><c>answer-grant node &lt;id&gt; allow|deny</c>, from this machine: null when done, else why not. A pairing is refused or stopped by it, and allowed by its code only (<see cref="TypeAsync"/>).</summary>
+    public async Task<string?> AnswerAsync(string id, bool allow, CancellationToken cancellationToken)
     {
         await EnsureLoadedAsync(cancellationToken);
-        var pairing = PairingOf(id);
-        if (pairing is not null && allow && !byPerson)
+        if (allow && (PairingOf(id) is not null || AskingOf(id) is not null))
         {
-            return CodesAreThePersons;
+            return "two machines are paired by their codes: type the one that the other machine shows";
         }
-        if (pairing is { Shown: null } && allow)
+        if (!allow && (Stop(id) || StopAgreed(id)))
         {
-            return "that machine has not shown its key yet, so there is no code to compare";
+            return null;
         }
         EndPairing();
         if (_asks.Answer(id, allow) is not { } invite)
         {
             return "that ask is not waiting any more: its asker went away, or it was answered";
         }
-        if (allow && pairing?.Shown is { } shown)
-        {
-            await GrantAsync(pairing, shown, cancellationToken);
-        }
-        else if (allow)
+        if (allow)
         {
             var issued = await _grants.GrantAsync(invite.Payload, cancellationToken);
             _issued[id] = issued.Token;
@@ -354,7 +350,10 @@ public sealed partial class NodeLan(NodeState state, NodeOptions options, TimePr
 
     public void Dispose()
     {
+        _ends.Cancel();
+        _ends.Dispose();
         _sweep?.Dispose();
+        _askingGate.Dispose();
         _grants.Dispose();
         _loaded.Dispose();
         _fleetGate.Dispose();

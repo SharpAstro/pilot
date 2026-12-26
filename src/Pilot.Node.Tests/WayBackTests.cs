@@ -8,7 +8,7 @@ using Xunit;
 namespace Pilot.Node.Tests;
 
 /// <summary>
-/// The asked node's half of a pairing both ways, on SE1: once its person said yes to DE1, DE1's program says where its own node is, and SE1 keeps that as if its person had asked from there.
+/// The end of a pairing on the asked node, SE1: once DE1's code was typed here, DE1 says that SE1's was typed there and where its own node is, and SE1 lets it in and keeps that as if its person had asked from there.
 /// </summary>
 public sealed class WayBackTests : IDisposable
 {
@@ -53,67 +53,83 @@ public sealed class WayBackTests : IDisposable
         WireVersion = NodeWire.Version, Version = "3", MachineName = "HOST-1", MachinePrefix = name, ProcessId = 1, StartedAt = DateTimeOffset.UnixEpoch, DataFolder = "/d", SocketPath = "/s", Stream = "s",
     });
 
-    /// <summary>DE1 asks, and SE1's person says yes: to a pairing both ways, or to one.</summary>
-    private async Task AllowAsync(bool bothWays = true)
+    private string _ask = "";
+
+    /// <summary>DE1 asks, both ways or one, and SE1's person types its code.</summary>
+    private async Task TypeAsync(bool bothWays = true)
     {
         var ticket = (await _lan.AskPairingAsync("DE1", bothWays, Ct)).Response.ShouldNotBeNull();
         var asker = new LanPairingAsker(_asker, new LanPairingLimit(_time));
         asker.TryShowKey(ticket.Commitment.ShouldNotBeNull(), out var key, out _).ShouldBeTrue();
-        _lan.ShowKey(ticket.Id, key.ShouldNotBeNull()).Success.ShouldBeTrue();
-        (await _lan.AnswerAsync(ticket.Id, allow: true, byPerson: true, Ct)).ShouldBeNull();
+        asker.TryFinish(_lan.ShowKey(ticket.Id, key.ShouldNotBeNull()).Response.ShouldNotBeNull().Reveal.ShouldNotBeNull(), out var who, out _).ShouldBeTrue();
+        (await _lan.TypeAsync(ticket.Id, who.ShouldNotBeNull().Code, byPerson: true, Ct)).Error.ShouldBeNull();
+        _ask = ticket.Id;
     }
 
-    private Task<ResponseEnvelope<PairedBack>> KeepAsync(string name = "DE1", string from = "10.0.0.7", int port = 47731) =>
-        _lan.KeepWayBackAsync(_asker.Public, IPAddress.Parse(from), new PairBack { Name = name, Host = "HOST-1", Port = port }, Ct);
+    private async Task<string[]> GrantedAsync() => [.. (await _lan.GrantsAsync(Ct)).Select(g => g.Name)];
+
+    private Task<ResponseEnvelope<PairedBack>> KeepAsync(string name = "DE1", string from = "10.0.0.7", int? port = 47731) =>
+        _lan.FinishAsync(_asker.Public, IPAddress.Parse(from), new PairBack { Id = _ask, Name = name, Host = "HOST-1", Port = port }, Ct);
 
     [Fact]
-    public async Task ItIsKeptOnceForEachYesWhereTheMachineComesFrom()
+    public async Task ItIsLetInAndKeptWhereTheMachineComesFrom()
     {
-        await AllowAsync();
+        await TypeAsync();
+        (await GrantedAsync()).ShouldBeEmpty();
 
         (await KeepAsync(from: "::ffff:10.0.0.7")).Response.ShouldNotBeNull().Unreached.ShouldBeNull();
 
+        (await GrantedAsync()).ShouldBe(["DE1"]);
         Held.ShouldHaveSingleItem().ShouldSatisfyAllConditions(h => h.Name.ShouldBe("DE1"), h => h.Address.ShouldBe("10.0.0.7:47731"), h => h.Host.ShouldBe("HOST-1"), h => HeldGrants.IsOf(h, _asker.Public).ShouldBeTrue());
-        (await KeepAsync(from: "10.0.0.8")).StatusCode.ShouldBe(409);
+        // Said again it is answered again, and changes nothing.
+        (await KeepAsync(from: "10.0.0.8")).Success.ShouldBeTrue();
         Held.ShouldHaveSingleItem().Address.ShouldBe("10.0.0.7:47731");
     }
 
     [Fact]
-    public async Task OneThatWasNotAllowedBothWaysOrNotAtAllHasNone()
+    public async Task OnePairedOneWayCommandsThisNodeAndIsNotHeldHere()
     {
-        (await KeepAsync()).ShouldSatisfyAllConditions(r => r.StatusCode.ShouldBe(409), r => r.Error.ShouldBe("nobody here has just allowed that machine a pairing both ways"));
-        await AllowAsync(bothWays: false);
-        (await KeepAsync()).StatusCode.ShouldBe(409);
-        (await _lan.KeepWayBackAsync(null, IPAddress.Parse("10.0.0.7"), new PairBack { Name = "DE1", Host = "HOST-1", Port = 47731 }, Ct)).StatusCode.ShouldBe(409);
+        (await KeepAsync()).ShouldSatisfyAllConditions(r => r.StatusCode.ShouldBe(409), r => r.Error.ShouldBe("nobody here has just typed that machine's code"));
+        await TypeAsync(bothWays: false);
+
+        (await _lan.FinishAsync(null, IPAddress.Parse("10.0.0.7"), new PairBack { Id = _ask, Name = "DE1", Host = "HOST-1" }, Ct)).StatusCode.ShouldBe(409);
+        (await GrantedAsync()).ShouldBeEmpty();
+        // Where its node is changes nothing about that: nobody here was told that this machine would command it.
+        (await KeepAsync()).Success.ShouldBeTrue();
+        (await GrantedAsync()).ShouldBe(["DE1"]);
         Held.ShouldBeEmpty();
     }
 
     [Theory]
-    [InlineData("LE1", 47731)]
-    [InlineData("DE1", 0)]
-    public async Task WhatWasNotOnTheCardIsRefusedAndTheYesIsUsedUp(string name, int port)
+    [InlineData("LE1", 47731, "it asked as DE1, and now it says LE1, port 47731")]
+    [InlineData("DE1", 0, "it asked as DE1, and now it says DE1, port 0")]
+    [InlineData("DE1", null, "it asked as DE1, and now it says DE1")]
+    [InlineData("me@de1", 47731, "it asked as DE1, and now it says nothing that is a name, port 47731")]
+    public async Task WhatItDidNotAskAsIsRefusedAndLetsNobodyIn(string name, int? port, string why)
     {
-        await AllowAsync();
+        await TypeAsync();
 
-        (await KeepAsync(name, port: port)).Error.ShouldBe($"the card here said that it is DE1, and now it says {name}, port {port}");
-        (await KeepAsync()).StatusCode.ShouldBe(409);
+        (await KeepAsync(name, port: port)).Error.ShouldBe(why);
+
+        (await GrantedAsync()).ShouldBeEmpty();
         Held.ShouldBeEmpty();
     }
 
     [Fact]
-    public async Task AYesFromLongAgoCountsNoMore()
+    public async Task ACodeFromLongAgoCountsNoMore()
     {
-        await AllowAsync();
+        await TypeAsync();
         _time.Advance(NodeLan.CodeLifetime + TimeSpan.FromSeconds(1));
 
         (await KeepAsync()).StatusCode.ShouldBe(409);
+        (await GrantedAsync()).ShouldBeEmpty();
         Held.ShouldBeEmpty();
     }
 
     [Fact]
     public async Task ANodeThatDoesNotAnswerIsKeptAllTheSameAndSaidSo()
     {
-        await AllowAsync();
+        await TypeAsync();
         _lan.AskBack = (_, _) => throw new HttpRequestException("no route to it");
 
         (await KeepAsync()).Response.ShouldNotBeNull().Unreached.ShouldBe("no route to it");
@@ -123,12 +139,12 @@ public sealed class WayBackTests : IDisposable
     [Fact]
     public async Task AnotherNodeThereOrNoneOnThisMachinesLoopbackIsRefused()
     {
-        await AllowAsync();
+        await TypeAsync();
         Answers("LE1");
         (await KeepAsync()).Error.ShouldBe("its node is not at 10.0.0.7:47731, where it comes from (the one there is called LE1)");
 
         // As over a forward of SSH, which ends on this machine.
-        await AllowAsync();
+        await TypeAsync();
         _lan.AskBack = (_, _) => throw new HttpRequestException("refused");
         (await KeepAsync(from: "127.0.0.1")).StatusCode.ShouldBe(409);
         Held.ShouldBeEmpty();

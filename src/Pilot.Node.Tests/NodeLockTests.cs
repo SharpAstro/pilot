@@ -70,7 +70,7 @@ public sealed class NodeCommandLineTests
     {
         var error = new StringWriter();
         (await NodeCommandLine.RunAsync(["--machine", "DUX"], Stream.Null, TextWriter.Null, error, Ct)).ShouldBe(NodeExitCodes.InvalidArguments);
-        error.ToString().ShouldContain("--machine takes two letters and a number, as in DU1, not DUX");
+        error.ToString().ShouldContain("--machine takes two letters and a number of up to three digits, as in DE1, not DUX");
 
         error = new StringWriter();
         (await NodeCommandLine.RunAsync(["--frobnicate"], Stream.Null, TextWriter.Null, error, Ct)).ShouldBe(NodeExitCodes.InvalidArguments);

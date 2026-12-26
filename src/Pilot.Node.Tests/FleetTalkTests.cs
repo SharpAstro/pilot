@@ -79,7 +79,7 @@ public sealed class FleetTalkTests : IDisposable
         var held = PairedTestMachine.PairingWithSomebody();
         PairedNode.TryRead(held, out var key).ShouldBeTrue();
         await DeviceKeys.For(_data).ReadOrMakeAsync(Ct);
-        (await _lan.GrantPairedAsync(key.ShouldNotBeNull().ToString(), "SE1", byPerson: true, Ct)).ShouldBeNull();
+        await _lan.LetInBothWaysAsync(new HeldGrants(Path.Combine(_data, "client-grants.json")), "SE1", "10.0.0.2:47731", held, "SE1-HOST", key.ShouldNotBeNull(), Ct);
         var (peer, network) = (new Peer(held), new Network());
         using var talk = new FleetTalk(_lan, new PresenceFleet(peer, new PeerPresence(_time, () => TimeSpan.FromHours(1))), _time, network, NullLogger<FleetTalk>.Instance);
 

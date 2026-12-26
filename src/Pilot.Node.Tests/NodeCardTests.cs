@@ -53,7 +53,7 @@ public sealed class NodeCardTests : IDisposable
     }
 
     [Fact]
-    public async Task APairingAskIsARingCardWithItsCodeAndBothAnswersInPlainWords()
+    public async Task APairingAskIsARingCardThatSaysWhoWantsToPairAndNoCode()
     {
         var time = new ManualTime(new DateTimeOffset(2026, 12, 22, 9, 0, 0, TimeSpan.Zero));
         var state = new NodeState(new InMemoryJournal(), time);
@@ -65,25 +65,16 @@ public sealed class NodeCardTests : IDisposable
         asker.TryShowKey(ask.Commitment.ShouldNotBeNull(), out var key, out _).ShouldBeTrue();
         asker.TryFinish(lan.ShowKey(ask.Id, key.ShouldNotBeNull()).Response.ShouldNotBeNull().Reveal.ShouldNotBeNull(), out var node, out _).ShouldBeTrue();
 
-        var code = PairedNode.ShowCode(node.ShouldNotBeNull().Code);
         var card = state.Cards(openOnly: true).Single(c => c.Kind == CardKinds.PairAsked);
-        (card.Bin, card.Title).ShouldBe((CardBin.Ring, $"Code {code}: LE2 asks to pair with this node"));
-        card.Choices.Select(c => c.Label).ShouldBe([$"It shows {code} too: allow LE2", "Refuse LE2"]);
-        card.Detail.ShouldNotBeNull().ShouldContain("somebody is between the two machines");
-    }
+        (card.Bin, card.Title).ShouldBe((CardBin.Ring, "LE2 wants to pair with this machine"));
+        card.Choices.Select(c => (c.Label, c.AsksFor)).ShouldBe([("Pair with LE2", "The code that LE2 shows"), ("Refuse LE2", null)]);
+        card.Detail.ShouldBe("It may then run any command here as LE2/… until you revoke it (pilot grants), and everything between the two is encrypted.");
+        node.ShouldNotBeNull();
+        System.Text.Json.JsonSerializer.Serialize(card, PilotJsonContext.Default.CardRow).ShouldNotContain(node.Code);
 
-    [Fact]
-    public void ThisMachinesHalfOfAPairingIsARingCardWithTheCodeAndBothAnswers()
-    {
-        var time = new ManualTime(new DateTimeOffset(2026, 12, 22, 9, 0, 0, TimeSpan.Zero));
-        var state = new NodeState(new InMemoryJournal(), time);
-        using var lan = new NodeLan(state, new NodeOptions("/s", _data), time);
-
-        lan.AskCode(new CodeQuestion { Name = "SE1", Code = "123456" }).Success.ShouldBeTrue();
-
-        var card = state.Cards(openOnly: true).Single(c => c.Kind == CardKinds.PairCode);
-        (card.Bin, card.Title).ShouldBe((CardBin.Ring, "Pairing with SE1: does its card show 123 456?"));
-        card.Choices.Select(c => c.Label).ShouldBe(["Yes, it shows 123 456", "No: stop the pairing"]);
+        (await lan.TypeAsync(ask.Id, node.Code, byPerson: true, TestContext.Current.CancellationToken)).Way.ShouldBe($"that is right. Now type {PairedNode.ShowCode(node.Reply)} on LE2");
+        var reply = state.Cards(openOnly: true).Single(c => c.Kind == CardKinds.PairReply);
+        (reply.Bin, reply.Title, reply.Choices.ShouldHaveSingleItem().Label).ShouldBe((CardBin.Ring, $"Type {PairedNode.ShowCode(node.Reply)} on LE2", "Stop the pairing"));
     }
 
     [Fact]

@@ -206,12 +206,12 @@ public sealed class NodeClient : IDisposable
     /// <param name="bothWays">Whether that node is to be let in here as well (<see cref="GrantRequest.BothWays"/>).</param>
     public async Task<ResponseEnvelope<GrantTicket>> AskPairingAsync(string name, bool bothWays, CancellationToken cancellationToken)
     {
-        using var response = await _http.PostAsJsonAsync(NodeWire.GrantsRoute, new GrantRequest { Name = name, Pair = true, BothWays = bothWays ? true : null }, PilotJsonContext.Default.GrantRequest, cancellationToken)
+        using var response = await _http.PostAsJsonAsync(NodeWire.GrantsRoute, new GrantRequest { Name = name, Pair = true, BothWays = bothWays ? true : null, Wire = NodeWire.Version }, PilotJsonContext.Default.GrantRequest, cancellationToken)
             .ConfigureAwait(false);
         return await ReadEnvelopeAsync(response, PilotJsonContext.Default.ResponseEnvelopeGrantTicket, cancellationToken).ConfigureAwait(false);
     }
 
-    /// <summary><c>POST /api/v1/pair-back</c>, on a client of the node just paired: tells it where this machine's own node is, for the way back.</summary>
+    /// <summary><c>POST /api/v1/pair-back</c>, encrypted, to the node this machine is pairing with: both codes were typed, so it lets this machine in now.</summary>
     public async Task<ResponseEnvelope<PairedBack>> PairBackAsync(PairBack back, CancellationToken cancellationToken)
     {
         using var response = await _http.PostAsJsonAsync(NodeWire.PairBackRoute, back, PilotJsonContext.Default.PairBack, cancellationToken).ConfigureAwait(false);
@@ -245,26 +245,6 @@ public sealed class NodeClient : IDisposable
         }
         using var response = await _http.SendAsync(request, cancellationToken).ConfigureAwait(false);
         return await ReadEnvelopeAsync(response, PilotJsonContext.Default.ResponseEnvelopeGrantTicket, cancellationToken).ConfigureAwait(false);
-    }
-
-    /// <summary><c>POST /api/v1/codes</c>: has this machine's person say whether <paramref name="name"/>'s card shows <paramref name="code"/> too; the ticket their answer is read by.</summary>
-    /// <param name="key">That machine's key when the pairing goes both ways (<see cref="CodeQuestion.Key"/>); null for one way.</param>
-    /// <param name="takesPlace">Whether another machine is paired here under that name (<see cref="CodeQuestion.TakesPlace"/>).</param>
-    public async Task<ResponseEnvelope<GrantTicket>> AskCodeAsync(string name, string code, CancellationToken cancellationToken, string? key = null, bool takesPlace = false)
-    {
-        using var response = await _http.PostAsJsonAsync(NodeWire.CodesRoute, new CodeQuestion { Name = name, Code = code, Key = key, TakesPlace = takesPlace }, PilotJsonContext.Default.CodeQuestion,
-            cancellationToken).ConfigureAwait(false);
-        return await ReadEnvelopeAsync(response, PilotJsonContext.Default.ResponseEnvelopeGrantTicket, cancellationToken).ConfigureAwait(false);
-    }
-
-    /// <summary><c>GET /api/v1/codes/&lt;id&gt;</c>: what this machine's person said of the code. Each read also says that the answer is still waited for.</summary>
-    public Task<ResponseEnvelope<GrantTicket>> CodeTicketAsync(string id, CancellationToken cancellationToken) =>
-        GetEnvelopeAsync($"{NodeWire.CodesRoute}/{Uri.EscapeDataString(id)}", PilotJsonContext.Default.ResponseEnvelopeGrantTicket, cancellationToken);
-
-    /// <summary><c>DELETE /api/v1/codes/&lt;id&gt;</c>: nobody waits for the answer any more, so the card goes.</summary>
-    public async Task WithdrawCodeAsync(string id, CancellationToken cancellationToken)
-    {
-        using var response = await _http.DeleteAsync($"{NodeWire.CodesRoute}/{Uri.EscapeDataString(id)}", cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary><c>GET /api/v1/grants/&lt;id&gt;</c>: where an ask stands, and the token once accepted. Each read also says the asker is still there.</summary>

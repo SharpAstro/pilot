@@ -44,21 +44,6 @@ public static partial class PilotCommand
             }
         }
 
-        // What the node behind client says it is, in the time a name is waited for; null when it does not answer.
-        private static async Task<NodeInfo?> SaysItIsAsync(NodeClient client, CancellationToken ct)
-        {
-            using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            limit.CancelAfter(HeldGrants.AskTimeout);
-            try
-            {
-                return await client.GetNodeAsync(limit.Token);
-            }
-            catch (Exception ex) when (ex is HttpRequestException or IOException or System.Text.Json.JsonException or OperationCanceledException && !ct.IsCancellationRequested)
-            {
-                return null;
-            }
-        }
-
         // Runs run on the node a named argument names (as --node takes it), refusing in words one below the wire that has the verbs.
         private async Task<int> OnNamedNode(string named, CancellationToken ct, Func<NodeClient, Task<int>> run)
         {
@@ -76,135 +61,118 @@ public static partial class PilotCommand
         }
 
         /// <summary>
-        /// Pairs this machine with the node at <paramref name="target"/>, called <paramref name="name"/>, as pilot connect does: its person allows it on a card there and this
-        /// machine's says that both show the same code, at the terminal the command runs in, else on a card of this machine's node.
+        /// Pairs this machine with the node at <paramref name="target"/>, as pilot connect does: this machine's own node asks (<see cref="Verbs.Pair"/>). The code to type over there is said here, and the one that the other
+        /// machine then shows is taken at the terminal the command runs in, else in the pairing's window on this machine; the command waits for that.
         /// </summary>
-        /// <param name="there">What that node says it is.</param>
-        /// <param name="sshTarget">What ssh is given for that machine, when <paramref name="target"/> is a forward to it: nobody may be there, so how to answer its card from here is said as well.</param>
-        private async Task<int> PairAsync(string target, string name, NodeInfo there, HeldGrants held, CancellationToken ct, string? sshTarget = null)
-        {
-            if (there.CanPair != true || there.WireVersion < NodeWire.PairsByName)
-            {
-                await output.WriteLineAsync($"refused: the pilot on {name} is older than this one's way of pairing: update it there (pilot update) and ask again");
-                return 1;
-            }
-            var atTerminal = byAgent ? null : prompt;
-            var here = await ThisNodeAsync(ct);
-            if (atTerminal is null && here is not { CanPair: not null })
-            {
-                await output.WriteLineAsync($"refused: a person here has to compare a code with the one on {name}, and there is nowhere to ask them: no node of this version answers on this machine to show it. "
-                    + $"Start it, or run pilot connect {target} in a terminal");
-                return 1;
-            }
-            var ownName = NodeTargets.OwnName(here);
-            if (string.Equals(ownName, name, StringComparison.OrdinalIgnoreCase))
-            {
-                await output.WriteLineAsync($"refused: both machines are called {name}, and a machine is known by its name: give one of them another (pilot settings set machine) and ask again");
-                return 1;
-            }
-            var oneWay = OneWay(here, there, target, name, held, sshTarget is not null);
-            var back = oneWay is null && here is { LanPort: { } port }
-                ? new PairingAsk.WayBack(new PairBack { Name = ownName, Host = here.MachineName, Port = port }, LetInAsync) : null;
-            var ask = new PairingAsk(target, name, held, clock, (code, peer, token) =>
-            {
-                var takesPlace = held.IsAnothers(name, peer);
-                return atTerminal is null ? CompareOnCardAsync(name, code, back is null ? null : peer, takesPlace, token) : CompareAtTerminalAsync(atTerminal, name, code, back is not null, takesPlace, token);
-            }, back);
-            var result = await ask.RunAsync(ownName, async code =>
-            {
-                await output.WriteLineAsync($"asked {target} as {ownName}: a card rings on {name} for its person to Allow or Deny, with the code {code}"
-                    + (atTerminal is null ? "; a card on this machine asks whether it does" : ""));
-                if (sshTarget is not null)
-                {
-                    await output.WriteLineAsync($"to answer it from here: ssh {sshTarget} pilot cards shows it with its code, and ssh {sshTarget} pilot answer <its id> 1 says that the code is the same");
-                }
-            }, ct);
-            await output.WriteLineAsync(result.Said + (result.Paired && oneWay is not null ? $". One way only: {oneWay}" : ""));
-            return result.Paired ? 0 : 1;
-        }
-
-        /// <summary>
-        /// Why this machine's own node (<paramref name="here"/>, null when none answers) is not to be commanded in return from the node <paramref name="there"/>, called
-        /// <paramref name="name"/>, that this machine pairs with; null when it is, which takes two nodes that reach each other.
-        /// </summary>
-        private static string? OneWay(NodeInfo? here, NodeInfo there, string target, string name, HeldGrants held, bool overSsh) =>
-            overSsh || NodeTargets.SshFile.Read().Any(n => string.Equals(n.Local, target, StringComparison.OrdinalIgnoreCase)) ? $"{name} is reached over SSH, which does not lead back here"
-            : there is { LanPort: null } ? $"{name} is reached over SSH only"
-            : here is null ? $"no node answers on this machine that {name} could command"
-            : here.LanPort is null ? "this machine's own node is not on the network (pilot settings set lan on)"
-            // The other node is to know this machine's by the key it is shown now, which is that of the grants' folder.
-            : !SameFolder(here.DataFolder, Path.GetDirectoryName(Path.GetFullPath(held.FilePath))) ? "the node that answers on this machine has a data folder of its own, and a key with it"
-            : null;
-
-        private static bool SameFolder(string a, string? b) => b is not null && string.Equals(Path.TrimEndingDirectorySeparator(Path.GetFullPath(a)), Path.TrimEndingDirectorySeparator(b),
-            OperatingSystem.IsLinux() ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase);
-
-        /// <summary>Has this machine's node let the machine that was just paired with it, both ways, command it, called <paramref name="name"/>: null when it does, else why not.</summary>
-        private async Task<string?> LetInAsync(LanPeerKey peer, string name, CancellationToken ct)
+        /// <param name="sshTarget">What ssh is given for that machine, when <paramref name="target"/> is a forward to it: nobody may be there, so how to type the code there from here is said as well.</param>
+        private async Task<int> PairAsync(string target, CancellationToken ct, string? sshTarget = null)
         {
             using var here = new NodeClient(NodeSocket.Resolve(hereSocket));
             try
             {
                 var sender = await SenderAsync(here, hereSocket, who, bySession, byAgent, cwd, sessionId, ct);
-                var said = await here.SendAsync(new CommandRequest { Verb = Verbs.GrantPaired, Target = Verbs.NodeTarget, Args = [peer.ToString(), name], Who = sender, Agent = byAgent }, ct);
-                return said.Success ? null : said.Error ?? "it did not say why";
+                var asked = await here.SendAsync(new CommandRequest { Verb = Verbs.Pair, Target = Verbs.NodeTarget, Args = [target], Who = sender, Agent = byAgent }, ct);
+                if (asked is not { Success: true, Response.Way: { } id } || (await here.ShowCardAsync(id, ct)).Card is not { Pairing: { Show: { } code } pairing } card)
+                {
+                    await output.WriteLineAsync($"refused: {asked.Error ?? "this machine's node did not show the pairing it began"}");
+                    return 1;
+                }
+                await output.WriteLineAsync($"asked {pairing.Name} at {target}: type {code} there, where it says that this machine wants to pair");
+                if (pairing.Warning is { } warning)
+                {
+                    await output.WriteLineAsync(warning);
+                }
+                if (sshTarget is not null)
+                {
+                    await output.WriteLineAsync($"to type it from here: ssh {sshTarget} pilot connect --code {code.Replace(" ", "", StringComparison.Ordinal)}");
+                }
+                if (!byAgent && prompt is { } terminal)
+                {
+                    return await TypeReplyAsync(here, sender, terminal, card, pairing.Name, ct);
+                }
+                await output.WriteLineAsync($"{pairing.Name} then shows a code of its own, which its person types in pilot's window on this machine");
+                while ((await here.ShowCardAsync(id, ct)).Card is { } now)
+                {
+                    if (now.State == CardState.Closed)
+                    {
+                        return await SayHowItEndedAsync(now.Outcome);
+                    }
+                    await Task.Delay(LanAsk.DefaultInterval, clock, ct);
+                }
+                await output.WriteLineAsync("not paired: this machine's node no longer knows of it");
+                return 1;
             }
-            catch (Exception ex) when (ex is HttpRequestException or IOException)
+            catch (Exception ex) when (ex is HttpRequestException or IOException or System.Net.Sockets.SocketException or System.Net.WebSockets.WebSocketException)
             {
-                return $"it stopped answering ({ex.Message})";
+                await output.WriteLineAsync($"refused: no node answers on this machine, and it is the one that pairs: start it, then ask again ({ex.Message})");
+                return 1;
             }
         }
 
-        private const string CodesDiffer = "you did not say that the codes are the same";
+        private const string Paired = "paired";
 
-        private async Task<string?> CompareAtTerminalAsync(TextReader terminal, string name, string code, bool bothWays, bool takesPlace, CancellationToken ct)
+        private async Task<int> SayHowItEndedAsync(string? outcome)
         {
-            await error.WriteAsync($"Does the card on {name} show {code} too?{(bothWays ? " Then the two are one fleet, with all that either is paired with: each may command the others." : "")}"
-                + $"{(takesPlace ? $" {HeldGrants.TakesPlace(name, bothWays)}" : "")} [y/N] ");
-            await error.FlushAsync(ct);
-            // A terminal's read cannot be ended: when the other side is over first it is left behind, and goes with the program.
-            var line = await Task.Run(terminal.ReadLine, CancellationToken.None).WaitAsync(ct);
-            return line?.Trim() is { } said && (said.Equals("y", StringComparison.OrdinalIgnoreCase) || said.Equals("yes", StringComparison.OrdinalIgnoreCase)) ? null : CodesDiffer;
+            var paired = outcome?.StartsWith(Paired, StringComparison.Ordinal) == true;
+            await output.WriteLineAsync(paired ? outcome : $"not paired: {outcome}");
+            return paired ? 0 : 1;
         }
 
-        private async Task<string?> CompareOnCardAsync(string name, string code, LanPeerKey? bothWays, bool takesPlace, CancellationToken ct)
+        // Takes the other machine's code at the terminal until it is right, or the pairing is over; Enter alone stops it.
+        private async Task<int> TypeReplyAsync(NodeClient here, string sender, TextReader terminal, CardRow card, string name, CancellationToken ct)
+        {
+            var id = card.Choices[0].Args[0];
+            async Task<ResponseEnvelope<CommandResult>> AnswerAsync(params string[] args) =>
+                await here.SendAsync(new CommandRequest { Verb = Verbs.AnswerGrant, Target = Verbs.NodeTarget, Args = [id, .. args], Who = sender, Agent = byAgent }, ct);
+            while (true)
+            {
+                await error.WriteAsync($"Then type the code that {name} shows (Enter alone stops): ");
+                await error.FlushAsync(ct);
+                // A terminal's read cannot be ended: when the pairing is over first it is left behind, and goes with the program.
+                var reading = Task.Run(terminal.ReadLine, CancellationToken.None);
+                while (!reading.IsCompleted)
+                {
+                    if ((await here.ShowCardAsync(card.Id, ct)).Card is { State: CardState.Closed } over)
+                    {
+                        await error.WriteLineAsync();
+                        return await SayHowItEndedAsync(over.Outcome);
+                    }
+                    await Task.WhenAny(reading, Task.Delay(LanAsk.DefaultInterval, clock, ct));
+                    ct.ThrowIfCancellationRequested();
+                }
+                if ((await reading)?.Trim() is not { Length: > 0 } typed)
+                {
+                    await AnswerAsync("deny");
+                    return await SayHowItEndedAsync("stopped here");
+                }
+                var said = await AnswerAsync("code", typed);
+                if (said.Success)
+                {
+                    return await SayHowItEndedAsync(said.Response?.Way);
+                }
+                if (said.Response?.Way == RefusalWays.Over)
+                {
+                    return await SayHowItEndedAsync(said.Error);
+                }
+                await output.WriteLineAsync(said.Error);
+            }
+        }
+
+        /// <summary><c>pilot connect --code</c>, on the machine that was asked: types the code of the pairing that waits here, and says the one to type over there.</summary>
+        private async Task<int> TypeCodeAsync(string typed, CancellationToken ct)
         {
             using var here = new NodeClient(NodeSocket.Resolve(hereSocket));
-            string? asked = null;
             try
             {
-                var question = await here.AskCodeAsync(name, code, ct, bothWays?.ToString(), takesPlace);
-                if (question is not { Success: true, Response: { } ticket })
-                {
-                    return $"this machine's node did not ask about the code ({question.Error})";
-                }
-                asked = ticket.Id;
-                while (true)
-                {
-                    await Task.Delay(LanAsk.DefaultInterval, clock, ct);
-                    switch ((await here.CodeTicketAsync(asked, ct)).Response?.Outcome)
-                    {
-                        case "accepted":
-                            return null;
-                        case "declined":
-                            return CodesDiffer;
-                        case "withdrawn" or "unknown":
-                            return "the card on this machine lapsed";
-                    }
-                }
+                var sender = await SenderAsync(here, hereSocket, who, bySession, byAgent, cwd, sessionId, ct);
+                var said = await here.SendAsync(new CommandRequest { Verb = Verbs.AnswerGrant, Target = Verbs.NodeTarget, Args = [Verbs.WaitingAsk, "code", typed], Who = sender, Agent = byAgent }, ct);
+                await output.WriteLineAsync(said.Success ? said.Response?.Way : $"refused: {said.Error}");
+                return said.Success ? 0 : 1;
             }
-            catch (Exception ex) when (ex is HttpRequestException or IOException)
+            catch (Exception ex) when (ex is HttpRequestException or IOException or System.Net.Sockets.SocketException or System.Net.WebSockets.WebSocketException)
             {
-                return $"this machine's node stopped answering ({ex.Message})";
-            }
-            finally
-            {
-                // However it ended, nobody waits for that card any more.
-                if (asked is not null)
-                {
-                    using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(2));
-                    await here.WithdrawCodeAsync(asked, limit.Token).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
-                }
+                await output.WriteLineAsync($"refused: no node answers on this machine ({ex.Message})");
+                return 1;
             }
         }
 
@@ -374,7 +342,7 @@ public static partial class PilotCommand
             // One that is on a network of its own as well gives no tokens: the two pair, through the forward.
             if (far is { GivesTokens: false })
             {
-                return await PairAsync(forward, name, far, held, ct, sshTarget);
+                return await PairAsync(forward, ct, sshTarget);
             }
             using var remote = NodeClient.Remote(forward);
             return await AskForGrantAsync(remote, forward, name, sshTarget, held, ct);
@@ -558,32 +526,25 @@ public static partial class PilotCommand
             nodes.Subcommands.Add(nodesAdd);
             nodes.Subcommands.Add(nodesRemove);
 
-            var endpoint = Arg("node", "The node, host:port");
-            var connectNode = Action(new Command("connect", "Pair this machine with a node on the LAN, for each to control the other: a card there and this machine show a code, a person on each says that they are the same, and from then on everything between the two is encrypted")
+            var endpoint = new Argument<string?>("node") { Description = "The node to pair with, host:port", Arity = ArgumentArity.ZeroOrOne };
+            var typedCode = new Option<string?>("--code") { Description = "On the machine that was asked: the six digits that the asking machine shows. This one then shows the code to type over there" };
+            var connectNode = new Command("connect", "Pair this machine with a node on the LAN, for each to control the other. Each of the two machines shows a code, and a person types it on the other one, which compares it; from then on everything between the two is encrypted")
+                { Arguments = { endpoint }, Options = { typedCode } };
+            connectNode.SetAction(async (p, ct) =>
+            {
+                hereSocket = p.GetValue(socket);
+                var (node, code) = (p.GetValue(endpoint), p.GetValue(typedCode));
+                if (code is not null && node is null)
                 {
-                    Arguments = { endpoint },
-                },
-                async (p, _, ct) =>
+                    return await TypeCodeAsync(code, ct);
+                }
+                if (node is null || code is not null || !NodeClient.IsEndpoint(node, out var target))
                 {
-                    if (!NodeClient.IsEndpoint(p.GetRequiredValue(endpoint), out var target))
-                    {
-                        throw new UsageException($"connect takes a node as host:port, not {p.GetValue(endpoint)}");
-                    }
-                    // In the clear also when the two are paired already: whoever connects again does so because the pairing does not work any more.
-                    using var remote = NodeClient.Remote(target);
-                    // The node's machine name first: what it is granted is kept under it, over any entry of that name whatever address it was at.
-                    if (await SaysItIsAsync(remote, ct) is not { } info)
-                    {
-                        await output.WriteLineAsync($"no node answers at {target}, so its name is not known; start it, or check the address");
-                        return 1;
-                    }
-                    if (HeldGrants.NameOf(info) is not { } name)
-                    {
-                        await output.WriteLineAsync($"refused: what answers at {target} gives no name ({MachinePrefixes.Form}), so it is not paired with");
-                        return 1;
-                    }
-                    return await PairAsync(target, name, info, new HeldGrants(NodeTargets.TokenFile), ct);
-                });
+                    await error.WriteLineAsync($"pilot: connect takes the node to pair with as host:port{(node is null ? "" : $", not {node}")}; or, on the machine that was asked, --code with the six digits that the other one shows");
+                    return 2;
+                }
+                return await PairAsync(target, ct);
+            });
 
             var grants = Action(new Command("grants", "The control this node has granted to machines on the LAN"), async (_, client, ct) =>
             {
