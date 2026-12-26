@@ -504,8 +504,15 @@ public static class Verbs
     /// <c>nothing-to-plan flight/&lt;code&gt; &lt;evidence…&gt;</c> (#1929): the planner found that its flight has nothing to plan (the issue is already done on main), and names
     /// the evidence. One Ring card of the flight offers Withdraw, Withdraw and close the issue, and Plan again; the planner's session is ended by the node, and the
     /// planner ladder starts no fresh planner while the card stands. Refused with no evidence, on a landed or held flight, one with a PR and one with legs.
+    /// With <see cref="FixPrArg"/> (#2167) the evidence names an open PR that holds the whole fix: the flight waits for its merge, with no card.
     /// </summary>
     public const string NothingToPlan = "nothing-to-plan";
+
+    /// <summary>The prefix of a leading argument of <see cref="NothingToPlan"/> that names the PR holding the whole fix: <c>pr=12</c>.</summary>
+    public const string FixPrArg = "pr=";
+
+    /// <summary>The prefix of a leading argument of <see cref="NothingToPlan"/> that names the PR's commit that is the fix, with <see cref="FixPrArg"/>: <c>commit=1a2b3c4</c>.</summary>
+    public const string FixPrCommitArg = "commit=";
 
     /// <summary>
     /// <c>plan-leg flight/&lt;code&gt; name=… goal=… done-when=… [check=…] [ci-differs=…] [new-tests=…] [budget=…] [model=…] [effort=…] [item=…]…</c>:

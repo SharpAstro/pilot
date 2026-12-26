@@ -195,8 +195,11 @@ public static partial class PilotCommand
                 (p, client, ct) => Send(client, Verbs.Overlap, Verbs.FlightTarget(p.GetRequiredValue(code)),
                     [p.GetRequiredValue(other), .. (p.GetValue(overlapPick) is { } pick ? new[] { Verbs.OverlapPickArg + pick } : []), .. (p.GetValue(overlapFiles) ?? []).Select(f => Verbs.OverlapFileArg + f), .. p.GetValue(overlapWhy) ?? []], who, ct));
             var nothingEvidence = Words("evidence", "What already does it: the commit, PR or code on main that makes the issue done");
-            var nothingToPlan = Action(new Command("nothing-to-plan", "The planner found nothing to plan (the issue is already done on main): asks the person to withdraw the flight, withdraw it and close the issue, or plan again; the planner's session is ended") { Arguments = { code, nothingEvidence } },
-                (p, client, ct) => Send(client, Verbs.NothingToPlan, Verbs.FlightTarget(p.GetRequiredValue(code)), p.GetValue(nothingEvidence) ?? [], who, ct));
+            var fixPr = new Option<int?>("--pr") { Description = "The open PR that holds the whole fix: the flight waits for its merge, with no card (#2167)" };
+            var fixCommit = new Option<string?>("--commit") { Description = "With --pr: the commit of the PR that is the fix (7 or more hex digits)" };
+            var nothingToPlan = Action(new Command("nothing-to-plan", "The planner found nothing to plan (the issue is already done on main): asks the person to withdraw the flight, withdraw it and close the issue, or plan again; with --pr the flight waits for that open PR's merge instead; the planner's session is ended") { Arguments = { code, nothingEvidence }, Options = { fixPr, fixCommit } },
+                (p, client, ct) => Send(client, Verbs.NothingToPlan, Verbs.FlightTarget(p.GetRequiredValue(code)),
+                    [.. (p.GetValue(fixPr) is { } number ? new[] { Verbs.FixPrArg + number.ToString(CultureInfo.InvariantCulture) } : []), .. (p.GetValue(fixCommit) is { } sha ? new[] { Verbs.FixPrCommitArg + sha } : []), .. p.GetValue(nothingEvidence) ?? []], who, ct));
             var touchedFiles = Words("file", "A file the flight's legs will change, repo-relative, as many as the legs have");
             var touches = Action(new Command("touches", "The planner's overlap check: compares the files its legs will change with every other flight in the air on every node and every open PR, and says fold, connect or parallel for each") { Arguments = { code, touchedFiles } },
                 (p, client, ct) => Send(client, Verbs.Touches, Verbs.FlightTarget(p.GetRequiredValue(code)), p.GetValue(touchedFiles) ?? [], who, ct));

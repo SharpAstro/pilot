@@ -50,6 +50,13 @@ public static partial class Briefs
         text.AppendLine("   The ring's words are yours: what was tried, and the one thing they need to do.");
         text.AppendLine("   What follows Needed: is the card's title, so make it one imperative sentence that names the PR or page (owner/repo#n), such as \"merge DrawboardLtd/SdlVulkanRenderer#143\".");
         text.AppendLine($"   `{run} {Verbs.Investigated} {key} {Pilot.Node.Flights.Investigator.RingOutcome} \"Tried: <what>. Needed: <the one action>.\"`");
+        if (target.StartsWith(Verbs.FlightTargetPrefix, StringComparison.Ordinal))
+        {
+            text.AppendLine();
+            text.AppendLine("**A nothing-to-plan card** (the planner found nothing left to plan). When its evidence is an open PR that holds the whole fix, record the wait with");
+            text.AppendLine($"`{run} flight nothing-to-plan {key} --pr <n> --commit <sha> \"<evidence>\"`, then report action.");
+            text.AppendLine($"When the fix is on main: ring, `Needed: withdraw {key} (and close its issue).` Withdrawing is the person's, and after action or issue the card stays with them in For you.");
+        }
         text.AppendLine();
         text.AppendLine($"Report once; the node records it as a Handled line and a decision, and ends this session itself. Do not stop it yourself.");
         text.AppendLine("You may raise Handled lines and For-you notes (`" + run + " handled`, `" + run + " flag`); a ring goes only through outcome 3.");

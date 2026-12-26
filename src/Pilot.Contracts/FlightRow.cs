@@ -1061,7 +1061,8 @@ public static class FlightWaiting
 
     /// <summary>
     /// What a flight with no legs whose planner waits on the person says (#1929): <c>its planner asks you: which API?</c>, or
-    /// <c>its planner found nothing to plan: done in #12; withdraw it or plan it again</c>. Null when no question stands unanswered.
+    /// <c>its planner found nothing to plan: done in #12; withdraw it or plan it again</c>, or for a flight that waits for a fix PR (#2167)
+    /// <c>its planner found the whole fix in the open PR #12 (commit 1a2b3c4): it waits for the merge</c>. Null when no question stands unanswered.
     /// </summary>
     public static string? PlannerAsksText(FlightRow flight)
     {
@@ -1069,10 +1070,17 @@ public static class FlightWaiting
         {
             return null;
         }
+        if (WaitsForFixPr(flight) && asks.FixPr is { } fix)
+        {
+            return $"its planner found the whole fix in the open {fix.Text()}: it waits for the merge";
+        }
         var line = asks.Question.ReplaceLineEndings(" ");
         var cut = line.Length > PlannerAsksCut ? line[..(PlannerAsksCut - 3)] + "..." : line;
         return asks.NothingToPlan == true ? $"its planner found nothing to plan: {cut}; withdraw it or plan it again" : $"its planner asks you: {cut}";
     }
+
+    /// <summary>Whether the flight waits for an open PR that holds its whole fix (#2167): its planner said so and the PR has not merged yet.</summary>
+    public static bool WaitsForFixPr(FlightRow flight) => flight.PlannerAsks is { Answer: null, FixPr.MergedAs: null };
 
     /// <summary>The id of the open <see cref="CardKinds.CiCap"/> card about <paramref name="flight"/> among <paramref name="cards"/>, for <see cref="HoldingText"/>; null when none is open.</summary>
     public static string? CapCardOf(FlightRow flight, IEnumerable<CardRow> cards) =>
@@ -1401,6 +1409,38 @@ public sealed record PlannerQuestion
     /// <summary>True when this is not a question but the planner's report that the flight has nothing to plan (#1929); <see cref="Question"/> holds its evidence. Null otherwise.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? NothingToPlan { get; init; }
+
+    /// <summary>
+    /// The open PR a nothing-to-plan report says holds the whole fix (#2167): the flight waits for it to merge, with no card, no ring and no planner.
+    /// Null otherwise. See <see cref="FlightWaiting.WaitsForFixPr"/>.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public FixPrWait? FixPr { get; init; }
+}
+
+/// <summary>The PR a flight waits for because it holds the flight's whole fix (#2167), kept on <see cref="PlannerQuestion.FixPr"/>.</summary>
+public sealed record FixPrWait
+{
+    /// <summary>The PR's number in the flight's repo.</summary>
+    public required int Number { get; init; }
+
+    /// <summary>The commit of the PR the planner named as the fix, the full SHA where GitHub could say it; null when it named none.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Commit { get; init; }
+
+    /// <summary>The PR's address on GitHub.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Url { get; init; }
+
+    /// <summary>When the flight began to wait for it.</summary>
+    public required DateTimeOffset Since { get; init; }
+
+    /// <summary>The merge commit once the PR merged; null while the flight waits.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? MergedAs { get; init; }
+
+    /// <summary>The PR as a line names it: <c>PR #12 (commit 1a2b3c4)</c>.</summary>
+    public string Text() => Commit is { } commit ? $"PR #{Number} (commit {(commit.Length > 7 ? commit[..7] : commit)})" : $"PR #{Number}";
 }
 
 /// <summary>

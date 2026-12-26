@@ -99,6 +99,11 @@ internal static class ClosedIssueHold
             {
                 continue;
             }
+            // #2167: the PR the flight waits for, or waited for until its merge was seen, closed it: the flight's nothing-to-plan card says so.
+            if (flight.PlannerAsks is { Answer: null, FixPr: { } fix } && closure.ClosedBy.Any(c => c.Number == fix.Number && SameRepo(c, flight)))
+            {
+                continue;
+            }
             await HoldAsync(state, github, time, flight, closure, cancellationToken);
         }
     }
