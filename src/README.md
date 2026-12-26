@@ -3384,11 +3384,10 @@ session); the GUI and the TUI never set it. One place, `Standing.Of` on the node
 | **Assistant** | the `Agent` flag, from no session above; and the watchtower while it acts on a message the person sent it (the node's `tell`, the GUI or TUI chat, a human's `pilot say`) | everything asked in words; its your-only commands are run by the node, as described below |
 | **Person** | the node's own steps (`Who` is `node`, no `Agent` flag, no grant), recognised first, before any leg, review or session row, whatever a row says; and the rest: a GUI click, a human-run CLI (no `CLAUDECODE`). An agent that calls itself `node` is refused: the name is the node's own | everything |
 
-The **your-only** commands are `merge`, `land`, `set`, `setup`, `answer-grant`, `grant-paired`, `revoke-grant`, `update`,
+The **your-only** commands are `merge`, `land`, `set`, `setup`, `answer-grant`, `revoke-grant`, `update`,
 `restart-watchtower`, and dismissing or answering an open card in the ring bin (the answer to any other card is its chosen button's
-command, so it is your-only exactly when that is). The yes to a pairing is narrower still: `answer-grant`'s `allow` for one, and `same` for the
-code of one this machine asked for, are the person's at this machine alone (see Pairing two machines). `grant-paired`, which `pilot connect` sends for
-the other half of a pairing, takes a key from an assistant only when the person just said on the card here that its code was the same. `update --check` only says whether a release is out, so it is nobody's alone. Every route runs them through `NodeCommands.RunAsync`, so a card's button is fenced like the
+command, so it is your-only exactly when that is). The code of a pairing is narrower still: `answer-grant`'s `code` is typed by the person at this machine alone, not by the watchtower at their word
+either (see Pairing two machines). `update --check` only says whether a release is out, so it is nobody's alone. Every route runs them through `NodeCommands.RunAsync`, so a card's button is fenced like the
 command by hand, and an answer keeps the answerer's standing. A refused command says why and leaves its card open.
 `connect flight/<code> <other>` is a flight's dependency, not a grant's, and is not your-only.
 
@@ -3668,10 +3667,10 @@ A session the API stopped (its transcript's `apiError`, `usage_limit_reached` wi
 | `GET /api/v1/repos` | The repos a flight can be made in, with their GitHub names; a grant's on the LAN. |
 | `GET /api/v1/repos/status` | Each repo's state, a `RepoStatus[]` from the node's cache (see Repo status); `?refresh=true` waits for a fresh read. A grant's on the LAN. |
 | `GET /api/v1/repos/issues?path=` | A repo's open issues, through gh; a grant's on the LAN. |
-| `POST /api/v1/grants` | An ask for control from another machine, `{label, pair}`; its ticket. With `pair` the ticket holds the first message of a pairing; without, the ask is for a token, which only a node with `lan-loopback` gives (403 from any other). `GET` alone lists the grants given, to this machine only. |
+| `POST /api/v1/grants` | An ask for control from another machine, `{name, pair, bothWays, wire}`; its ticket. With `pair` the ticket holds the first message of a pairing; without, the ask is for a token, which only a node with `lan-loopback` gives (403 from any other). `GET` alone lists the grants given, to this machine only. |
 | `GET /api/v1/grants/<id>` | Where an ask stands: pending, accepted (with the token, once, unless it is a pairing), declined, withdrawn or unknown. |
-| `POST /api/v1/grants/<id>/key` | The asker's key for a pairing; the node's comes back, and its card rings with the code. |
-| `POST /api/v1/codes` | A code for this machine's person to compare with another machine's card (`GET /<id>` for the answer, `DELETE /<id>` when nobody waits for it any more). This machine only. |
+| `POST /api/v1/grants/<id>/key` | The asker's key for a pairing; the node's comes back, and its card rings, on which the asker's code is typed. |
+| `POST /api/v1/pair-back` | The end of a pairing, over the encrypted connection: the asker says that this node's code was typed right there, and is let in. |
 | `POST /api/v1/hooks` | One Claude Code hook's stdin, as `pilot-node hook` forwards it, or as Claude Code's HTTP hook posts it to the loopback hooks port 47733 (bearer token from `hook-token`, 401 without); 204, or the answer to a Stop it holds or a permission it allows. |
 | `POST /api/v1/hooks/guard` | A Bash or PowerShell PreToolUse, on the hooks port like the route above: the merge guard's deny, or 204. |
 

@@ -89,7 +89,7 @@ public sealed class WayBackTests : IDisposable
     [Fact]
     public async Task OnePairedOneWayCommandsThisNodeAndIsNotHeldHere()
     {
-        (await KeepAsync()).ShouldSatisfyAllConditions(r => r.StatusCode.ShouldBe(409), r => r.Error.ShouldBe("nobody here has just typed that machine's code"));
+        (await KeepAsync()).ShouldSatisfyAllConditions(r => r.StatusCode.ShouldBe(409), r => r.Error.ShouldBe("it was stopped here, or nobody here has just typed that machine's code"));
         await TypeAsync(bothWays: false);
 
         (await _lan.FinishAsync(null, IPAddress.Parse("10.0.0.7"), new PairBack { Id = _ask, Name = "DE1", Host = "HOST-1" }, Ct)).StatusCode.ShouldBe(409);
@@ -134,6 +134,41 @@ public sealed class WayBackTests : IDisposable
 
         (await KeepAsync()).Response.ShouldNotBeNull().Unreached.ShouldBe("no route to it");
         Held.ShouldHaveSingleItem().Address.ShouldBe("10.0.0.7:47731");
+    }
+
+    /// <summary>Looking for the machine's own node takes seconds, in which the person here can still change their mind.</summary>
+    [Fact]
+    public async Task APairingThatIsStoppedWhileTheOtherNodeIsLookedForLetsNobodyIn()
+    {
+        await TypeAsync();
+        var there = _lan.AskBack;
+        string? stopped = "not yet";
+        _lan.AskBack = async (client, ct) =>
+        {
+            stopped = await _lan.AnswerAsync(_ask, allow: false, ct);
+            return await there(client, ct);
+        };
+
+        (await KeepAsync()).StatusCode.ShouldBe(409);
+
+        stopped.ShouldBeNull("it was stopped, and said so");
+        (await GrantedAsync()).ShouldBeEmpty();
+        Held.ShouldBeEmpty();
+    }
+
+    /// <summary>What is wrong on this machine as the other one is let in is no refusal: it may say again that the code was right.</summary>
+    [Fact]
+    public async Task AMachineThatCouldNotBeKeptMaySaySoAgain()
+    {
+        await TypeAsync();
+        var file = Path.Combine(_data, "client-grants.json");
+        Directory.CreateDirectory(file);
+
+        await Should.ThrowAsync<Exception>(() => KeepAsync());
+        Directory.Delete(file);
+
+        (await KeepAsync()).Success.ShouldBeTrue();
+        Held.ShouldHaveSingleItem().Name.ShouldBe("DE1");
     }
 
     [Fact]
