@@ -9,6 +9,7 @@ namespace Pilot.Node.Tests;
 
 /// <summary>
 /// A node reply with no JSON in it (empty, or text) is a failed envelope that says the command may have run, never a throw.
+/// And a picture is offered to a node before it is sent, so the reply of one that does not take it is read however large it is.
 /// </summary>
 public sealed class NodeClientReplyTests
 {
@@ -104,5 +105,33 @@ public sealed class NodeClientReplyTests
         envelope.Error.ShouldContain("200");
         envelope.Error.ShouldContain(NoAnswer);
         envelope.Error.ShouldContain("Bad gateway");
+    }
+
+    [Fact]
+    public async Task APictureIsOfferedBeforeItIsSent()
+    {
+        var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        try
+        {
+            using var client = NodeClient.Remote($"127.0.0.1:{((IPEndPoint)listener.LocalEndpoint).Port}", "tok");
+            var upload = client.UploadAttachmentAsync(new byte[10_000], "png", Ct);
+            using var node = await listener.AcceptTcpClientAsync(Ct);
+            using var said = new StreamReader(node.GetStream(), Encoding.ASCII);
+            var head = new List<string>();
+            while (await said.ReadLineAsync(Ct) is { Length: > 0 } line)
+            {
+                head.Add(line);
+            }
+
+            await node.GetStream().WriteAsync("HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n"u8.ToArray(), Ct);
+
+            (await upload).StatusCode.ShouldBe(403);
+            head.ShouldContain("Expect: 100-continue");
+        }
+        finally
+        {
+            listener.Stop();
+        }
     }
 }

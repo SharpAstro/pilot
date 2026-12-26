@@ -26,9 +26,6 @@ public sealed class HookHttp(NodeOptions options, HookBook hooks, StopGate stopG
     /// <summary>The file in the data folder that holds the hooks token.</summary>
     public const string TokenFile = "hook-token";
 
-    /// <summary>The routes the hooks port opens .</summary>
-    internal static readonly HashSet<string> Routes = [NodeWire.HooksRoute, NodeWire.HooksGuardRoute];
-
     /// <summary>Whether the node bound its hooks port (false when another program holds it, or on a node that serves none); NodeSetup reads it.</summary>
     public bool Serving { get; set; }
 
