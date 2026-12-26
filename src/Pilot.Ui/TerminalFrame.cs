@@ -82,6 +82,16 @@ internal static class TerminalFrame
             {
                 node = leaf with { Content = text with { Value = words } };
             }
+            // A field is what the keyboard and the caret know it by, so what it was filled with is made plain in it.
+            if (node is Layout.Node.Leaf { Content: Layout.Content.TextInput { State: var field } })
+            {
+                var (value, placeholder) = (field.Text, field.Placeholder);
+                if (PlainText.Field(value) is var typed && !ReferenceEquals(typed, value))
+                {
+                    field.Text = typed;
+                }
+                field.Placeholder = PlainText.Row(placeholder);
+            }
             if (node.Hit is HitResult.LinkHit { Url: var url } && Told(url) is var told && told != url)
             {
                 node = node with { Hit = told is null ? new HitResult.ButtonHit("link:" + PlainText.Row(url)) : new HitResult.LinkHit(told) };

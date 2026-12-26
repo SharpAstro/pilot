@@ -1285,7 +1285,7 @@ public sealed partial class CliTests : IAsyncLifetime
                 asked.Add(format);
                 if (renders)
                 {
-                    await writer.WriteAsync("RENDERED " + markdown.Split('\n')[0].TrimEnd('\r'));
+                    await writer.WriteAsync("RENDERED " + (await markdown()).Split('\n')[0].TrimEnd('\r'));
                 }
                 return renders;
             });

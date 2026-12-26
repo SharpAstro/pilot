@@ -75,16 +75,22 @@ public sealed class NamesFromElsewhereTests
         Environment.SetEnvironmentVariable("PILOT_CLIENT_GRANTS", held);
         try
         {
-            async Task<string> RunAsync(string command)
+            async Task<string> RunAsync(string command, bool draws = true)
             {
                 var said = new StringWriter();
-                (await PilotCommand.RunAsync([command, "--node", $"127.0.0.1:{port}"], second.Folder, said, said, Ct, rich: (_, markdown, files, _, _) =>
+                (await PilotCommand.RunAsync([command, "--node", $"127.0.0.1:{port}"], second.Folder, said, said, Ct, rich: async (_, markdown, files, _, _) =>
                 {
-                    (drawn, named) = (markdown, files);
-                    return Task.FromResult(true);
+                    if (draws)
+                    {
+                        (drawn, named) = (await markdown(), files);
+                    }
+                    return draws;
                 })).ShouldBe(0, said.ToString());
                 return said.ToString();
             }
+            // Where nothing is drawn nothing is fetched.
+            (await RunAsync("status", draws: false)).ShouldContain("artifact The shot");
+            Directory.EnumerateDirectories(ScratchFolder.Of("pilot-attachments"), $"127.0.0.1_{port}*").ShouldBeEmpty();
             await RunAsync("status");
             listed = await RunAsync("attachments");
         }
@@ -161,6 +167,26 @@ public sealed class NamesFromElsewhereTests
                 drawn.ShouldContain(open + leads, customMessage: target);
             }
         }
+    }
+
+    /// <summary>A design's pictures come from the node that has it, and each is written into the folder of that design's version, whatever it is called there.</summary>
+    [Fact]
+    public void ADesignsPicturesAreWrittenIntoItsOwnFolder()
+    {
+        var design = "d" + Guid.NewGuid().ToString("N")[..8];
+        DesignRenderPicture Picture(string screen, string size, string? hash) => new() { Screen = screen, Size = size, PrototypeSha256 = hash, Png = Shot, Width = 1, Height = 1 };
+        var files = new HashSet<string>();
+
+        PilotCommand.DesignRendersMarkdown(new DesignRenders
+        {
+            Design = design, Version = 1,
+            Pictures = [Picture("home", "80x24", "0f3a9c12bd77"), Picture("../home", "a/b", "0f3a9c12bd77"), Picture("home", "80x24", "/../../a"), Picture("home", "Phone", null)],
+        }, files);
+
+        var folder = Path.Combine(ScratchFolder.Of("pilot-renders"), design, "v1");
+        files.Count.ShouldBe(4);
+        files.ShouldAllBe(f => Path.GetDirectoryName(Path.GetFullPath(f)) == folder && File.Exists(f));
+        Directory.Delete(Path.GetDirectoryName(folder) ?? folder, recursive: true);
     }
 
     /// <summary>What a command keeps to read again is in a folder that only this user can write to.</summary>

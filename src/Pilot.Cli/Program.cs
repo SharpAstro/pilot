@@ -13,7 +13,7 @@ static bool TerminalTakesLinks() => CardLinks.TerminalTakesLinks(
 
 // --output-format auto or rich: Markdown rendered as mdcat renders it, when the terminal can show it. Auto asks the terminal
 // only when standard output is one, so a pipe, a script or an agent reads plain text without waiting on a probe.
-static async Task<bool> RenderAsync(string format, string markdown, IReadOnlySet<string> files, TextWriter output, TextWriter error)
+static async Task<bool> RenderAsync(string format, Func<Task<string>> markdown, IReadOnlySet<string> files, TextWriter output, TextWriter error)
 {
     MarkdownOutput.TryParseFormat(format, out var requested);
     var (resolved, probe) = await MarkdownOutput.ResolveFormatAsync(requested);
@@ -21,7 +21,7 @@ static async Task<bool> RenderAsync(string format, string markdown, IReadOnlySet
     {
         return false;
     }
-    await RenderMagnifiedAsync(markdown, new NamedByPilot(files), output, new MarkdownOutputOptions(Probe: probe), error);
+    await RenderMagnifiedAsync(await markdown(), new NamedByPilot(files), output, new MarkdownOutputOptions(Probe: probe), error);
     return true;
 }
 

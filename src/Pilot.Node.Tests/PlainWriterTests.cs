@@ -70,7 +70,7 @@ public sealed class PlainWriterTests
         var drawn = "";
         (await RunAsync(async (_, markdown, _, to, _) =>
         {
-            drawn = markdown;
+            drawn = await markdown();
             await to.WriteAsync("\u001b[1mdrawn\u001b[0m");
             return true;
         }, "cards", "--all")).ShouldBe("\u001b[1mdrawn\u001b[0m");

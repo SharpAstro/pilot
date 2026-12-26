@@ -124,7 +124,7 @@ public static partial class PilotCommand
         var text = new StringBuilder();
         foreach (var picture in renders.Pictures)
         {
-            var file = Path.Combine(folder, $"{SafeName(picture.Screen)}.{SafeName(picture.Size)}.{(picture.PrototypeSha256 is { Length: >= 8 } h ? h[..8] : "nostamp")}.png");
+            var file = Path.Combine(folder, $"{SafeName(picture.Screen)}.{SafeName(picture.Size)}.{(picture.PrototypeSha256 is { Length: >= 8 } h && h.All(char.IsAsciiHexDigit) ? h[..8] : "nostamp")}.png");
             File.WriteAllBytes(file, picture.Png);
             var label = DesignRenderLine(renders, picture).Replace('[', '(').Replace(']', ')');
             var shown = file.Replace('\\', '/');
