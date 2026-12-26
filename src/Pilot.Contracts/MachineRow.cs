@@ -74,6 +74,22 @@ public sealed record MachineRow
     public double? ServingCpuPercent { get; init; }
 
     /// <summary>
+    /// The share of the machine's CPU (0 to 100) that processes other than the node's own spent at the idle priority class (Windows
+    /// base priority 1 to 4), summed over every process: load that gives way to any job above idle. Part of
+    /// <see cref="OutsideCpuPercent"/>, not taken from it. Null on an older node's row and where the OS gives no priority.
+    /// Optional, so it does not raise <c>NodeWire.Version</c>: an older client ignores it and an older node's row reads null.
+    /// </summary>
+    public double? OutsideIdleCpuPercent { get; init; }
+
+    /// <summary>
+    /// The share of the machine's CPU (0 to 100) that processes other than the node's own spent at the below-normal priority class
+    /// (Windows base priority 5 and 6), summed over every process: load that gives way to a job at normal. Part of
+    /// <see cref="OutsideCpuPercent"/>, not taken from it. Null on an older node's row and where the OS gives no priority.
+    /// Optional, so it does not raise <c>NodeWire.Version</c>: an older client ignores it and an older node's row reads null.
+    /// </summary>
+    public double? OutsideBelowNormalCpuPercent { get; init; }
+
+    /// <summary>
     /// The processes that should not be there (pilot #909, #1354): a job's or a session's leftovers, and any process on the machine that computes without a break, named by the node's stray sweep with
     /// why and the command that ends each. Optional, so it does not raise <c>NodeWire.Version</c>: an older client ignores it and an older node's row reads none.
     /// </summary>

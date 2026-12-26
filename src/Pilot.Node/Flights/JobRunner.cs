@@ -3091,6 +3091,16 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
     private double? OutsideCpu() => MachineOutsideCpu is { } read ? read() : state.Machine()?.OutsideCpuPercent;
 
     /// <summary>
+    /// <see cref="OutsideCpu"/> less the load that gives way to a job at <paramref name="priority"/> (<see cref="JobFit.OutsidePercent"/>).
+    /// The test hook gives no split, so it counts whole.
+    /// </summary>
+    private double? OutsideCpuFor(JobPriority priority) => MachineOutsideCpu is { } read ? read()
+        : state.Machine() is { } machine ? JobFit.OutsidePercent(machine, priority) : null;
+
+    /// <summary>The priority a job runs at: a GUI job at normal, any other at <see cref="Priority"/>. The launch and the fit both ask here.</summary>
+    private JobPriority PriorityOf(JobRow job) => job.Gui == true ? JobPriority.Normal : Priority;
+
+    /// <summary>
     /// Whether a queued benchmark yields to the jobs behind it, because draining pilot's own jobs would not quieten the CPU: the CPU
     /// outside pilot, less the scanner's and compiler server's share (<see cref="MachineRow.ServingCpuPercent"/>), or the total CPU
     /// while no ordinary job runs, has been above <see cref="BenchQuietCpu"/> in every sample for <see cref="BenchYieldAfter"/>, or for
@@ -3238,7 +3248,7 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
     {
         // Without a machine sample or readable memory NeedOf gives the no-history need and Judge holds back nothing it cannot read.
         var cores = state.Machine()?.Cores;
-        var outsideCores = cores is { } all && OutsideCpu() is { } percent ? percent / 100 * all : 0;
+        var outsideCores = cores is { } all && OutsideCpuFor(PriorityOf(job)) is { } percent ? percent / 100 * all : 0;
         var need = NeedOf(job);
         var claims = ClaimsOf(job);
         List<JobFit.Claim> booked = [.. claims.Select(c => c.Claim)];
@@ -3314,7 +3324,7 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
             var command = BuildCache && (Flights.PlaneOutput.PlaneOf(job.Cwd) is not null || IsSeed(job))
                 ? Flights.BuildCache.With(job.Command, true, job.Cwd, BuildCacheRoot, MsBuild(), IsSeed(job), SiblingSource(job))
                 : job.Command;
-            launched = Launcher.Start(new JobLaunch(job.Id, command, job.Cwd, job.LogPath, exitPath, job.Gui == true ? JobPriority.Normal : Priority, variables,
+            launched = Launcher.Start(new JobLaunch(job.Id, command, job.Cwd, job.LogPath, exitPath, PriorityOf(job), variables,
                 Flights.PlaneOutput.NoBuildNotice(PlaneOutput, job.Command, job.Cwd),
                 job.Kept is { RestartIf: { } condition, MaxRestarts: { } most } kept ? new KeptLoop(condition, most, KeptJob.MarkerOf(job.LogPath), kept.StopFile, KeptPause) : null,
                 job.Review?.Files));

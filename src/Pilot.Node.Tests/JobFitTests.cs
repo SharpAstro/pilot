@@ -139,6 +139,26 @@ public sealed class JobFitTests
         JobFit.Judge(Waiter, Booked(12), 40 * Gb, 16, 0).OutsideCores.ShouldBeNull();
     }
 
+    [Theory]
+    [InlineData(JobPriority.Normal, 50)]
+    [InlineData(JobPriority.BelowNormal, 60)]
+    [InlineData(JobPriority.Idle, 90)]
+    public void OnlyOutsideLoadAtTheJobsPriorityOrHigherCounts(JobPriority priority, double counted)
+    {
+        var row = new Pilot.Contracts.MachineRow
+        {
+            SampledAt = DateTimeOffset.UnixEpoch, CpuPercent = 100, OwnedCpuPercent = 10, Cores = 16, MemoryUsed = 1, MemoryTotal = 2,
+            OutsideIdleCpuPercent = 30, OutsideBelowNormalCpuPercent = 10,
+        };
+
+        JobFit.OutsidePercent(row, priority).ShouldBe(counted);
+        // A row without the shares (an older node's, Linux) counts whole, one without pilot's own says nothing.
+        JobFit.OutsidePercent(row with { OutsideIdleCpuPercent = null, OutsideBelowNormalCpuPercent = null }, priority).ShouldBe(90);
+        JobFit.OutsidePercent(row with { OwnedCpuPercent = null }, priority).ShouldBeNull();
+        // The shares are read apart from the total, so they may come to more than it.
+        JobFit.OutsidePercent(row with { OutsideIdleCpuPercent = 100 }, JobPriority.Normal).ShouldBe(0);
+    }
+
     [Fact]
     public void WhatCannotBeReadHoldsNothingBack()
     {

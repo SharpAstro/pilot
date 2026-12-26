@@ -283,6 +283,7 @@ public sealed class MachineSampler(NodeState state, TimeProvider time) : Backgro
         }
         double? owned = OwnedPercent(_processes, _previous, wall, cores, _parents, roots, groups, _groupTimes);
         double? serving = ServingPercent(_processes, _previous, wall, cores, _parents, roots, groups);
+        var lower = LowerPriorityPercents(_processes, _previous, wall, cores, _parents, roots, groups);
         // Only now: the owned sum above reads the previous sample's times, which these swap out.
         Note(_processes);
         NoteGroups(groups);
@@ -311,6 +312,8 @@ public sealed class MachineSampler(NodeState state, TimeProvider time) : Backgro
             Processes = top,
             OwnedCpuPercent = owned,
             ServingCpuPercent = serving,
+            OutsideIdleCpuPercent = lower.Idle,
+            OutsideBelowNormalCpuPercent = lower.BelowNormal,
         };
     }
 
@@ -421,7 +424,7 @@ public sealed class MachineSampler(NodeState state, TimeProvider time) : Backgro
     // ---- Processes ----
 
     /// <summary>A process as read in one pass: its CPU time so far, which two passes' difference makes a share of.</summary>
-    internal readonly record struct ProcessSample(int Pid, string Name, TimeSpan Cpu, long Memory);
+    internal readonly record struct ProcessSample(int Pid, string Name, TimeSpan Cpu, long Memory, int? BasePriority = null);
 
     /// <summary>Every process's CPU time and memory, and its parent, from one read of the table (<see cref="Processes"/>).</summary>
     private void ReadProcesses()
@@ -440,7 +443,7 @@ public sealed class MachineSampler(NodeState state, TimeProvider time) : Backgro
                 continue;
             }
             _parents[p.Pid] = p.ParentPid;
-            _processes.Add(new ProcessSample(p.Pid, NameOf(p.Image), p.Cpu, p.Memory));
+            _processes.Add(new ProcessSample(p.Pid, NameOf(p.Image), p.Cpu, p.Memory, p.BasePriority));
         }
     }
 
@@ -567,6 +570,41 @@ public sealed class MachineSampler(NodeState state, TimeProvider time) : Backgro
             }
         }
         return Math.Min(sum, 100);
+    }
+
+    /// <summary>
+    /// The shares of the whole machine's CPU, each capped at 100, that processes which are not the node's own used at the idle priority
+    /// class (base priority 1 to 4) and at below normal (5 and 6), over all of <paramref name="processes"/> and not only the top few
+    /// (<see cref="MachineRow.OutsideIdleCpuPercent"/>, <see cref="MachineRow.OutsideBelowNormalCpuPercent"/>). One under a root or in
+    /// a job's group is the node's own, as for <see cref="ServingPercent"/>. Both null when no process has a priority.
+    /// </summary>
+    internal static (double? Idle, double? BelowNormal) LowerPriorityPercents(IReadOnlyList<ProcessSample> processes, IReadOnlyDictionary<int, TimeSpan> previous, TimeSpan wall, int cores,
+        IReadOnlyDictionary<int, int> parents, IReadOnlyDictionary<int, string> roots,
+        IReadOnlyList<(string Id, DetachedGroupMembers Group)>? groups = null)
+    {
+        double idle = 0, belowNormal = 0;
+        var read = false;
+        foreach (var p in processes)
+        {
+            if (p.BasePriority is not { } priority)
+            {
+                continue;
+            }
+            read = true;
+            if (priority is >= 1 and <= 6 && OwnerOf(p.Pid, parents, roots) is null && JobOf(p.Pid, groups ?? []) is null)
+            {
+                var percent = ProcessPercent(p.Cpu, previous.TryGetValue(p.Pid, out var was) ? was : null, wall, cores);
+                if (priority <= 4)
+                {
+                    idle += percent;
+                }
+                else
+                {
+                    belowNormal += percent;
+                }
+            }
+        }
+        return read ? (Math.Min(idle, 100), Math.Min(belowNormal, 100)) : (null, null);
     }
 
     /// <summary>
@@ -822,6 +860,8 @@ public sealed class MachineSampler(NodeState state, TimeProvider time) : Backgro
             || Math.Abs(held.CpuPercent - next.CpuPercent) >= PercentStep
             || Math.Abs((held.OwnedCpuPercent ?? 0) - (next.OwnedCpuPercent ?? 0)) >= PercentStep
             || Math.Abs((held.ServingCpuPercent ?? 0) - (next.ServingCpuPercent ?? 0)) >= PercentStep
+            || Math.Abs((held.OutsideIdleCpuPercent ?? 0) - (next.OutsideIdleCpuPercent ?? 0)) >= PercentStep
+            || Math.Abs((held.OutsideBelowNormalCpuPercent ?? 0) - (next.OutsideBelowNormalCpuPercent ?? 0)) >= PercentStep
             || Math.Abs(held.MemoryUsed - next.MemoryUsed) >= next.MemoryTotal / 100
             || (held.Gpu is null) != (next.Gpu is null)
             || NetMoved(held.NetInBytesPerSecond, next.NetInBytesPerSecond)

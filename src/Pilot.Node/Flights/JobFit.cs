@@ -1,4 +1,5 @@
 using System.Globalization;
+using Pilot.Contracts;
 
 namespace Pilot.Node.Flights;
 
@@ -38,6 +39,27 @@ public static class JobFit
     public sealed record Verdict(bool Fits, string? Why, bool MemoryShort = false, double? OutsideCores = null)
     {
         public static readonly Verdict Yes = new(true, null);
+    }
+
+    /// <summary>
+    /// The share of the machine's CPU (percent) outside pilot that holds back a job at <paramref name="priority"/> (pilot #2156): load at
+    /// a strictly lower priority class gives way to it and is not counted, load at the same or a higher one is counted whole. So at
+    /// normal neither idle nor below-normal load counts (Windows runs a ready thread of a higher base priority first), at below normal
+    /// idle load is left out, and at idle everything counts. Null when the row does not say what is outside pilot.
+    /// </summary>
+    public static double? OutsidePercent(MachineRow machine, JobPriority priority)
+    {
+        if (machine.OutsideCpuPercent is not { } outside)
+        {
+            return null;
+        }
+        var lower = priority switch
+        {
+            JobPriority.Normal => (machine.OutsideIdleCpuPercent ?? 0) + (machine.OutsideBelowNormalCpuPercent ?? 0),
+            JobPriority.BelowNormal => machine.OutsideIdleCpuPercent ?? 0,
+            _ => 0,
+        };
+        return Math.Max(0, outside - lower);
     }
 
     /// <summary>

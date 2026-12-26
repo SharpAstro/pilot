@@ -215,6 +215,57 @@ public sealed class MachineSamplerCostTests
     }
 
     [Fact]
+    public void TheOutsideLoadAtIdleAndAtBelowNormalIsSummedOverEveryProcessAndNotPilotsOwn()
+    {
+        var clock = new TickClock();
+        var table = new SetTable();
+        var group = Group(0, 300);
+        using var sampler = new MachineSampler(new NodeState(new InMemoryJournal(), clock), clock)
+        {
+            Processes = table,
+            Details = _ => (null, null),
+            Gpu = () => null,
+            Owners = () => [("j7", 200)],
+            Groups = () => [("j8", group)],
+        };
+        SystemProcess At(int pid, int parent, double percent, int priority) => Proc(pid, parent, percent) with { BasePriority = priority };
+        SystemProcess[] Table(double scale) =>
+        [
+            // Five busy ones at normal fill the top, so every lower one is below it.
+            .. Enumerable.Range(1, 5).Select(pid => At(pid, 0, 10 * scale, 8)),
+            At(10, 0, 3 * scale, 4), At(11, 0, 2 * scale, 1), At(12, 0, 4 * scale, 6), At(13, 0, 1 * scale, 5), At(14, 0, 5 * scale, 10),
+            // Pilot's own: a root, its child, and a member of a job's group.
+            At(200, 1, 1 * scale, 4), At(201, 200, 1 * scale, 6), At(300, 999, 1 * scale, 4),
+        ];
+        table.Set(Table(0));
+        sampler.Baseline();
+        clock.Advance(TimeSpan.FromSeconds(10));
+        table.Set(Table(1));
+        var row = sampler.Sample().ShouldNotBeNull();
+
+        row.Processes.Select(p => p.Pid).Order().ShouldBe([1, 2, 3, 4, 5]);
+        row.OutsideIdleCpuPercent.ShouldNotBeNull().ShouldBe(5, 0.001);
+        row.OutsideBelowNormalCpuPercent.ShouldNotBeNull().ShouldBe(5, 0.001);
+        table.Reads.ShouldBe(2);
+    }
+
+    [Fact]
+    public void ATableThatGivesNoPriorityLeavesBothLowerSharesUnsaid()
+    {
+        var clock = new TickClock();
+        var table = new SetTable();
+        using var sampler = NewSampler(table, clock);
+        table.Set(Proc(1, 0, 0));
+        sampler.Baseline();
+        clock.Advance(TimeSpan.FromSeconds(10));
+        table.Set(Proc(1, 0, 10));
+        var row = sampler.Sample().ShouldNotBeNull();
+
+        row.OutsideIdleCpuPercent.ShouldBeNull();
+        row.OutsideBelowNormalCpuPercent.ShouldBeNull();
+    }
+
+    [Fact]
     public void TheIntervalIsFifteenSecondsWithNoWatcherAndFiveWhileAClientShowsHome()
     {
         var views = new PageViews();
@@ -366,6 +417,8 @@ public sealed class MachineSamplerCostTests
             me.Started.ShouldBe(self.StartTime.ToUniversalTime().ToFileTimeUtc());
         }
         me.Started.ShouldBeGreaterThan(0);
+        // The priority came with the same read; on Linux none is given (ParseStat says why).
+        me.BasePriority.ShouldBe(OperatingSystem.IsWindows() ? self.BasePriority : null);
     }
 
     [Fact]

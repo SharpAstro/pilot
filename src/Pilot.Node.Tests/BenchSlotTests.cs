@@ -741,6 +741,24 @@ public sealed class BenchSlotTests : JobTestsBase
         await gone(later);
     }
 
+    [Fact]
+    public void ABenchStillWaitsWhenTheOnlyOutsideLoadRunsAtIdle()
+    {
+        var (jobs, clock, _, _) = Idle();
+        jobs.MaxRunning = 4;
+        jobs.Priority = JobPriority.Normal;
+        _state.PutMachine(new MachineRow
+        {
+            SampledAt = clock.GetUtcNow(), CpuPercent = 40, OwnedCpuPercent = 0, OutsideIdleCpuPercent = 40, OutsideBelowNormalCpuPercent = 0,
+            Cores = 16, MemoryUsed = 8L << 30, MemoryTotal = 32L << 30, Processes = [],
+        });
+
+        var bench = HandBench(jobs, Echo("bench"));
+
+        Row(bench).State.ShouldBe(JobState.Queued);
+        Row(bench).Step.ShouldNotBeNull().ShouldContain("a benchmark waits for a quiet CPU (40% outside pilot");
+    }
+
     // Of a real machine's memory: with a total of a few bytes every row reads as changed, and none would go unpublished.
     private void PutCpu(DateTimeOffset at, double total, double owned = 0) => _state.PutMachine(new MachineRow
     {

@@ -7,8 +7,10 @@ namespace Pilot.Node.Flights;
 /// A process as the whole table gives it in one read: its id and its parent's, its program (<c>pwsh.exe</c> on Windows, the comm name on
 /// Linux), its CPU time so far and its working set, and <paramref name="Started"/>, when it started in the table's own unit (a FILETIME on
 /// Windows, clock ticks since boot on Linux): only compared with another reading of the same process, to tell a reused pid; 0 unknown.
+/// <paramref name="BasePriority"/> is Windows' base priority (Idle 4, BelowNormal 6, Normal 8, AboveNormal 10, High 13), which says
+/// who runs first; null where the table gives none (Linux, see <see cref="SystemProcesses.ParseStat"/>).
 /// </summary>
-public readonly record struct SystemProcess(int Pid, int ParentPid, string Image, TimeSpan Cpu, long Memory, long Started = 0);
+public readonly record struct SystemProcess(int Pid, int ParentPid, string Image, TimeSpan Cpu, long Memory, long Started = 0, int? BasePriority = null);
 
 /// <summary>Reads every process's CPU time and memory at once: the seam a test counts the reads of.</summary>
 public interface ISystemProcesses
@@ -37,6 +39,7 @@ public sealed class SystemProcesses : ISystemProcesses, IDisposable
     private const int KernelTimeOffset = 0x30;
     private const int ImageNameLengthOffset = 0x38;
     private const int ImageNameBufferOffset = 0x40;
+    private const int BasePriorityOffset = 0x48;
     private const int UniqueProcessIdOffset = 0x50;
     private const int ParentProcessIdOffset = 0x58;
     private const int WorkingSetSizeOffset = 0x90;
@@ -123,7 +126,7 @@ public sealed class SystemProcesses : ISystemProcesses, IDisposable
             var name = *(nint*)(at + ImageNameBufferOffset);
             // The idle process has no name; the system process is "System".
             var image = length == 0 || name == 0 ? (pid == 0 ? "Idle" : "System") : new string((char*)name, 0, length / 2);
-            into.Add(new SystemProcess(pid, parent, image, cpu, memory, *(long*)(at + CreateTimeOffset)));
+            into.Add(new SystemProcess(pid, parent, image, cpu, memory, *(long*)(at + CreateTimeOffset), *(int*)(at + BasePriorityOffset)));
             var next = *(uint*)(at + NextEntryOffset);
             if (next == 0)
             {
@@ -163,6 +166,8 @@ public sealed class SystemProcesses : ISystemProcesses, IDisposable
     /// <summary>
     /// A process out of <c>/proc/&lt;pid&gt;/stat</c>: <c>pid (comm) state ppid ... utime stime ... rss ...</c>, the comm read
     /// between the first <c>(</c> and the last <c>)</c> as it may hold either; null for a line of another shape.
+    /// No <see cref="SystemProcess.BasePriority"/> is filled: nice is a weight and not a strict order, and a job runs in its own
+    /// systemd scope, so a process's nice value does not say whether it gives way to a job.
     /// </summary>
     public static SystemProcess? ParseStat(int pid, string stat, int pageSize)
     {

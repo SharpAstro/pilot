@@ -421,6 +421,10 @@ public sealed class MachineTests
         // The scanner's share moved, with the total where it was.
         MachineSampler.Differs(held, Row(20, 8L << 30, held.Gpu, Now.AddSeconds(5), Proc(1, 12)) with { ServingCpuPercent = 2 }).ShouldBeFalse();
         MachineSampler.Differs(held, Row(20, 8L << 30, held.Gpu, Now.AddSeconds(5), Proc(1, 12)) with { ServingCpuPercent = 3 }).ShouldBeTrue();
+        // Load that went to a lower priority, at the same total.
+        MachineSampler.Differs(held, Row(20, 8L << 30, held.Gpu, Now.AddSeconds(5), Proc(1, 12)) with { OutsideIdleCpuPercent = 2, OutsideBelowNormalCpuPercent = 2 }).ShouldBeFalse();
+        MachineSampler.Differs(held, Row(20, 8L << 30, held.Gpu, Now.AddSeconds(5), Proc(1, 12)) with { OutsideIdleCpuPercent = 3 }).ShouldBeTrue();
+        MachineSampler.Differs(held, Row(20, 8L << 30, held.Gpu, Now.AddSeconds(5), Proc(1, 12)) with { OutsideBelowNormalCpuPercent = 3 }).ShouldBeTrue();
         MachineSampler.Differs(held, Row(20, 8L << 30, null, Now.AddSeconds(5), Proc(1, 12))).ShouldBeTrue();
         MachineSampler.Differs(held, Row(20, 8L << 30, held.Gpu.ShouldNotBeNull() with { Percent = 50 }, Now.AddSeconds(5), Proc(1, 12))).ShouldBeTrue();
         // A busy process came, one went, one took over, or one is now the node's.

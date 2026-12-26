@@ -624,10 +624,10 @@ public sealed class LongJobRingTests : JobTestsBase
     private readonly Dictionary<string, double> _booked = [];
     private int _history;
 
-    private (JobRunner Jobs, Clock Clock) AutoHeld(Func<long?>? freeMemory = null)
+    private (JobRunner Jobs, Clock Clock) AutoHeld(Func<long?>? freeMemory = null, bool hook = true)
     {
         UseFake();
-        var (jobs, clock, _, _) = Idle(outsideCpu: () => _outside, freeMemory: freeMemory ?? (() => 40 * Gb));
+        var (jobs, clock, _, _) = Idle(outsideCpu: hook ? () => _outside : null, freeMemory: freeMemory ?? (() => 40 * Gb));
         jobs.MaxRunning = 4;
         jobs.JobsPerRepo = 4;
         jobs.SiblingsOf = _ => [];
@@ -717,6 +717,27 @@ public sealed class LongJobRingTests : JobTestsBase
         HandSized(jobs, "tool-b run", 5.2);
         PastTheWindow(jobs, clock);
 
+        var card = LongCards().ShouldHaveSingleItem();
+        card.Subject.ShouldBe(Verbs.JobTarget(first));
+        (card.Detail ?? "").ShouldContain("Work outside pilot uses ~5 cores and is part of that wait.");
+    }
+
+    [Fact]
+    public void TheCardAndTheStepNameOnlyTheLoadThatDoesNotGiveWay()
+    {
+        var (jobs, clock) = AutoHeld(hook: false);
+        jobs.Priority = JobPriority.Normal;
+        // 5 cores of load at normal and 3.2 at idle.
+        _state.PutMachine(new MachineRow
+        {
+            SampledAt = DateTimeOffset.UtcNow, CpuPercent = 51.25, OwnedCpuPercent = 0, OutsideIdleCpuPercent = 20, OutsideBelowNormalCpuPercent = 0,
+            Cores = 16, MemoryUsed = 4 * Gb, MemoryTotal = 32 * Gb,
+        });
+        var first = HandSized(jobs, "tool-a run", 6);
+        var waiter = HandSized(jobs, "tool-b run", 5.2);
+        PastTheWindow(jobs, clock);
+
+        Row(waiter).Step.ShouldNotBeNull().ShouldContain("work outside pilot uses ~5 cores");
         var card = LongCards().ShouldHaveSingleItem();
         card.Subject.ShouldBe(Verbs.JobTarget(first));
         (card.Detail ?? "").ShouldContain("Work outside pilot uses ~5 cores and is part of that wait.");
