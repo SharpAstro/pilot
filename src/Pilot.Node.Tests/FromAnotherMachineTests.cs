@@ -14,7 +14,7 @@ public sealed class FromAnotherMachineTests
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     private static async Task<NodeClient> PairedAsync(NodeHarness node, PairedTestMachine machine) =>
-        NodeClient.Remote($"127.0.0.1:{node.Options.LanPort}", await machine.PairWithAsync(node, "me@de1"), "SE1", machine.Keys);
+        NodeClient.Remote($"127.0.0.1:{node.Options.LanPort}", await machine.PairWithAsync(node, "DE1"), "SE1", machine.Keys);
 
     private static CommandRequest Command(string verb, string target, string who, bool agent, params string[] args) => new() { Verb = verb, Target = target, Args = args, Who = who, Agent = agent };
 
@@ -70,7 +70,7 @@ public sealed class FromAnotherMachineTests
 
         node.State.Snapshot().Notes.ShouldHaveSingleItem().Text.ShouldBe("allowed");
         var closed = node.State.FindCard(ask.Id).ShouldNotBeNull();
-        (closed.State, closed.ClosedBy).ShouldBe((CardState.Closed, "me@de1/gui"));
+        (closed.State, closed.ClosedBy).ShouldBe((CardState.Closed, "DE1/gui"));
     }
 
     /// <summary>What an assistant may do of the person's is done at once and said on a Handled line, for one there as for one here.</summary>
@@ -86,7 +86,7 @@ public sealed class FromAnotherMachineTests
         (await RefusalAsync(there, Command(Verbs.Dismiss, Verbs.CardTarget(first.Id), "helper", agent: true))).ShouldBeNull();
         (await RefusalAsync(there, Command(Verbs.Dismiss, Verbs.CardTarget(second.Id), "gui", agent: false))).ShouldBeNull();
 
-        node.State.Cards().Where(c => c.Kind == CardKinds.NodeRan).ShouldHaveSingleItem().Title.ShouldBe($"The node did for me@de1/helper: dismissed card/{first.Id}");
+        node.State.Cards().Where(c => c.Kind == CardKinds.NodeRan).ShouldHaveSingleItem().Title.ShouldBe($"The node did for DE1/helper: dismissed card/{first.Id}");
     }
 
     [Fact]

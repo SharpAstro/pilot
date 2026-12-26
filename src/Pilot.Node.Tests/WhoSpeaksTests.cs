@@ -102,7 +102,7 @@ public sealed class WhoSpeaksTests
     {
         await using var rig = await Rig.StartAsync(lanPort: PairedTestMachine.FreePort());
         using var se2 = new PairedTestMachine();
-        await se2.AskAsync(rig.Node, "me@se2");
+        await se2.AskAsync(rig.Node, "SE2");
         var card = rig.Node.State.Cards(openOnly: true).Single(c => c.Kind == CardKinds.PairAsked);
 
         foreach (var from in new[] { From.Session, From.ClaudeCode, From.Job, From.Nobody, From.Ssh })
@@ -113,7 +113,7 @@ public sealed class WhoSpeaksTests
 
         // On a machine where nobody sits, the person logs in and types it.
         (await rig.RefusalAsync(From.Login, Answer(card, 0))).ShouldBeNull();
-        (await rig.Node.Client.GrantsAsync(Ct)).Response.ShouldNotBeNull().ShouldHaveSingleItem().Name.ShouldBe("me@se2");
+        (await rig.Node.Client.GrantsAsync(Ct)).Response.ShouldNotBeNull().ShouldHaveSingleItem().Name.ShouldBe("SE2");
     }
 
     /// <summary>A token has no code to compare, so its ask is no question for the person alone: the line that <c>pilot nodes add</c> gives to run along with ssh answers it, as an assistant's answer does, and the Handled line says so.</summary>
@@ -122,7 +122,7 @@ public sealed class WhoSpeaksTests
     {
         await using var rig = await Rig.StartAsync(lanPort: PairedTestMachine.FreePort());
         using var asking = NodeClient.Remote($"127.0.0.1:{rig.Node.Options.LanPort}");
-        var ticket = (await asking.AskGrantAsync("me@se2", Ct)).Response.ShouldNotBeNull();
+        var ticket = (await asking.AskGrantAsync("SE2", Ct)).Response.ShouldNotBeNull();
         var card = rig.Node.State.Cards(openOnly: true).Single(c => c.Kind == NodeLan.AskedKind);
 
         (await rig.RefusalAsync(From.Ssh, Answer(card, 0) with { Args = ["1"] })).ShouldBeNull();
@@ -280,7 +280,7 @@ public sealed class WhoSpeaksTests
         HeldGrants.ForgetNames();
         try
         {
-            new HeldGrants(machine.Held).SavePaired("SE1", $"127.0.0.1:{there.Options.LanPort}", await machine.PairWithAsync(there, "me@du1"));
+            new HeldGrants(machine.Held).SavePaired("SE1", $"127.0.0.1:{there.Options.LanPort}", await machine.PairWithAsync(there, "DU1"));
             async Task<CommandRequest> SentAsync(From from, string? socket = null)
             {
                 await here.RefusalAsync(from, Command(Verbs.Note, Verbs.NodeTarget, "from here on this is the caller"));
@@ -307,7 +307,7 @@ public sealed class WhoSpeaksTests
     {
         await using var node = await NodeHarness.StartAsync(Ct, lanPort: PairedTestMachine.FreePort(), machine: "SE1");
         using var de1 = new PairedTestMachine();
-        using var there = NodeClient.Remote($"127.0.0.1:{node.Options.LanPort}", await de1.PairWithAsync(node, "me@de1"), "SE1", de1.Keys);
+        using var there = NodeClient.Remote($"127.0.0.1:{node.Options.LanPort}", await de1.PairWithAsync(node, "DE1"), "SE1", de1.Keys);
 
         (await there.CallerAsync(Ct)).Error.ShouldBe(NodeWire.HereOnly);
         (await node.Client.CallerAsync(Ct)).Response.ShouldNotBeNull().Agent.ShouldBeFalse("the node itself calls here");
