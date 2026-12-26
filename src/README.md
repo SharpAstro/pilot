@@ -626,6 +626,12 @@ carries them (`Reviewed lightly, usage at 88%: <the reviewer's words>`).
   When CI fails for real while a round or a review of the flight is being started (or a leg is no longer done), nothing is sent beside it:
   no second changes review, no ring, and the head is not kept as tried, so the next look asks again. A findings round waiting for admission
   is not a start; the failing lines go into its brief. Findings a leg finished after the verdict already answered are not put in the brief as not yet fixed.
+  A head the branch has moved past (origin's head for the branch is another, as when a fix round's finish pushed while the look read the old one) is not
+  sent round either: nothing is recorded and the next look judges the new head (#2155). A head someone else pushed is origin's head and is sent round, and
+  so is any head when origin cannot be asked. A round already queued for a failed head is dropped once a newer head is green: with every leg done, the PR
+  open on a head whose CI passes, the node closes the failed-checks cards, says so in a Handled line and reviews that head instead (after a restart too).
+  The round stays while the new head's checks are red, running or unread, when the review's findings are not yet fixed, when another go-around waits (a person's, or an
+  answered design question's), on a held flight and on a held review loop. A flight with a call out, a stuck one too, is left to the next sweep.
 - A step latched for a real refusal (`LegCommander._rung`, keyed by verb and target) **ends the flight's admission wait** (`Latch`: `StampAdmitted`,
   then Queued and QueuedAt cleared on its legs and the flight), so the flight is no longer ranked first for its repo and the next flight starts at
   the following sweep. The start gate's hold writes no wait back for a latched flight. A start-leg, start-review or open-pr that goes through, by
@@ -2750,7 +2756,7 @@ four machines take three pairings (`NodeLan.Fleet.cs`).
   that answers. A machine outside the fleet keeps no count and is asked for no slot, what it says of a cap is not taken, and when it asks itself it is refused. A flight
   is taken over from a machine of the fleet too, and from no other (**Handing a flight to another node**).
 - **A machine that was set up anew has a new key,** so it is paired again; under the same name it takes the place of the one before, which is taken
-  out of the fleet. It may also be a second machine of that name, so whoever pairs the two is told this before they type, in the window of either and at
+  out of the fleet, and which commands this machine no more when it was paired one way. It may also be a second machine of that name, so whoever pairs the two is told this before they type, in the window of either and at
   the terminal. Then the pairing is stopped, and one of the two is given another name first.
 - **A name is one machine's.** A machine that was given another name (`pilot settings set machine`) says so to each of the others itself, and is called that there
   from then on, with a line: `SE1 is called SE2 now`. What one machine says of the name of another that is known already is not taken. Nor is a name that another machine
@@ -2759,18 +2765,22 @@ four machines take three pairings (`NodeLan.Fleet.cs`).
 
 **Who is in the fleet no machine says.** Each works it out (`FleetRoll`) from two things that persons did:
 
-- **Who was paired with whom, and when.** Of that each machine says its own, over the connection that proves which one it is, and nobody says another's.
-- **Who was taken out, and when.** That any machine of the fleet may say, and each passes it on with the machines it came by. A pairing from before it does not count any
-  more, of either of its two. What is dated later than now is dated back, once: told again it is no news, and what was paired since stays. One
-  that is out is kept as out for good, so nothing from before brings it back.
+- **Who was paired with whom.** Of that each machine says its own, over the connection that proves which one it is, and nobody says another's.
+- **Who was taken out.** That any machine of the fleet may say, and each passes it on with the machines it came by.
+
+**No clock decides which of the two came first.** Each removal has an id, made where a person did it, and a pairing says which removals were known where it was made. One that
+it knew of does not end it, whoever brings that up again and whenever: a machine that was off for a week, say. One that it did not know of does. So when a machine was taken out
+on DE1 and paired again on SE1 before SE1 had heard of that, it is out again, a line on SE1 says that it was taken out on DE1, and it is paired once more. Only a removal from a week before the
+pairing and more ends nothing. One that is out is kept as out for good, so no pairing from before brings it back.
 
 The fleet is whoever is reached from this machine over pairings that count. That settles the rest:
 
 - **A machine that is out is not heard,** but for one thing: that the one it went by is out as well. Of two that take each other out nobody else can know which one is
   still its person's, so both are out then, and the person pairs the right one again.
-- **This machine lets go of the fleet when one of its machines says that it is out,** but not when that came by one that is out here. Then a line says who has it so.
+- **This machine lets go of the fleet when one of its machines says that it is out,** but not when that came by one that is not in the fleet here. Then a line says who has it so.
 - **A removal goes to all who were in the fleet, and to those that went from it lately by another machine's word:** the one that is out may have cut them off.
-  A line about a removal says where it was done. When nobody did it there, that machine is somebody else's now: take it out as well.
+  A line about a removal says where it was done. When nobody did it there, that machine is somebody else's now: take it out as well. One that is out itself is waited for as long as
+  it is looked for, a month, or until a machine is paired under its name.
 
 Each node keeps this in `<data>/fleet.json` (`FleetBook`), and what it grants and holds follows it. The file from before is taken over once: the machines that were in the fleet are
 then paired with this one, and those that were out are out. The machines of a fleet hear each other once both have this version (wire 51).
@@ -3497,7 +3507,7 @@ gave.
 
 **Over SSH** it is the same. Log in (`ssh me@vm`) and type it there: the login has a terminal, or on Windows a shell that was given nothing to
 run. What is sent along (`ssh me@vm pilot answer <card> 1`) has neither, and who sent it is on another machine, so it counts as an
-assistant's, which is enough to allow a node a token (Nodes over SSH, above) and not to say that two codes are the same. With `ssh -t` it has a
+assistant's, which is enough to allow a node a token (Nodes over SSH, above) and not to type a pairing's code. With `ssh -t` it has a
 terminal and is yours, but not on Windows, which does not say so.
 
 **A command to another machine** is looked at by the node of the machine it is sent from: the CLI and pilot's windows ask it who is speaking

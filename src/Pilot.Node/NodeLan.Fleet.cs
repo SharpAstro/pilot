@@ -143,7 +143,7 @@ public sealed partial class NodeLan
     private IEnumerable<Task> LookFor(IFleet fleet, string own, HashSet<string> members, CancellationToken cancellationToken)
     {
         var (roll, now) = (_fleet.Roll, time.GetUtcNow());
-        foreach (var key in roll.Out.Values.Where(o => now - o.At < LookingFor).SelectMany(o => o.Unheard).Distinct(StringComparer.Ordinal).Where(k => !members.Contains(k)))
+        foreach (var key in roll.Out.Values.Where(o => now - o.Since < LookingFor).SelectMany(o => o.Unheard).Distinct(StringComparer.Ordinal).Where(k => !members.Contains(k)))
         {
             if (roll.Machines.GetValueOrDefault(key) is { Address.Length: > 0 } machine && LanPeerKey.TryParse(key, out var peer) && !(_lookedFor.TryGetValue(key, out var last) && now - last < LookEvery)
                 && fleet.At(new HeldGrant(machine.Name, machine.Address, PairedNode.Held(peer, now))) is { } there)
@@ -179,7 +179,7 @@ public sealed partial class NodeLan
         var held = new HeldGrants(_heldFile).Entries;
         var roll = _fleet.Roll;
         // Where it was reached last, and not where it was when it was paired.
-        return roll.Word(own, options.Machine, roll.IsIn(own, to), m => LanPeerKey.TryParse(m.Key, out var peer) && HeldFor(peer, held) is { Address.Length: > 0 } now ? now.Address : m.Address);
+        return roll.Word(own, options.Machine, roll.IsIn(own, to), m => LanPeerKey.TryParse(m.Key, out var peer) && HeldFor(peer, held) is { Address.Length: > 0 } now ? now.Address : m.Address, time.GetUtcNow());
     }
 
     /// <summary>
@@ -252,7 +252,10 @@ public sealed partial class NodeLan
             {
                 // Another machine's loopback is not this one's.
                 var address = AddressIn(pairing.Address) is { } at && (near || !NodeClient.IsLoopback(at)) ? at : "";
-                paired.Add(pairing with { Name = name, Address = address, Host = pairing.Host is { } host && NodeTargets.IsHostName(host) ? host : null });
+                paired.Add(pairing with
+                {
+                    Name = name, Address = address, Host = pairing.Host is { } host && NodeTargets.IsHostName(host) ? host : null, Knew = Ids(pairing.Knew, FleetPaired.Most), Stands = Ids(pairing.Stands, FleetPaired.Most),
+                });
             }
             else
             {
@@ -265,7 +268,11 @@ public sealed partial class NodeLan
             // A removal counts whatever it says of names.
             if (LanPeerKey.TryParse(gone.Key, out _))
             {
-                takenOut.Add(gone with { Name = MachinePrefixes.Normalise(gone.Name) ?? "a machine", By = MachinePrefixes.Normalise(gone.By) ?? "another machine", Via = [.. gone.Via.TakeLast(FleetRoll.MostVia).Where(k => LanPeerKey.TryParse(k, out _))] });
+                takenOut.Add(gone with
+                {
+                    Name = MachinePrefixes.Normalise(gone.Name) ?? "a machine", By = MachinePrefixes.Normalise(gone.By) ?? "another machine", Via = [.. gone.Via.TakeLast(FleetRoll.MostVia).Where(k => LanPeerKey.TryParse(k, out _))],
+                    Ids = Ids(gone.Ids, FleetRoll.MostRemovals),
+                });
             }
             else
             {
@@ -277,6 +284,8 @@ public sealed partial class NodeLan
             logger?.LogWarning("fleet: {Count} of what {From} says of others cannot be read, and is not taken (said once)", unread, _fleet.Roll.NameOf(from.ToString()));
         }
         return told with { Paired = [.. paired], TakenOut = [.. takenOut] };
+
+        static string[] Ids(string[] told, int most) => [.. told.Where(FleetRoll.IsId).TakeLast(most)];
     }
 
     // A host and a port that a connection can be made to, or null.
@@ -445,6 +454,8 @@ public sealed partial class NodeLan
             var after = before;
             var key = peer.ToString();
             var named = own is null ? [] : before.Reach(own).Where(m => m.Key != own && m.Key != key && Same(before.NameOf(m.Key), name)).ToArray();
+            // One that only commands this machine under that name is in no fleet to go from, and gives its place up all the same.
+            var commanders = _grants.All.Where(g => g.PeerKey is { } theirs && theirs != peer && Same(NameOf(g), name)).ToArray();
             if (own is not null)
             {
                 foreach (var one in named)
@@ -452,15 +463,35 @@ public sealed partial class NodeLan
                     after = after.TakeOut(own, one.Key, options.Machine, time.GetUtcNow());
                 }
                 after = after.Pair(own, new FleetMachine { Key = key, Name = name, Host = host, Address = at }, time.GetUtcNow());
+                // One that went from the fleet under that name, and was to hear of a removal still, is this machine from before it was set up anew.
+                foreach (var gone in after.Out.Values.SelectMany(o => o.Unheard).Distinct(StringComparer.Ordinal).Where(k => !after.IsIn(own, k) && Same(after.NameOf(k), name)).ToArray())
+                {
+                    after = after.GiveUpOn(gone);
+                }
                 // With those that go by it: what they may do here ends also when this comes to a stop in between (HealAsync).
-                _fleet.Keep(after, before.Reach(own).Select(m => m.Key).Except(after.Reach(own).Select(m => m.Key), StringComparer.Ordinal));
+                _fleet.Keep(after, before.Reach(own).Select(m => m.Key).Except(after.Reach(own).Select(m => m.Key), StringComparer.Ordinal).Concat(commanders.Select(g => $"{g.PeerKey}")));
                 _fleet.Ended(key);
             }
-            await _grants.GrantAsync(name, peer, cancellationToken);
-            held.SavePaired(name, at, pairing, host);
+            try
+            {
+                foreach (var commander in commanders)
+                {
+                    await EndGrantAsync(commander.Id, cancellationToken);
+                }
+                await _grants.GrantAsync(name, peer, cancellationToken);
+                held.SavePaired(name, at, pairing, host);
+                if (own is not null)
+                {
+                    await FollowAsync(own, before, after, cancellationToken, byPerson: true);
+                }
+            }
+            catch (Exception ex) when (own is not null && ex is IOException or UnauthorizedAccessException)
+            {
+                // The two are paired: the book has it. What could not be written beside that comes with the next round (HealAsync), as it does after a stop.
+                logger?.LogWarning(ex, "fleet: {Name} is paired, and what goes with that could not be written yet; that is tried again", name);
+            }
             if (own is not null)
             {
-                await FollowAsync(own, before, after, cancellationToken, byPerson: true);
                 foreach (var _ in named)
                 {
                     logger?.LogInformation("fleet: the {Name} that was paired before is out of it, as another machine has its name now", name);
@@ -567,7 +598,10 @@ public sealed partial class NodeLan
         }
         var members = others.Select(m => m.Key).ToHashSet(StringComparer.Ordinal);
         var card = state.Cards(openOnly: true).FirstOrDefault(c => c.Kind == CardKinds.FleetUnheard);
-        FleetOut[] gone = [.. roll.Out.Values.Where(o => o is { Via: [], Unheard: not [] } && !members.Contains(o.Key)).OrderBy(o => o.At)];
+        var now = time.GetUtcNow();
+        // One that is out itself is looked for so long, and nobody is told after that that it is waited for.
+        FleetOut[] gone = [.. roll.Out.Values.Where(o => o.Via is [] && !members.Contains(o.Key)).Select(o => now - o.Since < LookingFor ? o : o with { Unheard = [.. o.Unheard.Where(members.Contains)] })
+            .Where(o => o.Unheard is not []).OrderBy(o => o.Since)];
         if (gone is [])
         {
             if (card is not null)
@@ -589,13 +623,14 @@ public sealed partial class NodeLan
             {
                 Label = $"Take {g.Name} out too", Verb = Verbs.RevokeGrant, Target = Verbs.NodeTarget, Args = [g.Id], Consequence = $"{g.Name} leaves the fleet as well, on every machine of it. You see it in the grants.",
             })];
-        var cause = string.Join(' ', gone.Select(o => $"{o.Key}@{o.At.UtcTicks}"));
+        var cause = string.Join(' ', gone.Select(o => o.Own));
         if (card is not null)
         {
             state.UpdateCard(card.Id, title, detail, choices, link: null, cause: cause);
         }
-        // Once for each removal: a person who dismissed it knows.
-        if (gone.Count(o => _told.TryAdd($"unheard {o.Key}@{o.At.UtcTicks}", true)) > 0 && card is null)
+        // Once for each removal: a person who dismissed it knows, also after the node was started again.
+        var dismissed = card is not null ? [] : state.CardsOf(CardKinds.FleetUnheard, Verbs.NodeTarget).Where(NodeState.IsPersonsDismissal).SelectMany(c => (c.Cause ?? "").Split(' ')).ToHashSet(StringComparer.Ordinal);
+        if (gone.Count(o => _told.TryAdd($"unheard {o.Own}", true) && !dismissed.Contains(o.Own)) > 0 && card is null)
         {
             state.RaiseCard(CardBin.ForYou, CardKinds.FleetUnheard, Verbs.NodeTarget, title, detail, choices, cause: cause);
         }

@@ -391,14 +391,15 @@ public sealed class OneFleetTests : IDisposable
         await PairAsync(se2, se1);
         await SettleAsync();
 
-        // SE2 has heard that LE1 is out, and DE1 has not.
+        // SE2 has heard that LE1 is out, and does not hear that it was paired again on DE1.
         de1.Away = true;
         await RevokeAsync(se1, le1);
         await SettleAsync();
         se2.Away = true;
         de1.Away = false;
-        await PairAsync(le1, de1);
         await RoundAsync(se1);
+        (await TiesAsync(de1)).ShouldBe(("SE1 SE2", "SE1 SE2"));
+        await PairAsync(le1, de1);
         await SettleAsync();
         (await TiesAsync(de1)).ShouldBe(("LE1 SE1 SE2", "LE1 SE1 SE2"));
         (await TiesAsync(se2)).ShouldBe(("DE1 SE1", "DE1 SE1"));
@@ -410,7 +411,7 @@ public sealed class OneFleetTests : IDisposable
     }
 
     [Fact]
-    public async Task ARemovalThatIsHeardOfAfterANewPairingDoesNotUndoIt()
+    public async Task APairingThatDidNotKnowOfARemovalEndsWithItAndThePersonReadsWhereThatWas()
     {
         var (de1, se1, le1) = (Start("DE1"), Start("SE1"), Start("LE1"));
         await PairAsync(de1, se1);
@@ -421,14 +422,15 @@ public sealed class OneFleetTests : IDisposable
         await SettleAsync();
         de1.Away = false;
 
+        // Before DE1 has heard of that.
         await PairAsync(le1, de1);
-        // Before DE1 and LE1 have said a word to each other.
         await RoundAsync(se1);
-        (await TiesAsync(de1)).ShouldBe(("LE1 SE1", "LE1 SE1"));
-        await SettleAsync();
 
+        (await TiesAsync(de1)).ShouldBe(("SE1", "SE1"));
+        de1.Told[^1].ShouldBe("LE1 was taken out of the fleet on SE1");
+        await PairAsync(le1, de1);
+        await SettleAsync();
         await ShouldBeOneFleetAsync(de1, se1, le1);
-        de1.Told.ShouldNotContain(t => t.Contains("taken out", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -480,6 +482,22 @@ public sealed class OneFleetTests : IDisposable
         card.Summary.ShouldBe(card.Pairing.Warning);
         (await TiesAsync(se1)).ShouldBe(($"LE1@{anew.Ip}", $"LE1@{anew.Ip}"));
         se1.Told[^3..].ShouldBe(["The LE1 that was paired before is out of the fleet", "NA1 is out of the fleet with LE1", "NA2 is out of the fleet with LE1"]);
+    }
+
+    [Fact]
+    public async Task AMachineThatOnlyCommandsThisOneGivesUpItsPlaceToTheOneThatTakesItsName()
+    {
+        var (se1, before) = (Start("SE1"), Start("LE1"));
+        await PairAsync(before, se1, bothWays: false);
+        (await TiesAsync(se1)).ShouldBe(("", "LE1"));
+
+        var anew = Start("LE1");
+        (await PairAsync(anew, se1)).Pairing.ShouldNotBeNull().Warning.ShouldBe(Replaces);
+
+        (await TiesAsync(se1)).ShouldBe(($"LE1@{anew.Ip}", $"LE1@{anew.Ip}"));
+        se1.Restart();
+        await RoundAsync(se1);
+        (await TiesAsync(se1)).ShouldBe(($"LE1@{anew.Ip}", $"LE1@{anew.Ip}"));
     }
 
     [Theory]
@@ -766,8 +784,17 @@ public sealed class OneFleetTests : IDisposable
         await SayAsync(se1, de1, Somebody("LE1") with { Key = "p384.nonsense" }, Somebody("two words"), Somebody(new string('x', 61)), Somebody("LE2 123 456"), Somebody("LE1234"),
             Somebody("LE4") with { At = DateTimeOffset.MaxValue }, Somebody("SE2"));
 
-        de1.Held.Entries.Select(e => e.Name).Order().ShouldBe(["SE1", "SE2"]);
-        (await de1.Lan.GrantsAsync(Ct)).Length.ShouldBe(2);
+        // When the two were paired is the one thing that may be nonsense: the pairing counts as one from long ago.
+        de1.Held.Entries.Select(e => e.Name).Order().ShouldBe(["LE4", "SE1", "SE2"]);
+        (await de1.Lan.GrantsAsync(Ct)).Length.ShouldBe(3);
+        // A removal without an id is none that anybody could have known of.
+        var le4 = de1.Held.Entries.Single(e => e.Name == "LE4");
+        PairedNode.TryRead(le4.Token, out var key).ShouldBeTrue();
+        foreach (var ids in new string[][] { [], [""], ["nonsense"], [new string('0', 17)], [new string('A', 16)] })
+        {
+            await SayAsync(se1, de1, new FleetWord { Paired = [], TakenOut = [new FleetRemoval { Key = key.ShouldNotBeNull().ToString(), Name = "LE4", At = _time.GetUtcNow(), By = "SE1", Ids = ids }] });
+        }
+        (await de1.Lan.GrantsAsync(Ct)).Length.ShouldBe(3);
     }
 
     private static FleetPairing Somebody(string name)
@@ -783,7 +810,10 @@ public sealed class OneFleetTests : IDisposable
     private static async Task SayAsync(Machine from, Machine to, FleetWord word) =>
         (await to.Lan.AnswerFleetAsync((await from.KeyAsync()).Public, near: false, () => Task.FromResult<FleetWord?>(word), Ct)).Success.ShouldBeTrue();
 
-    private async Task<FleetRemoval> OutAsync(Machine machine, Machine on) => new() { Key = (await machine.KeyAsync()).Public.ToString(), Name = machine.Name, At = _time.GetUtcNow(), By = on.Name };
+    private int _removals;
+
+    private async Task<FleetRemoval> OutAsync(Machine machine, Machine on) =>
+        new() { Key = (await machine.KeyAsync()).Public.ToString(), Name = machine.Name, At = _time.GetUtcNow(), By = on.Name, Ids = [$"{++_removals:x16}"] };
 
     [Fact]
     public async Task WhomTheOneThatIsTakenOutHadBroughtInGoesWithItAndThePersonReadsWhoThatIsBeforeAndAfter()
@@ -926,12 +956,41 @@ public sealed class OneFleetTests : IDisposable
         de1.State.CloseCard(Waits(de1).ShouldHaveSingleItem().Id, "dismissed", "gui").ShouldBeTrue();
 
         await RoundAsync(de1);
+        // Not after days either, for which the cards remember that by themselves.
+        _time.Advance(TimeSpan.FromDays(2));
         de1.Restart();
         await RoundAsync(de1);
         Waits(de1).ShouldBeEmpty();
 
         await RevokeAsync(de1, na1);
         Waits(de1).ShouldHaveSingleItem().Title.ShouldBe("LE1 has not heard yet who is out of the fleet");
+    }
+
+    /// <summary>One that is gone for good is waited for as long as it is looked for, or until a machine is paired under its name: that is this one, set up anew.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task OneThatWentWithTheMachineThatWasTakenOutIsNotWaitedForForEver(bool setUpAnew)
+    {
+        var (de1, se1, na1) = (Start("DE1"), Start("SE1"), Start("NA1"));
+        await PairAsync(de1, se1);
+        await PairAsync(na1, se1);
+        await SettleAsync();
+        na1.Away = true;
+        await RevokeAsync(de1, se1);
+        Waits(de1).ShouldHaveSingleItem();
+
+        if (setUpAnew)
+        {
+            await PairAsync(Start("NA1"), de1);
+        }
+        else
+        {
+            _time.Advance(TimeSpan.FromDays(31));
+        }
+        await RoundAsync(de1);
+
+        Waits(de1).ShouldBeEmpty();
     }
 
     [Fact]
@@ -972,8 +1031,9 @@ public sealed class OneFleetTests : IDisposable
         HasNews(de1).ShouldBeFalse("a round that brings news has the next one start at once");
         await PairAsync(le1, de1);
         HasNews(de1).ShouldBeTrue();
-        foreach (var minutes in new[] { 1, 30, 40 })
+        foreach (var minutes in new[] { 1, 30, 40, 1 })
         {
+            HasNews(de1);
             _time.Advance(TimeSpan.FromMinutes(minutes));
             await SayAsync(se1, de1, word);
         }
@@ -1130,8 +1190,9 @@ public sealed class OneFleetTests : IDisposable
         var anew = Start("SE1");
         var key = (await anew.KeyAsync()).Public;
 
-        // What is held for other nodes cannot be written: a folder has its place.
-        await Should.ThrowAsync<Exception>(() => de1.Lan.LetInBothWaysAsync(new HeldGrants(de1.Folder), "SE1", anew.Endpoint, PairedNode.Held(key, _time.GetUtcNow()), null, key, Ct));
+        // What stands for all that may go wrong once the book is written, the node's own stop among it.
+        await Should.ThrowAsync<ArgumentException>(() => de1.Lan.LetInBothWaysAsync(new HeldGrants("no\0file"), "SE1", anew.Endpoint, PairedNode.Held(key, _time.GetUtcNow()), null, key, Ct));
+        de1.Restart();
         await RoundAsync(de1);
 
         (await TiesAsync(de1)).ShouldBe(($"SE1@{anew.Ip}", $"SE1@{anew.Ip}"));
@@ -1211,7 +1272,7 @@ public sealed class FleetBookTests : IDisposable
         var next = new FleetBook(File);
         next.IsNew.ShouldBeFalse();
         next.Roll.Reach(keys[0]).Skip(1).Select(m => (next.Roll.NameOf(m.Key), m.Through == keys[0])).ShouldBe([("SE1", true), ("LE1", true), ("NB1", true)]);
-        next.Roll.Pairings[(keys[0], keys[2])].ShouldBe(new(At(2), At(2)));
+        next.Roll.Pairings[(keys[0], keys[2])].At.ShouldBe(At(2));
         // Never dated so late that a new pairing would not count.
         next.Roll.Out.ShouldHaveSingleItem().Value.ShouldSatisfyAllConditions(o => (o.Name, o.At, o.By).ShouldBe(("NA1", At(30), "SE1")));
         next.Roll.Pair(keys[0], Machine(keys[3], "NA1"), At(31)).IsIn(keys[0], keys[3]).ShouldBeTrue();

@@ -60,7 +60,9 @@ internal sealed class FleetBook(string file, ILogger? logger = null)
         var roll = FleetRoll.Empty;
         foreach (var gone in before.Where(m => m.Out == true && m.Key != own))
         {
-            roll = roll with { Out = roll.Out.SetItem(gone.Key, new FleetOut { Key = gone.Key, Name = gone.Name, At = gone.At > now ? now : gone.At, By = gone.By }) };
+            var at = gone.At > now ? now : gone.At;
+            // The same id on each machine that kept the same removal.
+            roll = roll with { Out = roll.Out.SetItem(gone.Key, new FleetOut { Key = gone.Key, Name = gone.Name, At = at, By = gone.By, Ids = [$"{at.UtcTicks:x16}"], Since = at }) };
         }
         var known = before.Where(m => m.Out != true).Select(m => (new FleetMachine { Key = m.Key, Name = m.Name, Host = m.Host, Address = m.Address ?? "" }, m.At));
         foreach (var (other, since) in known.Concat(paired))
@@ -68,7 +70,7 @@ internal sealed class FleetBook(string file, ILogger? logger = null)
             var at = since > now ? now : since;
             if (other.Key != own && !roll.Pairings.ContainsKey((own, other.Key)) && !(roll.Out.GetValueOrDefault(other.Key)?.At >= at))
             {
-                roll = roll with { Machines = roll.Machines.SetItem(other.Key, other), Pairings = roll.Pairings.SetItem((own, other.Key), new(at, at)) };
+                roll = roll.Pair(own, other, at);
             }
         }
         logger?.LogInformation("fleet: {File} is kept in a new form; {Machine} is paired with {Count} of it", file, machine, roll.Pairings.Count);
@@ -101,7 +103,7 @@ internal sealed class FleetBook(string file, ILogger? logger = null)
                 File.WriteAllBytes(temp, JsonSerializer.SerializeToUtf8Bytes(new FleetFile
                 {
                     Machines = [.. kept.Roll.Machines.Values.Where(m => kept.Roll.Knows(m.Key)).OrderBy(m => m.Name, StringComparer.OrdinalIgnoreCase).ThenBy(m => m.Key, StringComparer.Ordinal)],
-                    Pairings = [.. kept.Roll.Pairings.OrderBy(p => p.Value.At).Select(p => new FleetPair { By = p.Key.By, Key = p.Key.Key, At = p.Value.At, Stands = p.Value.StandsLonger })],
+                    Pairings = [.. kept.Roll.Pairings.OrderBy(p => p.Value.At).Select(p => new FleetPair { By = p.Key.By, Key = p.Key.Key, At = p.Value.At, Knew = [.. p.Value.Knew], Stands = [.. p.Value.Stands] })],
                     TakenOut = [.. kept.Roll.Out.Values.OrderBy(o => o.At)],
                     Ending = [.. kept.Ending.Order(StringComparer.Ordinal)],
                 }, FleetJsonContext.Default.FleetFile));
@@ -144,7 +146,7 @@ internal sealed class FleetBook(string file, ILogger? logger = null)
                 return new Kept(new FleetRoll
                 {
                     Machines = FleetRoll.Empty.Machines.SetItems(kept.Machines.Select(m => KeyValuePair.Create(m.Key, m))),
-                    Pairings = FleetRoll.Empty.Pairings.SetItems(kept.Pairings.Select(p => KeyValuePair.Create((p.By, p.Key), new FleetPaired(p.At, p.Stands ?? p.At)))),
+                    Pairings = FleetRoll.Empty.Pairings.SetItems(kept.Pairings.Select(p => KeyValuePair.Create((p.By, p.Key), new FleetPaired { At = p.At, Knew = [.. p.Knew], Stands = [.. p.Stands] }))),
                     Out = FleetRoll.Empty.Out.SetItems(kept.TakenOut.Select(o => KeyValuePair.Create(o.Key, o))),
                 }, [.. kept.Ending ?? []], null);
             }
@@ -180,9 +182,11 @@ internal sealed record FleetPair
 
     public required DateTimeOffset At { get; init; }
 
+    /// <summary><see cref="FleetPairing.Knew"/>.</summary>
+    public string[] Knew { get; init => field = value ?? []; } = [];
+
     /// <summary><see cref="FleetPairing.Stands"/>.</summary>
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public DateTimeOffset? Stands { get; init; }
+    public string[] Stands { get; init => field = value ?? []; } = [];
 }
 
 /// <summary><c>fleet.json</c> as pilots wrote it before <see cref="NodeWire.FleetByPairings"/>: who was in the fleet and who was taken out, whoever had said so.</summary>

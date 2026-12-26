@@ -73,6 +73,9 @@ public sealed record FleetWord
     /// <summary>The machines that were taken out, on whichever machine a person did it.</summary>
     public required FleetRemoval[] TakenOut { get; init; }
 
+    /// <summary>What time it is by the clock of the machine that says this. The dates of one whose clock is days off say nothing.</summary>
+    public DateTimeOffset? Now { get; init; }
+
     /// <summary>
     /// What the machine that says this is called now. Of a machine that is known already only its own word on that is taken: a name leads to a machine, so none may give or take another's.
     /// Null to a machine that is not in the fleet.
@@ -97,14 +100,14 @@ public sealed record FleetPairing
     /// <summary>Where it was reached last (<c>host:port</c>), as a hint; empty when that is of no use to another machine.</summary>
     public string Address { get; init => field = value ?? ""; } = "";
 
-    /// <summary>When the two were paired. A removal of the other one that is not from before that ends it.</summary>
+    /// <summary>When the two were paired, by the clock of the one that says this.</summary>
     public required DateTimeOffset At { get; init; }
 
-    /// <summary>
-    /// Up to when the machine that says this stands by it: others were told that it is out of the fleet itself, by one that is out, and it is not. A removal of that machine itself has to be later to end the pairing, and one of the
-    /// other machine does not. Null where nobody was told so.
-    /// </summary>
-    public DateTimeOffset? Stands { get; init; }
+    /// <summary>The removals of the other machine that the one that says this knew of as a person paired the two (<see cref="FleetRemoval.Ids"/>). They are from before that, and any other ends the pairing.</summary>
+    public string[] Knew { get; init => field = value ?? []; } = [];
+
+    /// <summary>The removals of the machine that says this which the pairing holds against, in the same way: those it knew of then, and those that others were told of by one that is out.</summary>
+    public string[] Stands { get; init => field = value ?? []; } = [];
 }
 
 /// <summary>A machine that was taken out of the fleet (<see cref="FleetWord.TakenOut"/>): no machine of it lets that one command any more, nor commands it, until a person pairs it again.</summary>
@@ -115,8 +118,11 @@ public sealed record FleetRemoval
     /// <summary>What it was called.</summary>
     public required string Name { get; init; }
 
-    /// <summary>When that was. No pairing of it from before that counts any more.</summary>
+    /// <summary>When that was, by the clock of the machine where a person did it.</summary>
     public required DateTimeOffset At { get; init; }
+
+    /// <summary>What it goes by, made where a person did it and passed on by each: a pairing that did not know of it (<see cref="FleetPairing.Knew"/>) does not count any more. More than one when a machine was taken out more than once.</summary>
+    public string[] Ids { get; init => field = value ?? []; } = [];
 
     /// <summary>The machine where a person did it: <c>DE1</c>.</summary>
     public required string By { get; init; }
@@ -126,9 +132,6 @@ public sealed record FleetRemoval
     /// says this.
     /// </summary>
     public string[] Via { get; init => field = value ?? []; } = [];
-
-    /// <summary>Dates it was told with to the one that says this which were ahead of that one's clock, as they were told: whoever told one of them reads here that it was heard. <see cref="At"/> is when it took them for.</summary>
-    public DateTimeOffset[] Ahead { get; init => field = value ?? []; } = [];
 }
 
 /// <summary>
