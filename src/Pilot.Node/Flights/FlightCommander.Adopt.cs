@@ -137,7 +137,8 @@ public sealed partial class FlightCommander
         foreach (var leg in legs)
         {
             // A leg that was flying there has no worker here: it is planned again, and restarts by the normal advance.
-            state.PutLeg(Made(leg.State == LegState.Flying ? Replanned(leg) : leg, _ => from));
+            // A file the copy says was made on a third node stays that node's; one it says was made here is not taken at its word.
+            state.PutLeg(Made(leg.State == LegState.Flying ? Replanned(leg) : leg, on => on is null || string.Equals(on, Machine, StringComparison.OrdinalIgnoreCase) ? from : on));
         }
 
         // The item says it flies here, not there. The adoption comment below says why; LabelAsync's own "created anyway" comment would not be true.

@@ -131,6 +131,7 @@ public sealed class ConnectTests : OverlapTestsBase
         peer.Flights = [Theirs("PIL294", 5, FlightState.Landed) with { FoldedInto = "PIL70" }, Theirs("PIL70", 5, FlightState.Landed) with { PullRequest = 70, Branch = "feature/other" }];
         (await flights.LookAtPeerConnectionsAsync(Ct)).ShouldBe(0);
         F("TIA2").State.ShouldBe(FlightState.Held);
+        F("TIA2").PeerConnections.ShouldHaveSingleItem().Note.ShouldBe("DE1 says it was folded into PIL70, but is outside this fleet, so the wait does not follow it: mcp__pilot__flight_disconnect ends it (its PR #77 is open)");
 
         github.PrOf["flight/pil294"] = GhAnswers.PullRequestByBranch(state: "merged", number: 77, head: "head", url: "https://github.com/x/tianwen/pull/77");
         (await flights.LookAtPeerConnectionsAsync(Ct)).ShouldBe(1);

@@ -508,6 +508,30 @@ public sealed class PullRequestShareTests : IDisposable
             // Whether anything changed since a schedule last ran.
             "StandingJobs.cs",
         ], "a PR in this row may be another node's read: read that one PR from GitHub before anything is started, stopped or merged for it, and name the file here");
+
+        // The issue and idea lists are shared the same way (the repo watch's read may be a peer's).
+        Holding("state.Issues()").ShouldBe(
+        [
+            // It acts on the suggestions this node made and kept on the rows.
+            "IdeaCommander.Suggest.cs",
+            // It only says when to read the flight's issue again.
+            "LegCommander.Launch.cs",
+        ], "an issue in this row may be another node's read: read that one issue from GitHub before anything is started, stopped or merged for it, and name the file here");
+        Holding("state.Ideas()").ShouldBe(
+        [
+            // It links a design to an idea this node shows: nothing on GitHub starts, stops or merges.
+            "DesignCommands.cs",
+            // It serves the pictures of the ideas shown.
+            "IdeaImageRoutes.cs",
+            // It compares a version of the text the node read with the one idea as GitHub has it now.
+            "Ideas.cs",
+            // Which repos have ideas at all.
+            "RepoCatalog.cs",
+        ], "an idea in this row may be another node's read: read that one idea from GitHub before anything is started, stopped or merged for it, and name the file here");
+        // The open issues as the watch holds them. The mirror copies another node's design into this store; the follow-up sweep asks a person.
+        Holding("OpenIssues?.Invoke").ShouldBe(["DesignSync.cs", "FollowUpSweep.cs"]);
+        // The repo watch's own sweeps of the list read the one issue before they act (the node label, a hold, a closed issue).
+        Holding("OpenIssuesOf").ShouldBe(["NodeApp.Services.cs", "RepoWatch.cs"]);
     }
 
     // The marker ending the overlap check's one read of the watch's row (LegCommander.Touches.cs), the only line of an acting file the guard below lets through.

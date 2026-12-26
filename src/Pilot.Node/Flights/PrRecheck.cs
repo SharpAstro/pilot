@@ -85,8 +85,8 @@ public sealed class PrRecheck : IHostedService
         // Seen gone during a run: a label seen again after that was put back.
         public bool GoneSeen;
 
-        // Whether a label put back during a run is on the PR, read when it was seen: the run waits for the answer at its end, and true runs it once more.
-        public Task<bool>? PutBack;
+        // Whether a label put back during a run is on the PR, read when it was seen: the run waits for the answer at its end, and true runs it once more. Null: it could not be read.
+        public Task<bool?>? PutBack;
 
         public Task? Task;
     }
@@ -215,6 +215,7 @@ public sealed class PrRecheck : IHostedService
             return false;
         }
         entry.Running = true;
+        entry.GoneSeen = false;
         return true;
     }
 
@@ -236,8 +237,11 @@ public sealed class PrRecheck : IHostedService
         }
     }
 
-    /// <summary>Whether a label that a look showed put back is on the PR, as this node reads it: the look may be another node's. One that cannot be read is asked again at the next look that shows it.</summary>
-    private async Task<bool> IsPutBackAsync(Entry entry, CancellationToken cancellationToken)
+    /// <summary>
+    /// Whether a label that a look showed put back is on the PR, as this node reads it: the look may be another node's. Null when it cannot be read: it is
+    /// asked again at the next look that shows it, by the run still going or, once that has ended, by a new one.
+    /// </summary>
+    private async Task<bool?> IsPutBackAsync(Entry entry, CancellationToken cancellationToken)
     {
         try
         {
@@ -250,7 +254,7 @@ public sealed class PrRecheck : IHostedService
                 entry.GoneSeen = entry.Running;
             }
             await Error.WriteLineAsync($"pr recheck: {Short(entry.Repo, entry.Number)} could not be read for a label put back: {ex.Message}");
-            return false;
+            return null;
         }
     }
 
@@ -284,23 +288,27 @@ public sealed class PrRecheck : IHostedService
     // Whether the label was put back while the recheck ran. If not, the recheck is over, and that is noted in the same hold of the gate, so no look falls between the two.
     private async Task<bool> IsAskedAgainAsync(Entry entry, Outcome outcome)
     {
+        var unread = false;
         while (true)
         {
-            Task<bool> read;
+            Task<bool?> read;
             lock (_gate)
             {
                 if (entry.PutBack is not { } putBack)
                 {
                     entry.Running = false;
-                    entry.Stale = outcome == Outcome.Kept;
+                    // A label put back that could not be read is not one this recheck left on the PR: the next look that shows it runs it again.
+                    entry.Stale = outcome == Outcome.Kept && !unread;
                     return false;
                 }
                 (read, entry.PutBack) = (putBack, null);
             }
-            if (await read)
+            var onPr = await read;
+            if (onPr == true)
             {
                 return true;
             }
+            unread = onPr is null;
         }
     }
 

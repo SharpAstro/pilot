@@ -676,7 +676,11 @@ public sealed partial class RepoWatch(NodeState state, RepoCatalog repos, Planes
                 {
                     await Ref("node label sweep", async () =>
                     {
-                        await github.RemoveIssueLabelAsync(repo.Path, issue.Number, own, cancellationToken);
+                        // The list may be another node's read, so the one issue is read before its label is touched.
+                        if ((await github.IssueLabelsOrThrowAsync(repo.Path, issue.Number, cancellationToken)).Contains(own, StringComparer.OrdinalIgnoreCase))
+                        {
+                            await github.RemoveIssueLabelAsync(repo.Path, issue.Number, own, cancellationToken);
+                        }
                         return Array.Empty<int>();
                     });
                 }
@@ -691,7 +695,11 @@ public sealed partial class RepoWatch(NodeState state, RepoCatalog repos, Planes
                 {
                     await Ref("node label", async () =>
                     {
-                        await github.AddIssueLabelAsync(repo.Path, number, own, cancellationToken);
+                        var now = await github.IssueLabelsOrThrowAsync(repo.Path, number, cancellationToken);
+                        if (!now.Contains(own, StringComparer.OrdinalIgnoreCase) && !now.Any(l => l.StartsWith(PilotMarks.NodeLabelPrefix, StringComparison.Ordinal)))
+                        {
+                            await github.AddIssueLabelAsync(repo.Path, number, own, cancellationToken);
+                        }
                         return Array.Empty<int>();
                     });
                 }

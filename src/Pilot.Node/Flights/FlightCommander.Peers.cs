@@ -460,8 +460,15 @@ public sealed partial class FlightCommander
                 return (wait with { Note = null, UnreachableSince = null }, false, false);
             }
             var (merged, _, said) = await GitHubSaysAsync(WaitRepoPath(flight, wait), wait, cancellationToken);
-            return merged ? (null, true, true)
-                : (wait with { Note = row.State == FlightState.Landed ? $"{wait.Node} says it landed, but is outside this fleet: the wait ends once its PR is merged on GitHub ({said})" : null, UnreachableSince = null }, false, false);
+            if (merged)
+            {
+                return (null, true, true);
+            }
+            // A folded flight's own branch normally gets no merged PR, and this node does not follow the fold on the word of one outside the fleet.
+            var note = row.State != FlightState.Landed ? null
+                : row.FoldedInto is { } survived ? $"{wait.Node} says it was folded into {survived}, but is outside this fleet, so the wait does not follow it: mcp__pilot__flight_disconnect ends it ({said})"
+                : $"{wait.Node} says it landed, but is outside this fleet: the wait ends once its PR is merged on GitHub ({said})";
+            return (wait with { Note = note, UnreachableSince = null }, false, false);
         }
         // What the node last said of the flight is kept on the wait, for the look that cannot ask it.
         wait = wait with { UnreachableSince = null, Branch = row.Branch, PullRequest = row.PullRequest ?? wait.PullRequest, Issue = row.Issue, Repo = row.Repo };

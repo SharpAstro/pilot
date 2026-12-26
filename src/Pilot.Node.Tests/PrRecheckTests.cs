@@ -1116,6 +1116,34 @@ public sealed class PrRecheckTests3 : PrRecheckTestsBase
     }
 
     [Fact]
+    public async Task ALabelPutBackThatCannotBeReadIsAskedAgainAfterARecheckThatKeptTheLabel()
+    {
+        var gate = new TaskCompletionSource();
+        _workers.Hold = gate.Task;
+        Look();
+        await WaitFor(() => _workers.Hold is null);
+
+        // Taken off and put back while it runs, and the one read of the put-back fails.
+        _github.Labels[7].Clear();
+        Look();
+        _github.Labels[7].TryAdd(PilotMarks.Recheck, 0);
+        var reads = _github.PrReads["acme/widget#7"];
+        _github.OnPullRequestRead = _ => throw new FlightException("gh is away");
+        Look();
+        await WaitFor(() => _github.PrReads["acme/widget#7"] == reads + 1);
+
+        // The review does not start, so the recheck leaves the label on the PR.
+        gate.SetException(new FlightException("no worker"));
+        await _recheck.WhenIdleAsync();
+        _github.OnPullRequestRead = null;
+        _github.Labels[7].Keys.ShouldContain(PilotMarks.Recheck);
+
+        reads = _github.PrReads["acme/widget#7"];
+        await LookAsync();
+        _github.PrReads["acme/widget#7"].ShouldBeGreaterThan(reads);
+    }
+
+    [Fact]
     public async Task ALabelSeenAgainAfterARecheckEndedRunsItOnceMore()
     {
         _github.Queue = GhAnswers.MergeQueue("queued", _head, 1);
