@@ -104,12 +104,12 @@ public sealed class HttpHookInstallTests : IDisposable
         Handlers(newPort).Count(h => h["url"]?.GetValue<string>() == Url(NodeWire.HooksGuardRoute, 47999)).ShouldBe(1);
     }
 
-    private (NodeSetup Setup, string Settings) Setup(string text, Func<bool>? serving = null)
+    private (NodeSetup Setup, string Settings) Setup(string text, Func<bool>? serving = null, bool shared = false)
     {
         var settings = Path.Combine(_root, ".claude", "settings.json");
         Directory.CreateDirectory(Path.GetDirectoryName(settings).ShouldNotBeNull());
         File.WriteAllText(settings, text);
-        var setup = new NodeSetup(new NodeOptions(NodeSocket.Resolve(null), _root, HooksPort: Port), Node, Path.Combine(_root, ".claude"))
+        var setup = new NodeSetup(new NodeOptions(NodeSocket.Resolve(null), _root, HooksPort: Port, Shared: shared), Node, Path.Combine(_root, ".claude"))
         {
             SettingsFile = settings,
             FindRunawayAgent = () => null,
@@ -171,6 +171,25 @@ public sealed class HttpHookInstallTests : IDisposable
 
         Check(setup, "Claude Code hooks").Ok.ShouldBeTrue();
         Handlers(File.ReadAllText(settings)).Count(h => h["url"]?.GetValue<string>() == Url(NodeWire.HooksRoute)).ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task WhereOthersHaveAnAccountTheHooksAreCommandsAndHttpOnesAreReported()
+    {
+        var (setup, settings) = Setup(Both(Theirs), shared: true);
+
+        var held = Check(setup, "Claude Code hooks");
+        (held.Ok, held.Fix).ShouldBe((false, "Replace hooks"));
+        held.Line.ShouldContain("others have an account on this computer");
+        Check(setup, "Merge guard").Ok.ShouldBeFalse();
+
+        (await setup.FixAsync(NodeSetup.HooksKey, TestContext.Current.CancellationToken)).ShouldBeNull();
+        (await setup.FixAsync(NodeSetup.MergeGuardKey, TestContext.Current.CancellationToken)).ShouldBeNull();
+
+        (Check(setup, "Claude Code hooks").Ok, Check(setup, "Merge guard").Ok).ShouldBe((true, true));
+        var text = File.ReadAllText(settings);
+        text.ShouldNotContain($"127.0.0.1:{Port}");
+        text.ShouldNotContain(Token);
     }
 
     [Fact]

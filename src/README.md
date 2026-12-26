@@ -3728,8 +3728,13 @@ its timeout; Linux refuses at once. A machine that runs without its node uses `p
 system whose it is as it accepts one: on Windows for the process at the other end and its user, on Linux for the user the socket belongs to.
 What it does not find is closed, with a line in `node.log`. So a token is good for this user only, although it stays good across every restart
 of the node, as a session outlives the node that wrote it. macOS is not asked, and there the token is all that is checked. The ports are fixed,
-and while the node is down it holds neither: what a hook or a tool call says then (prompts, tool inputs) goes to whatever program listens
-there, and the answer comes from it.
+and while the node is down it holds neither: what a hook or a tool call says then goes to whatever program listens there, and the answer comes from
+it. So where others have an account on the computer (`SharedComputer`: a profile on Windows, a login in `/etc/passwd` on Linux; a computer that
+does not say counts as one) nothing is pointed at either port: the hooks are `pilot-node hook` commands and the sessions' MCP server is on stdio,
+both by the node's socket, which is in a folder of this user's alone. What pointed there before is written again as the node starts
+(`OffThePorts`): the sessions' MCP configs and the designer's guard in the data folder, and by the node on the default socket the hooks, the merge
+guard and pilot's MCP server in the person's own settings, with a line for each in `node.log`. A session that runs already keeps what it read when
+it began, so the node goes on holding both ports and answers it there until it ends.
 
 **The Stop gate: nothing is left behind in a plane.** A session that ends its turn in a flight's plane (its cwd the
 plane's worktree or a folder in it, of a flight not landed) with files not committed there is sent back: the node

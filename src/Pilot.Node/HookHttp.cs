@@ -26,7 +26,10 @@ public sealed class HookHttp(NodeOptions options, HookBook hooks, StopGate stopG
     /// <summary>The file in the data folder that holds the hooks token.</summary>
     public const string TokenFile = "hook-token";
 
-    /// <summary>Whether the node bound its hooks port (false when another program holds it, or on a node that serves none); NodeSetup reads it.</summary>
+    /// <summary>
+    /// Whether hooks are pointed at the node's hooks port: it is bound (false when another program holds it, or on a node that serves none), and nobody else
+    /// has an account on this computer (<see cref="NodeOptions.Shared"/>), where the port only answers what was pointed at it before. NodeSetup reads it.
+    /// </summary>
     public bool Serving { get; set; }
 
     private readonly Lazy<string> _token = new(() => ReadOrCreateToken(options.DataFolder));

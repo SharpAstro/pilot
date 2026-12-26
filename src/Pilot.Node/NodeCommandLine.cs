@@ -126,7 +126,7 @@ public static class NodeCommandLine
 
         var settings = new Option<string?>("--settings") { Description = "The Claude Code settings file; else ~/.claude/settings.json (or under CLAUDE_CONFIG_DIR)" };
         var hooksData = new Option<string?>("--data") { Description = "The node's data folder, where its hooks token is kept; else this user's pilot2 folder" };
-        var hooksPort = new Option<int>("--hooks-port") { Description = "The loopback port the node serves Claude Code's HTTP hooks on", DefaultValueFactory = _ => NodeWire.DefaultHooksPort };
+        var hooksPort = new Option<int>("--hooks-port") { Description = "The loopback port the node serves Claude Code's HTTP hooks on; 0 for commands, the default where others have an account on this computer", DefaultValueFactory = _ => SharedComputer.HasOthers ? 0 : NodeWire.DefaultHooksPort };
         Command HooksAction(string name, string description, bool install)
         {
             var command = new Command(name, description) { Options = { settings, hooksData, hooksPort } };
@@ -266,7 +266,7 @@ public static class NodeCommandLine
             var lanIgnored = wantsLan && !mode.MayBindTheNetwork && parseResult.GetResult(lan) is { Implicit: false };
             var options = new NodeOptions(socketPath, Path.GetFullPath(parseResult.GetValue(data) ?? NodeSocket.DefaultDataFolder), MachinePrefix: parseResult.GetValue(machine),
                 Watchtower: !parseResult.GetValue(noWatchtower), WatchtowerFolderGiven: parseResult.GetValue(watchtowerFolder),
-                Lan: wantsLan, LanPort: parseResult.GetValue(lanPort), LanLoopbackOnly: parseResult.GetValue(lanLoopback), McpPort: NodeWire.DefaultMcpPort, HooksPort: NodeWire.DefaultHooksPort,
+                Lan: wantsLan, LanPort: parseResult.GetValue(lanPort), LanLoopbackOnly: parseResult.GetValue(lanLoopback), McpPort: NodeWire.DefaultMcpPort, HooksPort: NodeWire.DefaultHooksPort, Shared: SharedComputer.HasOthers,
                 MaxJobs: parseResult.GetValue(maxJobs), JobMemoryGigabytes: parseResult.GetValue(jobMemory),
                 UpdatePolicy: UpdatePolicies.Parse(parseResult.GetValue(updatePolicy)) ?? UpdatePolicy.Auto,
                 UpdateChannel: UpdateChannels.Parse(parseResult.GetValue(updateChannel)) ?? UpdateChannel.Stable,
