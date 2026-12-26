@@ -223,6 +223,25 @@ public sealed class DesignAnswerTests : PrFixTestsBase
         _github.IssueComments.ShouldBeEmpty();
     }
 
+    // On a public repo anybody may open a PR and comment on it: the author's comment answers where they have a say in the repo.
+    [Theory]
+    [InlineData("MEMBER", true)]
+    [InlineData("COLLABORATOR", true)]
+    [InlineData("CONTRIBUTOR", false)]
+    [InlineData("NONE", false)]
+    [InlineData(null, false)]
+    public async Task TheAuthorsCommentAnswersWhereTheyHaveASayInTheRepo(string? association, bool answers)
+    {
+        _github.Prs["acme/widget#7"] = _github.Prs["acme/widget#7"] with { Author = "grace" };
+        await Review("acme/widget#7", "comment", Question);
+        _github.PrConversation.Enqueue((7, new PrComment("grace", "Keep it a library, no service.", DateTimeOffset.UtcNow + TimeSpan.FromMinutes(1), association)));
+
+        await _reviews.SweepAsync(Ct);
+
+        Row.DesignAnswer.ShouldBe(answers ? "Keep it a library, no service." : null);
+        Fixers.Length.ShouldBe(answers ? 1 : 0);
+    }
+
     [Fact]
     public async Task ACommentFromBeforeTheReviewIsNotTheAnswer()
     {
@@ -359,7 +378,7 @@ public sealed class FlightDesignAnswerTests : FlightDesignTestsBase
     public async Task AnAnswerCommentAfterTheReviewSendsTheLastLegRound()
     {
         var flight = await AskedDesign();
-        _github.PrConversation.Enqueue((71, new PrComment("ada", "Keep it a library, no service.", DateTimeOffset.UtcNow + TimeSpan.FromMinutes(1))));
+        _github.PrConversation.Enqueue((71, new PrComment("ada", "Keep it a library, no service.", DateTimeOffset.UtcNow + TimeSpan.FromMinutes(1), "MEMBER")));
 
         (await RunPr(Verbs.FixPr, "controller")).Error.ShouldBeNull();
 
@@ -373,7 +392,7 @@ public sealed class FlightDesignAnswerTests : FlightDesignTestsBase
     public async Task AnAnswerCommentSeenByTheSweepSendsTheLastLegRoundOnce()
     {
         var flight = await AskedDesign();
-        _github.PrConversation.Enqueue((71, new PrComment("ada", "Keep it a library, no service.", DateTimeOffset.UtcNow + TimeSpan.FromMinutes(1))));
+        _github.PrConversation.Enqueue((71, new PrComment("ada", "Keep it a library, no service.", DateTimeOffset.UtcNow + TimeSpan.FromMinutes(1), "MEMBER")));
 
         await _reviews.SweepAsync(Ct);
         var started = _workers.Started.Count;

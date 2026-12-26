@@ -858,6 +858,10 @@ A PR pilot did not make, in a repo it may not fly, is reviewed from its link (#1
   passed and the base needs merging in, and nothing is pushed or started. Otherwise `MergeBaseIntoOwnBranchAsync` merges the base: pushed, the move by the base
   only carries the pass; a real conflict starts one conflict fixer through `StartFixerAsync` (`FixingConflict`). Any other failure goes in the note and the log,
   and the wait stands. Someone else's PR and a fork stay in the wait.
+- **Whose words on GitHub count.** Anybody may comment on a public repo, so the node acts on, and hands to a session as words to follow, what somebody with a say in the
+  repo wrote: its owner, a member of its org or a collaborator, as GitHub's `authorAssociation` has it (`RepoVoices`), or the login gh runs as. That holds for the comment
+  that answers a design question (the PR's author's where they have a say), a reply on a finding's thread that a fixer is told of, and the hold comment that says who holds a
+  flight and why. A planner and a reviewer read the issue and the PR's discussion themselves: their brief says whose words decide, and that anybody else's are a report to check.
 - **While GitHub refuses GraphQL (#1464).** GraphQL and REST are separate buckets, and the node holds every gh call that spends GraphQL points
   once GitHub's limit (or the node's own hold, #1403) says "rate limit". The merge path's PR and checks reads (`PullRequestAsync`,
   `PullRequestOfAsync`, `ChecksSummaryAsync`, `FailedChecksAsync` and the two reads of a rerun or a failed run) then answer over REST

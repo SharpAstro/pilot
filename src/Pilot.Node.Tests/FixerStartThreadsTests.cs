@@ -19,7 +19,7 @@ public sealed class FixerStartThreadsTests : PrFixTestsBase
         row.PostedId.ShouldNotBeNull();
         brief.ShouldContain("reply by grace: leave it as it is");
         brief.ShouldContain("this thread is resolved by grace");
-        brief.ShouldContain("A reply listed under a finding is the author's word on that point");
+        brief.ShouldContain("A reply listed under a finding is by the author or somebody else with a say in the repo");
     }
 
     [Fact]
@@ -34,7 +34,7 @@ public sealed class FixerStartThreadsTests : PrFixTestsBase
         brief.ShouldContain(":1 wrong");
         _github.ThreadReads.ShouldBeGreaterThan(0);
         brief.ShouldNotContain("reply by");
-        brief.ShouldNotContain("the author's word on that point");
+        brief.ShouldNotContain("somebody else with a say in the repo");
     }
 
     /// <summary>The file the PR adds: the one line of its diff a finding can be inline on.</summary>
@@ -43,6 +43,6 @@ public sealed class FixerStartThreadsTests : PrFixTestsBase
     private ReviewThread Thread(long? review) => new("T1", Added(), 1, 1, true, "grace",
     [
         new ReviewThreadComment(1, "pilot", "wrong", DateTimeOffset.UnixEpoch, review),
-        new ReviewThreadComment(2, "grace", "leave it as it is", DateTimeOffset.UnixEpoch.AddHours(1), review),
+        new ReviewThreadComment(2, "grace", "leave it as it is", DateTimeOffset.UnixEpoch.AddHours(1), review, "MEMBER"),
     ]);
 }

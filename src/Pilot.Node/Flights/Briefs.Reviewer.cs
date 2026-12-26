@@ -34,9 +34,14 @@ public static partial class Briefs
         text.Append(LfsRule(flight.Worktree));
         text.Append(PilotMdSection(pilotMd));
         text.Append(DesignVersion(flight, DesignRole.Reviewer, design));
-        if (Trackers.Reading(flight.Tracker).Reminder(flight.Item) is { } item)
+        var reading = Trackers.Reading(flight.Tracker);
+        if (reading.Reminder(flight.Item) is { } item)
         {
             text.AppendLine(item);
+        }
+        if (reading.Voices is { } voices)
+        {
+            text.AppendLine($"Where you read the {reading.Noun} or the PR's discussion: {voices}");
         }
         // The controller's rule of 20 Oct is the standard depth: one session's reading, very light on subagents. The node
         // picks a lighter or deeper one from usage headroom, priority and the diff (#74), and says which, and why.

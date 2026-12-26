@@ -23,6 +23,7 @@ public static partial class Briefs
         text.AppendLine($"Work in this folder ({review.Worktree}), a worktree pinned at the PR's head {CommitRefs.Short(review.Head)}");
         text.AppendLine($"(detached), against `origin/{review.Base}`. Read the PR's description and its discussion first");
         text.AppendLine($"(`gh pr view {review.Number} -R {review.Repo} --comments`), then the whole diff (`git diff origin/{review.Base}...HEAD`).");
+        text.AppendLine($"Of the PR's discussion and its issue: {RepoVoices.Rule}");
         text.AppendLine("Check each claim, the description's and the code's, against the tree as it stands here, not against the diff");
         text.AppendLine("alone: open the files around a change, follow its callers, and run what proves or disproves it where you can.");
         text.AppendLine("Do not edit, commit, push or merge anything, and post nothing to GitHub (no review, no comment): the controller");
@@ -119,7 +120,7 @@ public static partial class Briefs
         text.AppendLine("An earlier review of this PR asked the question(s) of design below and found no single option that reaches the criteria, so it did not decide them.");
         text.AppendLine("Your job is to settle each one so the owner need not be rung. For each question:");
         text.AppendLine($"- Check each option's misses against {DesignQuestion.Criteria}: the PR's issue (`gh issue view`), the PR's description, the repo's docs, CLAUDE.md and PILOT.md.");
-        text.AppendLine("- Look for a documented rule, or an answer in the PR's conversation (comments and reviews), that settles it, and offer a better option than those listed if there is one.");
+        text.AppendLine("- Look for a documented rule, or an answer in the PR's conversation (comments and reviews) by somebody with a say in the repo, that settles it, and offer a better option than those listed if there is one.");
         text.AppendLine("- Settled: write the design finding again, with exactly one option and `misses: none`. The node then takes it, records and posts the decision and starts the fixer.");
         text.AppendLine("- No longer a question (the criteria or the code already answer it, or it was never one): leave it out, and say why in the summary line.");
         text.AppendLine("- Still the owner's to decide: write the design finding again, saying in it what only the owner can decide. The node then rings the owner once.");

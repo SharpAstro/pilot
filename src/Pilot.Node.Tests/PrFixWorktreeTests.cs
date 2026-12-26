@@ -108,7 +108,7 @@ public sealed class PrFixWorktreeTests : PrFixTestsBase
 
         // The comment-answer path (ActOnCommentAnswerAsync): the answer starts the fixer, the start is refused, and the
         // refusal's own card is the only one: a second FixFailed card would ring twice.
-        _github.PrConversation.Enqueue((7, new PrComment("ada", "Keep it a library, no service.", DateTimeOffset.UtcNow + TimeSpan.FromMinutes(1))));
+        _github.PrConversation.Enqueue((7, new PrComment("ada", "Keep it a library, no service.", DateTimeOffset.UtcNow + TimeSpan.FromMinutes(1), "MEMBER")));
         await _reviews.SweepAsync(Ct);
 
         Fixers.ShouldBeEmpty();

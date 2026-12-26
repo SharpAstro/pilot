@@ -2050,7 +2050,7 @@ internal sealed partial class FakeGitHub : IGitHub
             throw new FlightException(why);
         }
         IssueComments.Enqueue((number, body));
-        PrConversation.Enqueue((number, new PrComment(Login ?? "", body, DateTimeOffset.UtcNow)));
+        PrConversation.Enqueue((number, new PrComment(Login ?? "", body, DateTimeOffset.UtcNow, "MEMBER")));
     }
 
     /// <summary>The conversation comments of PRs, by number, as PrCommentsAsync lists them; a comment made through CommentIssueAsync lands here too.</summary>
