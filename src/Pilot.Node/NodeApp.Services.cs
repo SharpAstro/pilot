@@ -736,7 +736,7 @@ public static partial class NodeApp
         // Releases of pilot itself: by --update-policy, for an installed release only (NodeUpdater).
         builder.Services.AddSingleton<IReleaseFeed>(_ => options.ReleaseFeed is { } feed
             ? new FolderReleaseFeed(feed, NodeUpdater.Layout.Product)
-            : new GhReleaseFeed(NodeUpdater.Repo, channel: options.UpdateChannel));
+            : new GhReleaseFeed(NodeUpdater.Repo, NodeUpdater.Workflows, channel: options.UpdateChannel));
         builder.Services.AddSingleton(sp => { var x = ActivatorUtilities.CreateInstance<NodeUpdater>(sp); x.Exit = NodeExitRecord.For(options.DataFolder); return x; });
         builder.Services.AddHostedService(services => services.GetRequiredService<NodeUpdater>());
     }

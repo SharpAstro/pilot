@@ -311,8 +311,9 @@ a `say` whose resume outlasts the stop that its words still reach the session, s
 retried by the next node, so it is told to run again).
 `pilot status <code>` of a code that is no flight says `there is no flight <code> on <node>` and exits 1.
 `pilot update` installs the latest now, whatever the policy; `pilot update --check` only says. An install downloads the
-runtime's zip into `update/` beside the binaries, checks it against the SHA-256 GitHub lists, runs the staged
-`pilot-node --version`, then renames each file it replaces (and each of the old release's the new one lacks) to
+runtime's zip into `update/` beside the binaries, checks it against the SHA-256 GitHub lists, has gh say who built it
+(below), unpacks it, runs the staged `pilot-node --version`, then renames each file it replaces (and each of the old
+release's the new one lacks) to
 `<name>~old-<n>`, a name nothing has: `n` counts up past every aside that exists, and an aside is never deleted to be
 reused, since a process (`pilot mcp` in every session, a hook, a worker's CLI) may still hold it. The new file is copied
 in, the marker last. The swap is all or nothing: a file that cannot be replaced fails the whole install, every rename is
@@ -322,6 +323,16 @@ and stops; the new one waits for it and takes the socket. Flights, legs and card
 resume their stream, workers, the watchtower and jobs keep running. A GUI or TUI open at the time runs on from its renamed
 binary until it is reopened. At every start the node sweeps each aside it finds (`~old`, `~old<n>` of older installs,
 `~old-<n>`), deleting those nothing holds any more and leaving the held ones for the start after.
+
+**Who built it** (`ReleaseBuilder`). Both workflows attest the zips they publish (GitHub's artifact attestations), and a
+node installs no other: `gh attestation verify` has to say that this very file was built on a GitHub-hosted runner by this
+repository's `release.yml` on the tag of its version, or for the beta by its `dotnet.yml` on main, and the node reads those
+names in the certificate gh verified. A zip without that is not unpacked, and the card *pilot 2.3.0 could not be installed*
+says that it has no valid attestation. It says so too of a gh older than 2.68, which cannot say who built one. When gh gives
+no answer for another reason (no network, GitHub or Sigstore down, gh missing or signed out), nothing is installed and no
+card is raised: the log gives each reason once, the next look asks again, and `pilot update` by hand answers with it. What this disk already holds is not asked about: the release an update goes back to,
+and a folder given by `--release-feed`. A node asks for the two workflow files by name, so renaming one leaves the nodes that
+are out there without a build they take.
 
 **Going back** (`UpdateRollback`). An update to a version that cannot start does not stop the node for good. Before the
 swap an install keeps the release it replaces, the files its `VERSION` marker lists with the marker, in `previous/` beside
@@ -336,7 +347,7 @@ twice; back on 2.0.12*, with the last error, and auto-update (and `ask`) does no
 release, or `pilot update` by hand, still installs. If `previous/` cannot be written the install is refused, since it
 would have no way back.
 
-The update code (`Pilot.Node/Updates`: `ReleaseFeed`, `ReleaseInstall`, `UpdatePolicy`) holds no pilot type: it began
+The update code (`Pilot.Node/Updates`: `ReleaseFeed`, `ReleaseBuilder`, `ReleaseInstall`, `UpdatePolicy`) holds no pilot type: it began
 as a copy of YtPlayer's self-update and is meant to move to SharpAstro.AppShell once a second app updates itself the
 same way. `NodeUpdater` is pilot's use of it.
 

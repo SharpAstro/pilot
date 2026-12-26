@@ -26,6 +26,7 @@ One folder per method, one file per state the method can return. The csproj copi
 | `rest-pull-request-list/` | `ParseRestPullRequestList` | `RestPullRequestListKeys` | `merged` recorded (the one PR of its branch); `none` is `[]` |
 | `rest-check-runs/` | `ParseRestChecks` (REST route of `ChecksSummaryAsync`, `FailedChecksAsync`) | `RestCheckRunKeys` | `green` and `red` recorded (red is PR #1451's 25a3feffa, a failed ubuntu slow shard) |
 | `rest-commit-status/` | `ParseRestChecks` | `RestCommitStatusKeys` | `green` and `red` recorded (each carries `pilot/review`) |
+| `attestation-verify/` | `ReleaseBuilder.Read` | `ReleaseBuilder.VerifyArgs` | `verified` recorded from cli/cli's v2.108.0, a public release that is attested, and cut to one attestation's certificate |
 | `gh/queue-*.json` | `MergeQueueAsync` | `QueueStateQuery` (GraphQL) | `queue-queued`, `queue-idle`, `queue-dropped` shaped as GitHub answers them |
 
 A recording keeps gh's keys and value shapes exactly. A GraphQL recording is compared the other way: every key it has must be in
@@ -57,6 +58,8 @@ gh api "repos/SharpAstro/pilot/commits/<sha>/check-runs?per_page=100"   # rest-c
 gh api "repos/SharpAstro/pilot/commits/<sha>/status?per_page=100"   # rest-commit-status: {"total_count":n,"statuses":[...]}
 ```
 
+The attestation's recording is `gh attestation verify <zip> --repo cli/cli --signer-workflow cli/cli/.github/workflows/deployment.yml --source-ref refs/heads/trunk
+--deny-self-hosted-runners --format json` on a zip of a cli/cli release, which is only read. `ReleaseBuilderTests` puts pilot's names in it.
 The cross-repository recording is `gh pr view <n> -R <any public repo> --json <the by-number list>` on a PR from a fork.
 The merge queue's recordings come from `gh api graphql` with `GhCli.QueueStateQuery` (`-F owner=... -F name=... -F number=...`).
 

@@ -91,7 +91,9 @@ public sealed class SetupByHandTests : IDisposable
     [InlineData("gh version 2.108.0 (2026-12-16)\nhttps://github.com/cli/cli/releases/tag/v2.108.0", true)]
     [InlineData("gh version 2.99.0 (2026-09-01)", true)]
     [InlineData("gh version 2.97.0 (2026-07-31)", false)]
-    public async Task AGhTooOldToAttachPicturesIsSaidWithAButtonThatUpdatesIt(string says, bool recent)
+    // Too old as well to say who built an update, so the row says that none is installed.
+    [InlineData("gh version 2.67.0 (2025-02-11)", false, true)]
+    public async Task AGhTooOldToAttachPicturesIsSaidWithAButtonThatUpdatesIt(string says, bool recent, bool noUpdates = false)
     {
         Directory.CreateDirectory(_root);
         var windows = new List<string>();
@@ -108,9 +110,10 @@ public sealed class SetupByHandTests : IDisposable
 
         check.Ok.ShouldBe(recent);
         check.Fix.ShouldBe(recent ? null : "Update (opens a window)");
+        check.Line.Contains("no update is installed", StringComparison.Ordinal).ShouldBe(noUpdates);
         if (!recent)
         {
-            check.Line.ShouldStartWith("gh 2.97.0 is older than 2.99.0");
+            check.Line.ShouldStartWith($"gh {says.Split(' ')[2]} is older than 2.99.0");
             (await setup.FixAsync(NodeSetup.GhVersionKey, TestContext.Current.CancellationToken)).ShouldBeNull();
             windows.ShouldBe(["winget upgrade --id GitHub.cli"]);
         }
