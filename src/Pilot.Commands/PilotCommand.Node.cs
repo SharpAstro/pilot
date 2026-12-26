@@ -53,6 +53,7 @@ public static partial class PilotCommand
                 throw new UsageException(unknown);
             }
             using var client = await NodeTargets.ConnectAsync(target, hereSocket, ct, here: here);
+            await SeeWhoSpeaksAsync(client, ct);
             if (NodeLabelsWire.WireProblem(await client.GetNodeAsync(ct)) is { } old)
             {
                 throw new UsageException(old);
@@ -85,7 +86,7 @@ public static partial class PilotCommand
                 }
                 if (NodeTargets.SshFile.AtForward(target) is { } ssh)
                 {
-                    await output.WriteLineAsync($"to type it from here: {ssh.TypeCode(code)}");
+                    await output.WriteLineAsync($"to type it from here, {ssh.TypeCode(code)}");
                 }
                 if (!byAgent && prompt is { } terminal)
                 {
@@ -286,6 +287,12 @@ public static partial class PilotCommand
                 return true;
             });
             var forward = entry.Local;
+            // Who is at the forward's end now, as it says to anybody. Not by what is held for its address: that may be of a node which was dropped, and the port here is the next one's then.
+            async Task<NodeInfo?> WhoIsThereAsync(TimeSpan timeout)
+            {
+                using var anybody = NodeClient.Remote(forward);
+                return await NodeTargets.InfoAsync(anybody, timeout, ct);
+            }
             // Reads the tunnel's row once a second until it is up, 30 s at most, on the command's clock.
             var until = clock.GetUtcNow() + TunnelWait;
             TunnelRow? row = null;
@@ -301,7 +308,7 @@ public static partial class PilotCommand
                 row = here.Tunnels?.FirstOrDefault(t => string.Equals(t.Name, name, StringComparison.OrdinalIgnoreCase));
                 // Up as well when what answers is not the node that is held under that name: the two are paired anew then.
                 up = row is { State: TunnelStates.Up }
-                    || row is { State: TunnelStates.NoNode } && NodeTargets.Held().ByName(name) is not null && await NodeTargets.InfoAsync(forward, TimeSpan.FromSeconds(2), ct) is not null;
+                    || row is { State: TunnelStates.NoNode } && NodeTargets.Held().ByName(name) is not null && await WhoIsThereAsync(TimeSpan.FromSeconds(2)) is not null;
                 if (!up && clock.GetUtcNow() >= until)
                 {
                     break;
@@ -316,7 +323,7 @@ public static partial class PilotCommand
             }
             // The one that is held under that name proves its key, on this connection as on every other; any other says who it is, as to anybody.
             var held = NodeTargets.Held().ByName(name) is null ? null : await NodeTargets.InfoAsync(NodeTargets.AsNamed(forward, name), TimeSpan.FromSeconds(5), ct);
-            var far = held ?? await NodeTargets.InfoAsync(forward, TimeSpan.FromSeconds(5), ct);
+            var far = held ?? await WhoIsThereAsync(TimeSpan.FromSeconds(5));
             var given = far is null ? null : HeldGrants.NameOf(far) ?? "nothing that is a name";
             if (given is null || !string.Equals(given, name, StringComparison.OrdinalIgnoreCase))
             {

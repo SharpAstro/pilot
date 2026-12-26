@@ -97,8 +97,14 @@ public sealed record FleetPairing
     /// <summary>Where it was reached last (<c>host:port</c>), as a hint; empty when that is of no use to another machine.</summary>
     public string Address { get; init => field = value ?? ""; } = "";
 
-    /// <summary>When the two were paired.</summary>
+    /// <summary>When the two were paired. A removal of the other one that is not from before that ends it.</summary>
     public required DateTimeOffset At { get; init; }
+
+    /// <summary>
+    /// Up to when the machine that says this stands by it: others were told that it is out of the fleet itself, by one that is out, and it is not. A removal of that machine itself has to be later to end the pairing, and one of the
+    /// other machine does not. Null where nobody was told so.
+    /// </summary>
+    public DateTimeOffset? Stands { get; init; }
 }
 
 /// <summary>A machine that was taken out of the fleet (<see cref="FleetWord.TakenOut"/>): no machine of it lets that one command any more, nor commands it, until a person pairs it again.</summary>
@@ -120,6 +126,9 @@ public sealed record FleetRemoval
     /// says this.
     /// </summary>
     public string[] Via { get; init => field = value ?? []; } = [];
+
+    /// <summary>Dates it was told with to the one that says this which were ahead of that one's clock, as they were told: whoever told one of them reads here that it was heard. <see cref="At"/> is when it took them for.</summary>
+    public DateTimeOffset[] Ahead { get; init => field = value ?? []; } = [];
 }
 
 /// <summary>

@@ -8,6 +8,7 @@ namespace Pilot.Node.Tests;
 
 /// <summary>
 /// A node reply with no JSON in it (empty, or text) is a failed envelope that says the command may have run, never a throw.
+/// And a picture is offered to a node before it is sent, so the reply of one that does not take it is read however large it is.
 /// </summary>
 public sealed class NodeClientReplyTests
 {
@@ -103,5 +104,35 @@ public sealed class NodeClientReplyTests
         envelope.Error.ShouldContain("200");
         envelope.Error.ShouldContain(NoAnswer);
         envelope.Error.ShouldContain("Bad gateway");
+    }
+
+    [Fact]
+    public async Task APictureIsOfferedBeforeItIsSent()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"nr-{Guid.NewGuid().ToString("N")[..8]}.sock");
+        using var listener = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
+        listener.Bind(new UnixDomainSocketEndPoint(path));
+        listener.Listen();
+        try
+        {
+            using var client = new NodeClient(path);
+            var upload = client.UploadAttachmentAsync(new byte[10_000], "png", Ct);
+            await using var node = new NetworkStream(await listener.AcceptAsync(Ct), ownsSocket: true);
+            using var said = new StreamReader(node, Encoding.ASCII, leaveOpen: true);
+            var head = new List<string>();
+            while (await said.ReadLineAsync(Ct) is { Length: > 0 } line)
+            {
+                head.Add(line);
+            }
+
+            await node.WriteAsync("HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n"u8.ToArray(), Ct);
+
+            (await upload).StatusCode.ShouldBe(403);
+            head.ShouldContain("Expect: 100-continue");
+        }
+        finally
+        {
+            File.Delete(path);
+        }
     }
 }

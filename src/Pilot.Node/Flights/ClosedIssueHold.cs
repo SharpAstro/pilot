@@ -8,7 +8,8 @@ namespace Pilot.Node.Flights;
 /// the merged one. The repo watch's open-issue read finds the issue missing; one read of the issue confirms that it is closed and says what
 /// closed it; the flight goes on hold, the cards that offer its next step close, and a For-you card offers to withdraw it or keep it flying
 /// (an issue closed by mistake, or work of its own). The card is the record: once it is answered, or the hold lifted by hand, the flight is
-/// not held again for the same closing. An issue reopened while the card is open lifts this hold and closes the card.
+/// not held again for the same closing. An issue reopened while the card is open lifts this hold and closes the card, once one read of the issue
+/// confirms it: the list may be another node's read, and a flight goes on by what this node reads itself.
 /// </summary>
 internal static class ClosedIssueHold
 {
@@ -54,7 +55,7 @@ internal static class ClosedIssueHold
             var open = mine.FirstOrDefault(c => c.State == CardState.Open);
             if (openIssues.Contains(flight.Issue))
             {
-                if (open is not null)
+                if (open is not null && await IsOpenAsync(github, repoPath, flight.Issue, cancellationToken))
                 {
                     state.UpdateFlight(flight.Code, f => f.OnHold is { By: By } ? f with { OnHold = null, OffHoldAt = time.GetUtcNow() } : null);
                     state.CloseCardsAbout(target, Reopened, Kind);
@@ -99,6 +100,19 @@ internal static class ClosedIssueHold
                 continue;
             }
             await HoldAsync(state, github, time, flight, closure, cancellationToken);
+        }
+    }
+
+    // Whether GitHub says now that the issue is open. No answer is no reason to lift a hold: the next pass asks again.
+    private static async Task<bool> IsOpenAsync(IGitHub github, string repoPath, int issue, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await github.IssueClosureAsync(repoPath, issue, cancellationToken) is { Closed: false };
+        }
+        catch (FlightException)
+        {
+            return false;
         }
     }
 

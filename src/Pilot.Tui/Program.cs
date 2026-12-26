@@ -122,6 +122,13 @@ var input = new TerminalInput<RgbaImage>(chrome, sessions, focus, Redraw, stop.C
     Router = CellInputRouter.Create(surface, tracker, Redraw),
 };
 
+// A link, and a file or a folder of this machine's node, opened as the window opens them, off the input's thread.
+chrome.LinkAway(ownMachine: remote is null, off: (open, what) => tracker.Run(async () =>
+{
+    await Task.Run(open);
+    Redraw();
+}, what), opened: what => flights.Say($"opened {what}"));
+
 // The same wiring as the window's: a verb on the node for each button, and Plan a leg said in the chat.
 flights.CanCommand = true;
 // The LAN as the dashboard sees it, discovering from the start.
@@ -181,12 +188,10 @@ flights.OnAction = action => Task.Run<string?>(async () =>
     clients.For(action.Node) is { } to ? await DashboardCommands.TryActAsync(to, action, Who, stop.Token, envelope => clients.NoteRefusal(action.Node, envelope)) : FleetClients.WatchOnly(action.Node));
 flights.OnReadArchived = (node, offset, count) => Task.Run(async () =>
     clients.For(node, command: false) is { } to ? await DashboardCommands.ReadArchivedAsync(to, offset, count, Who, stop.Token, envelope => clients.NoteRefusal(node, envelope)) : (null, FleetClients.WatchOnly(node)));
-flights.OnOpen = location => flights.Say(DashboardCommands.Open(location) ? $"opened {location}" : $"could not open {location}");
 sessions.Transcript.Load = async (rowId, agent, after, ct) => (clients.For(sessions.Transcript.Node, command: false) is { } reader ? await reader.GetTranscriptAsync(rowId, after, ct, agent) : null) is { Success: true, Response: { } page }
     ? page
     : throw new InvalidOperationException("the node has no transcript for this session");
 sessions.Transcript.Changed = Redraw;
-sessions.OnOpen = folder => DashboardCommands.Open(folder);
 NodeInfo? nodeInfo = null;
 chrome.About.Facts = () => AboutFacts.For("pilot-tui", nodeInfo, client.SocketPath);
 chrome.About.KeyList = AboutCard.TerminalKeys;
@@ -270,7 +275,6 @@ cards.FetchDecoded = (card, node, done) =>
     return true;
 };
 cards.CanTell = true;
-cards.OnOpen = url => DashboardCommands.Open(url);
 // The Chat page: the node's chat feed with the box that tells the watchtower; the panel's shortcut opens it with the keyboard in the box.
 chat.Load = async (after, ct) => (await client.GetChatAsync(after, ct)) is { Success: true, Response: { } page }
     ? page
@@ -329,7 +333,6 @@ chrome.Ideas.LoadRepos = async ct => (await client.GetReposAsync(ct)) is { Succe
     ? ideaRepos
     : throw new InvalidOperationException("the node did not list its repos");
 chrome.Ideas.OnAnswer = cards.OnAnswer;
-chrome.Ideas.OnOpen = url => DashboardCommands.Open(url);
 chrome.Ideas.Track = (run, what) => tracker.Run(run, what);
 chrome.Ideas.Changed = Redraw;
 // The Spend page and a flight's spend: read from the node's spend routes, again once 30 s old (see SpendReads).
@@ -346,7 +349,6 @@ chrome.Designs.OnVersion = (id, number) => designReads.AskDesign(id, number, for
 // The chat with the designer under the cell view: the open design's chat feed followed while the page is open, what is typed sent as design-say. A terminal has no picture to paste.
 designReads.Follow(chrome.Designs, (run, what) => tracker.Run(run, what), Redraw);
 chrome.Designs.Chat.Cells = true;
-chrome.Designs.Chat.OpenLink = url => DashboardCommands.Open(url);
 chrome.Designs.OnStart = (brief, node) => _ = Task.Run(async () =>
 {
     // What pilot design new does on the node the page reads; the made design's page opens.
@@ -456,7 +458,6 @@ chat.OnRestart = async () =>
     return refused;
 };
 chat.Changed = Redraw;
-chat.OpenLink = url => DashboardCommands.Open(url);
 // A file the watchtower names opens in an editor at its line, never by the shell; off the render thread, and what did not open is said in a toast (PIL1860).
 chat.OpenFileLink = file =>
 {
@@ -494,7 +495,6 @@ jobs.OnCancel = job => JobVerb(job, Verbs.CancelJob, []);
 jobs.OnForceCancel = job => JobVerb(job, Verbs.CancelJob, [Verbs.ForceArg]);
 jobs.OnPause = job => JobVerb(job, Verbs.PauseJob, []);
 jobs.OnResume = job => JobVerb(job, Verbs.ResumeJob, []);
-jobs.OnOpen = location => DashboardCommands.Open(location);
 // The Fleet page: Pair pairs this machine with a node, as pilot connect does; the merged lists then show and steer it.
 Task<string?> Connect(string where, string machine)
 {
@@ -619,14 +619,6 @@ chrome.LinkRepos(shown => page = shown);
 chrome.LinkPullRequests(shown => page = shown);
 // The Fleet page's "N waiting on you" opens those sessions on the Sessions page.
 chrome.LinkFleet(shown => page = shown);
-repos.OnOpen = location =>
-{
-    if (!DashboardCommands.Open(location))
-    {
-        chrome.SayOpenMissed(location);
-    }
-};
-pullRequests.OnOpen = location => DashboardCommands.Open(location);
 // The session menu's New flight in its repo: the Flights page, with the wizard open on it.
 sessions.OnNewFlight = repo =>
 {

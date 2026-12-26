@@ -5,8 +5,8 @@ namespace Pilot.Node.Flights;
 public sealed partial class FlightCommander
 {
     /// <summary>
-    /// Takes over a flight another node hands this one (<see cref="Verbs.ReceiveFlight"/>, #376): refused unless it comes under a LAN
-    /// grant, this node is out of maintenance and willing to take fleet flights, it does not have the code already (but a flight that
+    /// Takes over a flight another node hands this one (<see cref="Verbs.ReceiveFlight"/>, #376): refused unless it comes from a machine of the
+    /// fleet (<see cref="CommandRequest.OfFleet"/>; <see cref="OverSshAlone"/> has the one exception), this node is out of maintenance and willing to take fleet flights, it does not have the code already (but a flight that
     /// moved away from here and comes back replaces its moved-away row, and the same hand-over again, a retry of one this node took, is
     /// answered taken without doing it twice), no leg of the flight is flying, and it has a checkout of the repo's GitHub remote. Then the plane is made from the branch the sender pushed
     /// (in this machine's checkout, at this machine's path), and the flight, its legs and its open cards are put as they were, the
@@ -17,6 +17,10 @@ public sealed partial class FlightCommander
         if (command.Grant is null)
         {
             throw new FlightException($"{Verbs.ReceiveFlight} is taken from another node of the fleet, under its grant, not from a client of {Machine}");
+        }
+        if (!command.OfFleet && !OverSshAlone)
+        {
+            throw new FlightException($"{Machine} takes a flight over, with its legs and their checks, from a machine of its fleet only: {PairOrPlanAnew}");
         }
         if (Models.Maintenance)
         {
@@ -95,7 +99,8 @@ public sealed partial class FlightCommander
         RaiseDuplicateIfTwin(taken, $"moved here from {moved.From}");
         foreach (var leg in move.Legs.Where(l => string.Equals(l.Flight, code, StringComparison.Ordinal)))
         {
-            state.PutLeg(leg);
+            // What was made here before the flight left is here again.
+            state.PutLeg(Made(leg, on => string.Equals(on, Machine, StringComparison.OrdinalIgnoreCase) ? null : on ?? move.From));
         }
         foreach (var card in move.Cards.Where(c => c is { State: CardState.Open, Bin: not CardBin.Handled } && FlightMove.IsAbout(c, code)))
         {
@@ -107,6 +112,18 @@ public sealed partial class FlightCommander
         state.RaiseCard(CardBin.Handled, ReceivedKind, Verbs.FlightTarget(code), way, $"{move.From} handed {code} over to {Machine}, which made its plane at {plane.Worktree} from {plane.Branch} on origin");
         return (code, way);
     }
+
+    /// <summary>What to do with a flight of a machine outside the fleet, for a refusal to take it over.</summary>
+    private const string PairOrPlanAnew = "pair the two both ways (pilot connect), or plan the flight anew here (mcp__pilot__flight_create)";
+
+    /// <summary>
+    /// Whether this node is reached over SSH alone (<c>lan-loopback</c>). It is in no fleet then, and whoever commands it was let in with a token by its own person, to run any command here: a flight that one
+    /// hands over is taken.
+    /// </summary>
+    public bool OverSshAlone { get; set; }
+
+    /// <summary>The leg with the node its artifacts were made on, given what each says of that itself: a path among them is one on that machine, and is not looked for on this one.</summary>
+    private static LegRow Made(LegRow leg, Func<string?, string?> on) => leg with { Artifacts = [.. leg.Artifacts.Select(a => a with { MadeOn = on(a.MadeOn) })] };
 
     /// <summary>
     /// Whether <paramref name="here"/> is this very hand-over already taken: the flight flies here, it came from the same sender on the same

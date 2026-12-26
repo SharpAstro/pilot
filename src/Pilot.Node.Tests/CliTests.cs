@@ -1011,7 +1011,7 @@ public sealed partial class CliTests : IAsyncLifetime
         _node.State.Legs("TIA1470").Single(l => l.Name == "render").Validation.ShouldBe(LegValidation.Go);
     }
 
-    /// <summary><c>flight adopt &lt;code&gt; --from &lt;node&gt;</c> reaches the node as <see cref="Verbs.AdoptFlight"/> on the flight, naming the node: the test node has no copy of DE1's flights, so it refuses and says so; without --from it is a usage error.</summary>
+    /// <summary><c>flight adopt &lt;code&gt; --from &lt;node&gt;</c> reaches the node as <see cref="Verbs.AdoptFlight"/> on the flight, naming the node: the test node is in no fleet with ZZ9, so it refuses and says so; without --from it is a usage error.</summary>
     [Fact]
     public async Task FlightAdoptIsSentToTheNodeAsAdoptFlightNamingTheOldNode()
     {
@@ -1019,7 +1019,7 @@ public sealed partial class CliTests : IAsyncLifetime
 
         exit.ShouldBe(1);
         (output + error).ShouldContain("refused: adopt-flight flight/TIA9: ");
-        (output + error).ShouldContain("no copy of ZZ9's flights");
+        (output + error).ShouldContain("ZZ9 is not in ");
         (await Pilot(_root, "flight", "adopt", "TIA9")).Exit.ShouldNotBe(0);
         (await Pilot(_root, "flight", "adopt", "--help")).Output.ShouldContain("--from");
     }

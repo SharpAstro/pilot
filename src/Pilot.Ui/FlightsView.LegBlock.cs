@@ -131,11 +131,11 @@ internal sealed partial class FlightsView<TSurface>
             var links = new List<Layout.Node>
             {
                 Layout.Builder.Text("artifact", 11f, Faint).WFixed(DetailLabelWidth),
-                Link(artifact.Title, artifact.Location, $"artifact:{code}:{leg.Name}:{artifact.Title}", LegOfTitle(line, artifact.Title)).WAuto(),
+                ArtifactLink(line, artifact.Title, artifact.Location, artifact.MadeOn, $"artifact:{code}:{leg.Name}:{artifact.Title}", LegOfTitle(line, artifact.Title)).WAuto(),
             };
             if (artifact.Folder is { } folder)
             {
-                links.Add(Link("folder", folder, $"artifact-folder:{code}:{leg.Name}:{artifact.Title}").WAuto());
+                links.Add(ArtifactLink(line, "folder", folder, artifact.MadeOn, $"artifact-folder:{code}:{leg.Name}:{artifact.Title}").WAuto());
             }
             rows.Add(FlowRow.Of(2f, 10f, links));
             var where = $"{artifact.When} · {artifact.Location}";

@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
+using Microsoft.Extensions.DependencyInjection;
 using Pilot.Contracts;
 using Shouldly;
 using Xunit;
@@ -158,6 +159,16 @@ public sealed class SealedLanTests : IDisposable
         (await ReadToEndAsync(connection.GetStream())).ShouldBe(0, "nothing is said to it");
     }
 
+    // Once so many connections are there that the node has not let in.
+    private static async Task TakenAsync(LanPlaces places, int count)
+    {
+        for (var i = 0; i < 1000 && places.Taken != count; i++)
+        {
+            await Task.Delay(10, Ct);
+        }
+        places.Taken.ShouldBe(count);
+    }
+
     private static async Task<int> ReadToEndAsync(NetworkStream stream)
     {
         var (count, buffer) = (0, new byte[1024]);
@@ -183,9 +194,13 @@ public sealed class SealedLanTests : IDisposable
         {
             using var paired = Connect(node, await _laptop.PairWithAsync(node, "LE2"));
             (await paired.GetNodeAsync(Ct)).MachinePrefix.ShouldBe("SE1");
-            // One that has not said yet what it is, beside the paired client's, which is idle.
+            // One that has not said yet what it is, beside the paired client's, which is idle. It is the node's to close once the node has it: the system connects a client before that, and what
+            // comes in the moment in which the node stops listening is closed by the end of its process, which this one here outlives.
+            var places = node.App.Services.GetRequiredService<LanPlaces>();
+            await TakenAsync(places, 0);
             using var silent = new TcpClient();
             await silent.ConnectAsync(IPAddress.Loopback, node.Options.LanPort, Ct);
+            await TakenAsync(places, 1);
 
             var started = TimeProvider.System.GetTimestamp();
             await node.StopKeepingFolderAsync();

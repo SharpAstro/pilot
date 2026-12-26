@@ -25,7 +25,7 @@ public sealed record PrClosingIssues(int[] Issues, string State, string? Foreign
 /// <param name="Title">Its title, as read by repo and number; empty otherwise.</param>
 /// <param name="Author">Its author's login, as read by repo and number; empty otherwise.</param>
 /// <param name="Base">The branch it goes into, as read by repo and number; empty otherwise.</param>
-/// <param name="Labels">The labels it carries, as read by branch; null when the read did not ask for them.</param>
+/// <param name="Labels">The labels it carries; null when the read did not say.</param>
 /// <param name="MergeCommit">The commit it merged as on its base, as read by branch; empty before it merges or when not read.</param>
 /// <param name="MergedAt">When it merged, as read by branch; null before it merges or when not read.</param>
 public sealed record PullRequest(int Number, string State, string Head, string Url, string Mergeable = "", string Title = "", string Author = "", string Base = "", IReadOnlyList<string>? Labels = null, string MergeCommit = "", DateTimeOffset? MergedAt = null, bool Draft = false, string HeadRef = "", bool Fork = false, bool? Rebaseable = null);
@@ -551,7 +551,7 @@ public interface IGitHub
     /// <exception cref="FlightException">gh could not read it (pilot #1401), said with gh's exit and words.</exception>
     Task<string?> IssueTitleAsync(string repoPath, int number, CancellationToken cancellationToken);
 
-    /// <summary>PR <paramref name="number"/> of <paramref name="repo"/> (<c>owner/name</c>), with its title, author and base: any repo, cloned here or not.</summary>
+    /// <summary>PR <paramref name="number"/> of <paramref name="repo"/> (<c>owner/name</c>), with its title, author, base and labels: any repo, cloned here or not.</summary>
     /// <exception cref="FlightException">gh could not read it.</exception>
     Task<PullRequest> PullRequestOfAsync(string repo, int number, CancellationToken cancellationToken);
 

@@ -406,7 +406,7 @@ public sealed partial class PairingTests : IAsyncLifetime
         // And a person at another machine, over its grant.
         (await fromSe2.SendAsync(new CommandRequest { Verb = Verbs.Answer, Target = Verbs.CardTarget(asked.Id), Args = [asked.Choices[0].Label, code], Who = "gui" }, Ct)).Success.ShouldBeFalse();
         (await fromSe2.SendAsync(typed with { Agent = false, Who = "gui" }, Ct)).Success.ShouldBeFalse();
-        (await fromSe2.SendAsync(new CommandRequest { Verb = Verbs.Pair, Target = Verbs.NodeTarget, Args = [There], Who = "gui" }, Ct)).Error.ShouldBe("pair is for this machine only");
+        (await fromSe2.SendAsync(new CommandRequest { Verb = Verbs.Pair, Target = Verbs.NodeTarget, Args = [There], Who = "gui" }, Ct)).Error.ShouldBe(Standing.OnlyAt("SE1", Verbs.Pair));
 
         (await GrantsThereAsync()).ShouldHaveSingleItem().Name.ShouldBe("SE2");
         // None of that used up a try, and the person's own typing counts.
@@ -463,9 +463,9 @@ public sealed partial class PairingTests : IAsyncLifetime
 
         Added("SE1");
         var connecting = await ConnectAsync();
-        var typed = $"ssh me@far pilot connect --code {PairedTestMachine.ShownBy(De1, CardKinds.PairCode).Replace(" ", "", StringComparison.Ordinal)}";
-        connecting.Said.ShouldContain($"to type it from here: {typed}{Environment.NewLine}");
-        Card(De1, CardKinds.PairCode).Detail.ShouldNotBeNull().ShouldContain($"To type it from here: {typed}. ");
+        var typed = $"log in there (ssh me@far) and run: pilot connect --code {PairedTestMachine.ShownBy(De1, CardKinds.PairCode).Replace(" ", "", StringComparison.Ordinal)}";
+        connecting.Said.ShouldContain($"to type it from here, {typed}{Environment.NewLine}");
+        Card(De1, CardKinds.PairCode).Detail.ShouldNotBeNull().ShouldContain($"To type it from here, {typed}. ");
         await PairedTestMachine.TypeBothAsync(De1, Se1);
         (await EndAsync(connecting)).ShouldBe(0, connecting.Said);
         connecting.Said.ShouldContain("One way only: SE1 is reached over SSH, which does not lead back here");

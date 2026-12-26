@@ -7,7 +7,8 @@ namespace Pilot.Node.Flights;
 /// The <see cref="PilotMarks.Recheck"/> label (#286): a person puts it on any open PR of a repo the node tracks to have pilot
 /// look at it again, whoever worked on it. The node does not list PRs for it: it looks at what <see cref="PullRequestWatch"/> reads
 /// (its batched search returns each PR's labels), as often as the watch reads, at no GitHub call of its own, and at a flight's own
-/// PR when <see cref="PrChecks"/> reads it (<see cref="Noticed"/>). A labelled PR is this node's when it holds the flight on the
+/// PR when <see cref="PrChecks"/> reads it (<see cref="Noticed"/>). A label in such a list only says where to look: the list may be a while old, or
+/// another node's, so a recheck first reads the one PR from GitHub itself, and does nothing when the label is not on it. A labelled PR is this node's when it holds the flight on the
 /// PR's branch, else its own review of the PR, else no peer node of the LAN does (a peer that does not answer holds nothing:
 /// whichever node sees the label first takes it). One recheck of a PR runs at a time. A label seen again after the recheck
 /// consumed it runs it once more, and one put back while it runs runs it once more after it, never two at once. A recheck that
@@ -79,12 +80,13 @@ public sealed class PrRecheck : IHostedService
         /// <summary>Peers that did not answer the last look for a holder; a failure card names them.</summary>
         public List<string> Silent { get; } = [];
 
-        public bool Again;
-
         public bool Stale;
 
         // Seen gone during a run: a label seen again after that was put back.
         public bool GoneSeen;
+
+        // Whether a label put back during a run is on the PR, read when it was seen: the run waits for the answer at its end, and true runs it once more. Null: it could not be read.
+        public Task<bool?>? PutBack;
 
         public Task? Task;
     }
@@ -190,7 +192,7 @@ public sealed class PrRecheck : IHostedService
     private static string Key(string repo, int number) => $"{repo}#{number}";
 
     /// <summary>What a look found of one PR's label; true when a recheck is to start now. Held under the gate.</summary>
-    private static bool Seen(Entry entry, bool present)
+    private bool Seen(Entry entry, bool present)
     {
         if (!present)
         {
@@ -202,8 +204,9 @@ public sealed class PrRecheck : IHostedService
         {
             if (entry.GoneSeen)
             {
-                entry.Again = true;
                 entry.GoneSeen = false;
+                // Read now and not after the run: the label the run leaves the PR with takes this one off.
+                entry.PutBack = Task.Run(() => IsPutBackAsync(entry, _stopping.Token), CancellationToken.None);
             }
             return false;
         }
@@ -212,6 +215,7 @@ public sealed class PrRecheck : IHostedService
             return false;
         }
         entry.Running = true;
+        entry.GoneSeen = false;
         return true;
     }
 
@@ -233,14 +237,36 @@ public sealed class PrRecheck : IHostedService
         }
     }
 
+    /// <summary>
+    /// Whether a label that a look showed put back is on the PR, as this node reads it: the look may be another node's. Null when it cannot be read: it is
+    /// asked again at the next look that shows it, by the run still going or, once that has ended, by a new one.
+    /// </summary>
+    private async Task<bool?> IsPutBackAsync(Entry entry, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return HasLabel((await github.PullRequestOfAsync(entry.Repo, entry.Number, cancellationToken)).Labels ?? []);
+        }
+        catch (Exception ex)
+        {
+            lock (_gate)
+            {
+                entry.GoneSeen = entry.Running;
+            }
+            await Error.WriteLineAsync($"pr recheck: {Short(entry.Repo, entry.Number)} could not be read for a label put back: {ex.Message}");
+            return null;
+        }
+    }
+
     private async Task RunAsync(Entry entry, CancellationToken cancellationToken)
     {
-        while (true)
+        var putBack = false;
+        do
         {
             var outcome = Outcome.Kept;
             try
             {
-                outcome = await RecheckAsync(entry, cancellationToken);
+                outcome = await RecheckAsync(entry, putBack, cancellationToken);
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
@@ -254,22 +280,40 @@ public sealed class PrRecheck : IHostedService
             {
                 Fail(entry, ex.Message, null);
             }
+            putBack = await IsAskedAgainAsync(entry, outcome);
+        }
+        while (putBack);
+    }
+
+    // Whether the label was put back while the recheck ran. If not, the recheck is over, and that is noted in the same hold of the gate, so no look falls between the two.
+    private async Task<bool> IsAskedAgainAsync(Entry entry, Outcome outcome)
+    {
+        var unread = false;
+        while (true)
+        {
+            Task<bool?> read;
             lock (_gate)
             {
-                if (entry.Again)
+                if (entry.PutBack is not { } putBack)
                 {
-                    entry.Again = false;
-                    entry.Stale = false;
-                    continue;
+                    entry.Running = false;
+                    // A label put back that could not be read is not one this recheck left on the PR: the next look that shows it runs it again.
+                    entry.Stale = outcome == Outcome.Kept && !unread;
+                    return false;
                 }
-                entry.Running = false;
-                entry.Stale = outcome == Outcome.Kept;
-                return;
+                (read, entry.PutBack) = (putBack, null);
             }
+            var onPr = await read;
+            if (onPr == true)
+            {
+                return true;
+            }
+            unread = onPr is null;
         }
     }
 
-    private async Task<Outcome> RecheckAsync(Entry entry, CancellationToken cancellationToken)
+    /// <param name="putBack">Whether the label was read on the PR already, while the recheck before this one ran: the label that one left has taken it off since.</param>
+    private async Task<Outcome> RecheckAsync(Entry entry, bool putBack, CancellationToken cancellationToken)
     {
         entry.Silent.Clear();
         PullRequest pr;
@@ -281,6 +325,11 @@ public sealed class PrRecheck : IHostedService
         {
             Fail(entry, ex.Message, null);
             return Outcome.Kept;
+        }
+        if (!putBack && !HasLabel(pr.Labels ?? []))
+        {
+            await Error.WriteLineAsync($"pr recheck: {Short(entry.Repo, entry.Number)} was listed with '{PilotMarks.Recheck}', but does not carry it on GitHub now: nothing done");
+            return Outcome.Consumed;
         }
 
         if (OwnFlight(entry) is { } flight)

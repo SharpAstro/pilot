@@ -291,21 +291,17 @@ internal sealed partial class FlightsView<TSurface>
             }
         }
         items.Add(new DropdownItem<string>("Open flight", "flight") { OnChoose = () => OpenDetail(flight.Code) });
-        if (OnOpen is { } open)
+        if (OnOpen is { } open && flight.PullRequestUrl is { } url)
         {
-            if (flight.PullRequestUrl is { } url)
-            {
-                items.Add(new DropdownItem<string>($"Open PR #{flight.PullRequest}", "pr") { OnChoose = () => open(url) });
-            }
+            items.Add(new DropdownItem<string>($"Open PR #{flight.PullRequest}", "pr") { OnChoose = () => open(url) });
+        }
+        if (OnOpenPath is { } openPath)
+        {
             if (PlaneLink.HasPlane(flight))
             {
-                // A plane of another node is on that node's machine: shown and dead, with the words PlaneLink's tooltip says.
-                // Inside `OnOpen is { } open`, PlaneLink.CanOpenHere is false only for a plane of another node.
-                items.Add(line.Node is { Here: false } there
-                    ? DropdownItem<string>.Disabled("Open its plane's folder", "plane", PlaneLink.ElsewhereTip(there, flight.Worktree))
-                    : new DropdownItem<string>("Open its plane's folder", "plane") { OnChoose = () => open(flight.Worktree) });
+                items.Add(PlaneLink.MenuItem("Open its plane's folder", "plane", flight.Worktree, line.Node, openPath));
             }
-            items.Add(new DropdownItem<string>("Open its repo's folder", "repo") { OnChoose = () => open(flight.RepoPath) });
+            items.Add(PlaneLink.MenuItem("Open its repo's folder", "repo", flight.RepoPath, line.Node, openPath));
         }
         if (CopyText is { } copy)
         {

@@ -175,22 +175,13 @@ public interface IBuddyWindow
 /// <summary>
 /// What the person does to the cat, as the window's events reach it (DSN-2 v5): hover opens one eye, a click peeks (or, while the cat speaks, opens the
 /// chat under its bubble), a right-click opens the settings, a drag moves the window, a click elsewhere or a lost focus closes the card. Pure: it
-/// holds no window and no clock of its own, so a test drives it with a fake <see cref="IBuddyWindow"/>. <see cref="Version"/> moves on every change
-/// of what is drawn, which is what the frame policy reads.
+/// holds no window and no clock of its own, so a test drives it with a fake <see cref="IBuddyWindow"/>, and with a <c>startLink</c> of its own, so that
+/// no browser starts (<see cref="SystemOpen.Link"/>). <see cref="Version"/> moves on every change of what is drawn, which is what the frame policy reads.
 /// </summary>
 public sealed class BuddyDesk(
     BuddyModel model, BuddyFeed feed, BuddyChat chat, IGuiHandOff gui, IBuddyWindow window,
-    Func<BuddySettings> settings, Action<BuddySettings> changeSettings, TimeProvider time, TimeZoneInfo zone, object gate, Action wake, Action<string>? log = null, Action<string>? openLink = null)
+    Func<BuddySettings> settings, Action<BuddySettings> changeSettings, TimeProvider time, TimeZoneInfo zone, object gate, Action wake, Action<string>? log = null, Func<string, bool>? startLink = null)
 {
-    /// <summary>
-    /// Opens an answer's link in the person's browser through the shell (the way <see cref="NodeBuddyClient"/>'s shell launch starts a handler); a test passes
-    /// its own so no process starts. Only http and https URLs reach it.
-    /// </summary>
-    private readonly Action<string> _openLink = openLink ?? (url =>
-    {
-        using var process = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url) { UseShellExecute = true });
-    });
-
     /// <summary>The gate the window draws under, shared with the chat, the link and the relay.</summary>
     public object Gate => gate;
 
@@ -703,13 +694,12 @@ public sealed class BuddyDesk(
             _ = RunAsync(ct => chat.PressAsync(button, ct));
         }
         else if (id.StartsWith(ChatMarkdown.LinkPrefix, StringComparison.Ordinal) && int.TryParse(id.AsSpan(ChatMarkdown.LinkPrefix.Length), out var n)
-            && Geometry?.Layout.Card is ChatCard card && n >= 0 && n < card.LinkUrls.Count
-            && Uri.TryCreate(card.LinkUrls[n], UriKind.Absolute, out var uri) && uri.Scheme is "http" or "https")
+            && Geometry?.Layout.Card is ChatCard card && n >= 0 && n < card.LinkUrls.Count)
         {
-            var url = uri.AbsoluteUri;
+            var link = card.LinkUrls[n];
             _ = RunAsync(_ =>
             {
-                _openLink(url);
+                chat.SayMissed(SystemOpen.Link(link, startLink)?.Said);
                 return Task.CompletedTask;
             });
         }

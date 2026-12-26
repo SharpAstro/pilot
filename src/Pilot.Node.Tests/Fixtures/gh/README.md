@@ -37,7 +37,7 @@ A manual step, never run by a test. Pass exactly the method's field list; `<n>` 
 
 ```
 gh pr view <n> -R SharpAstro/pilot --json number,state,headRefOid,url,mergeable,labels,mergeCommit,mergedAt,isDraft   # pull-request-by-branch
-gh pr view <n> -R SharpAstro/pilot --json number,state,headRefOid,url,title,author,baseRefName,headRefName,isDraft,isCrossRepository   # pull-request-by-number
+gh pr view <n> -R SharpAstro/pilot --json number,state,headRefOid,url,title,author,baseRefName,headRefName,isDraft,isCrossRepository,labels   # pull-request-by-number
 gh pr list -R SharpAstro/pilot --state merged --limit 5 --json number,headRefName,headRefOid   # merged-pull-requests
 gh pr list -R SharpAstro/pilot --state open --limit 100 --json number,title,isDraft,headRefName,url,statusCheckRollup,labels   # open-pull-requests
 gh run list -R SharpAstro/pilot --commit <sha> --limit 30 --json databaseId,workflowName,status,conclusion,url,event,updatedAt   # workflow-runs

@@ -305,11 +305,13 @@ public sealed class FlightHoldLabelTests : ReviewTestsBase
             await Look(repo);
             _github.IssueLabelReads.ShouldBe(0, "no labels of a held flight's issue are read");
             F(1).OnHold.ShouldBeNull();
+            _github.IssueLabels[1].Keys.ShouldNotContain(l => l.StartsWith(PilotMarks.NodeLabelPrefix, StringComparison.Ordinal), "the node's label waits too");
 
             _state.PutFlight(F(1) with { State = FlightState.Flying });
             await Look(repo);
             _github.IssueLabelReads.ShouldBeGreaterThan(0);
             F(1).OnHold.ShouldNotBeNull();
+            _github.IssueLabels[1].Keys.ShouldContain(l => l.StartsWith(PilotMarks.NodeLabelPrefix, StringComparison.Ordinal));
         }
 
         [Fact]

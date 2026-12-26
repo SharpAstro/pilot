@@ -259,6 +259,10 @@ public sealed class NodeClient : IDisposable
     public Task<ResponseEnvelope<GrantInfo[]>> GrantsAsync(CancellationToken cancellationToken) =>
         GetEnvelopeAsync(NodeWire.GrantsRoute, PilotJsonContext.Default.ResponseEnvelopeGrantInfoArray, cancellationToken);
 
+    /// <summary><c>GET /api/v1/caller</c>: whom the node takes this program for; this machine only, and a node from before it answers with no response.</summary>
+    public Task<ResponseEnvelope<CallerInfo>> CallerAsync(CancellationToken cancellationToken) =>
+        GetEnvelopeAsync(NodeWire.CallerRoute, PilotJsonContext.Default.ResponseEnvelopeCallerInfo, cancellationToken);
+
     /// <summary>A GET's envelope whatever its status: a refusal (403 from the LAN) says why in it, as a command's does.</summary>
     private async Task<ResponseEnvelope<T>> GetEnvelopeAsync<T>(string path, System.Text.Json.Serialization.Metadata.JsonTypeInfo<ResponseEnvelope<T>> type, CancellationToken cancellationToken)
     {
@@ -317,9 +321,11 @@ public sealed class NodeClient : IDisposable
     /// </summary>
     public async Task<ResponseEnvelope<string>> UploadAttachmentAsync(byte[] bytes, string ext, CancellationToken cancellationToken)
     {
-        using var content = new ByteArrayContent(bytes);
-        content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/octet-stream");
-        using var response = await _http.PostAsync($"{NodeWire.AttachmentsRoute}?ext={Uri.EscapeDataString(ext)}", content, cancellationToken).ConfigureAwait(false);
+        using var request = new HttpRequestMessage(HttpMethod.Post, $"{NodeWire.AttachmentsRoute}?ext={Uri.EscapeDataString(ext)}") { Content = new ByteArrayContent(bytes) };
+        request.Content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/octet-stream");
+        // Offered first, and sent once the node reads them: one that does not let this machine in ends the connection on a long body, and its answer, which says so, could go with that.
+        request.Headers.ExpectContinue = true;
+        using var response = await _http.SendAsync(request, cancellationToken).ConfigureAwait(false);
         return await ReadEnvelopeAsync(response, PilotJsonContext.Default.ResponseEnvelopeString, cancellationToken).ConfigureAwait(false);
     }
 

@@ -68,6 +68,7 @@ public sealed class ReposPageLinksTests
         chrome.LinkPullRequests();
         chrome.LinkRepos();
         chrome.Repos.OnOpen = opened.Add;
+        chrome.Repos.OnOpenPath = path => opened.Add(path.Path);
         return chrome;
     }
 

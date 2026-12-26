@@ -87,6 +87,31 @@ public sealed class HeldTokenFleetTests : IDisposable
     }
 
     [Fact]
+    public void AMachineIsOfTheFleetByItsKeyAndAskedAnewEachTime()
+    {
+        var (one, other) = (PairedTestMachine.PairingWithSomebody(), PairedTestMachine.PairingWithSomebody());
+        new HeldGrantFile(HeldFile).Update(e =>
+        {
+            e.Add(new HeldGrant("SE1", "10.0.0.1:47731", one));
+            e.Add(new HeldGrant("LE1", "10.0.0.2:47731", other));
+            e.Add(new HeldGrant("VM1", "127.0.0.1:50123", PairedTestMachine.PairingWithSomebody()));
+            return true;
+        });
+        PairedNode.TryRead(one, out var key).ShouldBeTrue();
+        var isIn = new HashSet<LanPeerKey> { key };
+        var peers = new PresenceFleet(new HeldTokenFleet(HeldFile, ofFleet: isIn.Contains), new PeerPresence(TimeProvider.System, () => TimeSpan.FromHours(1))).Peers();
+
+        // LE1 is paired one way, and VM1 is reached over SSH: both are held, and neither is in the fleet.
+        peers.ShouldAllBe(p => p.HasGrant);
+        peers.Where(p => p.InFleet).Select(p => p.Name).ShouldBe(["SE1"]);
+
+        // Taken out, it is out for whoever has it at hand already.
+        isIn.Clear();
+        peers.ShouldAllBe(p => !p.InFleet);
+        new HeldTokenFleet(HeldFile).Peers().ShouldAllBe(p => !p.InFleet);
+    }
+
+    [Fact]
     public async Task APeerThatLetsThisMachineInNoMoreIsNamedInEveryReadOfIt()
     {
         var port = FreePort();

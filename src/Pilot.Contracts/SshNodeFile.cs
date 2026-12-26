@@ -18,10 +18,10 @@ public sealed record SshNode(string Name, string Target, int RemotePort, int Loc
     public string Local => $"127.0.0.1:{LocalPort}";
 
     /// <summary>
-    /// What types a pairing's <paramref name="code"/> on that machine from here, as nobody may be in front of it. A person copies it and runs it, so it has what they gave ssh and the code that this machine worked out:
-    /// nothing that the other machine says belongs in it.
+    /// How to type a pairing's <paramref name="code"/> on that machine from here, as nobody may be in front of it. A code is the person's to type, and what comes along with ssh is not seen to be theirs over there, so it takes a
+    /// login. The two commands are meant to be copied, so they have what the person gave ssh and the code that this machine worked out: nothing that the other machine says belongs in them.
     /// </summary>
-    public string TypeCode(string code) => $"ssh {Target} pilot connect --code {code.Replace(" ", "", StringComparison.Ordinal)}";
+    public string TypeCode(string code) => $"log in there (ssh {Target}) and run: pilot connect --code {code.Replace(" ", "", StringComparison.Ordinal)}";
 }
 
 /// <summary>

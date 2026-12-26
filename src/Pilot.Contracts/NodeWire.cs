@@ -66,7 +66,7 @@ public static class NodeWire
 
     /// <summary>
     /// The token ledger over a window, a <see cref="SpendReport"/>: <c>/api/v1/spend?window=5h|today|week</c>. This machine
-    /// only: the LAN policy lets no route through it does not name.
+    /// only, as every route is that does not say otherwise.
     /// </summary>
     public const string SpendRoute = "/api/v1/spend";
 
@@ -178,6 +178,9 @@ public static class NodeWire
 
     /// <summary>Where the machines of a fleet tell each other who was paired and who was taken out (<see cref="FleetWord"/>).</summary>
     public const string FleetRoute = "/api/v1/fleet";
+
+    /// <summary><c>GET</c>: whom the node takes the program that asks for (<see cref="CallerInfo"/>), as it does for a command. This machine only; an older node answers 404.</summary>
+    public const string CallerRoute = "/api/v1/caller";
 
     /// <summary><c>GET</c>: the node's <see cref="SettingsPage"/>, its settings as <c>settings.json</c> says them; no setup check runs. This machine only.</summary>
     public const string SettingsRoute = "/api/v1/settings";

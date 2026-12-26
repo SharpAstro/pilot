@@ -235,6 +235,25 @@ public sealed class RepoWatchTests : IDisposable
         github.IssueLabels.ShouldNotContainKey(11);
     }
 
+    /// <summary>A held row may be another node's read, so the one PR is read before this node's label is put on it.</summary>
+    [Fact]
+    [Trait("Category", "Slow")]
+    public async Task APrThatGitHubShowsWithAnotherNodesLabelGetsNoneFromAHeldRowThatLacksIt()
+    {
+        var repo = Clone();
+        var github = new FakeGitHub();
+        github.Issues[1] = "flying";
+        github.SetIssueLabels(1, "pilot node: DE1");
+        github.SetIssueLabels(11, "pilot node: SE1");
+        var (watch, clock, state) = Quiet(github);
+        state.PutFlight(Flight(repo, 1, FlightState.Flying));
+        PutRead(state, clock, TimeSpan.FromSeconds(30), "DE1", HeldRow(11, "flight/tia1"));
+
+        await watch.RefreshAsync(Ct);
+
+        github.IssueLabels[11].Keys.ShouldBe(["pilot node: SE1"]);
+    }
+
     /// <summary>The passes between two reads give the PRs the last read made, and a read that failed is made again next pass, not kept.</summary>
     [Fact]
     [Trait("Category", "Slow")]

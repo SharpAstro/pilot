@@ -166,7 +166,7 @@ internal sealed class TranscriptEntryView
     /// <summary>Puts text on the clipboard: a refused command's Copy. Null where the host has no clipboard.</summary>
     public Action<string>? CopyText { get; set; }
 
-    /// <summary>Opens a link in what the assistant wrote. Null leaves links as coloured text.</summary>
+    /// <summary>Opens a web link in what the assistant wrote. Null leaves links as coloured text.</summary>
     public Action<string>? OpenLink { get; set; }
 
     /// <summary>
@@ -178,8 +178,8 @@ internal sealed class TranscriptEntryView
 
     /// <summary>
     /// Opens a file the assistant named (a <c>file:</c> link made by <see cref="ChatLinks"/>) at its line, in an editor: set by the chat's host, which finds the
-    /// file and starts the editor off the render thread. Never the shell's open: a session's words are no reason to run a file on this machine. Null leaves
-    /// a file link doing nothing (the Sessions page's transcript has none).
+    /// file and starts the editor off the render thread. Never the shell's open: a session's words are no reason to run a file on this machine. Null (the
+    /// Sessions page's transcript) leaves a file link to <see cref="OpenLink"/>, which opens no file.
     /// </summary>
     public Action<FileRef>? OpenFile { get; set; }
 
@@ -967,38 +967,24 @@ internal sealed class TranscriptEntryView
                 .Follows(new HitResult.ButtonHit(action), _ => open(subagent));
 
     /// <summary>
-    /// A link in the transcript, opened only when it is a web page: the opener runs whatever it is handed, and a session's
-    /// words are no reason to run a file on this machine.
+    /// A link in the transcript: a <c>pilot:</c> one opens in the app and a <c>file:</c> one in an editor, where the owner opens those. Any other goes to the web opener, which opens a web address and says of
+    /// anything else that nothing was opened (<see cref="SystemOpen.Link"/>): a session's words are no reason to run a file on this machine.
     /// </summary>
     internal void Follow(string url)
     {
-        // A pilot: link goes to its own opener and only there: never to the web opener, which would hand it to the shell.
-        if (url.StartsWith(PilotLink.Scheme + ":", StringComparison.OrdinalIgnoreCase))
+        if (OpenPilotLink is { } open && PilotLink.TryParse(url, out var link))
         {
-            if (OpenPilotLink is { } open && PilotLink.TryParse(url, out var link))
-            {
-                open(link);
-            }
-            return;
+            open(link);
         }
-        // A file: link goes to the file opener and only there, for the same reason: it is looked at in an editor, never handed to the shell.
-        if (url.StartsWith("file:", StringComparison.OrdinalIgnoreCase))
+        else if (OpenFile is { } openFile && FileRef.TryFromUrl(url, out var file))
         {
-            if (OpenFile is { } openFile && FileRef.TryFromUrl(url, out var file))
-            {
-                openFile(file);
-            }
-            return;
+            openFile(file);
         }
-        if (WebLink(url) is { } web)
+        else
         {
-            OpenLink?.Invoke(web);
+            OpenLink?.Invoke(url);
         }
     }
-
-    /// <summary>The address of <paramref name="url"/> when it is a web page, else null: the one rule for a link in words a session wrote, here and on the flight page.</summary>
-    internal static string? WebLink(string url) =>
-        Uri.TryCreate(url, UriKind.Absolute, out var uri) && uri.Scheme is "https" or "http" ? uri.AbsoluteUri : null;
 
     // The line under a folded entry that opens it and closes it again, or null for one short enough to show whole.
     private Layout.Node? Fold(TranscriptEntry entry, int count, int lines)
