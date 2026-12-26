@@ -65,11 +65,10 @@ public sealed class SealedLanTests : IDisposable
     }
 
     [Fact]
-    public async Task AMachineTheNodeDoesNotKnowSeesAndCommandsNothingNotEvenWithATokenThatIsGood()
+    public async Task AMachineTheNodeDoesNotKnowSeesAndCommandsNothing()
     {
         await using var node = await StartAsync();
         var held = await _laptop.PairWithAsync(node, "LE2");
-        var token = await PairedTestMachine.TokenAsync(node, "VM2");
         using var stranger = new PairedTestMachine();
         await stranger.Keys.ReadOrMakeAsync(Ct);
         using var asking = NodeClient.Remote($"127.0.0.1:{node.Options.LanPort}", held, "SE1", stranger.Keys);
@@ -78,13 +77,7 @@ public sealed class SealedLanTests : IDisposable
         (told.MachinePrefix, told.Unpaired).ShouldBe(("SE1", true));
         (await Should.ThrowAsync<NotPairedException>(() => asking.OpenEventsAsync(null, null, Ct))).Message.ShouldBe(NodeClient.RefusedHeldGrant("SE1"));
         (await asking.SendAsync(Note("from a stranger"), Ct)).Error.ShouldBe(NodeClient.RefusedHeldGrant("SE1"));
-        // A token that is good, for whoever comes over SSH, opens nothing from another machine, and is not ended by it either.
-        (await asking.CompletePairingAsync("none", token, Ct)).Response.ShouldNotBeNull().Outcome.ShouldBe("unknown");
-
         node.State.Snapshot().Notes.ShouldBeEmpty();
-        using var overSsh = NodeClient.Remote($"127.0.0.1:{node.Options.LanPort}", token);
-        (await overSsh.SendAsync(Note("over SSH"), Ct)).Success.ShouldBeTrue();
-        node.State.Snapshot().Notes.ShouldHaveSingleItem().Who.ShouldBe("VM2/tests");
     }
 
     [Fact]
@@ -94,7 +87,7 @@ public sealed class SealedLanTests : IDisposable
         using var paired = Connect(node, await _laptop.PairWithAsync(node, "LE2"));
         (await paired.SendAsync(Note("before"), Ct)).Success.ShouldBeTrue();
         var grant = (await node.Client.GrantsAsync(Ct)).Response.ShouldNotBeNull().ShouldHaveSingleItem();
-        (grant.Name, grant.Paired).ShouldBe(("LE2", true));
+        grant.Name.ShouldBe("LE2");
 
         (await node.Client.SendAsync(new CommandRequest { Verb = Verbs.RevokeGrant, Target = Verbs.NodeTarget, Args = [grant.Id], Who = "gui" }, Ct)).Success.ShouldBeTrue();
 

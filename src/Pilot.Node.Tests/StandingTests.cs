@@ -65,7 +65,7 @@ public sealed class StandingTests
             (Verbs.Set, Verbs.NodeTarget, ["maintenance", "on"]),
             (Verbs.Setup, Verbs.NodeTarget, ["firewall"]),
             (Verbs.SetupRepo, "repo/tianwen", []),
-            (Verbs.AnswerGrant, Verbs.NodeTarget, ["x", "allow"]),
+            (Verbs.AnswerGrant, Verbs.NodeTarget, ["x", "code", "123456"]),
             (Verbs.RevokeGrant, Verbs.NodeTarget, ["x"]),
             (Verbs.Update, Verbs.NodeTarget, ["install"]),
             (Verbs.RestartNode, Verbs.NodeTarget, ["settings changed"]),
@@ -488,11 +488,8 @@ public sealed class StandingTests
         var port = FreePort();
         await using var node = await NodeHarness.StartAsync(Ct, lanPort: port);
         node.State.PutFlight(Flight("TIA1"));
-        using var remote = NodeClient.Remote($"127.0.0.1:{port}");
-        var ticket = (await remote.AskGrantAsync("SE2", Ct)).Response.ShouldNotBeNull();
-        var card = node.State.Cards(openOnly: true).ShouldHaveSingleItem();
-        (await node.Client.SendAsync(Command(Verbs.Answer, Verbs.CardTarget(card.Id), "gui", false, card.Choices[0].Label), Ct)).Success.ShouldBeTrue();
-        using var granted = NodeClient.Remote($"127.0.0.1:{port}", (await remote.GrantTicketAsync(ticket.Id, Ct)).Response.ShouldNotBeNull().Token);
+        using var machine = new PairedTestMachine();
+        using var granted = await machine.LetInAsync(node, "SE2");
 
         // A merge from the LAN reaches the flight, even named for the watchtower or a worker here.
         (await granted.SendAsync(Command(Verbs.Merge, "flight/TIA1", "tests", false, "cafe0000"), Ct)).Response.ShouldNotBeNull().Error.ShouldNotBeNull().ShouldContain(PastTheFence);
@@ -501,7 +498,7 @@ public sealed class StandingTests
         named.Response.Who.ShouldBe($"SE2/{Lookout(node)}");
         // Never this machine's settings or grants, as before.
         (await granted.SendAsync(Command(Verbs.Set, Verbs.NodeTarget, "tests", false, "max-jobs", "3"), Ct)).Error.ShouldBe("set is for this machine only");
-        (await granted.SendAsync(Command(Verbs.AnswerGrant, Verbs.NodeTarget, "tests", false, "x", "allow"), Ct)).Error.ShouldBe("answer-grant is for this machine only");
+        (await granted.SendAsync(Command(Verbs.AnswerGrant, Verbs.NodeTarget, "tests", false, "x", "deny"), Ct)).Error.ShouldBe("answer-grant is for this machine only");
         Saved(node).ShouldBeNull();
     }
 

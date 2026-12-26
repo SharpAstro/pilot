@@ -104,15 +104,21 @@ public sealed partial class NodeLan
             {
                 return ($"the pilot on {name} is older than this one's way of pairing: update it there (pilot update) and ask again", null);
             }
+            // One that was added over SSH is known here by the name it was given, which is the one it gives itself.
+            var ssh = _sshNodes.AtForward(target);
+            if (ssh is not null && !Same(ssh.Name, name))
+            {
+                return ($"the node behind ssh {ssh.Target} is called {name}, and was added as {ssh.Name}: give it that name there (pilot settings set machine), or add it anew by the one it has (pilot nodes remove {ssh.Name} first)", null);
+            }
             if (Same(name, options.Machine))
             {
                 return ($"the node at {target} is called {name}, as this one is: when it is another machine, give one of the two another name (pilot settings set machine) and ask again", null);
             }
-            var oneWay = OneWay(there, target, name);
+            var oneWay = OneWay(there, ssh is not null, name);
             var offered = await plain.AskPairingAsync(options.Machine, bothWays: oneWay is null, limit.Token);
             if (offered is not { Success: true, Response: { Commitment: { } commitment } ticket })
             {
-                return (offered.Error ?? $"{name} did not start a pairing", null);
+                return (Says(name, offered.Error) ?? $"{name} did not start a pairing", null);
             }
             var asker = new LanPairingAsker(own, _codesShown);
             if (!asker.TryShowKey(commitment, out var key, out var why))
@@ -122,7 +128,7 @@ public sealed partial class NodeLan
             var shown = await plain.ShowPairingKeyAsync(ticket.Id, key, limit.Token);
             if (shown is not { Success: true, Response.Reveal: { } reveal })
             {
-                return (shown.Error ?? $"{name} did not show its key", null);
+                return (Says(name, shown.Error) ?? $"{name} did not show its key", null);
             }
             if (!asker.TryFinish(reveal, out var who, out why))
             {
@@ -136,7 +142,7 @@ public sealed partial class NodeLan
             var takesPlace = IsAnothers(name, who.Peer);
             state.CloseCardsAbout(Verbs.NodeTarget, "a newer pairing came", CardKinds.PairCode);
             var card = state.RaiseCard(CardBin.Ring, CardKinds.PairCode, Verbs.NodeTarget, $"Pairing with {name}: type {code} there",
-                $"{name} says that {options.Machine} wants to pair with it, and takes this code there. It then shows one of its own, which is typed here. "
+                $"{name} says that {options.Machine} wants to pair with it, and takes this code there. It then shows one of its own, which is typed here. {(ssh is null ? "" : $"To type it from here: {ssh.TypeCode(who.Code)}. ")}"
                 + (oneWay is null ? $"That {OneFleet(name, who.Peer.ToString())}." : $"This machine may then run any command on {name}, and everything between the two is encrypted. It goes one way only: {oneWay}."),
                 CodeChoices(ticket.Id, name, "Stop the pairing", oneWay is null, takesPlace),
                 summary: takesPlace ? HeldGrants.TakesPlace(name, oneWay is null) : null, thisMachineOnly: true,
@@ -173,11 +179,14 @@ public sealed partial class NodeLan
     ];
 
     // Why this node is not to be commanded in return from the one it pairs with; null when it is, which takes two nodes that reach each other.
-    private string? OneWay(NodeInfo there, string target, string name) =>
-        NodeTargets.SshFile.Read().Any(n => string.Equals(n.Local, target, StringComparison.OrdinalIgnoreCase)) ? $"{name} is reached over SSH, which does not lead back here"
+    private string? OneWay(NodeInfo there, bool overSsh, string name) =>
+        overSsh ? $"{name} is reached over SSH, which does not lead back here"
         : there.LanPort is null ? $"{name} is reached over SSH only"
         : Port is null ? "this machine's own node is not on the network (pilot settings set lan on)"
         : null;
+
+    // What the other machine says stands under its name: it may read like a line of this one's.
+    private static string? Says(string name, string? error) => error is null ? null : $"{name} says: {error}";
 
     private static string Words(LanRefusal why, string name) => why switch
     {
@@ -285,15 +294,17 @@ public sealed partial class NodeLan
             var ended = await paired.PairBackAsync(new PairBack { Id = asking.Id, Name = options.Machine, Host = Environment.MachineName, Port = asking.BothWays ? Port : null }, limit.Token);
             if (ended is not { Success: true, Response: { } back })
             {
-                End(asking, $"{name} did not let this machine in: {ended.Error}");
-                return ($"the code is right, but {name} did not let this machine in: {ended.Error}", null, true);
+                var refused = PlainText.Line(ended.Error ?? "it did not say why");
+                End(asking, $"{name} did not let this machine in: {refused}");
+                return ($"the code is right, but {name} did not let this machine in: {refused}", null, true);
             }
-            var token = asking.BothWays ? await LetInBothWaysAsync(held, name, endpoint, pairing, info.MachineName, asking.Peer, cancellationToken)
-                : held.SavePaired(name, endpoint, pairing, NodeTargets.IsHostName(info.MachineName) ? info.MachineName : null);
-            if (token is not null)
+            if (asking.BothWays)
             {
-                // The one this machine had there before is handed back, to end there too.
-                await paired.CompletePairingAsync(asking.Id, token, limit.Token);
+                await LetInBothWaysAsync(held, name, endpoint, pairing, info.MachineName, asking.Peer, cancellationToken);
+            }
+            else
+            {
+                held.SavePaired(name, endpoint, pairing, NodeTargets.IsHostName(info.MachineName) ? info.MachineName : null);
             }
             var said = $"paired{(asking.BothWays ? " both ways" : "")}: commands go to {name} ({endpoint}) with --node {name}, and everything between the two machines is encrypted"
                 + (asking.OneWay is { } oneWay ? $". One way only: {oneWay}"

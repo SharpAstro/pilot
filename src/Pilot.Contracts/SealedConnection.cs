@@ -23,6 +23,8 @@ public sealed class SealedRefusedException(string message, Exception? inner = nu
 /// taken the other's address learns nothing.
 /// <para><b>One port for both.</b> A hello is a frame, whose first byte is the zero of a small length, and a plain HTTP request starts with
 /// a letter. So a node tells them apart by one byte (<see cref="FirstByte"/>), and a client that has not been paired keeps working.</para>
+/// <para><b>Nobody, or somebody else.</b> A machine that cannot open a hello, as it was for another key, answers it with an empty frame. A connection that ends without an answer is of a machine that is not there:
+/// at an SSH forward's end on this machine ssh takes the connection, and closes it when nothing listens over there. That one is waited for, and is no reason to pair the two again.</para>
 /// </summary>
 public static class SealedConnection
 {
@@ -38,12 +40,16 @@ public static class SealedConnection
     // An answer costs a few milliseconds of a core, for whoever sends a hello: a flood of them may not take all of the machine.
     private static readonly SemaphoreSlim Answering = new(4, 4);
 
+    // Stands for the key of a machine that has none: no hello was ever made for it.
+    private static readonly Lazy<LanDeviceKey> Nobodys = new(LanDeviceKey.Create);
+
     /// <summary>
     /// Starts an encrypted connection to the machine that holds <paramref name="peer"/> over <paramref name="plain"/>, which is the result's from then on.
     /// </summary>
     /// <param name="own">This machine's key.</param>
     /// <param name="name">What a refusal calls the other machine.</param>
     /// <exception cref="SealedRefusedException">The other end does not talk encrypted, or did not prove the key.</exception>
+    /// <exception cref="IOException">The connection ended without an answer: nobody is there.</exception>
     public static async Task<SealedStream> AskAsync(Stream plain, LanDeviceKey own, LanPeerKey peer, string name, CancellationToken cancellationToken)
     {
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -63,17 +69,22 @@ public static class SealedConnection
         {
             throw new SealedRefusedException($"{name} took the connection and did not answer within {StartLimit.TotalSeconds:0} s");
         }
-        return answer is not null && ask.TryOpen(answer, out var session, out _)
+        if (answer is null)
+        {
+            throw new IOException($"{name} took the connection and ended it without a word, as ssh does when no pilot runs over there");
+        }
+        return ask.TryOpen(answer, out var session, out _)
             ? new SealedStream(plain, plain, session)
             : throw new SealedRefusedException($"{name} did not prove the key it was paired with. If its key is a new one, pair the two again; if not, another machine may have its address");
     }
 
     /// <summary>
     /// Answers the hello that arrives on <paramref name="from"/>: the encrypted connection, or null for one this machine cannot open (it was meant for
-    /// another key) and for bytes that are no hello. Whose key it is says <see cref="SealedStream.Peer"/>, and what that machine may do is the caller's to look up,
+    /// another key, and is answered with an empty frame) and for bytes that are no hello. Whose key it is says <see cref="SealedStream.Peer"/>, and what that machine may do is the caller's to look up,
     /// on every request: an unknown one gets a connection as anyone gets a plain one.
     /// </summary>
-    public static async Task<SealedStream?> AnswerAsync(Stream from, Stream to, LanDeviceKey own, CancellationToken cancellationToken)
+    /// <param name="own">This machine's key; null when it has none, and so can open no hello.</param>
+    public static async Task<SealedStream?> AnswerAsync(Stream from, Stream to, LanDeviceKey? own, CancellationToken cancellationToken)
     {
         byte[]? hello;
         try
@@ -93,14 +104,18 @@ public static class SealedConnection
         await Answering.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            if (!LanSession.TryAnswer(own, hello, static _ => true, out session, out answer, out _))
+            if (!LanSession.TryAnswer(own ?? Nobodys.Value, hello, static _ => true, out session, out answer, out var why) && why == LanRefusal.Altered)
             {
-                return null;
+                answer = [];
             }
         }
         finally
         {
             Answering.Release();
+        }
+        if (answer is null)
+        {
+            return null;
         }
         try
         {
@@ -108,10 +123,10 @@ public static class SealedConnection
         }
         catch
         {
-            session.Dispose();
+            session?.Dispose();
             throw;
         }
-        return new SealedStream(from, to, session);
+        return session is null ? null : new SealedStream(from, to, session);
     }
 
     /// <summary>One frame of the start, or null when the connection ended first.</summary>

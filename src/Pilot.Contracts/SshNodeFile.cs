@@ -3,7 +3,7 @@ using System.Text.Json;
 namespace Pilot.Contracts;
 
 /// <summary>
-/// One node reached over an SSH port forward: <see cref="Name"/> is the node's machine name (the name its grant is held under),
+/// One node reached over an SSH port forward: <see cref="Name"/> is the node's machine name (the name its pairing is held under),
 /// <see cref="Target"/> what <c>ssh</c> is given (<c>user@host</c> or a host alias from the person's own ssh config),
 /// <see cref="RemotePort"/> the port the node serves on over there and <see cref="LocalPort"/> the loopback port here that the forward listens on.
 /// </summary>
@@ -16,6 +16,12 @@ public sealed record SshNode(string Name, string Target, int RemotePort, int Loc
 
     /// <summary>The loopback address the forward listens on, <c>127.0.0.1:&lt;local&gt;</c>.</summary>
     public string Local => $"127.0.0.1:{LocalPort}";
+
+    /// <summary>
+    /// What types a pairing's <paramref name="code"/> on that machine from here, as nobody may be in front of it. A person copies it and runs it, so it has what they gave ssh and the code that this machine worked out:
+    /// nothing that the other machine says belongs in it.
+    /// </summary>
+    public string TypeCode(string code) => $"ssh {Target} pilot connect --code {code.Replace(" ", "", StringComparison.Ordinal)}";
 }
 
 /// <summary>
@@ -65,6 +71,9 @@ public sealed class SshNodeFile(string path)
             return ReadUnlocked();
         }
     }
+
+    /// <summary>The entry whose forward on this machine is <paramref name="endpoint"/> (<see cref="SshNode.Local"/>); null for any other address.</summary>
+    public SshNode? AtForward(string endpoint) => Read().FirstOrDefault(e => string.Equals(e.Local, endpoint, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>Changes the entries under one lock: <paramref name="change"/> gets the list and edits it, and says whether it did; the file is written when it did.</summary>
     public void Update(Func<List<SshNode>, bool> change)

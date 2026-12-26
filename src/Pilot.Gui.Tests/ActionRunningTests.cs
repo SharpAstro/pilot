@@ -1,4 +1,3 @@
-using System.Net;
 using System.Net.Sockets;
 using Pilot.Contracts;
 using Pilot.Ui;
@@ -19,11 +18,12 @@ public sealed class ActionRunningTests
     public async Task ASecondPressWhileTheFirstRunsSendsNothingAndAPressAfterItIsSentAgain()
     {
         // A node that takes the request and never answers it, until the first press is given up.
-        var listener = new TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-        var endpoint = $"127.0.0.1:{((IPEndPoint)listener.LocalEndpoint).Port}";
-        var accepted = listener.AcceptTcpClientAsync(Ct).AsTask();
-        using var client = NodeClient.Remote(endpoint, "token");
+        var socket = Path.Combine(Path.GetTempPath(), $"ar-{Guid.NewGuid().ToString("N")[..8]}.sock");
+        using var listener = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
+        listener.Bind(new UnixDomainSocketEndPoint(socket));
+        listener.Listen();
+        var accepted = listener.AcceptAsync(Ct).AsTask();
+        using var client = new NodeClient(socket);
         var move = new FlightAction("Retry move", Verbs.MoveFlight, "flight/PIL437", []);
         using var first = CancellationTokenSource.CreateLinkedTokenSource(Ct);
 
@@ -42,7 +42,7 @@ public sealed class ActionRunningTests
         // Its first press over, the button is sent again: the node has gone, so this one fails, having tried. The node's end of the
         // first connection closes too, or on Linux the press went down that live connection and waited for an answer for good.
         held.Dispose();
-        listener.Stop();
+        listener.Dispose();
         (await DashboardCommands.ActAsync(client, move, "gui", Ct)).ShouldStartWith("failed: Retry move: ");
     }
 }

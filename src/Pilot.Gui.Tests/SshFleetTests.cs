@@ -50,57 +50,35 @@ public sealed class SshFleetTests
         HeldView.Known([new HeldGrant("VM1", "10.0.0.8:47731", PairedFleetTests.Pairing)], lan, [Vm1]).ShouldBe([("127.0.0.1:50123", null, "VM1"), ("10.0.0.4:47731", "VM1 ip-10-0-0-4", "VM1")]);
     }
 
-    /// <summary>A token goes to the forward and nowhere else, so its node is watched there and commanded there, whatever the LAN announces under its name.</summary>
+    /// <summary>A node that was paired through its forward is watched there, whatever the LAN announces under its name. That is known beside it, and is that node only where it proves its key (<see cref="PairedFleetTests"/>).</summary>
     [Fact]
-    public void ANodeHeldByATokenIsWatchedAndHeldAtItsForwardOnly()
+    public void ANodePairedThroughItsForwardIsWatchedThere()
     {
         LanNode[] lan = [new("10.0.0.4:47731", "VM1 ip-10-0-0-4", "VM1"), new("10.0.0.5:47731", "NA1 DESKTOP-7", "NA1")];
-        var token = new HeldGrant("VM1", Vm1.Local, "tok");
+        var held = new HeldGrant("VM1", Vm1.Local, PairedFleetTests.Pairing);
 
-        HeldView.Known([token], lan, [Vm1]).Select(k => k.Endpoint).ShouldBe([Vm1.Local, "10.0.0.5:47731"]);
-        // Its own forward's port has another node's name on it now, and its entry says where it is.
-        HeldView.Known([token with { Address = "" }], lan, [Vm1]).Select(k => k.Endpoint).ShouldBe([Vm1.Local, "10.0.0.5:47731"]);
-        // With no forward to it any more it is one of the LAN's, to pair with.
-        HeldView.Known([token with { Address = "" }], lan).Select(k => k.Endpoint).ShouldBe(["10.0.0.4:47731", "10.0.0.5:47731"]);
+        (string, string?, string?)[] known = [(Vm1.Local, null, "VM1"), ("10.0.0.4:47731", "VM1 ip-10-0-0-4", "VM1"), ("10.0.0.5:47731", "NA1 DESKTOP-7", "NA1")];
+        HeldView.Known([held], lan, [Vm1]).ShouldBe(known);
+        // With no forward to it any more it is still looked for where it was last.
+        HeldView.Known([held], lan).ShouldBe(known);
 
-        var view = new HeldView([token]);
-        view.Holds(Vm1.Local, "VM1").ShouldBeTrue();
-        view.Holds("10.0.0.4:47731", "VM1").ShouldBeFalse();
-        view.TokenFor("10.0.0.4:47731", "VM1").ShouldBeNull();
+        var view = new HeldView([held]);
+        (view.Holds(Vm1.Local, "VM1"), view.Holds("10.0.0.4:47731", "VM1"), view.Holds("10.0.0.5:47731", "NA1")).ShouldBe((true, true, false));
     }
 
-    /// <summary>A node held only by a token that went over the network, and not heard on the LAN (over a VPN, say), keeps a row to pair from, and is sent nothing.</summary>
+    /// <summary>The page asks once for each paired row whether its node may be commanded: PageBuilderTests counts the window's builds by that question.</summary>
     [Fact]
-    public void ANodeHeldOnlyByATokenOutOfUseKeepsARowToPairFrom()
+    public async Task ThePageAsksOnceWhetherAPairedNodeMayBeCommandedAndNothingOfOneToPairWith()
     {
-        var old = new HeldGrant("SE2", "100.64.0.7:47731", "tok");
-
-        HeldView.Known([], [], outOfUse: [old]).ShouldBe([("100.64.0.7:47731", null, "SE2")]);
-        // Heard on the LAN at another address, its row is there.
-        HeldView.Known([], [new LanNode("10.0.0.4:47731", "SE2 DESKTOP-7", "SE2")], outOfUse: [old]).Select(k => k.Endpoint).ShouldBe(["10.0.0.4:47731"]);
-
-        var view = new HeldView([], [old]);
-        view.Holds(old.Address, "SE2").ShouldBeFalse();
-        view.TokenFor(old.Address, "SE2").ShouldBeNull();
-        view.KeptOutOfUse(old.Address, null).ShouldBeTrue();
-    }
-
-    /// <summary>
-    /// The page itself says it of that row, until the two are paired, and asks once for each row whether its node may be commanded: PageBuilderTests counts the
-    /// window's builds by that question.
-    /// </summary>
-    [Fact]
-    public async Task ThePageMarksTheRowOfATokenOutOfUseAndAsksOnceWhetherItsNodeMayBeCommanded()
-    {
-        var old = new HeldGrant("SE2", "100.64.0.7:47731", "tok");
+        const string where = "100.64.0.7:47731";
         var node = new FakeNode();
         await using var watch = new FleetWatch((endpoint, held) => held is null ? null : new NodeFeed(node.Open, endpoint, TimeSpan.FromMilliseconds(20)));
         var asked = new List<(string Where, string? Name)>();
         FleetLine Row(params HeldGrant[] paired)
         {
-            var held = new HeldView(paired, paired.Length == 0 ? [old] : []);
+            var held = new HeldView(paired);
             watch.KnowHeld(held);
-            watch.Know(HeldView.Known(held.Entries, [], outOfUse: held.OutOfUse));
+            watch.Know(HeldView.Known(held.Entries, paired.Length == 0 ? [new LanNode(where, "SE2 DESKTOP-7", "SE2")] : []));
             return watch.Screen("node.sock", Summary("laptop"), (where, name) =>
             {
                 asked.Add((where, name));
@@ -108,18 +86,15 @@ public sealed class SshFleetTests
             }, held.Entries, Live.At).Lines.Single(l => !l.Here);
         }
 
-        var kept = Row();
+        var heard = Row();
 
-        (kept.Where, kept.Machine, kept.Unpaired, kept.KeptOutOfUse, kept.ConnectWord, kept.CanForget).ShouldBe((old.Address, "SE2", true, true, "Pair", true));
+        (heard.Where, heard.Machine, heard.Unpaired, heard.ConnectWord, heard.CanForget).ShouldBe((where, "SE2 · DESKTOP-7", true, "Pair", false));
         asked.ShouldBeEmpty("it is not paired, so there is nothing to ask");
-        var paired = Row(new HeldGrant("SE2", old.Address, PairedFleetTests.Pairing));
-        (paired.Unpaired, paired.KeptOutOfUse, paired.ConnectWord).ShouldBe((false, false, null));
-        asked.ShouldBe([(old.Address, "SE2")]);
+        var row = Row(new HeldGrant("SE2", where, PairedFleetTests.Pairing));
+        (row.Unpaired, row.Encrypted, row.ConnectWord, row.CanForget).ShouldBe((false, true, null, true));
+        asked.ShouldBe([(where, "SE2")]);
 
-        watch.Forget(old.Address);
-        watch.Screen("node.sock", Summary("laptop"), (_, _) => true, [], Live.At).Lines.ShouldHaveSingleItem();
-        Row().Unpaired.ShouldBeTrue();
-        watch.Forget(old.Address);
+        watch.Forget(where);
         watch.Screen("node.sock", Summary("laptop"), (_, _) => true, [], Live.At).Lines.ShouldHaveSingleItem().Here.ShouldBeTrue("a row that is let go is gone at once");
     }
 
@@ -234,7 +209,7 @@ public sealed class SshFleetTests
         var downSummary = Summary("vm2", connected: false, heard: false);
         var down = FleetLine.From(second.Local, here: false, canCommand: true, null, downSummary, Live.At, second,
             new TunnelRow("VM2", LongTarget, second.Local, TunnelStates.Down, Since, "ssh: connect to host a-very-long-host-name.eu-west-1.compute.amazonaws.com port 22: Connection timed out"));
-        return new FleetScreen(downTunnel ? [here, up, down] : [here, up], Since.AddMinutes(30));
+        return new FleetScreen([.. (downTunnel ? [here, up, down] : new[] { here, up }).Select(l => l.Here ? l : l with { Encrypted = true })], Since.AddMinutes(30));
     }
 
     /// <summary>

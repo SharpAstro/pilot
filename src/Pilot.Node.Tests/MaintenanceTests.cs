@@ -186,11 +186,8 @@ public sealed class MaintenanceTests : IDisposable
             port = ((IPEndPoint)listener.LocalEndpoint).Port;
         }
         await using var node = await NodeHarness.StartAsync(Ct, lanPort: port);
-        using var remote = NodeClient.Remote($"127.0.0.1:{port}");
-        var ticket = (await remote.AskGrantAsync("SE2", Ct)).Response.ShouldNotBeNull();
-        var card = node.State.Cards(openOnly: true).ShouldHaveSingleItem();
-        (await node.Client.SendAsync(new CommandRequest { Verb = Verbs.Answer, Target = Verbs.CardTarget(card.Id), Args = [card.Choices[0].Label], Who = "controller" }, Ct)).Success.ShouldBeTrue();
-        using var granted = NodeClient.Remote($"127.0.0.1:{port}", (await remote.GrantTicketAsync(ticket.Id, Ct)).Response.ShouldNotBeNull().Token);
+        using var machine = new PairedTestMachine();
+        using var granted = await machine.LetInAsync(node, "SE2");
         CommandRequest Set(params string[] args) => new() { Verb = Verbs.Set, Target = Verbs.NodeTarget, Args = args, Who = "tests" };
 
         (await granted.SendAsync(Set("maintenance", "on"), Ct)).Success.ShouldBeTrue();

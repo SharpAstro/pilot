@@ -1,4 +1,3 @@
-using System.Net;
 using System.Net.Sockets;
 using System.Text;
 using Pilot.Contracts;
@@ -16,18 +15,18 @@ public sealed class NodeClientReplyTests
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    /// <summary>Serves one raw HTTP reply on a loopback port and returns the client's envelope for a command.</summary>
+    /// <summary>Serves one raw HTTP reply on a socket of its own and returns the client's envelope for a command.</summary>
     private static async Task<ResponseEnvelope<CommandResult>> SendAgainstAsync(int status, string reason, string body, string contentType = "text/plain")
     {
-        var listener = new TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
+        var path = Path.Combine(Path.GetTempPath(), $"nr-{Guid.NewGuid().ToString("N")[..8]}.sock");
+        using var listener = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
+        listener.Bind(new UnixDomainSocketEndPoint(path));
+        listener.Listen();
         try
         {
-            var port = ((IPEndPoint)listener.LocalEndpoint).Port;
             var server = Task.Run(async () =>
             {
-                using var tcp = await listener.AcceptTcpClientAsync(Ct);
-                var stream = tcp.GetStream();
+                await using var stream = new NetworkStream(await listener.AcceptAsync(Ct), ownsSocket: true);
                 // Read the request head and its body so the client's write completes before we answer.
                 var buffer = new byte[8192];
                 var seen = new StringBuilder();
@@ -61,14 +60,14 @@ public sealed class NodeClientReplyTests
                 await stream.FlushAsync(Ct);
             }, Ct);
 
-            using var client = NodeClient.Remote($"127.0.0.1:{port}", "tok");
+            using var client = new NodeClient(path);
             var envelope = await client.SendAsync(new CommandRequest { Verb = Verbs.Say, Target = Verbs.NodeTarget, Args = ["hi"], Who = "test" }, Ct);
             await server;
             return envelope;
         }
         finally
         {
-            listener.Stop();
+            File.Delete(path);
         }
     }
 

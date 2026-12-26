@@ -664,11 +664,11 @@ while (!stop.IsCancellationRequested)
             fleetKnownAt = now;
             clients.Refresh();
             var store = NodeTargets.Held();
-            held = new HeldView(store.Entries, store.OutOfUse);
+            held = new HeldView(store.Entries);
             var sshNodes = NodeTargets.SshFile.Read();
             fleetWatch.KnowSsh(sshNodes);
             fleetWatch.KnowHeld(held);
-            fleetWatch.Know(HeldView.Known(held.Entries, flights.Lan?.Nodes ?? [], sshNodes, held.OutOfUse));
+            fleetWatch.Know(HeldView.Known(held.Entries, flights.Lan?.Nodes ?? [], sshNodes));
         }
         drawnAt = now;
         var (columns, rows) = terminal.Size;

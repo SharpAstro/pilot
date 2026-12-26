@@ -5,17 +5,16 @@ using Pilot.Contracts;
 
 namespace Pilot.Commands;
 
-/// <summary>What <see cref="HeldGrants.FindAsync(string, CancellationToken)"/> found for an address: the node's machine name when known, and the token held for it.</summary>
+/// <summary>What <see cref="HeldGrants.FindAsync(string, CancellationToken)"/> found for an address: the node's machine name when known, and the pairing with it (<see cref="HeldGrant.Token"/>).</summary>
 public sealed record HeldLookup(string? Name, string? Token);
 
 /// <summary>
-/// The grants this user holds for nodes on the LAN (<c>client-grants.json</c>), kept by the node's machine name (its
-/// <c>MachinePrefix</c>, <c>SE1</c>) with the last address it answered at as a hint: a node that changes network keeps its grant.
+/// The nodes this user is paired with (<c>client-grants.json</c>, <see cref="PairedNode"/>), kept by the node's machine name (its
+/// <c>MachinePrefix</c>, <c>SE1</c>) with the last address it answered at as a hint: a node that changes network keeps its pairing.
 /// An address is looked up by its hint first, and otherwise by asking the node there what it is called
-/// (<c>GET /api/v1/node</c>, which says that much without a grant). A node this machine was paired with is held here too (<see cref="PairedNode"/>), and is reached encrypted. The old file, <c>host:port: token</c>, is read as it stands, and an entry of it is
-/// re-keyed by name the first time its address answers. As an <see cref="ILanHeldTokens"/> it is what <see cref="LanAsk"/> saves through.
+/// (<c>GET /api/v1/node</c>, which says that much without a grant). One over SSH is held at its forward on this machine.
 /// </summary>
-public sealed class HeldGrants(string path) : ILanHeldTokens
+public sealed class HeldGrants(string path)
 {
     /// <summary>How long a node has to say its name before the address counts as not answering.</summary>
     public static readonly TimeSpan AskTimeout = TimeSpan.FromSeconds(3);
@@ -28,9 +27,9 @@ public sealed class HeldGrants(string path) : ILanHeldTokens
     /// <summary>Forgets the names learnt from the nodes this process asked (a test's, after it moved a node).</summary>
     internal static void ForgetNames() => Names.Clear();
 
-    // The paired entry of the node asked for by this name, or null.
+    // The entry of the node asked for by this name, or null.
     private static HeldGrant? PairedAs(IReadOnlyList<HeldGrant> entries, string? name) =>
-        name is null ? null : entries.FirstOrDefault(e => Same(e.Name, name) && e.Paired);
+        name is null ? null : entries.FirstOrDefault(e => Same(e.Name, name));
 
     private static bool Same(string? a, string? b) => a is not null && b is not null && string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
 
@@ -40,24 +39,18 @@ public sealed class HeldGrants(string path) : ILanHeldTokens
     /// <summary>Every entry held.</summary>
     public IReadOnlyList<HeldGrant> Entries => _file.Read();
 
-    /// <summary>The entries whose tokens are out of use (<see cref="HeldGrantFile"/>): the windows watch their nodes and offer to pair.</summary>
-    public IReadOnlyList<HeldGrant> OutOfUse => _file.ReadOutOfUse();
-
     /// <summary>The entry held under <paramref name="name"/> (compared without regard to case), or null.</summary>
     public HeldGrant? ByName(string name) => _file.Read().FirstOrDefault(e => Same(e.Name, name));
 
-    /// <summary>The paired entry of the node whose host is called <paramref name="host"/>, or whose whole announced name that is (<c>SE1 DESKTOP-…</c>), or null.</summary>
-    public HeldGrant? ByHost(string host) => _file.Read().FirstOrDefault(e => e.Paired && e.Host is { } own && (Same(own, host) || Same($"{e.Name} {own}", host)));
+    /// <summary>The entry of the node whose host is called <paramref name="host"/>, or whose whole announced name that is (<c>SE1 DESKTOP-…</c>), or null.</summary>
+    public HeldGrant? ByHost(string host) => _file.Read().FirstOrDefault(e => e.Host is { } own && (Same(own, host) || Same($"{e.Name} {own}", host)));
 
-    /// <summary>This machine's key, for the nodes held here that it was paired with.</summary>
+    /// <summary>This machine's key, which the nodes held here know it by.</summary>
     public DeviceKeys Keys => DeviceKeys.Beside(_file.Path);
 
-    /// <summary>The token whose hint (or, in an old file, key) is <paramref name="endpoint"/>: no request is made.</summary>
-    public string? TokenFor(string endpoint) => At(endpoint)?.Token;
-
     /// <summary>
-    /// The entry whose hint (or, in an old file, key) is <paramref name="endpoint"/>, or null: no request is made. With the <paramref name="name"/> the node
-    /// was asked for by, a paired entry of that name is the one, whatever the hints say and whatever answers there.
+    /// The entry whose hint is <paramref name="endpoint"/>, or null: no request is made. With the <paramref name="name"/> the node
+    /// was asked for by, the entry of that name is the one, whatever the hints say and whatever answers there.
     /// </summary>
     public HeldGrant? At(string endpoint, string? name = null)
     {
@@ -65,79 +58,38 @@ public sealed class HeldGrants(string path) : ILanHeldTokens
         return PairedAs(entries, name) ?? AtAddress(entries, endpoint);
     }
 
-    /// <summary>A client of the node at <paramref name="endpoint"/> with what was <paramref name="found"/> for it: encrypted when the two were paired, else plain with its token, if any.</summary>
+    /// <summary>A client of the node at <paramref name="endpoint"/> with what was <paramref name="found"/> for it: encrypted when the two were paired, and else one that it is only asked with who it is, and to pair.</summary>
     public NodeClient Connect(string endpoint, HeldLookup found) => _file.Connect(endpoint, found.Token, found.Name);
 
     /// <summary>A client of the node <paramref name="held"/> is of, at the address it last answered at.</summary>
     public NodeClient Connect(HeldGrant held) => _file.Connect(held.Address, held.Token, held.Name);
 
-    private static HeldGrant? AtAddress(IReadOnlyList<HeldGrant> entries, string endpoint) =>
-        entries.FirstOrDefault(e => e.Name is not null && Same(e.Address, endpoint)) ?? entries.FirstOrDefault(e => e.Name is null && Same(e.Address, endpoint));
-
-    /// <summary>The hint of every entry, lower-cased and in ordinal order.</summary>
-    public IReadOnlyList<string> Endpoints => [.. _file.Read().Where(e => e.Address.Length > 0).Select(e => e.Address).Distinct().Order(StringComparer.Ordinal)];
+    private static HeldGrant? AtAddress(IReadOnlyList<HeldGrant> entries, string endpoint) => entries.FirstOrDefault(e => Same(e.Address, endpoint));
 
     /// <summary>
-    /// Keeps <paramref name="token"/> for the node at <paramref name="endpoint"/> whose name is not known here: over the entry whose hint it is,
-    /// else as an old address-keyed one, which the first lookup that can ask the node re-keys by name. <c>pilot connect</c> saves by name (<see cref="SaveNamed"/>).
+    /// Keeps <paramref name="pairing"/> (<see cref="PairedNode.Held"/>) for the node called <paramref name="name"/>, last answering at <paramref name="endpoint"/>, over any entry of that
+    /// name whatever its address was: one entry per node.
     /// </summary>
-    public void Save(string endpoint, string token) => _file.Update(entries =>
+    public void SavePaired(string name, string endpoint, string pairing, string? host = null) => _file.Update(entries =>
     {
-        var address = endpoint.ToLowerInvariant();
-        var at = AtAddress(entries, address);
-        if (at is not null)
+        // A machine has one name. One that was given another has it from now on.
+        if (PairedNode.TryRead(pairing, out var peer))
         {
-            entries[entries.IndexOf(at)] = at with { Token = token };
+            entries.RemoveAll(e => IsOf(e, peer) && !Same(e.Name, name));
         }
-        else
-        {
-            entries.Add(new HeldGrant(null, address, token));
-        }
-        return true;
+        return Keep(entries, name, endpoint, pairing, host);
     });
 
-    /// <summary>
-    /// Keeps <paramref name="token"/> for the node called <paramref name="name"/>, last answering at <paramref name="endpoint"/>, over any entry of that
-    /// name whatever its address was, and over an old entry of that address: one entry per node.
-    /// </summary>
-    public void SaveNamed(string name, string endpoint, string token) => _file.Update(entries => Keep(entries, name, endpoint, token, host: null));
-
-    /// <summary>
-    /// Keeps <paramref name="pairing"/> (<see cref="PairedNode.Held"/>) as <see cref="SaveNamed"/> keeps a token. The token held for that node until now, which is not sent
-    /// any more, or was out of use already (<see cref="HeldGrantFile"/>), or null when there was none.
-    /// </summary>
-    public string? SavePaired(string name, string endpoint, string pairing, string? host = null)
-    {
-        string? before = null;
-        _file.Update((entries, outOfUse) =>
-        {
-            var held = Of(entries) ?? Of(outOfUse);
-            before = held is { Paired: false } ? held.Token : null;
-            outOfUse.RemoveAll(e => e == held);
-            // A machine has one name. One that was given another has it from now on.
-            if (PairedNode.TryRead(pairing, out var peer))
-            {
-                entries.RemoveAll(e => IsOf(e, peer) && !Same(e.Name, name));
-            }
-            return Keep(entries, name, endpoint, pairing, host);
-        });
-        return before;
-
-        HeldGrant? Of(List<HeldGrant> of) => of.FirstOrDefault(e => Same(e.Name, name)) ?? of.FirstOrDefault(e => e.Name is null && Same(e.Address, endpoint));
-    }
-
-    private static bool Keep(List<HeldGrant> entries, string name, string endpoint, string token, string? host)
+    private static bool Keep(List<HeldGrant> entries, string name, string endpoint, string pairing, string? host)
     {
         var address = endpoint.ToLowerInvariant();
-        entries.RemoveAll(e => Same(e.Name, name) || (e.Name is null && Same(e.Address, address)));
+        entries.RemoveAll(e => Same(e.Name, name));
         // The machine that had this address before is found by its name from now on: what is held for it must not be sent to this one.
         for (var i = 0; i < entries.Count; i++)
         {
             if (address.Length > 0 && Same(entries[i].Address, address))
             {
-                var other = entries[i];
-                // An old entry with no name is nothing without its address; a token at a forward is still its node's.
-                entries[i] = other with { Address = "", Forwarded = !other.Paired && NodeClient.IsLoopback(other.Address) };
+                entries[i] = entries[i] with { Address = "" };
             }
             // A host is one node's: the one paired last.
             if (Same(entries[i].Host, host))
@@ -145,20 +97,15 @@ public sealed class HeldGrants(string path) : ILanHeldTokens
                 entries[i] = entries[i] with { Host = null };
             }
         }
-        entries.Add(new HeldGrant(name, address, token) { Host = host });
+        entries.Add(new HeldGrant(name, address, pairing) { Host = host });
         return true;
     }
 
-    /// <summary>Drops the entry named or addressed <paramref name="key"/>, in use or not; false when none was held.</summary>
+    /// <summary>Drops the entry named or addressed <paramref name="key"/>; false when none was held.</summary>
     public bool Forget(string key)
     {
         var dropped = false;
-        _file.Update((entries, outOfUse) =>
-        {
-            bool Matches(HeldGrant e) => Same(e.Name, key) || Same(e.Address, key);
-            dropped = entries.RemoveAll(Matches) + outOfUse.RemoveAll(Matches) > 0;
-            return dropped;
-        });
+        _file.Update(entries => dropped = entries.RemoveAll(e => Same(e.Name, key) || Same(e.Address, key)) > 0);
         return dropped;
     }
 
@@ -169,7 +116,7 @@ public sealed class HeldGrants(string path) : ILanHeldTokens
     /// Whether <paramref name="name"/> is held for another machine than the one with the key <paramref name="peer"/>. What is held is found by its name, so once that one is paired under it the other
     /// is commanded from here no more.
     /// </summary>
-    public bool IsAnothers(string name, LanPeerKey peer) => ByName(name) is { Paired: true } before && !IsOf(before, peer);
+    public bool IsAnothers(string name, LanPeerKey peer) => ByName(name) is { } before && !IsOf(before, peer);
 
     /// <summary>What a person is told before their yes to a pairing with <paramref name="name"/>, when that name is another machine's here (<see cref="IsAnothers"/>).</summary>
     public static string TakesPlace(string name, bool bothWays) =>
@@ -204,20 +151,6 @@ public sealed class HeldGrants(string path) : ILanHeldTokens
     /// <summary>Every entry held, or null when the file cannot be opened just now (<see cref="HeldGrantFile.ReadOrNull"/>).</summary>
     public IReadOnlyList<HeldGrant>? EntriesOrNull() => _file.ReadOrNull();
 
-    /// <summary>A store for <see cref="LanAsk"/> that keeps what it is given under <paramref name="name"/>, the node's machine name, whatever address it is saved at.</summary>
-    public ILanHeldTokens Named(string name) => new NamedStore(this, name);
-
-    private sealed class NamedStore(HeldGrants grants, string name) : ILanHeldTokens
-    {
-        public string? TokenFor(string endpoint) => grants.ByName(name)?.Token;
-
-        public IReadOnlyList<string> Endpoints => grants.Endpoints;
-
-        public void Save(string endpoint, string token) => grants.SaveNamed(name, endpoint, token);
-
-        public bool Forget(string endpoint) => grants.Forget(name);
-    }
-
     /// <summary>What the node that said <paramref name="info"/> calls itself (<see cref="MachinePrefixes"/>), whatever it is held under here; null when it gave no name of that form.</summary>
     public static string? NameOf(NodeInfo info) => MachinePrefixes.Normalise(info.CallsItself ?? info.MachinePrefix);
 
@@ -250,15 +183,12 @@ public sealed class HeldGrants(string path) : ILanHeldTokens
     }
 
     /// <summary>
-    /// The grant to send the node at <paramref name="endpoint"/>. An address that is an entry's hint is that entry's; otherwise the node is asked its name
-    /// and the entry of that name is found, its hint updated to this address; an old address-keyed entry is re-keyed by name the same way. A node that does not
-    /// answer leaves the file as it is (an old entry is still sent its token). Never another entry's token. Any machine can say that it is called
-    /// <c>SE1</c>, so the address of a paired one is kept only once it has proved its key there, and a token, which is good at an SSH forward's end on this machine
-    /// only, neither goes to another address nor takes it as its hint.
+    /// What is held for the node at <paramref name="endpoint"/>. An address that is an entry's hint is that entry's; otherwise the node is asked its name
+    /// and the entry of that name is found. Any machine can say that it is called <c>SE1</c>, so the address becomes the entry's hint only once the node has proved its key there.
     /// </summary>
     public Task<HeldLookup> FindAsync(string endpoint, CancellationToken cancellationToken) => FindAsync(endpoint, null, cancellationToken);
 
-    /// <summary><see cref="FindAsync(string, CancellationToken)"/> for a node asked for by <paramref name="name"/> and found at <paramref name="endpoint"/>: paired, it is that pairing there.</summary>
+    /// <summary><see cref="FindAsync(string, CancellationToken)"/> for a node asked for by <paramref name="name"/> and found at <paramref name="endpoint"/>: when one is held under that name, it is that one there.</summary>
     public async Task<HeldLookup> FindAsync(string endpoint, string? name, CancellationToken cancellationToken)
     {
         var address = endpoint.ToLowerInvariant();
@@ -272,41 +202,20 @@ public sealed class HeldGrants(string path) : ILanHeldTokens
             }
             return new HeldLookup(asked.Name, asked.Token);
         }
-        var at = AtAddress(entries, address);
-        if (at is { Name: not null })
+        if (AtAddress(entries, address) is { } at)
         {
             return new HeldLookup(at.Name, at.Token);
         }
         var said = await NameAtAsync(address, cancellationToken).ConfigureAwait(false);
-        if (said is null)
-        {
-            return new HeldLookup(null, at?.Token);
-        }
-        if (entries.FirstOrDefault(e => Same(e.Name, said)) is { Paired: true } paired && !await ProvesItselfAsync(address, paired, cancellationToken).ConfigureAwait(false))
-        {
-            return new HeldLookup(paired.Name, paired.Token);
-        }
-        if (entries.FirstOrDefault(e => Same(e.Name, said)) is { } named && !named.GoesTo(address))
+        if (PairedAs(entries, said) is not { } named)
         {
             return new HeldLookup(said, null);
         }
-        HeldGrant? found = null;
-        _file.Update(current =>
+        if (await ProvesItselfAsync(address, named, cancellationToken).ConfigureAwait(false))
         {
-            var legacy = current.FirstOrDefault(e => e.Name is null && Same(e.Address, address));
-            found = current.FirstOrDefault(e => Same(e.Name, said));
-            if ((found ?? legacy) is not { } existing)
-            {
-                return false;
-            }
-            // The entry of this name is the one kept; an old entry of this address is the same node's, so it goes, or becomes the named one.
-            var kept = existing with { Name = said, Address = address };
-            current.RemoveAll(e => Same(e.Name, said) || (e.Name is null && Same(e.Address, address)));
-            current.Add(kept);
-            found = kept;
-            return true;
-        });
-        return new HeldLookup(said, found?.Token);
+            KeepProved(named, address);
+        }
+        return new HeldLookup(named.Name, named.Token);
     }
 
     /// <summary>
@@ -314,7 +223,7 @@ public sealed class HeldGrants(string path) : ILanHeldTokens
     /// proving takes seconds, and a pairing made or forgotten meanwhile is not written over or brought back. The file is written only when the node was somewhere else before.
     /// </summary>
     internal void KeepProved(HeldGrant proved, string address) => _file.Update(current =>
-        current.FirstOrDefault(e => e.Token == proved.Token) is { } now && !Same(now.Address, address) && Keep(current, now.Key, address, now.Token, now.Host));
+        current.FirstOrDefault(e => e.Token == proved.Token) is { } now && !Same(now.Address, address) && Keep(current, now.Name, address, now.Token, now.Host));
 
     private async Task<bool> ProvesItselfAsync(string address, HeldGrant paired, CancellationToken cancellationToken)
     {

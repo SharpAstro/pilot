@@ -16,18 +16,24 @@ public interface IFleet
     /// By default the same peers, for a fleet that keeps no presence.
     /// </summary>
     IReadOnlyList<IFleetPeer> PeersAsking() => Peers();
+
+    /// <summary>
+    /// A machine that nothing is held for, by <paramref name="was"/>, what was held for it until it went from the fleet: it may have to hear of a removal still (<see cref="FleetOut.Unheard"/>). Null for a fleet that reaches
+    /// none but its peers.
+    /// </summary>
+    IFleetPeer? At(HeldGrant was) => null;
 }
 
 /// <summary>One peer node: what is read of it to judge it, and the create-flight sent to it.</summary>
 public interface IFleetPeer
 {
-    /// <summary>The node's name as held: its machine name (<c>SE1</c>), or its address for a grant held from the old file that has no name yet.</summary>
+    /// <summary>The node's name as held: its machine name (<c>SE1</c>).</summary>
     string Name { get; }
 
     /// <summary>The <c>host:port</c> it is reached at: where it was proved last, a read or a command of this peer's included, and one that never was where it is looked for first.</summary>
     string Endpoint { get; }
 
-    /// <summary>Whether this node holds a grant (a token) for it.</summary>
+    /// <summary>Whether this node holds a grant for it: the two are paired.</summary>
     bool HasGrant { get; }
 
     /// <summary>
@@ -346,7 +352,6 @@ public static class FleetChoice
 /// <summary>
 /// The fleet as a node reaches it: one peer per grant held in <c>client-grants.json</c>, which keeps each under the node's machine name.
 /// A peer is found by its key wherever it is, at the address it was proved at last, through its SSH forward, or where it is announced (<see cref="Whereabouts"/>), for each connection anew: its event streams too.
-/// One held by a token is reached through its SSH forward only.
 /// </summary>
 /// <param name="tokenFile">The held grants.</param>
 /// <param name="heard">The nodes heard announcing themselves on the LAN now; null when this node does not run discovery.</param>
@@ -361,7 +366,7 @@ public sealed class HeldTokenFleet(string tokenFile, Func<IReadOnlyList<LanPeer>
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, PeerLoadStream> _loads = new(StringComparer.OrdinalIgnoreCase);
 
     private PeerLoadStream LoadsOf(HeldGrant grant) =>
-        _loads.GetOrAdd($"{grant.Key}|{grant.Token}", _ => new PeerLoadStream(async (since, stream, ct) =>
+        _loads.GetOrAdd($"{grant.Name}|{grant.Token}", _ => new PeerLoadStream(async (since, stream, ct) =>
         {
             var client = _whereabouts.Connect(grant);
             try
@@ -410,7 +415,7 @@ public sealed class HeldTokenFleet(string tokenFile, Func<IReadOnlyList<LanPeer>
         var file = new HeldGrantFile(tokenFile);
         var announced = heard?.Invoke() ?? [];
         var peers = new List<IFleetPeer>();
-        foreach (var grant in file.Read().OrderBy(g => g.Key, StringComparer.OrdinalIgnoreCase))
+        foreach (var grant in file.Read().OrderBy(g => g.Name, StringComparer.OrdinalIgnoreCase))
         {
             // One that there is nowhere to look for is no peer until it is announced.
             if (_whereabouts.FirstPlaceOf(grant, announced) is { } first)
@@ -420,6 +425,8 @@ public sealed class HeldTokenFleet(string tokenFile, Func<IReadOnlyList<LanPeer>
         }
         return peers;
     }
+
+    public IFleetPeer? At(HeldGrant was) => new RemotePeer(new HeldGrantFile(tokenFile), was, _whereabouts, was.Address, LoadsOf(was));
 
     private sealed class RemotePeer(HeldGrantFile file, HeldGrant grant, Whereabouts whereabouts, string first, PeerLoadStream loads) : IFleetPeer
     {
@@ -435,15 +442,15 @@ public sealed class HeldTokenFleet(string tokenFile, Func<IReadOnlyList<LanPeer>
             return client;
         }
 
-        public string Name { get; } = grant.Key;
+        public string Name { get; } = grant.Name;
 
         public bool HasGrant => grant.Token is { Length: > 0 };
 
         public string? HeldAs => grant.Token;
 
         // Whether something else is held for the node than what this peer was made with (it was paired, connected again or forgotten). A stream then ends and
-        // opens no more: it was opened the old way, which after a pairing is in the clear, and what it says is not taken.
-        private bool Superseded => !file.Read().Any(e => string.Equals(e.Key, grant.Key, StringComparison.OrdinalIgnoreCase) && e.Token == grant.Token);
+        // opens no more: it was opened to the machine that was held then, and what that one says is not taken.
+        private bool Superseded => !file.Read().Any(e => string.Equals(e.Name, grant.Name, StringComparison.OrdinalIgnoreCase) && e.Token == grant.Token);
 
         // The next event of a stream, or null where it ends. The node ends it too once it has taken back what it was opened with, which after a pairing is no failure of it.
         private async Task<NodeEvent?> NextAsync(NodeEventStream events, CancellationToken cancellationToken)
@@ -616,7 +623,7 @@ public sealed class HeldTokenFleet(string tokenFile, Func<IReadOnlyList<LanPeer>
             }
             if (envelope.StatusCode is 401 or 403)
             {
-                // Only this node's own held token was sent: its refusal is the answer, and no other entry's is tried.
+                // It is the node that proved its key that refuses, and nothing else is tried.
                 return new CommandResult { Verb = command.Verb, Target = command.Target, Who = command.Who, Seq = 0, Ok = false, Error = NodeClient.RefusedHeldGrant(Name) };
             }
             return envelope.Response ?? throw new PeerRefusedException($"{Name} refused {command.Verb}: {envelope.Error}");

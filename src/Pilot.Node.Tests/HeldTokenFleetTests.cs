@@ -10,19 +10,21 @@ using Xunit;
 namespace Pilot.Node.Tests;
 
 /// <summary>
-/// The node's fleet takes its peers from the grants held by machine name: one peer per name, reached at its last address or, when it has moved, where it is
-/// announced now (<see cref="WhereaboutsTests"/> has the rules of that), and a peer that refuses its held token says so by name. Nodes on temporary loopback ports stand in
+/// The node's fleet takes its peers from the pairings held by machine name: one peer per name, reached at its last address or, when it has moved, where it is
+/// announced now (<see cref="WhereaboutsTests"/> has the rules of that), and a peer that lets this machine in no more says so by name. Nodes on temporary loopback ports stand in
 /// for the machines.
 /// </summary>
 public sealed class HeldTokenFleetTests : IDisposable
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private readonly string _folder = Path.Combine(Path.GetTempPath(), "p2t", "htf-" + Guid.NewGuid().ToString("N")[..8]);
+    private readonly PairedTestMachine _machine = new();
 
-    private string Tokens => Path.Combine(_folder, "client-grants.json");
+    private string HeldFile => _machine.Held;
 
-    public void Dispose() => TestDirs.DeleteTree(_folder);
+    public void Dispose() => _machine.Dispose();
+
+    private void Hold(string name, string address, string pairing) => new HeldGrantFile(HeldFile).Update(e => { e.Add(new HeldGrant(name, address, pairing)); return true; });
 
     private static int FreePort()
     {
@@ -35,18 +37,6 @@ public sealed class HeldTokenFleetTests : IDisposable
         new("p-" + prefix, NodeWire.LanService, $"{prefix} HOST", new IPEndPoint(at ?? IPAddress.Loopback, port), "n-" + prefix, "HOST", 1,
             new Dictionary<string, string> { ["machine"] = prefix }, DateTimeOffset.UnixEpoch);
 
-    /// <summary>Asks the node for control and has its person Allow it, as a card there; the token.</summary>
-    private static async Task<string> GrantTokenAsync(NodeHarness node, int port)
-    {
-        using var asking = NodeClient.Remote($"127.0.0.1:{port}");
-        var ticket = (await asking.AskGrantAsync("TE2", Ct)).Response.ShouldNotBeNull();
-        var card = node.State.Cards(openOnly: true).First(c => c.Kind == NodeLan.AskedKind);
-        (await node.Client.SendAsync(new CommandRequest { Verb = Verbs.Answer, Target = Verbs.CardTarget(card.Id), Args = [card.Choices[0].Label], Who = "controller" }, Ct)).Success.ShouldBeTrue();
-        var token = (await asking.GrantTicketAsync(ticket.Id, Ct)).Response.ShouldNotBeNull().Token;
-        token.ShouldNotBeNullOrEmpty();
-        return token;
-    }
-
     private static CommandRequest Note() => new() { Verb = Verbs.Note, Target = Verbs.NodeTarget, Args = ["hi"], Who = "tests" };
 
     [Fact]
@@ -54,11 +44,9 @@ public sealed class HeldTokenFleetTests : IDisposable
     {
         var (stale, now) = (FreePort(), FreePort());
         await using var node = await NodeHarness.StartAsync(Ct, lanPort: now, machine: "SE7");
-        using var machine = new PairedTestMachine();
-        var pairing = await machine.PairWithAsync(node, "TE2");
-        new HeldGrantFile(machine.Held).Update(e => { e.Add(new HeldGrant("SE7", $"127.0.0.1:{stale}", pairing)); return true; });
+        Hold("SE7", $"127.0.0.1:{stale}", await _machine.PairWithAsync(node, "TE2"));
 
-        var peer = new HeldTokenFleet(machine.Held, () => [Heard("SE7", now)]).Peers().ShouldHaveSingleItem();
+        var peer = new HeldTokenFleet(HeldFile, () => [Heard("SE7", now)]).Peers().ShouldHaveSingleItem();
 
         (peer.Name, peer.Endpoint).ShouldBe(("SE7", $"127.0.0.1:{stale}"));
         (await peer.NodeAsync(Ct)).MachinePrefix.ShouldBe("SE7");
@@ -68,7 +56,7 @@ public sealed class HeldTokenFleetTests : IDisposable
         (facts.Name, facts.Reached, facts.Granted).ShouldBe(("SE7", true, true));
         (await peer.SendAsync(Note(), Ct)).Ok.ShouldBeTrue();
         // The address it answered at is its hint now.
-        new HeldGrantFile(machine.Held).Read().ShouldHaveSingleItem().Address.ShouldBe($"127.0.0.1:{now}");
+        new HeldGrantFile(HeldFile).Read().ShouldHaveSingleItem().Address.ShouldBe($"127.0.0.1:{now}");
     }
 
     [Fact]
@@ -76,10 +64,9 @@ public sealed class HeldTokenFleetTests : IDisposable
     {
         var port = FreePort();
         await using var node = await NodeHarness.StartAsync(Ct, lanPort: port, machine: "SE7");
-        var token = await GrantTokenAsync(node, port);
-        new HeldGrantFile(Tokens).Update(e => { e.Add(new HeldGrant("SE7", $"127.0.0.1:{port}", token)); return true; });
+        Hold("SE7", $"127.0.0.1:{port}", await _machine.PairWithAsync(node, "TE2"));
 
-        var peer = new HeldTokenFleet(Tokens, () => []).Peers().ShouldHaveSingleItem();
+        var peer = new HeldTokenFleet(HeldFile, () => []).Peers().ShouldHaveSingleItem();
 
         peer.Endpoint.ShouldBe($"127.0.0.1:{port}");
         (await peer.SendAsync(Note(), Ct)).Ok.ShouldBeTrue();
@@ -89,38 +76,25 @@ public sealed class HeldTokenFleetTests : IDisposable
     public void TheFleetHasOnePeerPerHeldNameAndOnlyThoseWithAnAddressToTry()
     {
         var pairing = PairedTestMachine.PairingWithSomebody();
-        new HeldGrantFile(Tokens).Update(e =>
-        {
-            e.Add(new HeldGrant("SE1", "10.0.0.1:47731", pairing));
-            e.Add(new HeldGrant("DE1", "", pairing));
-            e.Add(new HeldGrant("LE1", "", pairing));
-            e.Add(new HeldGrant("VM1", "127.0.0.1:50123", "a"));
-            e.Add(new HeldGrant("VM2", "", "b"));
-            e.Add(new HeldGrant(null, "127.0.0.1:50124", "c"));
-            return true;
-        });
+        Hold("SE1", "10.0.0.1:47731", pairing);
+        Hold("DE1", "", pairing);
+        Hold("LE1", "", pairing);
+        Hold("VM1", "127.0.0.1:50123", "what an older pilot held");
 
-        // What is announced under the name of a node held by a token is not where the token goes.
-        var peers = new HeldTokenFleet(Tokens, () => [Heard("LE1", 5, IPAddress.Parse("10.0.0.3")), Heard("VM1", 5, IPAddress.Parse("10.0.0.4")), Heard("VM2", 5, IPAddress.Parse("10.0.0.5"))]).Peers();
+        var peers = new HeldTokenFleet(HeldFile, () => [Heard("LE1", 5, IPAddress.Parse("10.0.0.3")), Heard("VM1", 5, IPAddress.Parse("10.0.0.4"))]).Peers();
 
-        peers.Select(p => (p.Name, p.Endpoint)).ShouldBe([("127.0.0.1:50124", "127.0.0.1:50124"), ("LE1", "10.0.0.3:5"), ("SE1", "10.0.0.1:47731"), ("VM1", "127.0.0.1:50123")]);
+        peers.Select(p => (p.Name, p.Endpoint)).ShouldBe([("LE1", "10.0.0.3:5"), ("SE1", "10.0.0.1:47731")]);
     }
 
     [Fact]
-    public async Task APeerThatRefusesItsHeldTokenIsNamedAsHavingRefusedItAndNoOtherTokenIsTried()
+    public async Task APeerThatLetsThisMachineInNoMoreIsNamedInEveryReadOfIt()
     {
         var port = FreePort();
         await using var node = await NodeHarness.StartAsync(Ct, lanPort: port, machine: "SE7");
-        var good = await GrantTokenAsync(node, port);
-        new HeldGrantFile(Tokens).Update(e =>
-        {
-            e.Add(new HeldGrant("SE7", $"127.0.0.1:{port}", "not-the-token"));
-            // Another node's valid token under another name must never be offered to SE7.
-            e.Add(new HeldGrant("DE7", "127.0.0.1:1", good));
-            return true;
-        });
+        Hold("SE7", $"127.0.0.1:{port}", await _machine.PairWithAsync(node, "TE2"));
+        await TakeBackAsync(node);
 
-        var peer = new HeldTokenFleet(Tokens, () => []).Peers().Single(p => p.Name == "SE7");
+        var peer = new HeldTokenFleet(HeldFile, () => []).Peers().ShouldHaveSingleItem();
 
         (await peer.ReposAsync(Ct)).ShouldBeNull();
         // Said by every read as what it is, so that nothing waits for the node as for one that is down.
@@ -135,6 +109,13 @@ public sealed class HeldTokenFleetTests : IDisposable
         FleetChoice.Judge([facts], null).Single().Said.ShouldBe("SE7 no longer lets this machine in: pair the two again");
     }
 
+    /// <summary>Takes back what the one machine was let in by that <paramref name="node"/> knows.</summary>
+    private static async Task TakeBackAsync(NodeHarness node)
+    {
+        var grant = (await node.Client.GrantsAsync(Ct)).Response.ShouldNotBeNull().ShouldHaveSingleItem();
+        (await node.Client.SendAsync(new CommandRequest { Verb = Verbs.RevokeGrant, Target = Verbs.NodeTarget, Args = [grant.Id], Who = "gui" }, Ct)).Success.ShouldBeTrue();
+    }
+
     private static CommandRequest Create() => new() { Verb = Verbs.CreateFlight, Target = "SharpAstro/alpha", Who = "tests", RequestId = "r@SE7" };
 
     /// <summary>
@@ -145,9 +126,9 @@ public sealed class HeldTokenFleetTests : IDisposable
     [Fact]
     public async Task AWriteToAClosedPortIsNeverDelivered()
     {
-        var closed = FreePort();
-        new HeldGrantFile(Tokens).Update(e => { e.Add(new HeldGrant("SE7", $"127.0.0.1:{closed}", "held")); return true; });
-        var peer = new HeldTokenFleet(Tokens, () => []).Peers().ShouldHaveSingleItem();
+        await _machine.Keys.ReadOrMakeAsync(Ct);
+        Hold("SE7", $"127.0.0.1:{FreePort()}", PairedTestMachine.PairingWithSomebody());
+        var peer = new HeldTokenFleet(HeldFile, () => []).Peers().ShouldHaveSingleItem();
 
         var thrown = await ThrownByAsync(peer.SendAsync(Create(), Ct));
 
@@ -163,28 +144,42 @@ public sealed class HeldTokenFleetTests : IDisposable
     [Fact]
     public async Task AWriteWhoseConnectionDropsAfterTheRequestIsNotNeverDelivered()
     {
-        using var listener = new TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
-        var drop = Task.Run(async () =>
-        {
-            using var client = await listener.AcceptTcpClientAsync(Ct);
-            // No second connection is taken: one would be refused, not left waiting out the write budget.
-            listener.Stop();
-            using var reader = new StreamReader(client.GetStream());
-            while (await reader.ReadLineAsync(Ct) is { Length: > 0 })
-            {
-                // The request's lines up to the blank one; each read awaits the socket, bounded by the test's token. Then the connection closes unanswered.
-            }
-        }, Ct);
-        new HeldGrantFile(Tokens).Update(e => { e.Add(new HeldGrant("SE7", $"127.0.0.1:{port}", "held")); return true; });
-        var peer = new HeldTokenFleet(Tokens, () => []).Peers().ShouldHaveSingleItem();
+        // The connection closes unanswered once the request is there.
+        var (peer, drop) = await OnceAsync("SE7", (_, _) => Task.CompletedTask);
 
         var thrown = await ThrownByAsync(peer.SendAsync(Create(), Ct));
         await drop.WaitAsync(TimeSpan.FromSeconds(5), Ct);
 
         thrown.ShouldNotBeOfType<PeerNeverDeliveredException>();
         PeerCommands.IsNeverDelivered(thrown).ShouldBeFalse($"{thrown.GetType().Name}: {thrown.Message}");
+    }
+
+    /// <summary>
+    /// A peer called <paramref name="machine"/>, held here as one that this machine is paired with, which proves its key, reads one request and has <paramref name="answer"/> say something to it before the
+    /// connection closes. The task ends with that.
+    /// </summary>
+    private async Task<(IFleetPeer Peer, Task Done)> OnceAsync(string machine, Func<Stream, CancellationToken, Task> answer)
+    {
+        await _machine.Keys.ReadOrMakeAsync(Ct);
+        var key = LanDeviceKey.Create();
+        var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        Hold(machine, listener.LocalEndpoint.ToString().ShouldNotBeNull(), PairedNode.Held(key.Public, DateTimeOffset.UnixEpoch));
+        var done = Task.Run(async () =>
+        {
+            using var own = key;
+            using var client = await listener.AcceptTcpClientAsync(Ct);
+            // No second connection is taken: one would be refused, not left waiting out the budget.
+            listener.Dispose();
+            await using var stream = (await SealedConnection.AnswerAsync(client.GetStream(), client.GetStream(), own, Ct)).ShouldNotBeNull();
+            using var reader = new StreamReader(stream);
+            while (await reader.ReadLineAsync(Ct) is { Length: > 0 })
+            {
+                // The request's lines up to the blank one; each read awaits the socket, bounded by the test's token.
+            }
+            await answer(stream, Ct);
+        }, Ct);
+        return (new HeldTokenFleet(HeldFile, () => []).Peers().Single(p => p.Name == machine), done);
     }
 
     private static async Task<Exception> ThrownByAsync(Task send)
@@ -202,12 +197,12 @@ public sealed class HeldTokenFleetTests : IDisposable
 
     /// <summary>
     /// The repo GitHub read route end to end (#1503): a granted peer's whole read of a repo crosses the wire through PilotJsonContext and comes
-    /// back as the node kept it; a refused held token and an older node's 404 (it has no such route) read as none, so the asker reads the repo itself.
+    /// back as the node kept it; a refusal and an older node's 404 (it has no such route) read as none, so the asker reads the repo itself.
     /// </summary>
     [Fact]
     public async Task ARepoGitHubReadCrossesTheWireAndARefusalOrAnOlderNodesNotFoundReadAsNone()
     {
-        var root = Path.Combine(_folder, "repos");
+        var root = Path.Combine(_machine.Folder, "repos");
         using var repos = new SeededRepos(root);
         repos.Seed("alpha", remoteUrl: "https://github.com/SharpAstro/alpha.git", files: new Dictionary<string, string> { [RepoCatalog.MarkerFile] = "# PILOT.md\n" });
         var port = FreePort();
@@ -216,49 +211,30 @@ public sealed class HeldTokenFleetTests : IDisposable
         var watch = node.App.Services.GetRequiredService<RepoWatch>();
         await watch.RefreshAsync(Ct, strict: true);
         var kept = watch.RawReadsOf(["SharpAstro/alpha"]).ShouldHaveSingleItem();
-        var token = await GrantTokenAsync(node, port);
-        new HeldGrantFile(Tokens).Update(e =>
-        {
-            e.Add(new HeldGrant("SE7", $"127.0.0.1:{port}", token));
-            e.Add(new HeldGrant("DE7", $"127.0.0.1:{port}", "not-the-token"));
-            return true;
-        });
-        var peers = new HeldTokenFleet(Tokens, () => []).Peers();
+        Hold("SE7", $"127.0.0.1:{port}", await _machine.PairWithAsync(node, "TE2"));
+        var peer = new HeldTokenFleet(HeldFile, () => []).Peers().ShouldHaveSingleItem();
 
-        var read = (await peers.Single(p => p.Name == "SE7").RepoGitHubReadsAsync(["SharpAstro/alpha", "SharpAstro/nowhere"], Ct)).ShouldNotBeNull().ShouldHaveSingleItem();
+        var read = (await peer.RepoGitHubReadsAsync(["SharpAstro/alpha", "SharpAstro/nowhere"], Ct)).ShouldNotBeNull().ShouldHaveSingleItem();
         (read.Repo, read.Machine, read.ReadAt, read.PrioritiesReadAt, read.IssuesOff).ShouldBe((kept.Repo, kept.Machine, kept.ReadAt, kept.PrioritiesReadAt, false));
         read.Issues.Select(i => i.Title).ShouldBe(["Open one"]);
 
-        (await peers.Single(p => p.Name == "DE7").RepoGitHubReadsAsync(["SharpAstro/alpha"], Ct)).ShouldBeNull("a refused token reads as none");
+        await TakeBackAsync(node);
+        (await peer.RepoGitHubReadsAsync(["SharpAstro/alpha"], Ct)).ShouldBeNull("a refusal reads as none");
 
         // An older node: every route it lacks is a 404 with no body.
         await AnsweredWithAsync("OL7", "404 Not Found", "an older node's 404 reads as none");
-        // A node that knows the token but forbids the read (a 403) reads as none too, as Fleet's mapping of 401, 403 and 404 says.
+        // A node that lets this machine in but forbids the read (a 403) reads as none too, as Fleet's mapping of 401, 403 and 404 says.
         await AnsweredWithAsync("FB7", "403 Forbidden", "a 403 reads as none");
     }
 
     /// <summary>
-    /// Holds <paramref name="machine"/> at a loopback listener that answers its one request with <paramref name="status"/> and no body,
-    /// and asks it for a repo GitHub read through the held-token fleet: none, with <paramref name="why"/> said if not.
+    /// Holds <paramref name="machine"/> as a node that answers its one request with <paramref name="status"/> and no body,
+    /// and asks it for a repo GitHub read through the held fleet: none, with <paramref name="why"/> said if not.
     /// </summary>
     private async Task AnsweredWithAsync(string machine, string status, string why)
     {
-        using var listener = new TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
-        var answer = Task.Run(async () =>
-        {
-            using var client = await listener.AcceptTcpClientAsync(Ct);
-            using var stream = client.GetStream();
-            using var reader = new StreamReader(stream);
-            while (await reader.ReadLineAsync(Ct) is { Length: > 0 })
-            {
-                // The request's lines up to the blank one; each read awaits the socket, bounded by the test's token.
-            }
-            await stream.WriteAsync(System.Text.Encoding.ASCII.GetBytes($"HTTP/1.1 {status}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"), Ct);
-        }, Ct);
-        new HeldGrantFile(Tokens).Update(e => { e.Add(new HeldGrant(machine, $"127.0.0.1:{port}", "held")); return true; });
-        var peer = new HeldTokenFleet(Tokens, () => []).Peers().Single(p => p.Name == machine);
+        var (peer, answer) = await OnceAsync(machine, (stream, ct) =>
+            stream.WriteAsync(System.Text.Encoding.ASCII.GetBytes($"HTTP/1.1 {status}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"), ct).AsTask());
 
         (await peer.RepoGitHubReadsAsync(["SharpAstro/alpha"], Ct)).ShouldBeNull(why);
         await answer.WaitAsync(TimeSpan.FromSeconds(5), Ct);

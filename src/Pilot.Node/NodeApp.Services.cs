@@ -296,8 +296,9 @@ public static partial class NodeApp
         // The SSH forwards to the nodes of ssh-nodes.json (PIL672): none in a local-only node, and a test node only when its test gives a launcher.
         if (!options.LocalOnly)
         {
+            var held = new HeldGrantFile(HeldGrantFile.In(options.DataFolder));
             builder.Services.AddSingleton(services => new SshTunnels(SshNodeFile.In(options.DataFolder),
-                services.GetService<ITunnelLauncher>() ?? new SshLauncher(), services.GetService<TunnelProbe>() ?? SshTunnels.AskNodeAsync,
+                services.GetService<ITunnelLauncher>() ?? new SshLauncher(), services.GetService<TunnelProbe>() ?? ((node, cancellationToken) => SshTunnels.AskNodeAsync(node, held, cancellationToken)),
                 services.GetRequiredService<TimeProvider>(), Path.Combine(options.DataFolder, "ssh-tunnels.pids.json"), services.GetService<IWakeSignal>() ?? new NetworkWake(),
                 line => services.GetRequiredService<RollingLog>().Write(line))
             {
@@ -456,6 +457,7 @@ public static partial class NodeApp
         builder.Services.AddSingleton<Autopilot>();
         builder.Services.AddSingleton<NodeCommands>();
         builder.Services.AddSingleton<NodeLan>().AddSingleton<SealedLan>().AddHostedService<GrantsAtStart>();
+        builder.Services.AddSingleton<IWorkOfMachines>(services => new WorkOfMachines(services.GetRequiredService<JobRunner>, services.GetRequiredService<StandingJobs>));
         builder.Services.AddHostedService(services => new FleetTalk(services.GetRequiredService<NodeLan>(), services.GetRequiredService<PresenceFleet>(), services.GetRequiredService<TimeProvider>(),
             services.GetService<IWakeSignal>() ?? new NetworkWake(), services.GetRequiredService<ILogger<FleetTalk>>()));
         if (options.Lan && options.LanAnnounce && !options.LanLoopbackOnly)

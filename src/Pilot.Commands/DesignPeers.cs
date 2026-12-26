@@ -3,7 +3,7 @@ using Pilot.Contracts;
 namespace Pilot.Commands;
 
 /// <summary>A node this CLI can ask about a design (#1502): its name as the person knows it (<c>DE1</c>) and how to reach it.</summary>
-/// <param name="Name">The node's name, as the grant is held under it, else its address.</param>
+/// <param name="Name">The node's name, as it is held under it.</param>
 /// <param name="Connect">Opens a client to the node; the caller disposes it.</param>
 public sealed record DesignPeer(string Name, Func<NodeClient> Connect);
 
@@ -21,8 +21,7 @@ public static class DesignPeers
     {
         var held = NodeTargets.Held();
         var whereabouts = Whereabouts.Of(held);
-        IReadOnlyList<DesignPeer> peers = [.. held.Entries.Where(e => e.Paired || e.Address.Length > 0)
-            .Select(e => new DesignPeer(e.Key, () => whereabouts.Connect(e)))];
+        IReadOnlyList<DesignPeer> peers = [.. held.Entries.Select(e => new DesignPeer(e.Name, () => whereabouts.Connect(e)))];
         return Task.FromResult(peers);
     }
 

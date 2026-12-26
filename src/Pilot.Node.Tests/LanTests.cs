@@ -13,8 +13,8 @@ using Xunit;
 namespace Pilot.Node.Tests;
 
 /// <summary>
-/// The node on the LAN: whoever reaches the port is told which node it is, to see more and to command it takes a grant this machine's person allows on
-/// a card, and a granted command goes out under the grant's label. A client on loopback stands in for another machine:
+/// The node on the LAN: whoever reaches the port is told which node it is, to see more and to command it takes a grant, which comes of a pairing (<see cref="PairingTests"/>),
+/// and a granted command goes out under what its machine is called. A client on loopback stands in for another machine:
 /// over TCP is over TCP, and the node tells the LAN from its socket by that alone.
 /// </summary>
 [Collection(ClientGrantsCollection.Name)]
@@ -69,7 +69,7 @@ public sealed class LanTests
     private static IEnumerable<IPAddress> LoopbackAddresses() => Socket.OSSupportsIPv6 ? [IPAddress.Loopback, IPAddress.IPv6Loopback] : [IPAddress.Loopback];
 
     [Fact]
-    public async Task WhatGoesOnThereAndACommandNeedAGrantAllowedOnACard()
+    public async Task WhatGoesOnThereAndACommandNeedAGrant()
     {
         var port = FreePort();
         await using var node = await NodeHarness.StartAsync(Ct, lanPort: port);
@@ -91,27 +91,13 @@ public sealed class LanTests
         (await RefusalAsync(http.GetAsync(NodeWire.GrantsRoute, Ct))).ShouldBe("this route is for this machine only");
         node.State.Snapshot().Notes.ShouldBeEmpty();
 
-        // The ask rings here; a second waits its turn.
-        var ticket = (await remote.AskGrantAsync("SE2", Ct)).Response.ShouldNotBeNull();
-        ticket.Outcome.ShouldBe("pending");
-        (await remote.AskGrantAsync("SE3", Ct)).Error.ShouldNotBeNull().ShouldContain("Another ask is waiting");
-        var card = node.State.Cards(openOnly: true).ShouldHaveSingleItem();
-        (card.Bin, card.Kind, card.Title).ShouldBe((CardBin.Ring, NodeLan.AskedKind, "SE2 asks to fly flights on this node"));
-        card.Choices.Select(c => c.Label).ShouldBe(["Allow SE2 to run commands", "Refuse SE2"]);
-        (await remote.GrantTicketAsync(ticket.Id, Ct)).Response.ShouldNotBeNull().Token.ShouldBeNull();
-
-        // This machine's person allows it; the token comes back once.
-        (await node.Client.SendAsync(new CommandRequest { Verb = Verbs.Answer, Target = Verbs.CardTarget(card.Id), Args = [card.Choices[0].Label], Who = "controller" }, Ct)).Success.ShouldBeTrue();
-        var allowed = (await remote.GrantTicketAsync(ticket.Id, Ct)).Response.ShouldNotBeNull();
-        (allowed.Outcome, allowed.Token).ShouldSatisfyAllConditions(t => t.Outcome.ShouldBe("accepted"), t => t.Token.ShouldNotBeNullOrEmpty());
-        (await remote.GrantTicketAsync(ticket.Id, Ct)).Response.ShouldNotBeNull().Token.ShouldBeNull();
-
-        // With it, it sees the node.
-        using var granted = NodeClient.Remote($"127.0.0.1:{port}", allowed.Token);
+        // With one, it sees the node.
+        using var machine = new PairedTestMachine();
+        using var granted = await machine.LetInAsync(node, "SE2");
         (await granted.GetNodeAsync(Ct)).Unpaired.ShouldBeNull();
         await using var watching = await granted.OpenEventsAsync(null, null, Ct);
         (await watching.ReadAsync(Ct)).ShouldBeOfType<SnapshotEvent>();
-        // And commands go through, under the grant's label: it passes for nobody here.
+        // And commands go through, under the machine's name: it passes for nobody here.
         (await granted.SendAsync(Note("from afar"), Ct)).Success.ShouldBeTrue();
         node.State.Snapshot().Notes.ShouldHaveSingleItem().Who.ShouldBe("SE2/tests");
         (await granted.SendAsync(new CommandRequest { Verb = Verbs.Land, Target = "flight/TIA1", Who = $"{node.Options.Machine.ToLowerInvariant()}-watchtower" }, Ct))
@@ -135,8 +121,8 @@ public sealed class LanTests
             .Error.ShouldNotBeNull().ShouldContain("no running process");
         (await granted.SendAsync(new CommandRequest { Verb = Verbs.RevokeAllow, Target = Verbs.WatchtowerTarget, Args = ["r1"], Who = "gui" }, Ct))
             .Error.ShouldNotBeNull().ShouldContain("none is kept");
-        // Nor does it hand out grants.
-        (await granted.SendAsync(new CommandRequest { Verb = Verbs.AnswerGrant, Target = Verbs.NodeTarget, Args = ["x", "allow"], Who = "tests" }, Ct))
+        // Nor does it let others in.
+        (await granted.SendAsync(new CommandRequest { Verb = Verbs.AnswerGrant, Target = Verbs.NodeTarget, Args = ["x", "code", "123456"], Who = "tests" }, Ct))
             .Error.ShouldBe("answer-grant is for this machine only");
         (await granted.SendAsync(new CommandRequest { Verb = Verbs.Pair, Target = Verbs.NodeTarget, Args = ["10.0.0.2:47731"], Who = "tests" }, Ct))
             .Error.ShouldBe("pair is for this machine only");
@@ -191,28 +177,12 @@ public sealed class LanTests
     }
 
     [Fact]
-    public async Task ADenyGivesNoTokenAndTheAskLapsesWithoutItsAsker()
-    {
-        var port = FreePort();
-        await using var node = await NodeHarness.StartAsync(Ct, lanPort: port);
-        using var remote = NodeClient.Remote($"127.0.0.1:{port}");
-        var ticket = (await remote.AskGrantAsync("SE2", Ct)).Response.ShouldNotBeNull();
-        var card = node.State.Cards(openOnly: true).Single();
-
-        (await node.Client.SendAsync(new CommandRequest { Verb = Verbs.Answer, Target = Verbs.CardTarget(card.Id), Args = [card.Choices[1].Label], Who = "controller" }, Ct)).Success.ShouldBeTrue();
-
-        var read = (await remote.GrantTicketAsync(ticket.Id, Ct)).Response.ShouldNotBeNull();
-        (read.Outcome, read.Token).ShouldBe(("declined", (string?)null));
-        (await node.Client.GrantsAsync(Ct)).Response.ShouldBeEmpty();
-    }
-
-    [Fact]
     public async Task TheCliReadsANodeAndCommandsItWithTheGrantItHolds()
     {
         var port = FreePort();
         await using var node = await NodeHarness.StartAsync(Ct, lanPort: port);
-        var tokens = Path.Combine(node.Options.DataFolder, "client-grants.json");
-        Environment.SetEnvironmentVariable("PILOT_CLIENT_GRANTS", tokens);
+        using var machine = new PairedTestMachine();
+        Environment.SetEnvironmentVariable("PILOT_CLIENT_GRANTS", machine.Held);
         try
         {
             // stdout and stderr kept apart, so a failed exit assertion says what the CLI said.
@@ -229,7 +199,7 @@ public sealed class LanTests
             var refused = await Pilot("note", "hi");
             (refused.Output + refused.Error).ShouldContain("this machine is not paired with the node at");
 
-            NodeTargets.Save($"127.0.0.1:{port}", await GrantTokenAsync(node, port, "SE2"), tokens);
+            NodeTargets.Held().SavePaired(node.Options.Machine, $"127.0.0.1:{port}", await machine.PairWithAsync(node, "SE2"));
 
             var status = await Pilot("status");
             status.Exit.ShouldBe(0, $"stderr: {status.Error}stdout: {status.Output}");
@@ -241,20 +211,6 @@ public sealed class LanTests
         {
             Environment.SetEnvironmentVariable("PILOT_CLIENT_GRANTS", null);
         }
-    }
-
-    private static async Task<NodeClient> GrantedAsync(NodeHarness node, int port, string label) =>
-        NodeClient.Remote($"127.0.0.1:{port}", await GrantTokenAsync(node, port, label));
-
-    private static async Task<string> GrantTokenAsync(NodeHarness node, int port, string label)
-    {
-        using var asking = NodeClient.Remote($"127.0.0.1:{port}");
-        var ticket = (await asking.AskGrantAsync(label, Ct)).Response.ShouldNotBeNull();
-        var card = node.State.Cards(openOnly: true).First(c => c.Kind == NodeLan.AskedKind);
-        (await node.Client.SendAsync(new CommandRequest { Verb = Verbs.Answer, Target = Verbs.CardTarget(card.Id), Args = [card.Choices[0].Label], Who = "controller" }, Ct)).Success.ShouldBeTrue();
-        var token = (await asking.GrantTicketAsync(ticket.Id, Ct)).Response.ShouldNotBeNull().Token;
-        token.ShouldNotBeNullOrEmpty();
-        return token.ShouldNotBeNull();
     }
 
     /// <summary>Lists <paramref name="name"/> as a session the fake Claude reports, and waits for the node's event that shows its row.</summary>
@@ -279,10 +235,10 @@ public sealed class LanTests
         var name = $"{a.Options.Machine.ToLowerInvariant()}-watchtower";
         await WatchtowerRowAsync(a, name);
         await WatchtowerRowAsync(b, name);
-        // Grants carry the label `pilot connect` defaults to, user@machine, which is no node's name: the marker names the
-        // node from the sending watchtower's own session name.
-        using var toB = await GrantedAsync(b, portB, "DE2");
-        using var toA = await GrantedAsync(a, portA, "SE2");
+        // What the machines are let in as is not what the marker says: it names the node from the sending watchtower's own session name.
+        using var machine = new PairedTestMachine();
+        using var toB = await machine.LetInAsync(b, "DE2");
+        using var toA = await machine.LetInAsync(a, "SE2");
 
         // DE1's watchtower asks SE1's: it arrives marked with the sending node.
         (await toB.SendAsync(new CommandRequest { Verb = Verbs.Tell, Target = Verbs.WatchtowerTarget, Args = ["how is PIL411?"], Who = "de1-watchtower" }, Ct)).Success.ShouldBeTrue();
@@ -303,10 +259,11 @@ public sealed class LanTests
         await using var b = await NodeHarness.StartAsync(Ct, lanPort: portB, machine: "SE1");
         await WatchtowerRowAsync(a, "de1-watchtower", AgentRows.SessionA);
         await WatchtowerRowAsync(b, "se1-watchtower", AgentRows.SessionB);
-        var tokens = Path.Combine(a.Options.DataFolder, "client-grants.json");
-        NodeTargets.Save($"127.0.0.1:{portB}", await GrantTokenAsync(b, portB, "DE2"), tokens);
-        NodeTargets.Save($"127.0.0.1:{portA}", await GrantTokenAsync(a, portA, "SE2"), tokens);
-        Environment.SetEnvironmentVariable("PILOT_CLIENT_GRANTS", tokens);
+        using var machine = new PairedTestMachine();
+        var held = new HeldGrants(machine.Held);
+        held.SavePaired("SE1", $"127.0.0.1:{portB}", await machine.PairWithAsync(b, "DE2"));
+        held.SavePaired("DE1", $"127.0.0.1:{portA}", await machine.PairWithAsync(a, "SE2"));
+        Environment.SetEnvironmentVariable("PILOT_CLIENT_GRANTS", machine.Held);
         try
         {
             // The watchtower's own CLI: --node is the other node, --node-socket this machine's, where the session runs.
@@ -363,44 +320,6 @@ public sealed class LanTests
     {
         NodeClient.IsEndpoint(target, out var endpoint, out var named).ShouldBeTrue();
         (named, endpoint).ShouldBe((name, address));
-    }
-}
-
-/// <summary>An ask's card lives as long as its ask: closed when its asker gives up, and never reused by a newer ask.</summary>
-public sealed class GrantAskCardTests : IDisposable
-{
-    private readonly string _data = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "p2g-" + Guid.NewGuid().ToString("N")[..8])).FullName;
-
-    public void Dispose() => TestDirs.DeleteTree(_data);
-
-    [Fact]
-    public void AnAskThatLapsedClosesItsCardAndANewerAskGetsACardOfItsOwn()
-    {
-        var time = new Pilot.Node.Tests.Sessions.ManualTime(new DateTimeOffset(2026, 10, 23, 9, 25, 0, TimeSpan.Zero));
-        var state = new NodeState(new InMemoryJournal(), time);
-        using var lan = new NodeLan(state, new NodeOptions("/s", _data, LanLoopbackOnly: true), time);
-        CardRow AskCard() => state.Cards(openOnly: true).ShouldHaveSingleItem();
-
-        var first = lan.Ask("SE2").Response.ShouldNotBeNull();
-        AskCard().Choices.First().Args[0].ShouldBe(first.Id);
-
-        // Its asker reads the ticket, so it waits; then it gives up (pilot connect stopped), and the sweep closes its card.
-        time.Advance(TimeSpan.FromSeconds(20));
-        lan.Ticket(first.Id);
-        lan.Sweep();
-        AskCard();
-        time.Advance(NodeLan.PresenceLapse + TimeSpan.FromSeconds(1));
-        lan.Sweep();
-        state.Cards(openOnly: true).ShouldBeEmpty();
-        state.Cards().Single().Outcome.ShouldBe("the asker went away");
-
-        // A newer ask, the earlier card's sweep not yet run: the earlier card closes, and the new one names the new ask.
-        var second = lan.Ask("SE2").Response.ShouldNotBeNull();
-        time.Advance(NodeLan.PresenceLapse + TimeSpan.FromSeconds(1));
-        var third = lan.Ask("SE2").Response.ShouldNotBeNull();
-        third.Id.ShouldNotBe(second.Id);
-        AskCard().Choices.Select(c => c.Args[0]).ShouldAllBe(id => id == third.Id);
-        state.Cards().Count(c => c.Kind == NodeLan.AskedKind).ShouldBe(3);
     }
 }
 

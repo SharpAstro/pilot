@@ -98,28 +98,37 @@ public sealed class SealedLan(NodeOptions options, TimeProvider time, ILogger<Se
     {
         try
         {
-            if (DeviceKeys.For(options.DataFolder).Read() is not { } own)
-            {
-                Say(LogLevel.Information, "it was never paired, so it has no key to answer with");
-                return null;
-            }
+            var own = OwnKey();
             var stream = await SealedConnection.AnswerAsync(transport.Input.AsStream(leaveOpen: true), transport.Output.AsStream(leaveOpen: true), own, cancellationToken);
-            if (stream is null)
+            if (stream is null && own is not null)
             {
                 Say(LogLevel.Information, "it was meant for another key than this node's, or was none");
             }
             return stream;
-        }
-        catch (DeviceKeyException ex)
-        {
-            Say(LogLevel.Warning, ex.Message);
-            return null;
         }
         catch (Exception ex) when (ex is OperationCanceledException or IOException)
         {
             // The other end went away in the middle, or was too slow.
             return null;
         }
+    }
+
+    // Null when this node has none that it can use: whoever asks for it by a key is told that it has another one, as it is there.
+    private LanDeviceKey? OwnKey()
+    {
+        try
+        {
+            if (DeviceKeys.For(options.DataFolder).Read() is { } own)
+            {
+                return own;
+            }
+            Say(LogLevel.Information, "it was never paired, so it has no key to answer with");
+        }
+        catch (DeviceKeyException ex)
+        {
+            Say(LogLevel.Warning, ex.Message);
+        }
+        return null;
     }
 
     private void Say(LogLevel level, string why)

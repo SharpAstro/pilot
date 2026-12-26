@@ -36,6 +36,10 @@ public sealed record CommandRequest
     [JsonIgnore]
     public string? Grant { get; init; }
 
+    /// <summary>The key of the machine that <see cref="Grant"/> is of, set by the node's route as well: what it has the node go on with ends when the machine may not command this one any more. Null as that is.</summary>
+    [JsonIgnore]
+    public string? Machine { get; init; }
+
     /// <summary>
     /// The message the sender acted on, in its own words (<c>pilot merge … --why "…"</c>): what an assistant says it was
     /// asked to do. Kept in the black box and on the card an assistant's your-only command raises or leaves behind (#208);
@@ -704,8 +708,8 @@ public static class Verbs
     public static string JobTarget(string id) => JobTargetPrefix + id;
 
     /// <summary>
-    /// <c>answer-grant node &lt;ask id&gt; allow|deny</c>: answers a LAN client's ask for control. For a pairing it is <c>code &lt;six digits&gt;</c>, the code that the other machine shows, on either of the two, or
-    /// <c>deny</c>. This machine only, and the code is the person's alone to type.
+    /// <c>answer-grant node &lt;ask id&gt; code &lt;six digits&gt;</c>: types the code that the other machine shows into a pairing, on either of the two; <c>deny</c> in its place refuses or stops the pairing.
+    /// This machine only, and the code is the person's alone to type.
     /// </summary>
     public const string AnswerGrant = "answer-grant";
 

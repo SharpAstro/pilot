@@ -113,11 +113,11 @@ public sealed partial class WatchtowerTests
     public async Task AQuestionsForYouCardIsMarked()
     {
         await UpAsync();
-        _state.RaiseCard(CardBin.ForYou, "grant-asked", "node", "DE1 asks to connect");
+        _state.RaiseCard(CardBin.ForYou, "session-waiting", "node", "A session asks which one");
 
         await _tower.LookAsync(Ct);
 
-        Told().ShouldBe([("grant-asked", true)]);
+        Told().ShouldBe([("session-waiting", true)]);
     }
 
     [Fact]

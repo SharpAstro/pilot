@@ -133,7 +133,7 @@ public sealed class WhereaboutsTests : IAsyncLifetime
         (await peer.LoadAsync(Ct)).Flights.ShouldBeEmpty();
         await using var jobs = peer.JobsAsync(Ct).GetAsyncEnumerator(Ct);
         (await jobs.MoveNextAsync()).ShouldBeTrue();
-        await peer.TellFleetAsync(new FleetWord { Members = [] }, Ct);
+        await peer.TellFleetAsync(new FleetWord { Paired = [], TakenOut = [] }, Ct);
         (peer.Endpoint, OnRecord).ShouldBe((There, There));
     }
 

@@ -22,16 +22,13 @@ public sealed class Whereabouts(HeldGrants held, NodeTargets.PeerDiscovery disco
     public static Whereabouts Of(HeldGrants held, NodeTargets.PeerDiscovery? discover = null) =>
         new(held, discover ?? ((listen, cancellationToken, enough) => NodeTargets.DiscoverAsync(listen, cancellationToken, enough)), SshNodeFile.In(Path.GetDirectoryName(Path.GetFullPath(held.FilePath)) ?? NodeSocket.DefaultDataFolder));
 
-    /// <summary>A client of <paramref name="machine"/>: a paired one wherever it is, and one that is held by a token at the end of its SSH forward, the only place where that goes.</summary>
+    /// <summary>A client of <paramref name="machine"/>, wherever it is.</summary>
     /// <param name="given">Where whoever asks has it from, which is tried as the addresses on record are.</param>
-    public NodeClient Connect(HeldGrant machine, string? given = null) => machine.Paired
-        ? NodeClient.Paired(machine.Token, machine.Key, held.Keys, new Places(this, machine, given), new[] { machine.Address, given }.FirstOrDefault(NodeClient.IsAddress))
-        : held.Connect(given ?? ForwardOf(machine) ?? machine.Address, new HeldLookup(machine.Name, machine.Token));
+    public NodeClient Connect(HeldGrant machine, string? given = null) =>
+        NodeClient.Paired(machine.Token, machine.Name, held.Keys, new Places(this, machine, given), new[] { machine.Address, given }.FirstOrDefault(NodeClient.IsAddress));
 
     /// <summary>Where <paramref name="machine"/> is looked for first: where it was proved last, else its forward, else where it is announced among <paramref name="heard"/>. Null when there is nowhere to look.</summary>
-    public string? FirstPlaceOf(HeldGrant machine, IReadOnlyList<LanPeer> heard) => machine.Paired
-        ? RecordedFor(machine, null).Concat(AnnouncedFor(machine, heard)).FirstOrDefault()
-        : ForwardOf(machine) ?? (machine.Address.Length > 0 ? machine.Address : null);
+    public string? FirstPlaceOf(HeldGrant machine, IReadOnlyList<LanPeer> heard) => RecordedFor(machine, null).Concat(AnnouncedFor(machine, heard)).FirstOrDefault();
 
     /// <summary>Whether <paramref name="peer"/> announces itself under <paramref name="machine"/>'s name, or as its computer: a machine that was given another name is found by that until it has said so.</summary>
     public static bool IsAnnouncedAs(LanPeer peer, HeldGrant machine) =>

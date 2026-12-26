@@ -640,16 +640,16 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
         if (command.Verb == Verbs.AnswerGrant)
         {
             var args = command.Args ?? [];
-            if (args.Length < 2 || args[1] is not ("allow" or "deny" or "code") || args[1] == "code" && args.Length < 3)
+            if (args.Length < 2 || args[1] is not ("deny" or "code") || args[1] == "code" && args.Length < 3)
             {
-                return state.Complete(command, "answer-grant takes the ask's id, then allow or deny; for a pairing: code and the six digits that the other machine shows, or deny");
+                return state.Complete(command, "answer-grant takes the pairing's id, then code and the six digits that the other machine shows, or deny");
             }
             if (args[1] == "code")
             {
                 var (wrong, right, over) = await Get<NodeLan>().TypeAsync(args[0], string.Join(' ', args[2..]), FromPersonHere(command), cancellationToken);
                 return state.Complete(command, wrong, way: over ? RefusalWays.Over : right);
             }
-            return state.Complete(command, await Get<NodeLan>().AnswerAsync(args[0], args[1] == "allow", cancellationToken));
+            return state.Complete(command, Get<NodeLan>().Refuse(args[0]));
         }
         if (command.Verb == Verbs.Pair)
         {
@@ -761,7 +761,7 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
                 }
                 default:
                 {
-                    var (id, error) = args.Length == 0 ? (null, "schedule takes how often, then the text to say") : jobs.Add(args[0].Trim(), string.Join(' ', args.Skip(1)), command.Who);
+                    var (id, error) = args.Length == 0 ? (null, "schedule takes how often, then the text to say") : jobs.Add(args[0].Trim(), string.Join(' ', args.Skip(1)), command.Who, command.Machine);
                     return state.Complete(command, error, made: id);
                 }
             }

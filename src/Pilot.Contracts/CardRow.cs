@@ -339,9 +339,20 @@ public static class CardKinds
     public const string PairCode = "pair-code";
 
     /// <summary>
+    /// A machine that commanded this one, or was commanded from here, by a token of an older pilot, which no node takes any more: a Handled line for each, once, that says how the two are paired.
+    /// </summary>
+    public const string PairAgain = "pair-again";
+
+    /// <summary>
     /// The fleet changed by another machine's word: a Handled line for each machine that may command this one now, or may no longer, saying where a person did that.
     /// </summary>
     public const string FleetChanged = "fleet-changed";
+
+    /// <summary>A machine of the fleet does not know yet that another one was taken out of it on this machine: that one may go on commanding it until it has heard. The card closes itself then.</summary>
+    public const string FleetUnheard = "fleet-unheard";
+
+    /// <summary>The jobs and schedules that another machine had asked for ended here, as it may not command this node any more: a Handled line that names them.</summary>
+    public const string MachineWorkEnded = "machine-work-ended";
 
     /// <summary>
     /// The card of a permission prompt or a question the stream watchtower waits on (PIL855). Its detail is the whole tool input, drawn

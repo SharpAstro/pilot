@@ -598,14 +598,13 @@ internal sealed class NodeFeed : IAsyncDisposable
                 var unpaired = NotPairedException.In(ex);
                 if (unpaired is not null)
                 {
-                    // What a node showed that shows this machine nothing any more is on no page, not even as its last word.
                     _mirror = new NodeMirror();
-                    ImmutableInterlocked.Update(ref _view, view => Nothing(view.Status) with { DownSince = view.DownSince });
                 }
                 var refused = (SealedRefusedException.In(ex) ?? (Exception?)unpaired)?.Message;
+                // What a node showed that shows this machine nothing any more is on no page, not even as its last word.
                 SetStatus((refused ?? Problem) is { } problem
                     ? $"no node on {At}: {problem}; retrying every {_retry.TotalSeconds:0}s"
-                    : $"waiting for the node on {At}; retrying every {_retry.TotalSeconds:0}s", connected: false, refused);
+                    : $"waiting for the node on {At}; retrying every {_retry.TotalSeconds:0}s", connected: false, refused, forget: unpaired is not null);
             }
 
             try
@@ -811,7 +810,8 @@ internal sealed class NodeFeed : IAsyncDisposable
         Bump();
     }
 
-    private void SetStatus(string status, bool connected, string? refused = null)
+    /// <param name="forget">Whether what the node showed goes with it: in the one step, as whoever looks in between would see a node that shows nothing and does not say why.</param>
+    private void SetStatus(string status, bool connected, string? refused = null, bool forget = false)
     {
         // The first moment it is seen down: a node that stays down keeps the time it went, each retry only restates why.
         var at = _clock();
@@ -820,7 +820,7 @@ internal sealed class NodeFeed : IAsyncDisposable
         {
             Log?.Invoke($"pilot-gui: no node: {status}");
         }
-        ImmutableInterlocked.Update(ref _view, view => view with { Status = status, Connected = connected, DownSince = connected ? null : view.DownSince ?? at, Refused = refused });
+        ImmutableInterlocked.Update(ref _view, view => (forget ? Nothing(status) : view) with { Status = status, Connected = connected, DownSince = connected ? null : view.DownSince ?? at, Refused = refused });
         Bump();
     }
 

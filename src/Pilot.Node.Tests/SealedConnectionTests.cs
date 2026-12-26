@@ -302,25 +302,48 @@ public sealed class SealedConnectionTests
         var answering = SealedConnection.AnswerAsync(there, back, other, Ct);
         var asking = SealedConnection.AskAsync(new Both(back, there), own, paired.Public, "SE1", Ct);
 
-        // It cannot even read the hello, so it has nothing to answer, and closes.
+        // It cannot even read the hello, and says so: somebody is there, who is not the one that is asked for.
         (await answering).ShouldBeNull();
-        back.End();
         (await Should.ThrowAsync<SealedRefusedException>(asking)).Message.ShouldStartWith("SE1 did not prove the key it was paired with");
     }
 
-    [Theory]
-    [InlineData("HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\n\r\n", "answered without encryption")]
-    [InlineData("", "did not prove the key it was paired with")]
-    public async Task ANodeThatDoesNotTalkEncryptedIsRefusedInWords(string answer, string said)
+    [Fact]
+    public async Task AMachineWithNoKeySaysThatItIsNotTheOneThatIsAskedFor()
     {
         var (own, paired) = (LanDeviceKey.Create(), LanDeviceKey.Create());
         var (there, back) = (new Wire(), new Wire());
-        back.Hand(Encoding.ASCII.GetBytes(answer));
+        var answering = SealedConnection.AnswerAsync(there, back, own: null, Ct);
+
+        (await Should.ThrowAsync<SealedRefusedException>(SealedConnection.AskAsync(new Both(back, there), own, paired.Public, "SE1", Ct))).Message.ShouldStartWith("SE1 did not prove the key it was paired with");
+
+        (await answering).ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task ANodeThatDoesNotTalkEncryptedIsRefusedInWords()
+    {
+        var (own, paired) = (LanDeviceKey.Create(), LanDeviceKey.Create());
+        var (there, back) = (new Wire(), new Wire());
+        back.Hand("HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\n\r\n"u8.ToArray());
         back.End();
 
         var refused = await Should.ThrowAsync<SealedRefusedException>(SealedConnection.AskAsync(new Both(back, there), own, paired.Public, "SE1", Ct));
 
-        refused.Message.ShouldContain(said);
+        refused.Message.ShouldContain("answered without encryption");
+    }
+
+    /// <summary>ssh takes the connection to a node that is not running, and closes it. It is waited for as one that refuses the connection is, and nobody is told to pair the two again.</summary>
+    [Fact]
+    public async Task AConnectionThatEndsWithoutAnAnswerIsOfNobody()
+    {
+        var (own, paired) = (LanDeviceKey.Create(), LanDeviceKey.Create());
+        var (there, back) = (new Wire(), new Wire());
+        back.End();
+
+        var ended = await Should.ThrowAsync<IOException>(SealedConnection.AskAsync(new Both(back, there), own, paired.Public, "SE1", Ct));
+
+        SealedRefusedException.In(ended).ShouldBeNull();
+        ended.Message.ShouldStartWith("SE1 took the connection and ended it without a word");
     }
 
     [Fact]
