@@ -133,13 +133,13 @@ public sealed partial class NodeLan
                 return ($"{name} at {target} is this machine's own node", null);
             }
             var code = PairedNode.ShowCode(who.Code);
-            var takesPlace = IsAnothers(name, who.Peer);
-            var warning = takesPlace ? PlaceTakenBy(name, who.Peer, oneWay is null) : null;
+            var takesPlace = PlaceTakenBy(name, who.Peer, oneWay is null);
+            var warning = takesPlace?.Warning;
             state.CloseCardsAbout(Verbs.NodeTarget, "a newer pairing came", CardKinds.PairCode);
             var card = state.RaiseCard(CardBin.Ring, CardKinds.PairCode, Verbs.NodeTarget, $"Pairing with {name}: type {code} there",
                 $"{name} says that {options.Machine} wants to pair with it, and takes this code there. It then shows one of its own, which is typed here. "
                 + (oneWay is null ? $"That {OneFleet(name, who.Peer.ToString())}." : $"This machine may then run any command on {name}, and everything between the two is encrypted. It goes one way only: {oneWay}."),
-                CodeChoices(ticket.Id, name, "Stop the pairing", oneWay is null, takesPlace),
+                CodeChoices(ticket.Id, name, "Stop the pairing", oneWay is null, takesPlace?.Goes),
                 summary: warning, thisMachineOnly: true, pairing: new PairingRow { Name = name, Show = code, Waits = true, Warning = warning });
             var asking = new Asking(ticket.Id, name, target, who, oneWay is null, oneWay, card.Id, time.GetUtcNow());
             Volatile.Write(ref _asking, asking);
@@ -166,9 +166,9 @@ public sealed partial class NodeLan
     }
 
     // The two answers to a pairing's card, on either machine: the other one's code, and no.
-    private static CardChoice[] CodeChoices(string id, string name, string no, bool bothWays, bool takesPlace) =>
+    private static CardChoice[] CodeChoices(string id, string name, string no, bool bothWays, string? goes) =>
     [
-        new CardChoice { Label = $"Pair with {name}", AsksFor = $"The code that {name} shows", Verb = Verbs.AnswerGrant, Target = Verbs.NodeTarget, Args = [id, "code"], Consequence = ConsequenceOf(name, bothWays, takesPlace) },
+        new CardChoice { Label = $"Pair with {name}", AsksFor = $"The code that {name} shows", Verb = Verbs.AnswerGrant, Target = Verbs.NodeTarget, Args = [id, "code"], Consequence = ConsequenceOf(name, bothWays, goes) },
         new CardChoice { Label = no, Verb = Verbs.AnswerGrant, Target = Verbs.NodeTarget, Args = [id, "deny"] },
     ];
 

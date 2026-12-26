@@ -140,11 +140,12 @@ public sealed partial class PairedNodesTests : IAsyncLifetime
     public async Task WhoeverPairsASecondMachineOfANameIsToldOnTheirCardWhatBecomesOfTheFirst()
     {
         await StartAsync("DE1", "SE1");
+        // The first is commanded from here, and in no fleet.
         new HeldGrants(HeldFileOf("DE1")).SavePaired("SE1", "192.168.1.20:47731", PairedTestMachine.PairingWithSomebody());
 
         var pairing = await PairAsync("DE1", "SE1");
 
-        pairing.Here.Pairing.ShouldNotBeNull().Warning.ShouldNotBeNull().ShouldStartWith("This one takes the place of the SE1 that is paired here now, which leaves the fleet.");
+        pairing.Here.Pairing.ShouldNotBeNull().Warning.ShouldNotBeNull().ShouldStartWith("This one takes the place of the SE1 that is paired here now, which this machine then commands no more.");
         pairing.There.Pairing.ShouldNotBeNull().Warning.ShouldBeNull("nobody has the name DE1 there");
         await ShouldCommandAsync("DE1", "SE1");
     }

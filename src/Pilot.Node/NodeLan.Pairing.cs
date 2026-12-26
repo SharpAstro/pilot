@@ -160,18 +160,18 @@ public sealed partial class NodeLan
                 : ResponseEnvelope<GrantTicket>.Fail($"That is no key this node can pair with ({why})", 400);
         }
         var called = pairing.Name;
-        var takesPlace = IsAnothers(called, who.Peer);
+        var takesPlace = PlaceTakenBy(called, who.Peer, bothWays: true);
         // One that only commands this node takes nobody's place: whose name it is here has more than this node to it.
-        if (takesPlace && !pairing.BothWays)
+        if (takesPlace is not null && !pairing.BothWays)
         {
             _asks.Withdraw(id);
             return ResponseEnvelope<GrantTicket>.Fail($"Another machine is called {called} here: give one of the two another name (pilot settings set machine), or take that one out first (pilot grants)", 409);
         }
-        var warning = takesPlace ? PlaceTakenBy(called, who.Peer, bothWays: true) : null;
+        var warning = takesPlace?.Warning;
         var card = state.RaiseCard(CardBin.Ring, CardKinds.PairAsked, Verbs.NodeTarget, $"{called} wants to pair with this machine",
             pairing.BothWays ? $"It {OneFleet(called, who.Peer.ToString())}."
                 : $"It may then run any command here as {called}/… until you revoke it (pilot grants), and everything between the two is encrypted.",
-            CodeChoices(id, called, $"Refuse {called}", pairing.BothWays, takesPlace),
+            CodeChoices(id, called, $"Refuse {called}", pairing.BothWays, takesPlace?.Goes),
             // Each ask rings by itself: a card that was dismissed was that ask's.
             summary: warning, cause: id, thisMachineOnly: true, pairing: new PairingRow { Name = called, Waits = true, Warning = warning });
         pairing.Shown = new Shown(who, card.Id, time.GetUtcNow());
@@ -187,8 +187,9 @@ public sealed partial class NodeLan
     }
 
     // What the right code does, in the line under it. Null where the table of all choices has it (ChoiceConsequences).
-    private static string? ConsequenceOf(string called, bool bothWays, bool takesPlace) =>
-        takesPlace ? $"Puts this {called} in the place of the one paired before, which {(bothWays ? "leaves the fleet. Each machine of the fleet may command the others." : "this machine then commands no more.")}"
+    // goes: what becomes of the one that has the name now (HeldGrants.TakesPlace); null when none has it.
+    private static string? ConsequenceOf(string called, bool bothWays, string? goes) =>
+        goes is not null ? $"Puts this {called} in the place of the one paired before, which {goes}.{(bothWays ? " Each machine of the fleet may command the others." : "")}"
         : bothWays ? "Makes one fleet of the two and of all that either is paired with: each may command the others. You see it on the nodes list."
         : null;
 
