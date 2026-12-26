@@ -75,6 +75,8 @@ if (nodeTarget is not null)
         ? (endpoint, await Pilot.Commands.NodeTargets.NamedAsync(resolved, CancellationToken.None))
         : (null, null);
 }
+// A command for another machine says there who this machine's node saw at this window.
+NodeClient.WindowSocket = NodeSocket.Resolve(options.NodeSocket);
 // No remote is this machine's socket: PILOT_NODE is folded into nodeTarget already, so it is not read again.
 NodeClient NewClient() => Pilot.Commands.NodeTargets.Connect(remoteTarget, options.NodeSocket, here: remoteTarget is null);
 string[] NodeArgs() => remoteTarget is { } remote ? ["--node", remote] : ["--node-socket", socketPath];
