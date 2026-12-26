@@ -429,13 +429,15 @@ public sealed class SshNodesCliTests
         new HeldGrants(rig.Tokens).ByName("VM1").ShouldNotBeNull().Address.ShouldBe(rig.Forward);
     }
 
-    [Fact]
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     [Trait("Category", "Slow")] // as above: the tunnel is up only after the node's first probe
-    public async Task ANodeThatIsNotTheOneHeldUnderItsNameIsPairedAnewAndThePersonReadsWhosePlaceItTakes()
+    public async Task ANodeThatIsNotTheOneHeldUnderItsNameIsPairedAnewAndThePersonReadsWhosePlaceItTakes(bool overTheSameForward)
     {
         await using var rig = await Rig.StartAsync();
         var before = PairedTestMachine.PairingWithSomebody();
-        new HeldGrants(rig.Tokens).SavePaired("VM1", "10.0.0.8:47731", before);
+        new HeldGrants(rig.Tokens).SavePaired("VM1", overTheSameForward ? rig.Forward : "10.0.0.8:47731", before);
 
         var (exit, text) = await rig.AddPairedAsync("VM1", "me@vm1");
 
@@ -444,6 +446,22 @@ public sealed class SshNodesCliTests
         text.ShouldNotContain("already");
         var held = new HeldGrants(rig.Tokens).Entries.ShouldHaveSingleItem();
         (held.Address, held.Token == before).ShouldBe((rig.Forward, false));
+    }
+
+    /// <summary>The port of a node that was dropped is given to the next one, while the pairing with the first may still be held (<c>nodes remove</c> keeps one of the fleet).</summary>
+    [Fact]
+    [Trait("Category", "Slow")] // as above: the tunnel is up only after the node's first probe
+    public async Task ANodeIsAddedOverTheForwardThatAnotherOneHadBeforeIt()
+    {
+        await using var rig = await Rig.StartAsync();
+        var before = PairedTestMachine.PairingWithSomebody();
+        new HeldGrants(rig.Tokens).SavePaired("VM2", rig.Forward, before);
+
+        var (exit, text) = await rig.AddPairedAsync("VM1", "me@vm1");
+
+        exit.ShouldBe(0, text);
+        text.ShouldNotContain("takes the place of");
+        new HeldGrants(rig.Tokens).Entries.Select(e => (e.Name, e.Address, e.Token == before)).ShouldBe([("VM1", rig.Forward, false), ("VM2", "", true)]);
     }
 
     [Fact]

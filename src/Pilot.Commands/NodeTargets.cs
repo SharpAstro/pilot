@@ -311,10 +311,16 @@ public static class NodeTargets
         {
             return null;
         }
+        var held = Held();
+        using var remote = held.At(target, name) is { } own ? held.Connect(target, new HeldLookup(own.Name, own.Token)) : NodeClient.Remote(target);
+        return await InfoAsync(remote, timeout, cancellationToken);
+    }
+
+    /// <summary>What the node of <paramref name="remote"/> says it is, asked with <paramref name="timeout"/>; null when it does not answer.</summary>
+    internal static async Task<NodeInfo?> InfoAsync(NodeClient remote, TimeSpan timeout, CancellationToken cancellationToken)
+    {
         try
         {
-            var held = Held();
-            using var remote = held.At(target, name) is { } own ? held.Connect(target, new HeldLookup(own.Name, own.Token)) : NodeClient.Remote(target);
             using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             limit.CancelAfter(timeout);
             return await remote.GetNodeAsync(limit.Token);
