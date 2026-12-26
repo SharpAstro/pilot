@@ -2632,8 +2632,8 @@ over SSH too, and after that all they say to each other is encrypted (below).
 
 **A card's button gives another machine no more than the command behind it.** The person there answers this node's cards from their window,
 but for a button that runs what stays this machine's (`Standing.IsForThisMachineOnly`): who may command it, its setup, and every setting but
-maintenance. So **Trust** a folder, **Lower the disk alert**, the first run of the idle disk sweep, **Turn toasts off** and the answer to an ask
-for a token are pressed here. The refusal names this machine, and the card stays open.
+maintenance. So **Trust** a folder, **Lower the disk alert**, the first run of the idle disk sweep and **Turn toasts off** are pressed here. The refusal names this
+machine, and the card stays open.
 
 **An assistant on another machine is an assistant here** (Who may do what, below). It is refused what one here is refused, in the same words, and
 what it does of the person's leaves the same Handled line. The other machine says that it is one.

@@ -9,6 +9,9 @@ public sealed class SealedRefusedException(string message, Exception? inner = nu
     /// <summary>The address of what did not prove the key, which is the one to pair with when that is the machine set up anew; null when nobody was asked, as without a key of this machine's.</summary>
     public string? At { get; init; }
 
+    /// <summary>Whether the message names another address that may be the one to pair with: what then says how to pair again says no more than that.</summary>
+    public bool NamesAnother { get; init; }
+
     /// <summary>The one <paramref name="ex"/> was caused by, or null: HTTP and a web socket each wrap what ended their connection in an exception of their own, and a web socket's message does not say why.</summary>
     public static SealedRefusedException? In(Exception? ex)
     {

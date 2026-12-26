@@ -304,9 +304,9 @@ internal sealed record FleetLine
         Here = false,
         CanCommand = false,
         Unpaired = true,
-        Machine = announcedAs is null ? machine ?? ssh?.Name ?? where
-            : machine is { Length: > 0 } && announcedAs.StartsWith(machine + " ", StringComparison.OrdinalIgnoreCase) ? $"{machine} · {announcedAs[(machine.Length + 1)..]}"
-            : announcedAs,
+        Machine = MachinePrefixes.Shown(announcedAs) is not { } shown ? machine ?? ssh?.Name ?? where
+            : machine is { Length: > 0 } && shown.StartsWith(machine + " ", StringComparison.OrdinalIgnoreCase) ? $"{machine} · {shown[(machine.Length + 1)..]}"
+            : shown,
         HeldName = machine,
         State = TunnelWords(tunnel) ?? (ssh is null ? "pair to see and command each other" : "pair with it to see and command it"),
         Via = ssh?.Target,
@@ -321,7 +321,8 @@ internal sealed record FleetLine
         Rings = 0,
     };
 
-    public static FleetLine From(string where, bool here, bool canCommand, string? announcedAs, NodeSummary summary, DateTimeOffset? now = null, SshNode? ssh = null, TunnelRow? tunnel = null)
+    /// <param name="calledHere">What it is shown as until it has said who it is.</param>
+    public static FleetLine From(string where, bool here, bool canCommand, string? calledHere, NodeSummary summary, DateTimeOffset? now = null, SshNode? ssh = null, TunnelRow? tunnel = null)
     {
         var lastKnown = !summary.Connected && summary.Node is not null;
         // While this window's node says the tunnel is not up, its words stand in for the plain retrying ones.
@@ -335,7 +336,7 @@ internal sealed record FleetLine
             At = summary is { Connected: true, At: { } at } && !string.Equals(at, where, StringComparison.OrdinalIgnoreCase) ? at : null,
             Here = here,
             CanCommand = canCommand,
-            Machine = summary.Node is { } node ? (node.MachinePrefix.Length > 0 ? $"{node.MachinePrefix} · {node.MachineName}" : node.MachineName) : announcedAs ?? ssh?.Name ?? where,
+            Machine = summary.Node is { } node ? (node.MachinePrefix.Length > 0 ? $"{node.MachinePrefix} · {node.MachineName}" : node.MachineName) : calledHere ?? ssh?.Name ?? where,
             State = summary.Connected ? "live"
                 : lastKnown ? $"last heard {(summary.DownSince is { } since ? since.ToLocalTime().ToString("HH:mm") : "earlier")} ({tunnelWords ?? summary.Refused ?? $"restarting or unreachable; retrying{(summary.RetryEvery is { } every ? $" every {every.TotalSeconds:0} s" : "")}"})"
                 : tunnelWords is not null ? tunnelWords
@@ -452,7 +453,11 @@ internal sealed class FleetWatch : IAsyncDisposable
 {
     // A node's feed, the name and the machine it announced (for a paired one what it is held under, as its row says it), and the pairing the feed's connections are made with (null: they are plain).
     // Held is what the feed came with and HeldAs the name it is held under: another one, or none, is another feed.
-    private sealed record Watched(NodeFeed Feed, string? Name, string? Machine, string? Held, string? HeldAs);
+    private sealed record Watched(NodeFeed Feed, string? Name, string? Machine, string? Held, string? HeldAs)
+    {
+        // What it is held under is this machine's own word for it, and what is only announced is shown as far as it has a form.
+        public string? Shown => Held is null ? MachinePrefixes.Shown(Name) : Name;
+    }
 
     // Taken: under the name of a paired machine, which it did not prove to be.
     private sealed record Announced(string? Name, string? Machine, bool Taken = false);
@@ -506,14 +511,14 @@ internal sealed class FleetWatch : IAsyncDisposable
         {
             streams.Add(own);
         }
-        foreach (var (endpoint, (feed, name, machine, _, _)) in _feeds.OrderBy(f => f.Key, StringComparer.OrdinalIgnoreCase))
+        foreach (var (endpoint, watched) in _feeds.OrderBy(f => f.Key, StringComparer.OrdinalIgnoreCase))
         {
-            var summary = feed.Summary(now);
+            var summary = watched.Feed.Summary(now);
             if (summary.Stream is { } stream && !streams.Add(stream))
             {
                 continue;
             }
-            feeds.Add((NodeMark.For(endpoint, here: false, summary, name is null ? null : FleetLine.NameIn(name)) with { HeldName = HeldView.NameOf(summary, machine) }, feed));
+            feeds.Add((NodeMark.For(endpoint, here: false, summary, watched.Shown is { } name ? FleetLine.NameIn(name) : null) with { HeldName = HeldView.NameOf(summary, watched.Machine) }, watched.Feed));
         }
         return feeds;
     }
@@ -828,18 +833,18 @@ internal sealed class FleetWatch : IAsyncDisposable
         {
             streams.Add(hereStream);
         }
-        foreach (var (endpoint, (feed, name, machine, _, _)) in _feeds.OrderBy(f => f.Key, StringComparer.OrdinalIgnoreCase))
+        foreach (var (endpoint, watched) in _feeds.OrderBy(f => f.Key, StringComparer.OrdinalIgnoreCase))
         {
-            var summary = feed.Summary(now);
+            var summary = watched.Feed.Summary(now);
             if (summary.Stream is { } stream && !streams.Add(stream))
             {
                 continue;
             }
             var isHere = string.Equals(endpoint, hereWhere, StringComparison.OrdinalIgnoreCase);
-            var machineName = HeldView.NameOf(summary, machine);
+            var machineName = HeldView.NameOf(summary, watched.Machine);
             var (ssh, tunnel) = SshOf(summary is { Connected: true, At: { } proved } ? proved : endpoint, here);
             var commands = canCommand(endpoint, machineName);
-            lines.Add(FleetLine.From(endpoint, here: isHere, commands, name, summary, now, ssh, tunnel) with
+            lines.Add(FleetLine.From(endpoint, here: isHere, commands, watched.Shown, summary, now, ssh, tunnel) with
             {
                 HeldName = machineName,
                 Encrypted = view.Find(endpoint, machineName) is not null,

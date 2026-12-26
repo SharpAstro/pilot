@@ -250,6 +250,7 @@ public sealed class PairedSearchTests : IAsyncLifetime
         both.Message.ShouldStartWith(there.Message.TrimEnd('.'));
         both.Message.ShouldEndWith($". Nor did what is announced as SE1 at {third.At}: when that is SE1 now, set up anew, it is the one to pair with");
         both.At.ShouldBe(other.At);
+        (there.NamesAnother, both.NamesAnother).ShouldBe((false, true));
         // Nobody there: it is off, and whoever is announced as it changes nothing about that.
         await Should.ThrowAsync<SocketException>(off);
         await Should.ThrowAsync<SocketException>(alsoOff);

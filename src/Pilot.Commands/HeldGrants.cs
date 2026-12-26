@@ -89,7 +89,7 @@ public sealed class HeldGrants(string path)
         {
             if (address.Length > 0 && Same(entries[i].Address, address))
             {
-                entries[i] = entries[i] with { Address = "" };
+                entries[i] = entries[i] with { Address = Same(entries[i].Before, address) ? "" : entries[i].Before, Before = "" };
             }
             // A host is one node's: the one paired last.
             if (Same(entries[i].Host, host))
@@ -207,7 +207,7 @@ public sealed class HeldGrants(string path)
         if (PairedAs(entries, name) is { } asked)
         {
             // The pairing goes with the name whatever answers there; the address becomes the hint only once it has proved its key.
-            if (!Same(asked.Address, address) && await ProvesItselfAsync(address, asked, cancellationToken).ConfigureAwait(false))
+            if (!Same(asked.Address, address) && !IsForward(address) && await ProvesItselfAsync(address, asked, cancellationToken).ConfigureAwait(false))
             {
                 KeepProved(asked, address);
             }
@@ -222,12 +222,15 @@ public sealed class HeldGrants(string path)
         {
             return new HeldLookup(said, null);
         }
-        if (await ProvesItselfAsync(address, named, cancellationToken).ConfigureAwait(false))
+        if (!IsForward(address) && await ProvesItselfAsync(address, named, cancellationToken).ConfigureAwait(false))
         {
             KeepProved(named, address);
         }
         return new HeldLookup(named.Name, named.Token);
     }
+
+    // Whether an SSH forward starts there. It is on record by itself (Whereabouts), and starts on this machine: what is kept is where the other machine is.
+    private bool IsForward(string address) => SshNodeFile.In(Path.GetDirectoryName(Path.GetFullPath(_file.Path)) ?? NodeSocket.DefaultDataFolder).AtForward(address) is not null;
 
     /// <summary>
     /// Makes <paramref name="address"/> the hint of <paramref name="proved"/>, a paired node that proved its key there, as long as that pairing is still the one held:

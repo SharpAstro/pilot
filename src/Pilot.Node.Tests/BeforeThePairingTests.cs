@@ -179,7 +179,22 @@ public sealed class BeforeThePairingTests
         MachinePrefixes.ShownHost(said).ShouldBe(shown);
         var peer = new LanPeer("p", NodeWire.LanService, Theirs, new IPEndPoint(IPAddress.Loopback, 1), "n", said ?? "", 1, new Dictionary<string, string> { ["machine"] = "SE1" }, DateTimeOffset.UnixEpoch);
         NodeTargets.ShownAs(peer).ShouldBe($"SE1 {shown}".TrimEnd());
+        // To tell one from another by, all of it counts.
+        NodeTargets.AnnouncedAs(peer).ShouldBe(PlainText.Line($"SE1 {said}"));
     }
+
+    [Theory]
+    [InlineData("SE1 DESKTOP-7", "SE1 DESKTOP-7")]
+    [InlineData("se1 desktop-7", "SE1 desktop-7")]
+    [InlineData("DESKTOP-7", "DESKTOP-7")]
+    [InlineData("SE1", "SE1")]
+    [InlineData("SE1 ip-10-0-135-122", "SE1")]
+    [InlineData("SE1 type it there", "SE1")]
+    [InlineData("type it there", null)]
+    [InlineData("ip-10-0-135-122", null)]
+    [InlineData("", null)]
+    [InlineData(null, null)]
+    public void OfWhatAMachineAnnouncesItselfAsOnlyANameAndAComputersAreShown(string? announced, string? shown) => MachinePrefixes.Shown(announced).ShouldBe(shown);
 
     [Theory]
     [InlineData(true)]

@@ -155,7 +155,7 @@ internal static class PairedSearch
         var elsewhere = failed.FirstOrDefault(f => f is { Place: Place.Announced, Failure: SealedRefusedException })?.Address;
         if (here is SealedRefusedException refused && elsewhere is not null)
         {
-            return new SealedRefusedException($"{refused.Message.TrimEnd('.')}. Nor did what is announced as {name} at {elsewhere}: when that is {name} now, set up anew, it is the one to pair with", refused) { At = refused.At };
+            return new SealedRefusedException($"{refused.Message.TrimEnd('.')}. Nor did what is announced as {name} at {elsewhere}: when that is {name} now, set up anew, it is the one to pair with", refused) { At = refused.At, NamesAnother = true };
         }
         if (here is not null && elsewhere is null)
         {
