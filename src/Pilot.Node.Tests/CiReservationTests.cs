@@ -100,6 +100,8 @@ public sealed class CiReservationTests
 
         public bool HasGrant => true;
 
+        public bool InFleet { get; set; } = true;
+
         public Func<CommandRequest, CommandResult> Answer { get; set; } = c => Result(c, true);
 
         public List<CommandRequest> Sent { get; } = [];
@@ -142,6 +144,21 @@ public sealed class CiReservationTests
         // A keeper's refusal is the answer, in its words.
         de1.Answer = c => Result(c, false, CiKeeper.Marker + "CI full (16 of 16 in use)");
         (await keeper.ReserveAsync("O/r", "flight/A1", "h1", 4, CancellationToken.None)).ShouldBe(new CiCapacity.Verdict(false, "CI full (16 of 16 in use)"));
+    }
+
+    [Fact]
+    public async Task AMachineOutsideTheFleetKeepsNoReservationsAndIsAskedForNone()
+    {
+        var outside = new Peer("AA1") { InFleet = false };
+        var keeper = Keeper("SE1", new FakeFleet(outside), out var local);
+
+        keeper.KeeperName().ShouldBe("SE1");
+        (await keeper.ReserveAsync("O/r", "flight/A1", "h1", 4, CancellationToken.None)).Fits.ShouldBeTrue();
+        outside.Sent.ShouldBeEmpty();
+        local.Held.ShouldHaveSingleItem().By.ShouldBe("SE1");
+
+        outside.InFleet = true;
+        keeper.KeeperName().ShouldBe("AA1");
     }
 
     [Fact]

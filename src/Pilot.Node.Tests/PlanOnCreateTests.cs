@@ -90,6 +90,8 @@ public sealed class PlanOnCreateTests : LegCommanderTestsBase
 
         public bool HasGrant => true;
 
+        public bool InFleet => true;
+
         public string Checkout { get; init; } = "";
 
         public Task<NodeInfo> NodeAsync(CancellationToken cancellationToken) => Task.FromResult(new NodeInfo

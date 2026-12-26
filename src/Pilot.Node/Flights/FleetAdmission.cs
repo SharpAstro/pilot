@@ -6,8 +6,9 @@ namespace Pilot.Node.Flights;
 /// <summary>
 /// The fleet side of admission: what the reachable peers say (their flights, sessions and settings), which node keeps the Opus count,
 /// the leases that node keeps for the others' sessions, and the messages that carry a claim, a renewal and a setting between nodes.
-/// The keeper is the lowest machine prefix among this node and the peers it reaches under a grant, so every node that reaches the same
-/// peers picks the same one. A node that reaches none counts what it knows, and says so.
+/// The keeper is the lowest machine prefix among this node and the machines of its fleet that it reaches (<see cref="IFleetPeer.InFleet"/>), so every node that reaches the same
+/// ones picks the same one. A node that reaches none counts what it knows, and says so. A machine outside the fleet has no part in it: its sessions and flights are not counted, it is
+/// asked for nothing, and what it says of a cap is not taken.
 /// </summary>
 public sealed class FleetAdmission(string machine, TimeProvider time)
 {
@@ -15,7 +16,7 @@ public sealed class FleetAdmission(string machine, TimeProvider time)
     public sealed record Reached(IFleetPeer Peer, string Name, NodeInfo Info, FleetLoad Load);
 
     /// <summary>The peers as last read: those that answered, and why the others are not counted.</summary>
-    /// <param name="Known">How many peers this node knows of, answering or not.</param>
+    /// <param name="Known">How many machines of the fleet this node knows of, answering or not.</param>
     public sealed record View(DateTimeOffset At, IReadOnlyList<Reached> Peers, IReadOnlyList<string> NotCounted, int Known)
     {
         /// <summary>Peers that are away (PIL1312): named with since when, not asked, and not said again as not counted.</summary>
@@ -88,10 +89,10 @@ public sealed class FleetAdmission(string machine, TimeProvider time)
     /// <summary>Forgets what was read, so the next ask reads the peers again (a peer just failed to answer a claim).</summary>
     public void Forget() => _view = null;
 
-    /// <summary>Reads every peer (its node info and its load) and keeps what it found.</summary>
+    /// <summary>Reads every machine of the fleet (its node info and its load) and keeps what it found.</summary>
     public async Task<View> RefreshAsync(CancellationToken cancellationToken)
     {
-        var peers = Fleet?.Peers() ?? [];
+        var peers = (Fleet?.Peers() ?? []).Where(p => p.InFleet).ToList();
         using var expiry = new CancellationTokenSource(Budget, time);
         using var budget = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, expiry.Token);
         var reads = await Task.WhenAll(peers.Select(p => ReadAsync(p, budget.Token, cancellationToken, (Fleet as PresenceFleet)?.Presence)));
@@ -108,10 +109,6 @@ public sealed class FleetAdmission(string machine, TimeProvider time)
     // so this read's own budget running out while the caller still waits is told to it here, and a peer that hangs past it still goes away.
     private static async Task<(Reached? Reached, string? Why, string? Away)> ReadAsync(IFleetPeer peer, CancellationToken budget, CancellationToken caller, PeerPresence? presence)
     {
-        if (!peer.HasGrant)
-        {
-            return (null, $"{peer.Name} (no grant is held for it)", null);
-        }
         try
         {
             var info = await peer.NodeAsync(budget);

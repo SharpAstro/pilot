@@ -475,6 +475,8 @@ public static partial class NodeApp
             // The reply is always an envelope: a handler that throws is a 500 naming the verb and the error (ASP.NET would answer
             // 500 with no body, which a client could only call a crash), and one that outlasts the reply deadline is answered
             // queued (Waiting) while it goes on, its outcome following on the stream.
+            // Whether it comes from a machine of the fleet goes along, for what those alone do together.
+            command = command with { OfFleet = context.RequestServices.GetRequiredService<NodeLan>().IsOfFleet(context) };
             var run = commands.RunAsync(command, lifetime.ApplicationStopping);
             try
             {

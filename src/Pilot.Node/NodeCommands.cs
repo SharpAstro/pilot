@@ -812,6 +812,11 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
         {
             return Get<SessionTracker>().Archive(command);
         }
+        if (command is { Grant: not null, OfFleet: false } && (command.Verb == Verbs.CiReserve || Verbs.IsAdmission(command.Verb)))
+        {
+            // Without the CI keeper's marker, so that the one that asks goes on to the next keeper (CiKeeper).
+            return state.Complete(command, "only the machines of a fleet share the count and what is set for it, and this one is in none with the machine that asks: pair the two both ways (pilot connect)");
+        }
         if (command.Verb == Verbs.CiReserve)
         {
             // Another node asks this one, as keeper of the CI reservations, for room: only under a grant.

@@ -81,8 +81,17 @@ public sealed class BuddyChat(IBuddyNode node, IGuiHandOff gui, Func<string?> di
     /// <summary>What has been typed.</summary>
     public string Input => _input;
 
-    /// <summary>The refusal of the last send, shown under the input; null with none.</summary>
+    /// <summary>The refusal of the last send, or why a link of the answer did not open, shown over the input; null with none.</summary>
     public string? Refused { get; private set; }
+
+    /// <summary>Shows <paramref name="why"/> a link of the answer did not open, where a refusal is shown; null, for one that did, takes it off again.</summary>
+    public void SayMissed(string? why)
+    {
+        lock (_gate)
+        {
+            Refused = why;
+        }
+    }
 
     /// <summary>Why the input is disabled (watchtower down, node not answering), else null. The input is drawn with this text, never hidden.</summary>
     public string? DisabledReason => disabledReason();

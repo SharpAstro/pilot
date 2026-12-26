@@ -310,7 +310,7 @@ internal sealed partial class FlightsView<TSurface>
         }
         foreach (var (leg, artifact) in all)
         {
-            artifacts.Add(Link($"{artifact.Title} ({leg})", artifact.Location, $"artifact:{line.Code}:{artifact.Title}", line.TipOf(leg)));
+            artifacts.Add(ArtifactLink(line, $"{artifact.Title} ({leg})", artifact.Location, artifact.MadeOn, $"artifact:{line.Code}:{artifact.Title}", line.TipOf(leg)));
         }
         if (all.Count == 0 && !PlaneLink.HasPlane(flight) && flight.PullRequestUrl is null && marks.ReviewUrl is null)
         {
@@ -363,17 +363,37 @@ internal sealed partial class FlightsView<TSurface>
 
     // The flight's plane as PlaneLink draws it, the text "<prefix><folder name>" (PIL261): one rule and one component for every page.
     private Layout.Node PlaneNode(FlightLine line, string action, string prefix) =>
-        PlaneLink.Of(_links, action, prefix + PlaneLink.NameOf(line.Row.Worktree), line.Row.Worktree, line.Node, OnOpen,
+        PlaneLink.Of(_links, action, prefix + PlaneLink.NameOf(line.Row.Worktree), line.Row.Worktree, line.Node, OnOpenPath,
             ReposView<TSurface>.PlaneInk(Palette.Current), Dim, RowHoverBg, 12f);
 
     // A line of the panel: one row, ending in an ellipsis where the column is narrower than it, with the whole of it on hover.
     private static Layout.Node DetailLine(string text, RGBAColor32 color) => Layout.Builder.Text(text, 12f, color).Selectable().WithTooltip(text).RowH(20f);
 
     // A link that leaves the app: a click opens it, a right-click offers Copy URL (over the row's own menu, which stays on the rest of the row).
-    private Layout.Node Link(string text, string location, string action, LegTip? leg = null) =>
+    private Layout.Node Link(string text, string url, string action, LegTip? leg = null) => Link(text, url, action, () => OnOpen?.Invoke(url), leg, LinkMenu.CopyLabel);
+
+    private Layout.Node Link(string text, string copied, string action, Action open, LegTip? leg, string copyLabel) =>
         _links.OnLink(Layout.Builder.Text(text + Followable.Away, 12f, P.Link)
             .WithLegTip(null, leg)
             .BgHover(RowHoverBg)
-            .Follows(new HitResult.ButtonHit(action), _ => OnOpen?.Invoke(location))
-            .RowH(20f), location);
+            .Follows(new HitResult.ButtonHit(action), _ => open())
+            .RowH(20f), copied, copyLabel);
+
+    /// <summary>
+    /// What a leg made, or its folder. A page opens in the browser, and a file of this node in its viewer. One on another machine, a flight's of another node or one that came with its flight from
+    /// <paramref name="madeOn"/>, has no click and says where to open it, as a plane does (<see cref="PlaneLink"/>).
+    /// </summary>
+    private Layout.Node ArtifactLink(FlightLine line, string text, string location, string? madeOn, string action, LegTip? leg = null)
+    {
+        if (WebLink.Of(location) is not null)
+        {
+            return Link(text, location, action, leg);
+        }
+        if (OnOpenPath is { } open && madeOn is null && OwnPath.Of(line.Node, location) is { } here)
+        {
+            return Link(text, location, action, () => open(here), leg, PlaneLink.CopyPathLabel);
+        }
+        var where = madeOn ?? (line.Node is { Here: false } other ? other.Name : null);
+        return _links.OnLink(Layout.Builder.Text(text, 12f, Dim).WithTooltip(where is null ? location : PlaneLink.ElsewhereTip(where, location)).RowH(20f), location, PlaneLink.CopyPathLabel);
+    }
 }

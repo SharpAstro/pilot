@@ -275,6 +275,7 @@ public static partial class NodeApp
             flights.Trackers = new Trackers(trackers);
             // The nodes this user's own grants reach (pilot connect), each kept in the presence ledger so one that stays silent is skipped (PIL1312).
             flights.Fleet = services.GetRequiredService<PresenceFleet>();
+            flights.OverSshAlone = options.LanLoopbackOnly;
             // The last copy of each peer's flights and legs, so a flight of a node that went down can still be read (#894).
             flights.Copy = services.GetRequiredService<FleetCopy>();
             return flights;
@@ -292,7 +293,7 @@ public static partial class NodeApp
         builder.Services.AddSingleton(services => new PresenceFleet(new HeldTokenFleet(HeldGrantFile.In(options.DataFolder),
                 // Where each held node announces itself now, when this node runs LAN discovery; else the last address it answered at.
                 services.GetService<LAN.Lib.LanDiscovery>() is { } lan ? () => lan.PeersOf(NodeWire.LanService) : null,
-                ssh: SshNodeFile.In(options.DataFolder)),
+                ssh: SshNodeFile.In(options.DataFolder), ofFleet: key => services.GetRequiredService<NodeLan>().IsOfFleet(key)),
             services.GetRequiredService<PeerPresence>()));
         // The SSH forwards to the nodes of ssh-nodes.json (PIL672): none in a local-only node, and a test node only when its test gives a launcher.
         if (!options.LocalOnly)
@@ -357,7 +358,7 @@ public static partial class NodeApp
         builder.Services.AddSingleton(services =>
         {
             var slots = new AdmissionGate(services.GetRequiredService<NodeState>(), services.GetRequiredService<RoleModels>, options.Machine, services.GetRequiredService<TimeProvider>());
-            // The peers this node holds grants for count in admission; a setting the keeper of the count is sent is applied as this machine's own.
+            // The machines of this one's fleet count in admission; a setting the keeper of the count is sent is applied as this machine's own.
             slots.Fleet.Fleet = services.GetRequiredService<FlightCommander>().Fleet;
             slots.SettingApplier = args => services.GetRequiredService<NodeSettingsCommands>().Set(new CommandRequest
             {

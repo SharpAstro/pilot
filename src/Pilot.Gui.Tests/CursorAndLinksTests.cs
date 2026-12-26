@@ -77,6 +77,7 @@ public sealed class CursorAndLinksTests
         using var renderer = new RgbaImageRenderer(1280, 800);
         var chrome = NewChrome(renderer);
         var flights = chrome.Flights;
+        flights.OnOpenPath = _ => { };
         var screen = new FlightsScreen([FlightLine.Build([Flight()], [], Now, Legs()).Single()], "test", Now);
         chrome.Show(PilotPage.Flights);
         var listed = ListedPullRequest();
