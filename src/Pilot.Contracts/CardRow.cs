@@ -327,6 +327,9 @@ public static class CardKinds
     /// </summary>
     public const string PairAsked = "pair-asked";
 
+    /// <summary>A machine asked to be paired while another one's ask waited, and was turned away: a Handled line, one in five minutes at most, so that whoever sits here learns what stands in its way.</summary>
+    public const string PairTurnedAway = "pair-turned-away";
+
     /// <summary>The code of a machine that asked (<see cref="PairAsked"/>) was typed right here: a Ring card with the one to type over there, which goes when that was done.</summary>
     public const string PairReply = "pair-reply";
 
@@ -592,4 +595,8 @@ public sealed record PairingRow
 
     /// <summary>Whether the code that the other machine shows is to be typed here: the card's choice that asks for words (<see cref="CardChoice.AsksFor"/>) sends it.</summary>
     public bool Waits { get; init; }
+
+    /// <summary>What a person has to know before they type, as that another machine of this name leaves the fleet for this one; null when there is nothing. The card's summary says it too then.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Warning { get; init; }
 }
