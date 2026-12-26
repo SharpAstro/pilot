@@ -107,7 +107,8 @@ public sealed class ChatOtherScriptsTests
         };
         var chat = new BuddyChat(new PageNode(page), new NoGui(), () => null);
         await chat.RefreshAsync(CancellationToken.None);
-        chat.Type("好的，谢谢");
+        chat.Type("好的，");
+        chat.Compose("xie'xie", -1);
         const int width = 420, height = 760;
         using var renderer = new RgbaImageRenderer(width, height);
 

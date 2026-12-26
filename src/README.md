@@ -2117,7 +2117,9 @@ asks for a read at once); leaving the page stops the reads and coming back resum
 - **Chinese, Japanese, Korean and the symbols a tool prints** (⎿), here, on every other page and in the buddy's card: what the bundled
   DejaVu Sans lacks is drawn from the machine's emoji face, its symbol face or its face for that script, asked in that order
   (`WindowFonts`; `gui.log` and `buddy.log` name the faces found at the start). A character no installed face has is drawn as nothing,
-  not as a box. A Chinese or Japanese line breaks between any two characters, but not before a closing mark such as a comma (`UnspacedText`);
+  not as a box. A Chinese or Japanese line breaks between any two characters, but not before a closing mark such as a comma (`UnspacedText`).
+  What an input method composes is drawn underlined where it is typed, with its candidates under it: SdlVulkan.Renderer does that for the window's
+  fields and the buddy for its own box (`BuddyChat.Composing`), since SDL is told that the program draws it (`SDL_IME_IMPLEMENTED_UI`);
 - **● working…** while the watchtower is on a turn, **● sending…** while a message is on its way; while a turn runs a **Stop** button
   beside the box (its place kept, so the box never moves) and **Esc** in the box stop it as the CLI's Esc does (`session-interrupt`,
   #1848), leaving the box's text; **stopping…** and **stopped by you** are said from the node's page, never from the click, and a

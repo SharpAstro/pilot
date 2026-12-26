@@ -81,6 +81,12 @@ public sealed class BuddyChat(IBuddyNode node, IGuiHandOff gui, Func<string?> di
     /// <summary>What has been typed.</summary>
     public string Input => _input;
 
+    /// <summary>
+    /// What an input method (Pinyin, Kana) composes after <see cref="Input"/> and has not committed, with its caret as characters from its start; empty with none.
+    /// It is drawn and not said: nothing is sent and nothing deleted until it is committed or dropped.
+    /// </summary>
+    public (string Text, int Caret) Composing { get; private set; } = (string.Empty, 0);
+
     /// <summary>The refusal of the last send, or why a link of the answer did not open, shown over the input; null with none.</summary>
     public string? Refused { get; private set; }
 
@@ -97,7 +103,7 @@ public sealed class BuddyChat(IBuddyNode node, IGuiHandOff gui, Func<string?> di
     public string? DisabledReason => disabledReason();
 
     /// <summary>Whether Enter would send.</summary>
-    public bool CanSend => DisabledReason is null && _input.Trim().Length > 0;
+    public bool CanSend => DisabledReason is null && _input.Trim().Length > 0 && Composing.Text.Length == 0;
 
     /// <summary>True while the watchtower is working on its turn.</summary>
     public bool Working => _page?.Working ?? false;
@@ -173,9 +179,14 @@ public sealed class BuddyChat(IBuddyNode node, IGuiHandOff gui, Func<string?> di
 
     private static string Answers(string question, string label) => new JsonObject { [question] = label }.ToJsonString();
 
-    /// <summary>Types text into the input line.</summary>
+    /// <summary>Takes what an input method composes now, empty when it ended; a <paramref name="caret"/> below zero says it named none, which is after the text.</summary>
+    public void Compose(string text, int caret) =>
+        Composing = DisabledReason is null ? (text, caret < 0 ? text.Length : Math.Min(caret, text.Length)) : (string.Empty, 0);
+
+    /// <summary>Types text into the input line: with an input method, what it committed.</summary>
     public void Type(string text)
     {
+        Composing = (string.Empty, 0);
         if (DisabledReason is null)
         {
             _input += text.Replace("\r", string.Empty).Replace('\n', ' ');
@@ -187,9 +198,10 @@ public sealed class BuddyChat(IBuddyNode node, IGuiHandOff gui, Func<string?> di
     {
         lock (_gate)
         {
-            if (_input.Length > 0)
+            if (_input.Length > 0 && Composing.Text.Length == 0)
             {
-                _input = _input[..^1];
+                // A character outside the first plane (an emoji, a rare Chinese one) is two chars, and goes as one.
+                _input = _input[..^(_input.Length > 1 && char.IsSurrogatePair(_input, _input.Length - 2) ? 2 : 1)];
             }
         }
     }

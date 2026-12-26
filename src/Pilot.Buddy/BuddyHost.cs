@@ -467,6 +467,7 @@ internal sealed class BuddyHost : IBuddyWindow, IBuddySurface, IDisposable
                 }
                 // In Free the cat walks off the nearest side and its paw badge sits on that screen edge: the window follows the phase (the dropped place comes back with the cat).
                 _open?.Stage.Turn();
+                PlaceCandidates();
                 wakeAt = _policy.NextWake;
             }
             var now = _time.GetUtcNow();
@@ -548,6 +549,10 @@ internal sealed class BuddyHost : IBuddyWindow, IBuddySurface, IDisposable
                 break;
             case EventType.TextInput:
                 _desk.TextTyped(System.Runtime.InteropServices.Marshal.PtrToStringUTF8(evt.Text.Text) ?? string.Empty);
+                break;
+            case EventType.TextEditing:
+                // SdlVulkan has SDL leave the composition to the window (SDL_IME_IMPLEMENTED_UI): it shows nowhere unless the card draws it.
+                _desk.TextComposed(System.Runtime.InteropServices.Marshal.PtrToStringUTF8(evt.Edit.Text) ?? string.Empty, evt.Edit.Start);
                 break;
             case EventType.KeyDown:
                 switch (evt.Key.Key)
@@ -808,6 +813,25 @@ internal sealed class BuddyHost : IBuddyWindow, IBuddySurface, IDisposable
         else
         {
             StopTextInput(window.Handle);
+        }
+    }
+
+    // Where the platform was last told that text is typed, in window coordinates.
+    private (int X, int Y, int W, int H) _typingAt;
+
+    // On the loop's thread, after the turn's frame: an input method opens its candidates under the text as it was drawn.
+    private void PlaceCandidates()
+    {
+        if (_open?.Window is not { } window || _desk.Geometry?.Typing is not { } typing)
+        {
+            return;
+        }
+        int Units(float pixels) => (int)MathF.Round(pixels / _density);
+        var at = (Units(typing.X), Units(typing.Y), Math.Max(1, Units(typing.W)), Math.Max(1, Units(typing.H)));
+        if (at != _typingAt)
+        {
+            _typingAt = at;
+            window.SetTextInputArea(_typingAt.X, _typingAt.Y, _typingAt.W, _typingAt.H, 0);
         }
     }
 

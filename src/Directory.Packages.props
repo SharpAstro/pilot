@@ -108,13 +108,13 @@
          pilot declares its night reds in its UiPalette and wires no tint itself (pilot #2001). SharpAstro.Fonts 3.1.1741 (GlyphTint) comes in through DIR, so pilot still pins no Fonts. -->
     <!-- DIR 14.4 to 14.6 (pilot #2057): 14.4 resolves bold and mono runs through their own face (SharpAstro/DIR.Lib#440); 14.5 takes SharpAstro.Fonts 3.2
          (text drawn by Raster's sweep) and Codecs 4.7 (#442); 14.6 ships DIR.Lib.RowDrag and the DragCapture cancel that InputRouter runs on Escape (#443). -->
-    <PackageVersion Include="SharpAstro.DIR" Version="14.6.16131" />
-    <PackageVersion Include="SharpAstro.DIR.Debug" Version="14.6.16131" />
+    <PackageVersion Include="SharpAstro.DIR" Version="14.11.16811" />
+    <PackageVersion Include="SharpAstro.DIR.Debug" Version="14.11.16811" />
     <!-- Pilot.Contracts takes it (PIL1703): HtmlPrototype, a design written in HTML and CSS. -->
-    <PackageVersion Include="SharpAstro.DIR.Html" Version="14.6.16131" />
+    <PackageVersion Include="SharpAstro.DIR.Html" Version="14.11.16811" />
     <!-- Pilot.Gui.Tests takes it (PIL1735): HandMadeTextButtonScan, the shared scan of EveryTextButtonIsABuilderButtonTests (SharpAstro/DIR.Lib#395).
          It rides the DIR.Lib pin above (same version, 11.139). -->
-    <PackageVersion Include="SharpAstro.DIR.Testing" Version="14.6.16131" />
+    <PackageVersion Include="SharpAstro.DIR.Testing" Version="14.11.16811" />
     <!-- LAN 3.4 (from 3.3): an announce has a length, 4096 characters (SharpAstro/LAN.Lib#25), so what the peer table holds and the node lists draw of
          one has too. Of the rest that 3.4 brought, LanSessionStream and LanDeviceKeys, pilot has its own. -->
     <PackageVersion Include="SharpAstro.LAN" Version="3.4.*" />
@@ -124,8 +124,13 @@
          Pinned to 2.3.631 (NuGet resolves a range to its lowest version, so this does not float). 2.3 (SharpAstro/Node.Lib#29) says the CPU time a named group has used, ended processes included (DetachedGroupMembers.CpuTime), which the job's idle check and cores reading take on Windows (pilot #2093). 2.2 brought DetachedProcess.ReadGroup, a named group's member ids. It keeps 2.1's OwnProcess.JobObject() and OwnProcess.Cgroup(), the node's own job and cgroup reads (SharpAstro/.github#19), and 1.6.411's DetachedOptions, DetachedProcess.TryEndGroup, DetachedReport and ProcessIoAccounting (SharpAstro/Node.Lib#18). 1.5.341 brought 1.5's ProcessLimits.Idle and ContainedLimit.Idle (SharpAstro/Node.Lib#13, PR SharpAstro/Node.Lib#14): on Windows the idle class through the job's priority-class limit, set while the child is still suspended, plus low memory priority; Linux nice 19 and ionice -c3; macOS taskpolicy -b; a process is never raised and the class is read back, so the report says Applied only when it held. 1.4 and earlier brought: ContainedProcess.Exited and WaitForExitAsync wait on the launch's one exit task (SharpAstro/Node.Lib#11), which pilot's ProcessContainment waits go through. It keeps the ended-after-exit read stream (1.3.231) and the process-creation-lock fix NOD7 of 1.3.261. The per-user node's socket location, lock, Kestrel hosting, event queue and ring buffer (SharpAstro/Node.Lib), shared with tianwen. -->
     <PackageVersion Include="SharpAstro.Node" Version="[2.3.631,2.4)" />
     <PackageVersion Include="SharpAstro.Node.Hosting" Version="[2.3.631,2.4)" />
-    <PackageVersion Include="SharpAstro.SdlVulkan" Version="9.2.7291" />
-    <PackageVersion Include="SharpAstro.SdlVulkan.Debug" Version="9.2.7291" />
+    <!-- SdlVulkan 9.8.7821 and DIR 14.11.16811 (from 9.2.7291 and 14.6.16131; all twins together): 9.8 draws what an input method composes (Pinyin, Kana) in the
+         field that has the keyboard and puts its candidates beside it (SharpAstro/SdlVulkan.Renderer#255); before, the pinyin stood in a system box in the window's
+         corner. A window with a loop of its own, the buddy's, has to draw it (BuddyDesk.TextComposed). It needs DIR 14.10; 14.11 keeps an emoji's dark parts apart in the
+         night reds. What else these bring to pilot: a text field in a disabled node is disabled with it, disabled controls are in an ink that reads 3:1 and every switch
+         knob is one size (14.7), no label ends in an ellipsis in a box made for it (14.9) and no emoji has a dark rim (14.10). -->
+    <PackageVersion Include="SharpAstro.SdlVulkan" Version="9.8.7821" />
+    <PackageVersion Include="SharpAstro.SdlVulkan.Debug" Version="9.8.7821" />
     <!-- 1.9.541 (from 1.9.491) makes a secret's file, and the folder it makes for it, the owner's alone in the call that creates them, off Windows
          (SharpAstro/AppShell#20): the key of this machine's pairings is kept there. 1.9.491 (from 1.9.471): SharpAstro.Console 6.0.3641 depends on it, and
          an exact pin below a dependency's floor fails restore with NU1605. 1.9.471 (from 1.9.431) brought DesktopAccent, DesktopAppearance (light/dark) and DesktopTextScale, live and read through one

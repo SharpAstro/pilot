@@ -1,3 +1,4 @@
+using DIR.Lib;
 using Pilot.Contracts;
 
 namespace Pilot.Buddy;
@@ -30,6 +31,12 @@ public sealed class ChatCard : BuddyCard
 
     /// <summary>The hit id of the link that opens the peek card.</summary>
     public const string SessionsId = "sessions";
+
+    /// <summary>
+    /// Where an input method's candidates belong, in the card's design pixels: at the start of what it composes, so they do not run along with each key, else at the
+    /// cursor. Null while the input takes no text.
+    /// </summary>
+    public RectF32? Typing { get; private set; }
 
     /// <summary>The hit ids of the revealed card's cut lines (hover only): its summary and its note (the closed outcome, the words line).</summary>
     public const string RevealSummaryId = "revealsummary", RevealNoteId = "revealnote";
@@ -494,30 +501,44 @@ public sealed class ChatCard : BuddyCard
             // Not hidden: the box stays, and the reason is its text.
             AddLine(pen, disabled, Padding + 10, top, room, 13, CardTone.Muted, "input");
         }
-        else if (chat.Input.Length == 0)
+        else if (chat.Input.Length + chat.Composing.Text.Length == 0)
         {
             AddLine(pen, BuddyChat.Placeholder, Padding + 10, top, room, 13, CardTone.Muted);
             Items.Add(new CardItem(CardItemKind.Cursor, Padding + 10, top, 1, lineH));
+            Typing = new RectF32(Padding + 10, top, 1, lineH);
         }
         else
         {
             // What is typed shows its end, with an ellipsis in front of what scrolled out: the cursor is always in view.
-            var shown = chat.Input;
-            while (shown.Length > 1 && pen.Measure(shown, 13).Width > room - 4)
+            var (composing, caret) = chat.Composing;
+            var whole = chat.Input + composing;
+            var shown = whole;
+            while (shown.Length > 2 && pen.Measure(shown, 13).Width > room - 4)
             {
-                shown = shown[1..];
+                shown = WithoutFirst(shown);
             }
-            if (shown.Length < chat.Input.Length)
+            if (shown.Length < whole.Length)
             {
-                shown = TextWrap.Ellipsis + shown[1..];
-                Tooltips["input"] = chat.Input;
+                shown = TextWrap.Ellipsis + WithoutFirst(shown);
+                Tooltips["input"] = whole;
             }
             var w = pen.Measure(shown, 13).Width;
+            // Where the last so many characters begin.
+            float Before(int last) => last == 0 ? w : pen.Measure(shown[..Math.Max(0, shown.Length - last)], 13).Width;
             Items.Add(new CardItem(CardItemKind.Text, Padding + 10, top, w + 1, lineH, shown, 13, CardTone.Button));
             Lines.Add(new CardLine(shown, Padding + 10, top, w + 1, lineH, 13));
-            Items.Add(new CardItem(CardItemKind.Cursor, Padding + 10 + w + 1, top, 1, lineH));
+            var from = Before(composing.Length);
+            if (composing.Length > 0)
+            {
+                // Underlined, as the window's fields have it: not yet text.
+                Items.Add(new CardItem(CardItemKind.Underline, Padding + 10 + from, top + lineH - 1, w - from, 1));
+            }
+            Items.Add(new CardItem(CardItemKind.Cursor, Padding + 10 + Before(composing.Length - caret) + 1, top, 1, lineH));
+            Typing = new RectF32(Padding + 10 + from, top, 1, lineH);
         }
         Hits.Add(new CardHit("input", Padding, y, width, InputHeight));
         return InputHeight;
     }
+
+    private static string WithoutFirst(string text) => text[(char.IsSurrogatePair(text, 0) ? 2 : 1)..];
 }
