@@ -21,18 +21,23 @@ public static class NodeWire
     /// 47: the <c>decline-milestones</c> verb (<see cref="Verbs.DeclineMilestones"/>, PIL512), which an older node refuses; <see cref="IssueRow.Suggestion"/>, <see cref="IssueRow.Suggesting"/> and <see cref="MilestoneSuggestions.Node"/> are optional, so they do not raise it alone.
     /// 48: the <c>flight-order</c> verb (<see cref="Verbs.FlightOrder"/>, #260), which puts a flight at a level and in the person's place inside it and which an older node refuses. (<see cref="FlightRow.QueuePlace"/> is optional, so it does not raise it alone.) Unraised: <see cref="NodeRow.Tunnels"/> and <see cref="NodeInfo.Tunnels"/> (PIL672), the SSH tunnels a node keeps, are optional, so an older reader skips them and an older node says none.
     /// 49: a machine asks as what it is called (<see cref="GrantRequest.Name"/>, <see cref="GrantRequest.BothWays"/>) and not under a label of its own, and the machines of a fleet tell each other no label either
-    /// (<see cref="FleetMember"/>). Neither a machine of 48 nor one of 49 takes the other's ask, and the older is updated first. One of 48 does not take the word of one of 49 either, which nobody is told: it hears who is in
+    /// (<see cref="FleetWord"/>). Neither a machine of 48 nor one of 49 takes the other's ask, and the older is updated first. One of 48 does not take the word of one of 49 either, which nobody is told: it hears who is in
     /// the fleet once it is updated. Pairings stay as they are.
     /// 50: the codes of a pairing are typed, each on the other machine, and the one that was asked lets the asker in only once both were (<see cref="PairBack"/>); the nodes do it themselves (<see cref="Verbs.Pair"/>), so
     /// the <c>/api/v1/codes</c> route and the <c>grant-paired</c> verb are gone. Two machines pair when both have it: the asker looks at the node's wire, and says its own (<see cref="GrantRequest.Wire"/>).
-    /// 51: no node gives a token or takes one, nor one that is reached over SSH alone, which did until now: an ask is for a pairing, and what the ticket and the node said of tokens is gone. A machine of 50 pairs with one
-    /// of 51 as before. Where it was let in by a token, or asks for one (<c>pilot nodes add</c>), it is refused and told to pair, or to update. A node of 50 that is asked to pair by one of 51 does so over SSH too.
-    /// An encrypted connection that was meant for another key is answered now (<see cref="SealedConnection"/>), and one of 50 just ends it, which reads as a node that is not there.
+    /// 51: the machines of a fleet each say whom they were paired with themselves, and who is in it is worked out from that (<see cref="FleetWord"/>). Neither a machine of 50 nor one of 51 takes the other's word: each hears
+    /// who came and who went once both are updated. Pairings stay as they are.
+    /// 52: no node gives a token or takes one, nor one that is reached over SSH alone, which did until now: an ask is for a pairing, and what the ticket and the node said of tokens is gone. A machine of 50 pairs with one
+    /// of 52 as before. Where it was let in by a token, or asks for one (<c>pilot nodes add</c>), it is refused and told to pair, or to update. A node of 50 that is asked to pair by one of 52 does so over SSH too.
+    /// An encrypted connection that was meant for another key is answered now (<see cref="SealedConnection"/>), and one before 52 just ends it, which reads as a node that is not there.
     /// </summary>
-    public const int Version = 51;
+    public const int Version = 52;
 
     /// <summary>The first wire whose nodes pair as this one does.</summary>
     public const int PairsByTyping = 50;
+
+    /// <summary>The first wire whose nodes work out who is in the fleet from who was paired with whom (<see cref="FleetWord"/>).</summary>
+    public const int FleetByPairings = 51;
 
     /// <summary>Which node this is. A machine on the LAN with no grant is told who it is and how the two are paired, and no more (<see cref="NodeInfo.Unpaired"/>).</summary>
     public const string NodeRoute = "/api/v1/node";
@@ -171,7 +176,7 @@ public static class NodeWire
     /// </summary>
     public const string PairBackRoute = "/api/v1/pair-back";
 
-    /// <summary>Where the machines of a fleet tell each other who is in it (<see cref="FleetWord"/>).</summary>
+    /// <summary>Where the machines of a fleet tell each other who was paired and who was taken out (<see cref="FleetWord"/>).</summary>
     public const string FleetRoute = "/api/v1/fleet";
 
     /// <summary><c>GET</c>: the node's <see cref="SettingsPage"/>, its settings as <c>settings.json</c> says them; no setup check runs. This machine only.</summary>

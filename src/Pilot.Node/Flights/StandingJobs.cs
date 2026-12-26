@@ -23,6 +23,10 @@ public sealed record StandingJob
     /// <summary>Who set it.</summary>
     public string? Who { get; init; }
 
+    /// <summary>The key of the machine it was set from, for one that was set on another: it ends when that one may not command this node any more. Null for one from here, and in a file from before this.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public string? Machine { get; init; }
+
     /// <summary>When it was set: the runs count from here (<c>At + k * Every</c>).</summary>
     public DateTimeOffset At { get; init; }
 
@@ -207,7 +211,8 @@ public sealed partial class StandingJobs
     }
 
     /// <summary>Adds a job; its id, or why not.</summary>
-    public (string? Id, string? Error) Add(string every, string text, string who)
+    /// <param name="machine">The key of the machine it is set from, when that is another one (<see cref="StandingJob.Machine"/>).</param>
+    public (string? Id, string? Error) Add(string every, string text, string who, string? machine = null)
     {
         if (!Enabled())
         {
@@ -230,7 +235,7 @@ public sealed partial class StandingJobs
             var now = _time.GetUtcNow();
             // Ids are never reused, stopped jobs included: the file keeps them.
             var id = $"sj{_highestId + 1}";
-            _jobs.Add(new StandingJob { Id = id, Every = span, Text = text.Trim(), Who = who, At = now, NextAt = now + span });
+            _jobs.Add(new StandingJob { Id = id, Every = span, Text = text.Trim(), Who = who, Machine = machine, At = now, NextAt = now + span });
             if (Save() is { } error)
             {
                 // A job a restart would lose is not taken.
@@ -265,6 +270,15 @@ public sealed partial class StandingJobs
                 return (null, $"schedule-stop: the stop could not be kept, so {job.Id} still stands: {error}");
             }
             return (job.Id, null);
+        }
+    }
+
+    /// <summary>Stops every job that was set from the machine with the key <paramref name="machine"/>; their ids.</summary>
+    public IReadOnlyList<string> StopFrom(string machine)
+    {
+        lock (_lock)
+        {
+            return [.. Standing().Where(j => j.Machine == machine).Select(j => j.Id).ToArray().Where(id => Stop(id).Error is null)];
         }
     }
 

@@ -2030,6 +2030,12 @@ card. It shows the Chat page with the card quoted above the box (see below) and 
 
 **How choices are shown and answered (#953, #955).** Every choice carries its consequence (what runs, what stops, what the person sees next; by verb, args, card kind, and whether its PR is a flight's, as `review pass`, `reboot cancel` or `fix-pr` on a flight's PR do something else than their verb alone) and, where it starts a paid session, its cost (tokens and dollars of the leg's last run, else the role's median, the model in a word, what the flight has used, and the week's state past 90 %). A card asks questions as data (`CardRow.Questions`: each question, its options by tag, the recommended one), and `CardAnswers.Compose` makes one answer for all of them. `ChoiceListRule.IsList` (Pilot.Contracts) says how a card draws its choices, for every client: a card with questions, more than two choices, or two of which a label is over 32 characters or an explanation with its cost over 56 is a **choice list** (`ChoiceList`, one component for the cards panel, the page, the Ideas ask and the chat's single-choice questions): a row per option (label in the bold face shipped beside the UI one, whole explanation, cost), the recommended one first and preselected, own words as the last row opening a box in place, one list per question, and one action, the only thing that sends; a click on a row only picks it. A card with one or two short choices keeps its buttons, each with its consequence and cost under it, a button that asks for words and the own-words row included. A list that can no longer be answered marks only what is known to have been chosen: the choice the answer underway or the outcome names, or the picks sent from this client; never the recommended row, and nothing when it is not known. Picks and typed words are dropped once their card is gone from the panel. The keys and their cursor are the terminal's alone (`CardsView.NumberRows`): in the window a click only picks, and no text moves. In **pilot-tui** each row says the number `pilot answer` takes (a question's option: its tag, `1A`); the plain digits stay the page keys, so a number is a label and never a key. One list at a time has the keys, the one clicked or the next by **Alt+Down**, shown by a cursor row: Up and Down move through the rows of every question and then the action, Enter on a row picks it and moves on, Enter on the action sends, Esc lets the keys go; a text field that has the keyboard keeps it (Enter on own words puts the keyboard in the box, Esc leaves it), and a list that is not drawn holds no keys (`PilotChrome.ShowLists`: the bar when it is open, and the Notifications page with the bar collapsed). Own words are sent through `OnAnswerWords` (`pilot answer <card> <number> <words>`). The small surfaces never send a choice of a list by a stray click: a toast and the desktop cat's bubble show one **Choose an answer** button (`ChoiceListRule.ChooseLabel`) that opens the card; other cards keep their buttons there.
 
+**The card of a pairing only leads to it** (`CardRow.Pairing`). On the panel, the Notifications page, a toast and the desktop cat it shows its title, its
+summary, whole, and one button, **Open** (`ChoiceListRule.OpenLabel`), with Dismiss where the other cards have it. It has no field and none of its choices, and
+does not say what the pairing lets in: a code is typed, and a pairing refused, in the pairing's own view on the Fleet page (`PairingView`,
+[below](#pairing-on-the-fleet-page)), where Open leads, and a click on its desktop toast. Dismiss on the panel and the page is a no while a code is waited for, as the
+node takes it; on a toast it only closes the toast.
+
 A choice the node would refuse right now (`ChoiceStatus.Unavailable`, #792: its flight is held, its session is gone) is drawn dead,
 the same size as the live button and answering nothing, with the node's reason (`TIA1 is held: waiting for TIA0`) beside it, or under
 it when the label is long enough to take a row of its own (`CardsView.UnavailableChoice`); the card's other choices and Dismiss stay
@@ -2214,8 +2220,8 @@ focused), Alt+Left, Alt+Right and Backspace walk the history (Backspace is an ed
 row on a list page and Enter opens it (a session's transcript; Escape goes up), a click on a cell runs what a click on
 the pixels would, **d** shows **Designs** (a plain key like **q**, since every digit is taken and Ctrl+Shift+D is not told
 apart from Ctrl+D in terminals; it is text inside a box), **n** shows **Notifications** (a plain key for the same reason: Ctrl+N
-is the For you bar's own toggle and Ctrl+Shift+N is not told apart from it), **q** and **Ctrl+C** quit (**q** and **n** are
-text inside a box). The watchtower and cards panel is the **For you bar**, as in the window (DIR.Lib's notifications
+is the For you bar's own toggle and Ctrl+Shift+N is not told apart from it), **p** opens a pairing that waits, where its codes are typed, **q** and **Ctrl+C** quit
+(**q**, **n** and **p** are text inside a box). The watchtower and cards panel is the **For you bar**, as in the window (DIR.Lib's notifications
 component) and has three states: collapsed (only the edge strip, a thin full-height column on the window's right edge, and new cards and events show as toasts), open over
 the page's right side, and docked (a panel beside the page, which is laid out in the columns that are left, with no strip; a window too narrow for that
 opens the bar over the page). The strip's column is reserved while the bar is unpinned, so the page never reflows when the bar opens over it. The pin in the bar's header switches over and docked. The strip's edge is tinted amber while a card rings or
@@ -2623,7 +2629,7 @@ over any network that reaches the node's port.
 4. **That one is typed on this machine**, in the pairing's window here or at the terminal `pilot connect` runs in, and this machine compares it. Then the two are paired.
 
 **The machines compare, and nobody has to.** With somebody between the two, each has a pairing with them and none with the other, so the codes differ and the first one
-that is typed is wrong. After three wrong ones the pairing is over, and it is over after five minutes too. A click on a card neither pairs nor refuses anything.
+that is typed is wrong. After three wrong ones the pairing is over, and it is over after five minutes too. No click pairs anything: on a card, Open leads to the window and Dismiss is a no.
 **Nothing is let in before both codes were typed:** this machine says that they were, over the encrypted connection (`POST /api/v1/pair-back`), and a pairing that ends earlier leaves nothing behind.
 
 At SE1's own terminal, over ssh too, `pilot connect --code 123456` types the code, and prints the one to type here.
@@ -2697,21 +2703,37 @@ four machines take three pairings (`NodeLan.Fleet.cs`).
 - **The others hear of it from the one it was paired with,** over the encrypted connection the two have (`POST /api/v1/fleet`), at once,
   and with the next round (one a minute) when they were off or away. A Handled line says it on each: `LE1 joined the fleet, paired on
   SE1`. In `pilot grants` such a machine is `in the fleet, paired on SE1`.
-- **Taken out on one, it is out on all.** `pilot grants revoke` or **Forget** on any machine of the fleet does it. The others hear of it the same way. The
-  machine itself is told when it next asks, within a minute, and lets go of the whole fleet. Nothing it says of the fleet is taken any more, until a person
-  pairs it again, with any of them. To take *this* machine out, do it on another one.
-- **Pairings from before there was a fleet count:** two machines that were paired in both directions are one once both have this version.
-  A machine that is paired one way, or reached over SSH, is in no fleet: it is told nothing, and what it says is not read.
+- **Taken out on one, it is out on all.** `pilot grants revoke` or **Forget** on any machine of the fleet does it. The answer says which of the others know, and a
+  card stays for each that does not until it does (`DE2 has not heard yet that SE1 is out of the fleet`), as SE1 may command that one for so long. The
+  machine itself is told when it next asks, within a minute, and lets go of the whole fleet. To take *this* machine out, do it on another one.
+- **Whoever it brought in goes with it.** A machine that is in the fleet through SE1 alone is out when SE1 is, and does not come back with it. `pilot grants` and the
+  Settings page name them before, and the answer names them after. What is still yours is paired again.
+- **What it had this machine go on with ends too:** the jobs it had asked for, kept ones among them, and its schedules (`WorkOfMachines`). A Handled line names them.
+- **A machine that is paired one way,** or reached over SSH, is in no fleet: it is told nothing, and what it says is not read.
 - **A machine that was set up anew has a new key,** so it is paired again; under the same name it takes the place of the one before, which is taken
   out of the fleet. It may also be a second machine of that name, so whoever pairs the two is told this before they type, in the window of either and at
-  the terminal. Then the pairing is stopped, and one of the two is given another name first. When another node already has the name of a machine that
-  joins, the line about it says that it cannot be commanded from there until one of the two is renamed.
+  the terminal. Then the pairing is stopped, and one of the two is given another name first.
 - **A name is one machine's.** A machine that was given another name (`pilot settings set machine`) says so to each of the others itself, and is called that there
   from then on, with a line: `SE1 is called SE2 now`. What one machine says of the name of another that is known already is not taken. Nor is a name that another machine
-  has: that one goes by its old name there, the person is told, and `pilot settings set machine` refuses it to begin with.
+  has: that one goes by its old name there, the person is told, and `pilot settings set machine` refuses it to begin with. One that joins under a name that is another's
+  is not let in there until it has one of its own, and a line says so.
 
-Who is in the fleet, and who was taken out, each node keeps in `<data>/fleet.json` (`FleetBook`). Of two words on one machine the later
-counts, so all come to the same whatever the order they hear it in, and a file that is lost is filled again by the others.
+**Who is in the fleet no machine says.** Each works it out (`FleetRoll`) from two things that persons did:
+
+- **Who was paired with whom, and when.** Of that each machine says its own, over the connection that proves which one it is, and nobody says another's.
+- **Who was taken out, and when.** That any machine of the fleet may say, and each passes it on with the machines it came by. A pairing from before it does not count any
+  more, of either of its two. What is dated later than now is dated back, and one that is out is kept as out for good, so nothing from before brings it back.
+
+The fleet is whoever is reached from this machine over pairings that count. That settles the rest:
+
+- **A machine that is out is not heard,** but for one thing: that the one it went by is out as well. Of two that take each other out nobody else can know which one is
+  still its person's, so both are out then, and the person pairs the right one again.
+- **This machine lets go of the fleet when one of its machines says that it is out,** but not when that came by one that is out here. Then a line says who has it so.
+- **A removal goes to all who were in the fleet, and to those that went from it lately by another machine's word:** the one that is out may have cut them off.
+  A line about a removal says where it was done. When nobody did it there, that machine is somebody else's now: take it out as well.
+
+Each node keeps this in `<data>/fleet.json` (`FleetBook`), and what it grants and holds follows it. The file from before is taken over once: the machines that were in the fleet are
+then paired with this one, and those that were out are out. The machines of a fleet hear each other once both have this version (wire 51).
 
 ### Nodes over SSH
 
@@ -2795,7 +2817,7 @@ sessions, flights and jobs, and never speaks for another. To bring a second mach
    above it that is trusted already covers it), gh signed in, and usage figures (a status line that writes
    `rate-limits.json`; without it the node still says whose account it is, with no figures).
 4. **From any machine of the fleet:** its Fleet page hears the new node by itself; **Pair** on its row (or
-   `pilot connect <host>:47731`) pairs the two (above), with a yes on each machine. The rest of the fleet follows by itself, and the
+   `pilot connect <host>:47731`) pairs the two (above): a person types the code of each on the other one. The rest of the fleet follows by itself, and the
    new node's rows are then steered from the merged lists of all of them, and theirs from the new one's.
 
 **The Fleet page** (Ctrl+7 in the GUI, 7 in the TUI) is every node at once: this window's first, then every node this user
@@ -2818,6 +2840,29 @@ selected and the list scrolled to its head, where the waiting rows sort, so they
 dropped (`NodeTargets.ForgetAsync`; a machine of the fleet is taken out of it, on every machine) and `FleetWatch.Forget` removes and disposes the endpoint's feed, so the row is gone at
 once and the next 5 s look does not add it back from the grants. A node still heard on the LAN is a row again from the
 next look on, one to pair from; a reached node, or this window's, offers no Forget.
+
+#### Pairing on the Fleet page
+
+A pairing has a view of its own (`PairingView`, one for the window and the terminal), which stands in place of the fleet while it is open, as the new-flight
+wizard does on the Flights page. From the top:
+
+- **The code to type on the other machine**, large and alone in its line, with what to open there.
+- **The field for the code that the other machine shows**, with the keyboard in it as the view opens. It takes digits, blanks and hyphens. Enter sends, or the
+  button under it. Under the field stands what the node said to a wrong code, and the field is empty again.
+- **What has to be known first** (`PairingRow.Warning`), such as that another machine of that name leaves the fleet, then what the pairing lets in.
+- Apart from all that, the button that refuses the pairing or stops it.
+
+Each part is there when the pairing's card has it. The name of a machine never stands in one line with a code, as it has digits too. **Escape and the × shut
+the view and end nothing.** An answer goes the way of every card's (`CardsView.OnAnswerWords`), and only the node knows whether a code is right: the one it waits for
+is in no card.
+
+The view follows the pairing from card to card (`PairingView.Follow`, once a frame). When the code of a machine that asked was right, it goes on to the one to type
+back there. At the end it says how the pairing went, with **Close**.
+
+**It opens by itself only for a pairing that this window began** with **Pair**, on whichever page that was pressed. Both hosts say so with the press
+(`PilotChrome.BeginPairing`). When the person has gone to another page before the node has begun it, that page stays. Any other pairing, one
+that another machine or an assistant began, or one whose view was shut, has a line at the top of the page with **Open** (**p** in the terminal), and its card. The
+pairings are those of this window's own node, whatever nodes are picked (`CardsScreen.Pairings`), and one that stands on the page has no toast over it.
 
 ### What stops a flight's pushes (CI)
 
@@ -3501,7 +3546,8 @@ the state's event stream and never loops on the CPU; its tests run on a fake run
 again (the setting, a client showing the cards) keeps its old toast as it was. A toast up from before a node restart is
 withdrawn when its card closes. A failed call records AppShell's reason in `ToastHealth` and raises the one toasts-broken card with it. `IToastRunner`, `IToastIdentity` and
 `ISchemeRegistry` are services, and the test harness registers a recording runner, a recording identity and an in-memory registry, so a test node never shows a toast
-or writes HKCU. `NoOwnToastCodeTests` keeps WinRT toast code, PowerShell and a `-windows` target out of the node. A click on a toast whose card is closed or unknown says so in the window, as a fading notice.
+or writes HKCU. `NoOwnToastCodeTests` keeps WinRT toast code, PowerShell and a `-windows` target out of the node. A click on a toast whose card is closed or unknown says so in the window, as a fading notice. One of a
+pairing opens that pairing, also when that card of it is closed: the view goes on to the next, or says how it ended.
 
 ## Hooks
 

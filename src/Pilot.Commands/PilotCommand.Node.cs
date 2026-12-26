@@ -144,7 +144,7 @@ public static partial class PilotCommand
                 if ((await reading)?.Trim() is not { Length: > 0 } typed)
                 {
                     await AnswerAsync("deny");
-                    return await SayHowItEndedAsync("stopped here");
+                    return await SayHowItEndedAsync("stopped here, and nothing was let in");
                 }
                 var said = await AnswerAsync("code", typed);
                 if (said.Success)
@@ -304,8 +304,9 @@ public static partial class PilotCommand
                 return 1;
             }
             using var here = new NodeClient(NodeSocket.Resolve(hereSocket));
-            var kept = await NodeTargets.FleetGrantAsync(name, here, ct) is { } grant
-                ? $"it stays in the fleet, which pilot grants revoke {grant.Id} takes it out of" : NodeTargets.Forget(name) ? "the pairing with it is forgotten here" : "it was not paired with this machine";
+            var (asked, found) = await NodeTargets.FleetGrantAsync(name, here, ct);
+            var kept = !asked ? $"what is held for it stays, as this machine's node does not answer, which knows whether {name} is in the fleet (pilot grants)"
+                : found is { } grant ? $"it stays in the fleet, which pilot grants revoke {grant.Id} takes it out of" : NodeTargets.Forget(name) ? "the pairing with it is forgotten here" : "it was not paired with this machine";
             await output.WriteLineAsync($"removed {name}: the node ends its tunnel; {kept}");
             return 0;
         }
@@ -494,7 +495,7 @@ public static partial class PilotCommand
                     await output.WriteLineAsync($"refused: {given.Error}");
                     return 1;
                 }
-                await output.WriteLineAsync(list.Length == 0 ? "no grants" : string.Join(Environment.NewLine, list.Select(g => $"{g.Id}  {g.Name}  since {g.GrantedAt.ToLocalTime():yyyy-MM-dd HH:mm}{(g.Fleet is { } by ? $"  in the fleet, paired on {by}, encrypted" : "  paired one way, encrypted")}")));
+                await output.WriteLineAsync(list.Length == 0 ? "no grants" : string.Join(Environment.NewLine, list.Select(g => $"{g.Id}  {g.Name}  since {g.GrantedAt.ToLocalTime():yyyy-MM-dd HH:mm}{(g.Fleet is { } by ? $"  in the fleet, paired on {by}, encrypted{(g.Along is { Length: > 0 } along ? $"; {string.Join(", ", along)} came in through it and go{(along.Length == 1 ? "es" : "")} with it" : "")}" : "  paired one way, encrypted")}")));
                 return 0;
             });
             var grantId = Arg("grant", "The grant's id, from pilot grants");

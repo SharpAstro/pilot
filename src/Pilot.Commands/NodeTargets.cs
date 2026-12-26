@@ -235,7 +235,12 @@ public static class NodeTargets
     /// </summary>
     public static async Task<(bool Forgotten, string Said)> ForgetAsync(string endpoint, NodeClient own, string who, CancellationToken cancellationToken, string? tokenFile = null)
     {
-        if (await FleetGrantAsync(endpoint, own, cancellationToken, tokenFile) is { } grant)
+        var (asked, found) = await FleetGrantAsync(endpoint, own, cancellationToken, tokenFile);
+        if (!asked)
+        {
+            return (false, $"{endpoint} is held as before: this machine's node does not answer, which knows whether {endpoint} is in the fleet and takes it out of it. Start it, then try again");
+        }
+        if (found is { } grant)
         {
             try
             {
@@ -251,21 +256,24 @@ public static class NodeTargets
         return (true, $"forgot {endpoint}");
     }
 
-    /// <summary>What this machine's node (<paramref name="own"/>) grants the machine held as <paramref name="endpoint"/> (its name, or its address), when that is one of the fleet; else null, and when no node answers here.</summary>
-    internal static async Task<GrantInfo?> FleetGrantAsync(string endpoint, NodeClient own, CancellationToken cancellationToken, string? tokenFile = null)
+    /// <summary>
+    /// What this machine's node (<paramref name="own"/>) grants the machine held as <paramref name="endpoint"/> (its name, or its address), when that is one of the fleet; else null. <c>Asked</c> is false when no node answers
+    /// here, and then nothing is known of it.
+    /// </summary>
+    internal static async Task<(bool Asked, GrantInfo? Grant)> FleetGrantAsync(string endpoint, NodeClient own, CancellationToken cancellationToken, string? tokenFile = null)
     {
         var held = Held(tokenFile);
         if (!PairedNode.TryRead((held.ByName(endpoint) ?? held.At(endpoint))?.Token, out var peer))
         {
-            return null;
+            return (true, null);
         }
         try
         {
-            return (await own.GrantsAsync(cancellationToken)).Response?.FirstOrDefault(g => g.Fleet is not null && g.Key == peer.ToString());
+            return (await own.GrantsAsync(cancellationToken)).Response is { } grants ? (true, grants.FirstOrDefault(g => g.Fleet is not null && g.Key == peer.ToString())) : (false, null);
         }
         catch (Exception ex) when (ex is HttpRequestException or IOException)
         {
-            return null;
+            return (false, null);
         }
     }
 

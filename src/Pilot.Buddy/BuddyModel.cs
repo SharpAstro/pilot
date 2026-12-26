@@ -58,7 +58,11 @@ public sealed record BuddyDigest(IReadOnlyList<BuddyNotice> Items)
 }
 
 /// <summary>One thing the cat tells. <paramref name="Id"/> is the key the host clears it by (a trouble clears when its failure does).</summary>
-public sealed record BuddyNotice(string Id, NoticeKind Kind, string Title, string Body);
+public sealed record BuddyNotice(string Id, NoticeKind Kind, string Title, string Body)
+{
+    /// <summary>What the button is called that opens the thing; null for the words of its kind (<see cref="SpeechBubble.PrimaryLabel"/>).</summary>
+    public string? Opens { get; init; }
+}
 
 /// <summary>The cat's moods, as the model reports them (DSN-2 v5): what the window draws follows from this and <see cref="BuddyModel.GrumpyFace"/>.</summary>
 public enum BuddyMood

@@ -189,7 +189,7 @@ public sealed class NodeClient : IDisposable
         return await ReadEnvelopeAsync(response, PilotJsonContext.Default.ResponseEnvelopePairedBack, cancellationToken).ConfigureAwait(false);
     }
 
-    /// <summary><c>POST /api/v1/fleet</c>: tells the node who is in the fleet as far as this machine knows, and gets what it knows. A node from before that refuses.</summary>
+    /// <summary><c>POST /api/v1/fleet</c>: tells the node whom this machine was paired with and who was taken out, and gets the same of it. A node from before that refuses.</summary>
     public async Task<ResponseEnvelope<FleetWord>> TellFleetAsync(FleetWord word, CancellationToken cancellationToken)
     {
         using var response = await _http.PostAsJsonAsync(NodeWire.FleetRoute, word, PilotJsonContext.Default.FleetWord, cancellationToken).ConfigureAwait(false);

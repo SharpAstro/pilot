@@ -137,6 +137,12 @@ internal sealed record FleetLine
     /// <summary>What the row says of a reboot being made ready, in a line (the phase and how far), or null with none.</summary>
     public string? RebootWord => Reboot is { } r ? $"{RebootBand.PhaseWord(r)}: {r.Saved ?? 0} of {r.Told ?? 0} saved" : null;
 
+    /// <summary>What the machine is called (<c>SE1</c> of <c>SE1 · DESKTOP-1</c>), else the whole of what is known of it.</summary>
+    public string Name => NameIn(Machine);
+
+    /// <summary><see cref="Name"/> of a <see cref="Machine"/>.</summary>
+    public static string NameIn(string machine) => machine.IndexOf(" · ", StringComparison.Ordinal) is > 0 and var cut ? machine[..cut] : machine;
+
     /// <summary>Whether the node says its autopilot is on (its <see cref="NodeInfo.Autopilot"/>). For a <see cref="LastKnown"/> node it is the last word; false for one never reached.</summary>
     public bool Autopilot { get; init; }
 
@@ -366,7 +372,7 @@ internal sealed record FleetScreen(IReadOnlyList<FleetLine> Lines, DateTimeOffse
     internal sealed record RoleNode(string Machine, string Range, string Source, bool Odd, string Where = "", bool Here = false, bool Differs = false)
     {
         /// <summary>The machine's short prefix (<c>SE1</c> of <c>SE1 · DESKTOP-1</c>), else the machine name whole.</summary>
-        public string Prefix => Machine.IndexOf(" · ", StringComparison.Ordinal) is > 0 and var cut ? Machine[..cut] : Machine;
+        public string Prefix => FleetLine.NameIn(Machine);
     }
 
     /// <summary>A role's row: the fleet's range and each node's, the odd ones out marked.</summary>
@@ -829,8 +835,13 @@ internal sealed class FleetView<TSurface>(Renderer<TSurface> renderer) : PilotWi
 
     /// <summary>The lists this page scrolls, whose scroll bars <see cref="PilotWidgetBase{TSurface}.WithoutScrollBars"/> takes away.</summary>
 
-    protected override IEnumerable<ListScrollController> PageScrolls => [_scroll];
+    protected override IEnumerable<ListScrollController> PageScrolls => Pairing is { } pairing ? [_scroll, pairing.Scroll] : [_scroll];
     private int _count;
+
+    /// <summary>
+    /// The pairing of two machines, which stands in place of the fleet while it is open; one that waits has a line at the top of the page. Set by the chrome, whose cards its answers go through; null for a page drawn alone.
+    /// </summary>
+    public PairingView<TSurface>? Pairing { get; set; }
 
     /// <summary>The page's table: its columns' widths, which a drag on a title's divider changes and the GUI keeps.</summary>
     public ListTable Table { get; } = new("fleet");
@@ -948,7 +959,7 @@ internal sealed class FleetView<TSurface>(Renderer<TSurface> renderer) : PilotWi
 
     internal override Action<string>? SelectionCopy => CopyText;
 
-    protected override RectF32 SelectionViewport => _scroll.Viewport;
+    protected override RectF32 SelectionViewport => Pairing is { IsOpen: true } pairing ? pairing.Scroll.Viewport : _scroll.Viewport;
 
     internal override bool SelectionBlocked => base.SelectionBlocked || About is { IsOpen: true };
 
@@ -964,6 +975,7 @@ internal sealed class FleetView<TSurface>(Renderer<TSurface> renderer) : PilotWi
     internal Layout.Node Tree(FleetScreen screen)
     {
         UsePalette(Night);
+        var here = screen.Lines.FirstOrDefault(l => l.Here);
         // The node selection holds here as on every page; the pills above bring the others back.
         if (Nodes is { All: false } nodes)
         {
@@ -995,7 +1007,9 @@ internal sealed class FleetView<TSurface>(Renderer<TSurface> renderer) : PilotWi
                 ListCursor.Open(ListId, index, screen.Lines.Count);
             }
         }
-        var page = Layout.Builder.VStack(Header(screen), Main(screen).Stretch()).Bg(Ground).Stretch();
+        // An open pairing takes the fleet's place, as the new-flight wizard takes the flights'; the header stays.
+        var body = Pairing is { IsOpen: true } pairing ? pairing.Tree(MachinePrefixes.Normalise(here?.Name)) : Main(screen);
+        var page = Layout.Builder.VStack([Header(screen), .. WaitingPairings(), body.Stretch()]).Bg(Ground).Stretch();
         page = WithPageSelection(page);
         return About?.Over(page) ?? page;
     }
@@ -1012,7 +1026,11 @@ internal sealed class FleetView<TSurface>(Renderer<TSurface> renderer) : PilotWi
     /// <summary>Selects the row of the node at <paramref name="where"/> when the page is next built, wherever the list was.</summary>
     public void SelectNode(string where) => _wanted = where;
 
-    public override bool HandleInput(InputEvent evt) => evt is InputEvent.KeyDown key && HandleListKey(key.Key, key.Modifiers);
+    public override bool HandleInput(InputEvent evt) =>
+        Pairing is { IsOpen: true } pairing ? pairing.HandleInput(evt) : evt is InputEvent.KeyDown key && HandleListKey(key.Key, key.Modifiers);
+
+    private IEnumerable<Layout.Node> WaitingPairings() =>
+        Pairing is { } pairing ? pairing.Waiting.Select(card => Layout.Builder.VStack(pairing.Line(card)).Pad(Gutter, 4f).WStar().HAuto()) : [];
 
     private Layout.Node Header(FleetScreen screen) =>
         TopBar.Build(new PageHeader("Fleet")
@@ -1377,11 +1395,11 @@ internal static class MaintenanceNotice
 /// <summary>The Fleet page's verbs on a row's node, for either host.</summary>
 internal static class FleetCommands
 {
-    /// <summary>What either host says while <c>pilot connect</c> runs for <paramref name="machine"/>: where the two cards are, and what a person does with them.</summary>
+    /// <summary>What either host says while <c>pilot connect</c> runs for <paramref name="machine"/>: what a person does with the codes of the two.</summary>
     public static string Pairing(string machine, string where) =>
-        $"pairing with {machine} ({where}): a card on {machine} and one here show a code. If it is the same on both, allow it there and say so here";
+        $"pairing with {FleetLine.NameIn(machine)} ({where}): each of the two shows a code, to be typed on the other one";
 
-    /// <summary>What a window says of a <c>pilot connect</c> that is over: the last line of what it wrote. Those before it said where to look for the cards, and those are gone.</summary>
+    /// <summary>What a window says of a <c>pilot connect</c> that is over: the last line of what it wrote. Those before it said what to type where, and that is done.</summary>
     public static string Paired(string said) => said.TrimEnd().ReplaceLineEndings("\n").Split('\n')[^1].Trim();
 
     /// <summary>

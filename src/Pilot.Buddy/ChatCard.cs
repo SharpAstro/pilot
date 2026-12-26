@@ -40,6 +40,9 @@ public sealed class ChatCard : BuddyCard
     /// <summary>The most lines of a revealed card's summary.</summary>
     public const int MaxSummaryLines = 3;
 
+    /// <summary>The most lines of a revealed pairing: its title and its summary whole, as what that says of the machine that asks has to be known before it is opened.</summary>
+    public const int MaxPairingLines = 9;
+
     /// <summary>The reveal's indent.</summary>
     public const float RevealIndent = 8;
 
@@ -402,18 +405,17 @@ public sealed class ChatCard : BuddyCard
             Unit(after - y);
         }
 
-        Wrapped(SummaryOf(card), CardTone.Body, MaxSummaryLines, RevealSummaryId);
+        Wrapped(SummaryOf(card), CardTone.Body, card.Pairing is null ? MaxSummaryLines : MaxPairingLines, RevealSummaryId);
         if (card.State == CardState.Open)
         {
             var asks = false;
-            var isList = ChoiceListRule.IsList(card);
-            if (isList)
+            if (OnlyOpens(card) is { } open)
             {
-                // A list card shows no choice here (ChoiceListRule): one button opens the card, so a stray click on the bubble sends nothing.
-                r.Button(pen, GuiPrefix + card.Id, ChoiceListRule.ChooseLabel, y, w, x);
+                // No choice is shown here: one button opens the card, so a stray click on the bubble sends nothing.
+                r.Button(pen, GuiPrefix + card.Id, open, y, w, x);
                 Unit(ButtonHeight + 4);
             }
-            for (var i = 0; !isList && i < card.Choices.Length; i++)
+            for (var i = 0; OnlyOpens(card) is null && i < card.Choices.Length; i++)
             {
                 if (card.Choices[i].AsksFor is not null)
                 {
@@ -433,7 +435,7 @@ public sealed class ChatCard : BuddyCard
         {
             Wrapped(card.Outcome is { Length: > 0 } outcome ? $"closed: {outcome}" : "closed", CardTone.Muted, 2, RevealNoteId);
         }
-        if (card.State != CardState.Open || !ChoiceListRule.IsList(card))
+        if (card.State != CardState.Open || OnlyOpens(card) is null)
         {
             r.Link(pen, "Open in the GUI", GuiPrefix + card.Id, y, w, x: x);
             Unit(lineH);
@@ -442,9 +444,13 @@ public sealed class ChatCard : BuddyCard
         return r;
     }
 
-    /// <summary>What a revealed card says it is: its summary, else the start of its detail, else its title; one line of text for the wrap.</summary>
+    /// <summary>What the one button of a card is called that shows none of its choices here, a pairing's and one with a choice list (<see cref="ChoiceListRule"/>); null for a card whose choices are buttons.</summary>
+    public static string? OnlyOpens(CardRow card) => card.Pairing is not null ? ChoiceListRule.OpenLabel : ChoiceListRule.IsList(card) ? ChoiceListRule.ChooseLabel : null;
+
+    /// <summary>What a revealed card says it is: its summary, else the start of its detail, else its title; one line of text for the wrap. A pairing's is its title, which names the machine, and its summary.</summary>
     public static string SummaryOf(CardRow card) =>
-        (card.Summary is { Length: > 0 } s ? s : card.Detail is { Length: > 0 } d ? d : card.Title).ReplaceLineEndings(" ").Trim();
+        (card.Pairing is not null ? card.Summary is { Length: > 0 } more ? $"{card.Title}. {more}" : card.Title
+            : card.Summary is { Length: > 0 } s ? s : card.Detail is { Length: > 0 } d ? d : card.Title).ReplaceLineEndings(" ").Trim();
 
     private void Button<TSurface>(Pen<TSurface> pen, string id, string label, float y, float width, float x = Padding)
     {

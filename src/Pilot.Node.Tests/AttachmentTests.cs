@@ -150,8 +150,13 @@ public sealed class AttachmentTests : IAsyncDisposable
         await AddAsync(node, "flight/TIA1/parser", Shot(), "The shot");
         var id = node.State.Legs("TIA1").Single().Artifacts.Single().Attachment.ShouldNotBeNull();
 
-        using var remote = NodeClient.Remote($"127.0.0.1:{port}");
-        (await remote.GetAttachmentAsync(id, Ct)).Status.ShouldBe(HttpStatusCode.Forbidden);
+        // Asked with a plain HttpClient: a NodeClient that holds nothing refuses itself and asks the node nothing.
+        using var http = new HttpClient { BaseAddress = new Uri($"http://127.0.0.1:{port}") };
+        using (var refused = await http.GetAsync(NodeWire.AttachmentRoute(id), Ct))
+        {
+            refused.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+            (await refused.Content.ReadAsStringAsync(Ct)).ShouldContain("needs a grant");
+        }
 
         using var machine = new PairedTestMachine();
         using var granted = await machine.LetInAsync(node, "SE2");

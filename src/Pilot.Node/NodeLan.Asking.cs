@@ -211,7 +211,7 @@ public sealed partial class NodeLan
                 }
                 if (Dismissed(asking.Card))
                 {
-                    End(asking, "stopped here");
+                    End(asking, "stopped here, and nothing was let in");
                     return;
                 }
                 string? outcome = null;
@@ -329,7 +329,7 @@ public sealed partial class NodeLan
         {
             return false;
         }
-        End(asking, "stopped here");
+        End(asking, "stopped here, and nothing was let in");
         return true;
     }
 }

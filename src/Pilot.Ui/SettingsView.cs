@@ -998,8 +998,10 @@ internal sealed partial class SettingsView<TSurface>(Renderer<TSurface> renderer
                     .WFixed(TitleWidth),
                 Whole(grant switch
                 {
+                    // Who goes with it stands first: a narrow page ends the sentence early.
+                    { Fleet: { } by, Along: { Length: > 0 } along } => $"in your fleet; Revoke takes it and {string.Join(", ", along)}, which it brought in, out on every machine. Paired on {by}: may command this node, encrypted",
                     { Fleet: { } by } => $"in your fleet, paired on {by}: may command this node, encrypted; Revoke takes it out of the fleet, on every machine",
-                    _ => "may command this node, encrypted; Revoke cuts it back to watching at once",
+                    _ => "may command this node, encrypted; Revoke ends that at once",
                 }),
                 Layout.Builder.HStack(
                         Send is null ? Layout.Builder.Spacer().WStar() : NodePill("Revoke", $"settings:revoke:{grant.Id}", () => Act(Verbs.RevokeGrant, [grant.Id], $"revoking {grant.Name}…", $"settings:revoke:{grant.Id}")),
@@ -1014,7 +1016,7 @@ internal sealed partial class SettingsView<TSurface>(Renderer<TSurface> renderer
 
     private Layout.Node HeldRow(Pilot.Contracts.HeldGrant grant, int index, IEnumerable<GrantInfo> given)
     {
-        var inFleet = PairedNode.TryRead(grant.Token, out var peer) && given.Any(g => g.Fleet is not null && g.Key == peer.ToString());
+        var member = PairedNode.TryRead(grant.Token, out var peer) ? given.FirstOrDefault(g => g.Fleet is not null && g.Key == peer.ToString()) : null;
         var title = grant.Address.Length > 0 ? $"{grant.Name} · {grant.Address}" : grant.Name;
         var row = Layout.Builder.HStack(
                 Layout.Builder.Spacer().Bg(Ok).WFixed(StripeWidth).HStar(),
@@ -1022,7 +1024,8 @@ internal sealed partial class SettingsView<TSurface>(Renderer<TSurface> renderer
                         Layout.Builder.Text(title, 14f, Bright).RowH(22f),
                         Layout.Builder.Text("you may command it, encrypted", 11f, Dim).RowH(18f))
                     .WFixed(TitleWidth),
-                Whole(inFleet ? "in your fleet; Forget takes it out, on every machine" : "Forget drops the pairing: the Fleet page then offers to pair with it, and nothing else shows it"),
+                Whole(member is { Along: { Length: > 0 } along } ? $"in your fleet; Forget takes it and {string.Join(", ", along)}, which it brought in, out on every machine"
+                    : member is not null ? "in your fleet; Forget takes it out, on every machine" : "Forget drops the pairing: the Fleet page then offers to pair with it, and nothing else shows it"),
                 Layout.Builder.HStack(
                         Forget is null ? Layout.Builder.Spacer().WStar() : Pill("Forget", $"settings:forget:{grant.Name}", () => ForgetNode(grant.Name)),
                         Layout.Builder.Spacer().WStar())

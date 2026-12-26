@@ -217,6 +217,10 @@ public sealed partial class NodeLan
         }
         if (PairingOf(id) is not { Shown: { } shown } pairing || _asks.OutcomeOf(id) != LanInviteOutcome.Pending)
         {
+            if (PairingOf(id)?.Shown is { } late && !_agreed.Values.Any(a => a.Id == id))
+            {
+                EndCard(late.Card, "it was over before the code was typed, so nothing was let in");
+            }
             return (NotWaiting, null, true);
         }
         if (!shown.Entry.TryEnter(typed, out var left))
@@ -257,7 +261,7 @@ public sealed partial class NodeLan
         {
             return false;
         }
-        EndCard(agreed.Card, "stopped here");
+        EndCard(agreed.Card, "stopped here, and nothing was let in");
         return true;
     }
 
@@ -308,6 +312,8 @@ public sealed partial class NodeLan
         }
         else
         {
+            // What it had here from the time when it was in the fleet has not to end any more.
+            _fleet.Ended(peer.ToString());
             await _grants.GrantAsync(agreed.Name, peer, cancellationToken);
             logger?.LogInformation("lan: paired with {Node}, which commands this one", agreed.Name);
         }
@@ -315,15 +321,6 @@ public sealed partial class NodeLan
         var said = new PairedBack { Unreached = unreached };
         _agreed[peer.ToString()] = agreed with { Done = said };
         return ResponseEnvelope<PairedBack>.Ok(said);
-    }
-
-    // Both halves of a pairing both ways on this machine: the other one may command this node, and this node keeps where that one's is.
-    internal async Task LetInBothWaysAsync(HeldGrants held, string name, string at, string pairing, string? host, LanPeerKey peer, CancellationToken cancellationToken)
-    {
-        _pairedNow[peer.ToString()] = true;
-        await _grants.GrantAsync(name, peer, cancellationToken);
-        held.SavePaired(name, at, pairing, host is not null && NodeTargets.IsHostName(host) ? host : null);
-        await PairedNowAsync(cancellationToken);
     }
 
     // Whether the node just paired answers at the address its machine comes from: why not, and whether something else does.

@@ -57,9 +57,9 @@ public sealed class PairedFleetTests : IDisposable
     }
 
     [Fact]
-    public void WhatIsSaidOfAConnectThatIsOverIsWhatCameOfItAndNotWhereItsCardsWere()
+    public void WhatIsSaidOfAConnectThatIsOverIsWhatCameOfItAndNotWhatWasToBeTyped()
     {
-        FleetCommands.Paired("asked 10.0.0.5:47731 as me: a card rings on SE1\r\npaired both ways: commands go to SE1\r\n").ShouldBe("paired both ways: commands go to SE1");
+        FleetCommands.Paired("asked SE1 at 10.0.0.5:47731: type 945 451 there\r\npaired both ways: commands go to SE1\r\n").ShouldBe("paired both ways: commands go to SE1");
         FleetCommands.Paired("refused: another ask waits").ShouldBe("refused: another ask waits");
         FleetCommands.Paired("").ShouldBe("");
     }

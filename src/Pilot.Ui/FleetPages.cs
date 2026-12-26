@@ -519,7 +519,7 @@ internal sealed record FleetPages(SessionsScreen Sessions, FlightsScreen Flights
             new FlightsScreen(flights, several ? source : here.Flights(now).Source, now) { Admission = here.Flights(now).Admission, Rounds = rounds, Archived = [.. reach.Where(f => !Unreachable(f.Reach) && f.Feed.ArchivedFlights > 0).Select(f => new ArchivedNode(Mark(f.Mark), f.Feed.ArchivedFlights))], Read = here.Flights(now).Read, HistoryComing = coming },
             new JobsScreen(jobs, several ? source : here.JobsPage(now).Source, now) { Read = here.JobsPage(now).Read, HistoryComing = coming },
             [.. shown.SelectMany(f => f.Feed.Jobs())],
-            cards with { HistoryComing = coming },
+            cards with { HistoryComing = coming, Pairings = here.Reach.Connected ? here.Cards().Pairings : null },
             new ReposScreen(repos, several ? source : hereSessions.Source, now)
             {
                 Unread = reposUnread,

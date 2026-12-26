@@ -1157,23 +1157,29 @@ if (feed is not null && client is not null && clients is not null)
     chrome.Flights.CanSteer = CanSteer;
     chrome.Cards.CanSteer = CanSteer;
     // Pairs this machine with a node, as pilot connect does: the answer is null once the two are paired, and what was said when they were not.
-    Task<string?> Connect(string where, string machine) => Tracked(async () =>
+    Task<string?> Connect(string where, string machine)
     {
-        chrome.Fleet.Said = FleetCommands.Pairing(machine, where);
-        view.SayStatus = chrome.Fleet.Said;
-        chrome.Flights.Lan?.Asking(where, DateTimeOffset.UtcNow);
-        Redraw();
-        var (granted, said) = await DashboardCommands.TryRunAsync($"connect {where}", NodeArgs(), GuiSay.Who, cts.Token);
-        // What was just saved is read now, so the rows steer, and the node is watched encrypted, at once rather than at the next 5 s look.
-        clients.Refresh();
-        builder?.LookAgain();
-        chrome.Flights.Lan?.Answered(where);
-        chrome.Fleet.Said = FleetCommands.Paired(said);
-        view.SayStatus = chrome.Fleet.Said;
-        Note($"pilot-gui: connect {where}: {chrome.Fleet.Said}");
-        Redraw();
-        return granted ? null : chrome.Fleet.Said;
-    }, $"connect {where}");
+        // With the press, on the page it was made on: the pairing then opens in this window by itself, where its codes are typed.
+        var begun = chrome.BeginPairing(machine);
+        return Tracked(async () =>
+        {
+            using var _ = begun;
+            chrome.Fleet.Said = FleetCommands.Pairing(machine, where);
+            view.SayStatus = chrome.Fleet.Said;
+            chrome.Flights.Lan?.Asking(where, DateTimeOffset.UtcNow);
+            Redraw();
+            var (granted, said) = await DashboardCommands.TryRunAsync($"connect {where}", NodeArgs(), GuiSay.Who, cts.Token);
+            // What was just saved is read now, so the rows steer, and the node is watched encrypted, at once rather than at the next 5 s look.
+            clients.Refresh();
+            builder?.LookAgain();
+            chrome.Flights.Lan?.Answered(where);
+            chrome.Fleet.Said = FleetCommands.Paired(said);
+            view.SayStatus = chrome.Fleet.Said;
+            Note($"pilot-gui: connect {where}: {chrome.Fleet.Said}");
+            Redraw();
+            return granted ? null : chrome.Fleet.Said;
+        }, $"connect {where}");
+    }
     chrome.Fleet.OnConnect = line => Connect(line.Where, line.Machine);
     view.OnConnect = node => Connect(node.Where, node.Name);
     chrome.Jobs.OnConnect = node => Connect(node.Where, node.Name);

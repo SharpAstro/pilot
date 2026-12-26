@@ -105,7 +105,7 @@ public sealed class MachineNamesTests
         var said = await client.SendAsync(new CommandRequest { Verb = Verbs.Say, Target = "session/x", Args = ["for SE1 only"], Who = "cli" }, Ct);
         (said.StatusCode, said.Error).ShouldBe((403, $"this machine is not paired with the node at {stranger.Endpoint}, so nothing was sent to it: pilot connect {stranger.Endpoint} pairs the two"));
         (await client.UploadAttachmentAsync([1, 2, 3], "png", Ct)).Success.ShouldBeFalse();
-        (await client.TellFleetAsync(new FleetWord { Members = [] }, Ct)).Success.ShouldBeFalse();
+        (await client.TellFleetAsync(new FleetWord { Paired = [], TakenOut = [] }, Ct)).Success.ShouldBeFalse();
         (await client.GetTranscriptAsync("a session", -1, Ct)).StatusCode.ShouldBe(403);
         await Should.ThrowAsync<NotPairedException>(client.GetSessionsAsync(Ct));
         await Should.ThrowAsync<NotPairedException>(client.OpenEventsAsync(null, null, Ct));

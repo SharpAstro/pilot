@@ -1,45 +1,85 @@
 using System.Collections.Immutable;
 using System.Text.Json;
+using System.Text.Json.Serialization;
+using LAN.Lib;
 using Pilot.Contracts;
 
 namespace Pilot.Node;
 
 /// <summary>
-/// Who is in this node's fleet and who was taken out of it, by their keys, kept as <c>fleet.json</c> in its data folder (<see cref="NodeLan"/>'s fleet part says what it is for).
-/// Of two words on one machine the later counts, and of two of the same time the one that takes it out. So the machines of a fleet all come to the same book, in whatever order
-/// they tell each other.
+/// Keeps who is in this node's fleet (<see cref="FleetRoll"/>) as <c>fleet.json</c> in its data folder. NodeLan's fleet part says what it is for.
 /// </summary>
 internal sealed class FleetBook(string file, ILogger? logger = null)
 {
     private readonly Lock _gate = new();
-    private ImmutableDictionary<string, FleetMember>? _all;
+    private Kept? _kept;
     private bool _unsaved;
 
     public static string FileIn(string dataFolder) => Path.Combine(dataFolder, "fleet.json");
 
-    /// <summary>Everyone it knows. A file that cannot be opened throws until it can be, so that what is in it is never written over unread.</summary>
-    public IEnumerable<FleetMember> All => Loaded().Values;
+    /// <param name="Ending">The machines that are in the fleet no more, and whose grant and pairing were not both ended yet.</param>
+    /// <param name="Before">What a pilot from before <see cref="NodeWire.FleetByPairings"/> left there, which has to be taken over (<see cref="TakeOver"/>); empty when the file was damaged or never written. Null once that is done.</param>
+    private sealed record Kept(FleetRoll Roll, ImmutableHashSet<string> Ending, FleetMemberBefore[]? Before);
 
-    /// <summary>The machines that are in the fleet, this one with them.</summary>
-    public IEnumerable<FleetMember> In => All.Where(m => m.Out != true);
+    /// <summary>A file that cannot be opened throws until it can be, so that what is in it is never written over unread.</summary>
+    public FleetRoll Roll => Loaded().Roll;
 
-    public FleetMember? Of(string key) => Loaded().GetValueOrDefault(key);
+    /// <summary>The machines whose grant and pairing here have to end still: they are in the fleet no more. Kept, so that a node that stops in between does it when it is back.</summary>
+    public ImmutableHashSet<string> Ending => Loaded().Ending;
 
-    public bool IsIn(string key) => Of(key) is { Out: not true };
+    /// <summary>Whether nothing in this form is here yet, so that <see cref="TakeOver"/> has to come before all else.</summary>
+    public bool IsNew => Loaded().Before is not null;
 
-    /// <summary>Whether <paramref name="told"/> says more than the book does.</summary>
-    public bool IsNews(FleetMember told) => Of(told.Key) is not { } known || told.At > known.At || told.At == known.At && told.Out == true && known.Out != true;
+    public void Keep(FleetRoll roll, IEnumerable<string>? ending = null)
+    {
+        var kept = Loaded();
+        Set(kept with { Roll = roll, Ending = ending is null ? kept.Ending : kept.Ending.Union(ending), Before = null });
+    }
 
-    public void Keep(FleetMember member) => Set(Loaded().SetItem(member.Key, member));
+    /// <summary>What the machine <paramref name="key"/> had here has ended, or it is to keep it.</summary>
+    public void Ended(string key)
+    {
+        if (Loaded() is var kept && kept.Ending.Contains(key))
+        {
+            Set(kept with { Ending = kept.Ending.Remove(key) });
+        }
+    }
 
-    /// <summary>Forgets everyone but <paramref name="own"/>, this machine.</summary>
-    public void LeaveOnly(FleetMember own) => Set(ImmutableDictionary.Create<string, FleetMember>(StringComparer.Ordinal).Add(own.Key, own));
+    /// <summary>
+    /// Makes the first roll of what was here before: each machine that was in the fleet becomes one that <paramref name="own"/>, this machine, was paired with, at the time it was, and so does each of <paramref name="paired"/>.
+    /// Those that were taken out are so still, and a pairing from before that does not count.
+    /// </summary>
+    /// <param name="paired">The machines that are paired with this one both ways, as its grants and what it holds say, and since when.</param>
+    /// <param name="now">What is dated later than that is dated back to it.</param>
+    public void TakeOver(string own, string machine, IEnumerable<(FleetMachine Machine, DateTimeOffset At)> paired, DateTimeOffset now)
+    {
+        if (Loaded().Before is not { } before)
+        {
+            return;
+        }
+        var roll = FleetRoll.Empty;
+        foreach (var gone in before.Where(m => m.Out == true && m.Key != own))
+        {
+            roll = roll with { Out = roll.Out.SetItem(gone.Key, new FleetOut { Key = gone.Key, Name = gone.Name, At = gone.At > now ? now : gone.At, By = gone.By }) };
+        }
+        var known = before.Where(m => m.Out != true).Select(m => (new FleetMachine { Key = m.Key, Name = m.Name, Host = m.Host, Address = m.Address ?? "" }, m.At));
+        foreach (var (other, since) in known.Concat(paired))
+        {
+            var at = since > now ? now : since;
+            if (other.Key != own && !roll.Pairings.ContainsKey((own, other.Key)) && !(roll.Out.GetValueOrDefault(other.Key)?.At >= at))
+            {
+                roll = roll with { Machines = roll.Machines.SetItem(other.Key, other), Pairings = roll.Pairings.SetItem((own, other.Key), at) };
+            }
+        }
+        logger?.LogInformation("fleet: {File} is kept in a new form; {Machine} is paired with {Count} of it", file, machine, roll.Pairings.Count);
+        Keep(roll);
+    }
 
-    private void Set(ImmutableDictionary<string, FleetMember> all)
+    private void Set(Kept kept)
     {
         lock (_gate)
         {
-            _all = all;
+            _kept = kept;
             _unsaved = true;
         }
         Save();
@@ -50,7 +90,7 @@ internal sealed class FleetBook(string file, ILogger? logger = null)
     {
         lock (_gate)
         {
-            if (!_unsaved || _all is not { } all)
+            if (!_unsaved || _kept is not { } kept)
             {
                 return;
             }
@@ -58,8 +98,13 @@ internal sealed class FleetBook(string file, ILogger? logger = null)
             {
                 Directory.CreateDirectory(PathFolder.Of(Path.GetFullPath(file)));
                 var temp = file + ".tmp";
-                var word = new FleetWord { Members = [.. all.Values.OrderBy(m => m.Name, StringComparer.OrdinalIgnoreCase).ThenBy(m => m.Key, StringComparer.Ordinal)] };
-                File.WriteAllBytes(temp, JsonSerializer.SerializeToUtf8Bytes(word, PilotJsonContext.Default.FleetWord));
+                File.WriteAllBytes(temp, JsonSerializer.SerializeToUtf8Bytes(new FleetFile
+                {
+                    Machines = [.. kept.Roll.Machines.Values.Where(m => kept.Roll.Knows(m.Key)).OrderBy(m => m.Name, StringComparer.OrdinalIgnoreCase).ThenBy(m => m.Key, StringComparer.Ordinal)],
+                    Pairings = [.. kept.Roll.Pairings.OrderBy(p => p.Value).Select(p => new FleetPair { By = p.Key.By, Key = p.Key.Key, At = p.Value })],
+                    TakenOut = [.. kept.Roll.Out.Values.OrderBy(o => o.At)],
+                    Ending = [.. kept.Ending.Order(StringComparer.Ordinal)],
+                }, FleetJsonContext.Default.FleetFile));
                 AtomicFile.Replace(temp, file);
                 _unsaved = false;
             }
@@ -70,32 +115,96 @@ internal sealed class FleetBook(string file, ILogger? logger = null)
         }
     }
 
-    private ImmutableDictionary<string, FleetMember> Loaded()
+    private Kept Loaded()
     {
         lock (_gate)
         {
-            return _all ??= Read();
+            return _kept ??= Read();
         }
     }
 
-    private ImmutableDictionary<string, FleetMember> Read()
+    private Kept Read()
     {
-        var all = ImmutableDictionary.CreateBuilder<string, FleetMember>(StringComparer.Ordinal);
-        if (File.Exists(file))
+        var none = new Kept(FleetRoll.Empty, [], []);
+        if (!File.Exists(file))
         {
-            try
+            return none;
+        }
+        try
+        {
+            var bytes = File.ReadAllBytes(file);
+            using var json = JsonDocument.Parse(bytes);
+            if (json.RootElement.ValueKind == JsonValueKind.Object && json.RootElement.TryGetProperty("members", out _))
             {
-                foreach (var member in JsonSerializer.Deserialize(File.ReadAllBytes(file), PilotJsonContext.Default.FleetWord)?.Members ?? [])
-                {
-                    all[member.Key] = member;
-                }
+                var before = JsonSerializer.Deserialize(bytes, FleetJsonContext.Default.FleetFileBefore)?.Members ?? [];
+                return none with { Before = [.. before.Where(m => LanPeerKey.TryParse(m.Key, out _))] };
             }
-            catch (JsonException ex)
+            if (JsonSerializer.Deserialize(bytes, FleetJsonContext.Default.FleetFile) is { } kept)
             {
-                // The other machines have the same book, and tell it again.
-                logger?.LogWarning(ex, "fleet: {File} is damaged and counts as empty", file);
+                return new Kept(new FleetRoll
+                {
+                    Machines = FleetRoll.Empty.Machines.SetItems(kept.Machines.Select(m => KeyValuePair.Create(m.Key, m))),
+                    Pairings = FleetRoll.Empty.Pairings.SetItems(kept.Pairings.Select(p => KeyValuePair.Create((p.By, p.Key), p.At))),
+                    Out = FleetRoll.Empty.Out.SetItems(kept.TakenOut.Select(o => KeyValuePair.Create(o.Key, o))),
+                }, [.. kept.Ending ?? []], null);
             }
         }
-        return all.ToImmutable();
+        catch (JsonException ex)
+        {
+            // What it holds for the others and grants them says who is paired with it, as it does where there is no file.
+            logger?.LogWarning(ex, "fleet: {File} is damaged and counts as empty", file);
+        }
+        return none;
     }
 }
+
+/// <summary><c>fleet.json</c>.</summary>
+internal sealed record FleetFile
+{
+    public required FleetMachine[] Machines { get; init; }
+
+    public required FleetPair[] Pairings { get; init; }
+
+    public required FleetOut[] TakenOut { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string[]? Ending { get; init; }
+}
+
+/// <summary>That the machine <see cref="By"/> says it was paired with <see cref="Key"/>, both ways.</summary>
+internal sealed record FleetPair
+{
+    public required string By { get; init; }
+
+    public required string Key { get; init; }
+
+    public required DateTimeOffset At { get; init; }
+}
+
+/// <summary><c>fleet.json</c> as pilots wrote it before <see cref="NodeWire.FleetByPairings"/>: who was in the fleet and who was taken out, whoever had said so.</summary>
+internal sealed record FleetFileBefore
+{
+    public FleetMemberBefore[] Members { get; init => field = value ?? []; } = [];
+}
+
+internal sealed record FleetMemberBefore
+{
+    public string Key { get; init => field = value ?? ""; } = "";
+
+    public string Name { get; init => field = value ?? ""; } = "";
+
+    public string? Host { get; init; }
+
+    public string? Address { get; init; }
+
+    public DateTimeOffset At { get; init; }
+
+    public string By { get; init => field = value ?? ""; } = "";
+
+    public bool? Out { get; init; }
+}
+
+[JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase)]
+[JsonSerializable(typeof(FleetFile))]
+[JsonSerializable(typeof(FleetFileBefore))]
+internal sealed partial class FleetJsonContext : JsonSerializerContext;

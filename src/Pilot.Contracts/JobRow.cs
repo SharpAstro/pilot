@@ -43,6 +43,10 @@ public sealed record JobRow
     /// <summary>The owner's name, as the row said when the job started.</summary>
     public string? OwnerName { get; init; }
 
+    /// <summary>The key of the machine that asked for it, for one that another machine did (<see cref="CommandRequest.Machine"/>): it ends when that one may not command this node any more. Null for a job from here.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Machine { get; init; }
+
     /// <summary>The flight and leg its owner flies, when it is a worker; null otherwise.</summary>
     public string? Flight { get; init; }
 

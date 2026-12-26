@@ -37,10 +37,14 @@ internal sealed class GrantsAtStart(NodeLan lan, ILogger<GrantsAtStart> logger) 
 /// LAN.Lib's (<see cref="LanInvites{T}"/>: one ask at a time, alive only while its asker polls; <see cref="LanGrants"/>), lifted out of the chess lobby so pilot keeps them rather
 /// than a copy.
 /// </summary>
-public sealed partial class NodeLan(NodeState state, NodeOptions options, TimeProvider time, ILogger<NodeLan>? logger = null) : IDisposable
+/// <param name="work">What other machines have this node go on with, which ends with their grants; null in a test that has none.</param>
+public sealed partial class NodeLan(NodeState state, NodeOptions options, TimeProvider time, ILogger<NodeLan>? logger = null, IWorkOfMachines? work = null) : IDisposable
 {
     /// <summary>Where a request from the LAN keeps what the machine is called whose grant it came with, for the commands route.</summary>
     public const string GrantNameKey = "pilot.grant";
+
+    /// <summary>Where it keeps that machine's key (<see cref="CommandRequest.Machine"/>).</summary>
+    public const string GrantMachineKey = "pilot.grant.machine";
 
     /// <summary>How long an ask lives without its asker reading its ticket: a client polls every second or two.</summary>
     public static readonly TimeSpan PresenceLapse = TimeSpan.FromSeconds(30);
@@ -133,6 +137,7 @@ public sealed partial class NodeLan(NodeState state, NodeOptions options, TimePr
                 await _grants.LoadAsync(cancellationToken);
                 await EndTokensAsync(cancellationToken);
                 _isLoaded = true;
+                OpenFleet();
             }
         }
         finally
@@ -231,10 +236,11 @@ public sealed partial class NodeLan(NodeState state, NodeOptions options, TimePr
     // Whose a grant is: the machine's key, as one that is paired anew gets another grant and may read on.
     private static string HolderOf(LanGrant grant) => grant.PeerKey?.ToString() ?? grant.Id;
 
-    // Takes a grant back, the one way it is done here: what its machine is reading just now ends with it. False when there is no such grant.
+    // Takes a grant back, the one way it is done here: what its machine is reading just now ends with it, and what it has the node go on with. False when there is no such grant.
     private async Task<bool> EndGrantAsync(string id, CancellationToken cancellationToken)
     {
-        var holder = _grants.All.FirstOrDefault(g => g.Id == id) is { } grant ? HolderOf(grant) : id;
+        var grant = _grants.All.FirstOrDefault(g => g.Id == id);
+        var holder = grant is null ? id : HolderOf(grant);
         if (!await _grants.RevokeAsync(id, cancellationToken))
         {
             return false;
@@ -242,6 +248,17 @@ public sealed partial class NodeLan(NodeState state, NodeOptions options, TimePr
         foreach (var read in _reads.Values.Where(r => r.Holder == holder))
         {
             read.Request.Abort();
+        }
+        if (grant?.PeerKey?.ToString() is { } machine && work is not null)
+        {
+            var name = _fleet.Roll.Machines.GetValueOrDefault(machine)?.Name ?? NameOf(grant);
+            var (jobs, schedules) = work.End(machine, name);
+            if (jobs.Count + schedules.Count > 0)
+            {
+                string[] what = [.. jobs.Count == 0 ? [] : new[] { $"{(jobs.Count == 1 ? "job" : "jobs")} {string.Join(", ", jobs)}" }, .. schedules.Count == 0 ? [] : new[] { $"{(schedules.Count == 1 ? "schedule" : "schedules")} {string.Join(", ", schedules)}" }];
+                state.RaiseCard(CardBin.Handled, CardKinds.MachineWorkEnded, Verbs.NodeTarget, $"What {name} had going here was stopped",
+                    $"{name} may not command this machine any more, so {string.Join(" and ", what)}, which it had asked for, ended. Start again what you still want (pilot run, pilot schedule).");
+            }
         }
         return true;
     }
@@ -279,10 +296,9 @@ public sealed partial class NodeLan(NodeState state, NodeOptions options, TimePr
     public async Task<(string? Error, string? Way)> RevokeAsync(string id, CancellationToken cancellationToken)
     {
         await EnsureLoadedAsync(cancellationToken);
-        if (!OverSshAlone && _grants.All.FirstOrDefault(g => g.Id == id) is { PeerKey: { } peer } grant && await TakeOutAsync(grant, peer, cancellationToken) is { } name)
+        if (_grants.All.FirstOrDefault(g => g.Id == id) is { PeerKey: { } peer } && await TakeOutAsync(peer, cancellationToken) is { } way)
         {
-            var others = FleetNames();
-            return (null, $"{name} is out of the fleet: it may no longer command this machine, nor this one it{(others.Length == 0 ? "" : $", and {string.Join(", ", others)} {(others.Length == 1 ? "is" : "are")} told the same")}");
+            return (null, way);
         }
         return (await EndGrantAsync(id, cancellationToken) ? null : $"there is no grant {id}", null);
     }
@@ -294,19 +310,9 @@ public sealed partial class NodeLan(NodeState state, NodeOptions options, TimePr
     /// <param name="held">What is held for other machines, for a caller that has read it already.</param>
     public string NameOf(LanGrant grant, IReadOnlyList<HeldGrant>? held = null)
     {
-        if (grant.PeerKey is { } peer)
+        if (grant.PeerKey?.ToString() is { } peer && Members() is var (roll, others, _) && others.Any(m => m.Key == peer) && roll.NameOf(peer) is { } name)
         {
-            try
-            {
-                if (_fleet.Of(peer.ToString()) is { Out: not true } member)
-                {
-                    return member.Name;
-                }
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                // What it asked as does as well.
-            }
+            return name;
         }
         return MachinePrefixes.Normalise(grant.Label) ?? (grant.PeerKey is { } key ? HeldFor(key, held ?? new HeldGrantFile(_heldFile).Read())?.Name : null)
             ?? MachinePrefixes.FromName(grant.Label[(grant.Label.LastIndexOf('@') + 1)..]);
@@ -316,7 +322,11 @@ public sealed partial class NodeLan(NodeState state, NodeOptions options, TimePr
     {
         await EnsureLoadedAsync(cancellationToken);
         var held = new HeldGrantFile(_heldFile).Read();
-        return [.. _grants.All.Where(g => g.PeerKey is not null).Select(g => new GrantInfo { Id = g.Id, Name = NameOf(g, held), GrantedAt = g.GrantedAt, Key = g.PeerKey?.ToString(), Fleet = FleetOf(g.PeerKey, held) })];
+        return [.. _grants.All.Where(g => g.PeerKey is not null).Select(g =>
+        {
+            var (on, along) = FleetOf(g.PeerKey);
+            return new GrantInfo { Id = g.Id, Name = NameOf(g, held), GrantedAt = g.GrantedAt, Key = g.PeerKey?.ToString(), Fleet = on, Along = along };
+        })];
     }
 
     public void Dispose()
