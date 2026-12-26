@@ -750,7 +750,7 @@ public sealed class CompactorTests : IDisposable
         _said.Count.ShouldBe(5);
         var card = RefusedCards().ShouldHaveSingleItem();
         (card.Kind, card.Bin, card.Subject).ShouldBe(("compactions-refused", CardBin.ForYou, Verbs.NodeTarget));
-        card.Choices.ShouldBeEmpty();
+        card.Choices.ShouldHaveSingleItem().Verb.ShouldBe(Verbs.Dismiss);
         card.Title.ShouldBe("5 compactions refused in a row");
         var detail = card.Detail.ShouldNotBeNull();
         detail.ShouldContain($"{since.UtcDateTime:yyyy-MM-dd HH:mm} UTC");
@@ -764,6 +764,11 @@ public sealed class CompactorTests : IDisposable
         await LookThenWaitForTheRetryAsync();
         RefusedCards().ShouldHaveSingleItem().Id.ShouldBe(card.Id);
         Handled().Count(t => t.StartsWith("Could not compact", StringComparison.Ordinal)).ShouldBe(_said.Count);
+
+        // Nor once the person has read it, though its count grows: the same run is not said twice.
+        _state.CloseCard(card.Id, "dismissed", "owner").ShouldBeTrue();
+        await LookThenWaitForTheRetryAsync();
+        RefusedCards().ShouldBeEmpty();
     }
 
     [Fact]

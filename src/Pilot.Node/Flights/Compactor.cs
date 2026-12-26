@@ -465,7 +465,10 @@ public sealed class Compactor(NodeState state, Watchtower watchtower, Func<Comma
         }
         var since = run.Since.UtcDateTime.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
         state.RaiseCard(CardBin.ForYou, RefusedKind, Verbs.NodeTarget, $"{run.Count} compactions refused in a row",
-            $"None has gone through since {since} UTC. Sessions refused: {string.Join(", ", run.Sessions.Values.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal))}. The reason: {run.Reason}");
+            $"None has gone through since {since} UTC. Sessions refused: {string.Join(", ", run.Sessions.Values.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal))}. The reason: {run.Reason}",
+            [new CardChoice { Label = "Mark it read", Verb = Verbs.Dismiss, Target = "" }],
+            // The title's count grows with each refusal, so a dismissal is remembered by the run: a later run is said again.
+            cause: $"{run.Since:O} {run.Reason}");
     }
 
     private static string Minutes(TimeSpan span) => span.TotalHours >= 1 ? $"{(int)span.TotalHours}h {span.Minutes}m" : $"{(int)span.TotalMinutes} min";
