@@ -179,7 +179,7 @@ public sealed class PageRowKeepTests
     }
 
     // What a row reads from the view besides its line is part of its key: a handler the host gives between two frames changes the row, so the kept row
-    // is not reused with the old one (the Repos link menu needs CopyText, a PR's route OnPullRequest, OnFlightCode and OnOpen).
+    // is not reused with the old one (the Repos link menu needs CopyText, a PR's route OnPullRequest, OnFlightCode and OnOpen, a worktree's link OnOpenPath).
     public static TheoryData<int> Handled => new(3, 2, 4);
 
     [Theory]
@@ -211,6 +211,9 @@ public sealed class PageRowKeepTests
             window.Chrome.Repos.OnFlightCode = _ => { };
             window.Chrome.Repos.OnOpen = _ => { };
             window.Frame(screens).ShouldBeGreaterThan(0, "a route handler moves the PR rows' links");
+            window.Frame(screens).ShouldBe(0);
+            window.Chrome.Repos.OnOpenPath = _ => { };
+            window.Frame(screens).ShouldBeGreaterThan(0, "a worktree's folder is a link once it can be opened");
             window.Frame(screens).ShouldBe(0);
         }
     }

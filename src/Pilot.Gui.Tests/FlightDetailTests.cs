@@ -367,7 +367,7 @@ public sealed class FlightDetailTests
             2. **The memory gate takes the wrong minimum.** `JobMemory.Gate` uses the smaller of the estimate and `job-memory`, so a job that measured 8 GB starts with 2 GB free.
                See `src/Pilot.Node/Jobs/JobMemory.cs:112` and the test `AJobThatMeasuredMoreThanItsEstimate` that does not cover it.
             3. **A link in the report is dropped.** [the issue](https://github.com/SharpAstro/pilot/issues/383) is shown as plain words in the transcript's own tree.
-               Check `Follow` against `TranscriptEntryView.WebLink`.
+               Check `Follow` against `WebLink.Of`.
                Add a test that clicks it.
             4. Short one: `README.md` still says `pilot review changes` takes one line.
             """;
@@ -447,6 +447,7 @@ public sealed class FlightDetailTests
         var flights = chrome.Flights;
         var opened = new List<string>();
         flights.OnOpen = opened.Add;
+        flights.OnOpenPath = path => opened.Add(path.Path);
         var screen = new FlightsScreen([Line()], "test", Now);
         chrome.Show(PilotPage.Flights);
         chrome.Render(new SessionsScreen([], "test", Now), screen, new RectF32(0, 0, 1280, 800));
@@ -466,7 +467,7 @@ public sealed class FlightDetailTests
         buttons.ShouldContain("artifact:TIA1611:render:Preview");
         buttons.ShouldNotContain("artifact-folder:TIA1611:render:Preview");
 
-        // A path opens its file and its folder, a URL the browser: the host's opener takes each as it is.
+        // A path opens its file and its folder, a URL the browser: each by its own opener of the host's.
         regions.Single(r => r.Result is HitResult.ButtonHit { Action: "artifact:TIA1611:render:The planets" }).OnClick.ShouldNotBeNull().Invoke(InputModifier.None);
         regions.Single(r => r.Result is HitResult.ButtonHit { Action: "artifact-folder:TIA1611:render:The planets" }).OnClick.ShouldNotBeNull().Invoke(InputModifier.None);
         regions.Single(r => r.Result is HitResult.ButtonHit { Action: "artifact:TIA1611:render:Preview" }).OnClick.ShouldNotBeNull().Invoke(InputModifier.None);

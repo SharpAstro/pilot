@@ -475,6 +475,8 @@ public static partial class NodeApp
             // The reply is always an envelope: a handler that throws is a 500 naming the verb and the error (ASP.NET would answer
             // 500 with no body, which a client could only call a crash), and one that outlasts the reply deadline is answered
             // queued (Waiting) while it goes on, its outcome following on the stream.
+            // Whether it comes from a machine of the fleet goes along, for what those alone do together.
+            command = command with { OfFleet = context.RequestServices.GetRequiredService<NodeLan>().IsOfFleet(context) };
             var run = commands.RunAsync(command, lifetime.ApplicationStopping);
             try
             {
@@ -531,7 +533,7 @@ public static partial class NodeApp
 
     private static void MapGrantRoutes(WebApplication app)
     {
-        var (toAnybody, toGranted) = (app.OpenTo(Callers.Anybody), app.OpenTo(Callers.Granted));
+        var toAnybody = app.OpenTo(Callers.Anybody);
         toAnybody.MapPost(NodeWire.GrantsRoute, async (HttpContext context, NodeLan lan) =>
         {
             GrantRequest? ask;
@@ -543,7 +545,9 @@ public static partial class NodeApp
             {
                 return Results.Json(ResponseEnvelope<GrantTicket>.Fail($"The body is not an ask: {ex.Message}"), PilotJsonContext.Default.ResponseEnvelopeGrantTicket, statusCode: 400);
             }
-            return Ticket(ask?.Pair == true ? await lan.AskPairingAsync(ask.Name, ask.BothWays == true, context.RequestAborted) : lan.Ask(ask?.Name));
+            return Ticket(ask?.Pair != true ? lan.Ask(ask?.Name)
+                : ask.Wire >= NodeWire.PairsByTyping ? await lan.AskPairingAsync(ask.Name, ask.BothWays == true, context.RequestAborted)
+                : ResponseEnvelope<GrantTicket>.Fail(NodeLan.PairsByTyping, 409));
         });
         toAnybody.MapPost(NodeWire.GrantKeyPattern, async (string id, HttpContext context, NodeLan lan) =>
             Ticket(await ReadAsync(context, PilotJsonContext.Default.PairingKey) is { } shown ? await OneAtATimeAsync(() => lan.ShowKey(id, shown.Key), context.RequestAborted)
@@ -554,28 +558,20 @@ public static partial class NodeApp
             await lan.VerifyAsync(context);
             return Ticket(ResponseEnvelope<GrantTicket>.Ok(lan.Ticket(id)));
         });
-        toGranted.MapPost(NodeWire.PairBackRoute, async (HttpContext context, NodeLan lan) =>
+        // It has no grant yet: this is what gives it one, when its code was typed here.
+        app.OpenTo(Callers.Proven).MapPost(NodeWire.PairBackRoute, async (HttpContext context, NodeLan lan) =>
         {
             var kept = await ReadAsync(context, PilotJsonContext.Default.PairBack) is { } back
-                ? await lan.KeepWayBackAsync(context.Features.Get<SealedPeer>()?.Key, context.Connection.RemoteIpAddress, back, context.RequestAborted)
-                : ResponseEnvelope<PairedBack>.Fail("The way back needs a node's name, its machine's and its port");
+                ? await lan.FinishAsync(context.Features.Get<SealedPeer>()?.Key, context.Connection.RemoteIpAddress, back, context.RequestAborted)
+                : ResponseEnvelope<PairedBack>.Fail("The end of a pairing needs the ask it ends, and what the asker's machine is called");
             return Results.Json(kept, PilotJsonContext.Default.ResponseEnvelopePairedBack, statusCode: kept.Success ? StatusCodes.Status200OK : kept.StatusCode);
-        });
+        }).ReadsAtMost(OpenRoutes.MostInAsk);
         // Not only for those that are let in: one that was taken out has no grant any more, and is told so here.
         app.OpenTo(Callers.Proven).MapPost(NodeWire.FleetRoute, async (HttpContext context, NodeLan lan) =>
         {
             var word = await lan.AnswerFleetAsync(context.Features.Get<SealedPeer>()?.Key, context.Connection.RemoteIpAddress is { } from && System.Net.IPAddress.IsLoopback(from),
                 () => ReadAsync(context, PilotJsonContext.Default.FleetWord), context.RequestAborted);
             return Results.Json(word, PilotJsonContext.Default.ResponseEnvelopeFleetWord, statusCode: word.Success ? StatusCodes.Status200OK : word.StatusCode);
-        });
-        app.MapPost(NodeWire.CodesRoute, async (HttpContext context, NodeLan lan) =>
-            Ticket(await ReadAsync(context, PilotJsonContext.Default.CodeQuestion) is { Name.Length: > 0, Code.Length: > 0 } question
-                ? lan.AskCode(question) : ResponseEnvelope<GrantTicket>.Fail("A question about a code needs the other machine's name and the code")));
-        app.MapGet(NodeWire.CodesRoute + "/{id}", (string id, NodeLan lan) => Ticket(ResponseEnvelope<GrantTicket>.Ok(lan.CodeTicket(id))));
-        app.MapDelete(NodeWire.CodesRoute + "/{id}", (string id, NodeLan lan) =>
-        {
-            lan.WithdrawCode(id);
-            return Results.NoContent();
         });
         app.MapGet(NodeWire.GrantsRoute, async (NodeLan lan, CancellationToken cancellationToken) =>
             Results.Json(ResponseEnvelope<GrantInfo[]>.Ok(await lan.GrantsAsync(cancellationToken)), PilotJsonContext.Default.ResponseEnvelopeGrantInfoArray));

@@ -649,24 +649,26 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
         if (command.Verb == Verbs.AnswerGrant)
         {
             var args = command.Args ?? [];
-            if (args.Length < 2 || args[1] is not ("allow" or "deny" or "same" or "different"))
+            if (args.Length < 2 || args[1] is not ("allow" or "deny" or "code") || args[1] == "code" && args.Length < 3)
             {
-                return state.Complete(command, "answer-grant takes the ask's id, then allow or deny (for the code of a pairing this machine asked for: same or different)");
+                return state.Complete(command, "answer-grant takes the ask's id, then allow or deny; for a pairing: code and the six digits that the other machine shows, or deny");
             }
             var byPerson = FromPersonHere(command);
-            var why = args[1] is "same" or "different"
-                ? Get<NodeLan>().AnswerCode(args[0], args[1] == "same", byPerson)
-                : await Get<NodeLan>().AnswerAsync(args[0], args[1] == "allow", byPerson, cancellationToken);
-            return state.Complete(command, why == NodeLan.CodesAreThePersons ? WithWhatWasSeen(why, command) : why);
-        }
-        if (command.Verb == Verbs.GrantPaired)
-        {
-            if (command.Args is not [{ } key, { } name])
+            if (args[1] == "code")
             {
-                return state.Complete(command, "grant-paired takes the key of a machine that was just paired with this one, and what that machine is called");
+                var (wrong, right, over) = await Get<NodeLan>().TypeAsync(args[0], string.Join(' ', args[2..]), byPerson, cancellationToken);
+                return state.Complete(command, wrong == NodeLan.CodesAreThePersons ? WithWhatWasSeen(wrong, command) : wrong, way: over ? RefusalWays.Over : right);
             }
-            var why = await Get<NodeLan>().GrantPairedAsync(key, name, FromPersonHere(command), cancellationToken);
-            return state.Complete(command, why == NodeLan.CodesAreThePersons ? WithWhatWasSeen(why, command) : why);
+            return state.Complete(command, await Get<NodeLan>().AnswerAsync(args[0], args[1] == "allow", cancellationToken));
+        }
+        if (command.Verb == Verbs.Pair)
+        {
+            if (command.Args is not [{ Length: > 0 } endpoint])
+            {
+                return state.Complete(command, "pair takes the node to pair with, as host:port");
+            }
+            var (refused, card) = await Get<NodeLan>().PairAsync(endpoint, cancellationToken);
+            return state.Complete(command, refused, way: card);
         }
         if (command.Verb == Verbs.RevokeGrant)
         {
@@ -811,6 +813,11 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
         if (command.Verb == Verbs.Archive)
         {
             return Get<SessionTracker>().Archive(command);
+        }
+        if (command is { Grant: not null, OfFleet: false } && (command.Verb == Verbs.CiReserve || Verbs.IsAdmission(command.Verb)))
+        {
+            // Without the CI keeper's marker, so that the one that asks goes on to the next keeper (CiKeeper).
+            return state.Complete(command, "only the machines of a fleet share the count and what is set for it, and this one is in none with the machine that asks: pair the two both ways (pilot connect)");
         }
         if (command.Verb == Verbs.CiReserve)
         {
@@ -1360,8 +1367,12 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
     {
         if (!result.Ok)
         {
-            state.ReopenCard(card.Id);
-            return state.Complete(command, $"{choice.Label} was refused: {result.Error}");
+            // What the card asked about may have ended with this very answer: then there is nothing left to ask.
+            if (result.Way != RefusalWays.Over)
+            {
+                state.ReopenCard(card.Id);
+            }
+            return state.Complete(command, $"{choice.Label} was refused: {result.Error}", way: result.Way == RefusalWays.Over ? RefusalWays.Over : null);
         }
         // One decision per answer: a design answer is recorded by the review fix it runs, which knows the question and the options. A
         // fix offer that carries the answer the node decided on (its Fix it has args) is that answer's too.

@@ -955,10 +955,11 @@ public sealed class McpTests : IAsyncLifetime
                 schema.GetProperty("required").EnumerateArray().Select(r => r.GetString()).ShouldNotContain("node", name);
             }
         }
-        // connect's own node argument (host:port) wins: its schema keeps connect's meaning and requiredness.
+        // connect's own node argument (host:port) wins: its schema keeps connect's meaning. It is not required, as with a code there is none.
         var connect = tools.Single(t => t.GetProperty("name").GetString() == "connect").GetProperty("inputSchema");
-        connect.GetProperty("properties").GetProperty("node").GetProperty("description").GetString().ShouldBe("The node, host:port");
-        connect.GetProperty("required").EnumerateArray().Select(r => r.GetString()).ShouldContain("node");
+        connect.GetProperty("properties").GetProperty("node").GetProperty("description").GetString().ShouldBe("The node to pair with, host:port");
+        connect.GetProperty("properties").TryGetProperty("code", out _).ShouldBeTrue();
+        connect.GetProperty("required").EnumerateArray().Select(r => r.GetString()).ShouldNotContain("node");
     }
 
     [Fact]

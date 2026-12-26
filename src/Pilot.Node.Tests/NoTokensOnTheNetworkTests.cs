@@ -68,6 +68,23 @@ public sealed class NoTokensOnTheNetworkTests
         (await after.Client.GrantsAsync(Ct)).Response.ShouldNotBeNull().ShouldHaveSingleItem().Name.ShouldBe("LE2");
     }
 
+    // The node looks into a file that it could not read again and again, and for that moment nobody can write it.
+    private static async Task WriteOnceFreeAsync(string file, string text)
+    {
+        for (var left = 100; ; left--)
+        {
+            try
+            {
+                await File.WriteAllTextAsync(file, text, Ct);
+                return;
+            }
+            catch (IOException) when (left > 0)
+            {
+                await Task.Delay(20, Ct);
+            }
+        }
+    }
+
     [Fact]
     public async Task ADamagedGrantsFileDoesNotStopTheNodeAndIsReadAgain()
     {
@@ -82,7 +99,7 @@ public sealed class NoTokensOnTheNetworkTests
         await using var node = await NodeHarness.StartAsync(Ct, lanPort: PairedTestMachine.FreePort(), machine: "SE7", folder: before.Folder, onTheNetwork: true);
 
         (await node.Client.SendAsync(Note("on the socket"), Ct)).Success.ShouldBeTrue();
-        await File.WriteAllTextAsync(file, whole, Ct);
+        await WriteOnceFreeAsync(file, whole);
         using var paired = NodeClient.Remote(At(node), pairing, "SE7", laptop.Keys);
         (await paired.SendAsync(Note("from the network"), Ct)).Success.ShouldBeTrue();
     }

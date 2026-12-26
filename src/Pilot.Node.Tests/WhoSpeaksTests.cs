@@ -102,18 +102,23 @@ public sealed class WhoSpeaksTests
     {
         await using var rig = await Rig.StartAsync(lanPort: PairedTestMachine.FreePort());
         using var se2 = new PairedTestMachine();
-        await se2.AskAsync(rig.Node, "SE2");
-        var card = rig.Node.State.Cards(openOnly: true).Single(c => c.Kind == CardKinds.PairAsked);
+        var (_, who) = await se2.AskAsync(rig.Node, "SE2");
+        CardRow Asked() => rig.Node.State.Cards(openOnly: true).Single(c => c.Kind == CardKinds.PairAsked);
+        // As the card takes it, and as pilot connect --code sends it.
+        CommandRequest[] Typed() => [Answer(Asked(), 0) with { Args = [Asked().Choices[0].Label, who.Code] }, Command(Verbs.AnswerGrant, Verbs.NodeTarget, Verbs.WaitingAsk, "code", who.Code)];
 
         foreach (var from in new[] { From.Session, From.ClaudeCode, From.Job, From.Nobody, From.Ssh })
         {
-            (await rig.RefusalAsync(from, Answer(card, 0))).ShouldNotBeNull().ShouldContain(NodeLan.CodesAreThePersons + ". This counts as an assistant's");
+            foreach (var typed in Typed())
+            {
+                (await rig.RefusalAsync(from, typed)).ShouldNotBeNull().ShouldContain(NodeLan.CodesAreThePersons + ". This counts as an assistant's");
+            }
         }
-        (await rig.Node.Client.GrantsAsync(Ct)).Response.ShouldBeEmpty();
+        rig.Node.State.Cards(openOnly: true).ShouldNotContain(c => c.Kind == CardKinds.PairReply);
 
         // On a machine where nobody sits, the person logs in and types it.
-        (await rig.RefusalAsync(From.Login, Answer(card, 0))).ShouldBeNull();
-        (await rig.Node.Client.GrantsAsync(Ct)).Response.ShouldNotBeNull().ShouldHaveSingleItem().Name.ShouldBe("SE2");
+        (await rig.RefusalAsync(From.Login, Typed()[1])).ShouldBeNull();
+        rig.Node.State.Cards(openOnly: true).Single(c => c.Kind == CardKinds.PairReply).Pairing.ShouldNotBeNull().Name.ShouldBe("SE2");
     }
 
     /// <summary>A token has no code to compare, so its ask is no question for the person alone: the line that <c>pilot nodes add</c> gives to run along with ssh answers it, as an assistant's answer does, and the Handled line says so.</summary>

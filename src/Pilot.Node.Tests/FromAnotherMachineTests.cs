@@ -105,7 +105,7 @@ public sealed class FromAnotherMachineTests
             (Verbs.Setup, Verbs.NodeTarget, ["trust", node.Folder]),
             (Verbs.SetupRepo, Verbs.RepoTarget("tianwen"), []),
             (Verbs.AnswerGrant, Verbs.NodeTarget, ["x", "allow"]),
-            (Verbs.GrantPaired, Verbs.NodeTarget, [grant.Key.ShouldNotBeNull(), "me@de2"]),
+            (Verbs.Pair, Verbs.NodeTarget, ["10.0.0.2:47731"]),
             (Verbs.RevokeGrant, Verbs.NodeTarget, [grant.Id]),
         })
         {

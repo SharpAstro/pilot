@@ -4,13 +4,13 @@ using Pilot.Contracts;
 namespace Pilot.Node.Flights;
 
 /// <summary>
-/// Each granted peer's latest PR read, kept as it changes (#834): one event stream per peer, its snapshot's row and then each
+/// The latest PR read of each machine of the fleet (<see cref="IFleetPeer.InFleet"/>), kept as it changes (#834): one event stream per peer, its snapshot's row and then each
 /// <see cref="PullRequestsChangedEvent"/>'s, so <see cref="PullRequestWatch"/> takes it without asking the peer at read time. A stream that
 /// drops is opened again after a backoff that doubles while the peer stays away (a laptop that is off was tried every 30 s all day,
 /// 2026-11-12); a peer whose stream has been down past one pace is forgotten and not asked at read time either (<see cref="IsDown"/>):
 /// the watch reads its repos itself until the stream is up again.
 /// </summary>
-/// <param name="fleet">The fleet, looked at each <see cref="Rescan"/> so a grant added later is followed.</param>
+/// <param name="fleet">The fleet, looked at each <see cref="Rescan"/> so a machine that joins it later is followed.</param>
 /// <param name="time">The clock: backoffs, rescans and ageing run on it.</param>
 /// <param name="isAway">Whether a peer is away (PIL1312): no stream is opened for it, and one running is stopped; the next rescan after it answers opens it again.</param>
 /// <param name="pace">How long a peer's row outlives its stream; the watch's pace. Unset, <see cref="Fallback"/>.</param>
@@ -21,7 +21,7 @@ public sealed class PeerPullRequests(Func<IFleet?> fleet, TimeProvider time, Fun
 
     public TextWriter Error { get; set; } = TextWriter.Null;
 
-    /// <summary>How often the grants are looked at for a peer to follow or let go.</summary>
+    /// <summary>How often the fleet is looked at for a peer to follow or let go.</summary>
     public TimeSpan Rescan { get; init; } = TimeSpan.FromSeconds(30);
 
     /// <summary>The first wait before a dropped stream is opened again; it doubles up to <see cref="MaxBackoff"/> and starts over once a row arrives.</summary>
@@ -119,11 +119,11 @@ public sealed class PeerPullRequests(Func<IFleet?> fleet, TimeProvider time, Fun
         }
     }
 
-    // A stream for each granted peer not followed yet; a peer no longer granted is let go.
+    // A stream for each machine of the fleet not followed yet; one no longer in it is let go. Of a peer outside it no list is taken, so none is followed.
     // Internal so a test can run one rescan without waiting for the timer.
     internal void Follow(CancellationToken stopping)
     {
-        var peers = fleet()?.Peers().Where(p => p.HasGrant).ToList() ?? [];
+        var peers = fleet()?.Peers().Where(p => p.InFleet).ToList() ?? [];
         // Asked before the gate is taken: isAway may say the peer went away, which raises a card under the node state's lock.
         var away = peers.Where(p => isAway?.Invoke(p.Name) == true).Select(p => p.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var stopped = false;

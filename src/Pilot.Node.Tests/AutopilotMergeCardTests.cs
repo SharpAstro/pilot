@@ -11,6 +11,8 @@ namespace Pilot.Node.Tests;
 /// </summary>
 public sealed class AutopilotMergeCardTests : ReviewTestsBase
 {
+    private protected override bool ShowsThePush => true;
+
     private static readonly string[] MergeKinds = [LegCommander.PrReady, LegCommander.MergeFailed, "autopilot-merge-refused"];
 
     private CardRow[] MergeCards() => [.. Open().Where(c => MergeKinds.Contains(c.Kind))];

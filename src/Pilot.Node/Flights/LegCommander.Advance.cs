@@ -210,6 +210,8 @@ public sealed partial class LegCommander
                 await RunAsync(new CommandRequest { Verb = Verbs.PlanFlight, Target = Verbs.FlightTarget(code), Who = LegWatch.Who }, cancellationToken).ToEndAsync(cancellationToken);
             }
         }
+        // A round for checks that failed on a head since replaced by a green one is dropped for the flight's review (#2155), before it is sent.
+        await DropRoundsOfReplacedHeadsAsync(cancellationToken);
         // A go-around admission holds (#1521) is sent again in admission's order, so a freed repo goes to the flight it ranks first.
         await SendWaitingGoAroundsAsync(cancellationToken);
         // Two flights that each hold an overlap card on the other are planned in parallel by the node itself (PIL664).

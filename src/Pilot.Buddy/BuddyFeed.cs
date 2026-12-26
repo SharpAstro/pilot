@@ -239,8 +239,10 @@ public sealed class BuddyFeed(BuddyModel model, TimeProvider time, Func<BuddySet
     private BuddyNotice NoticeOf(CardRow card)
     {
         var urgent = ToastTier.Of(card.Kind) == ToastTier.Urgent;
-        var body = _words.TryGetValue(card.Id, out var words) ? words : card.Summary ?? card.Detail ?? string.Empty;
-        return new BuddyNotice(CardNoticeId(card.Id), urgent ? NoticeKind.Trouble : NoticeKind.Ask, card.Title, body);
+        // The card of a pairing only leads to it: what that lets in is said there, where the codes are typed.
+        var pairing = card.Pairing is not null;
+        var body = _words.TryGetValue(card.Id, out var words) ? words : card.Summary ?? (pairing ? null : card.Detail) ?? string.Empty;
+        return new BuddyNotice(CardNoticeId(card.Id), urgent ? NoticeKind.Trouble : NoticeKind.Ask, card.Title, body) { Opens = pairing ? ChoiceListRule.OpenLabel : null };
     }
 
     private void FoldGoodNews(BuddySettings s, bool snoozed)

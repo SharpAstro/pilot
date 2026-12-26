@@ -214,7 +214,7 @@ public sealed class BuddyDigestCaptureTests
             Feed = new BuddyFeed(Model, clock, () => new BuddySettings()) { NodeName = "SE1" };
             Gui = new RecordingGui();
             var chat = new BuddyChat(new NullNode(), Gui, () => null);
-            Desk = new BuddyDesk(Model, Feed, chat, Gui, new FakeWindow(), () => new BuddySettings(), _ => { }, clock, TimeZoneInfo.Utc, new object(), () => { }, null, _ => { });
+            Desk = new BuddyDesk(Model, Feed, chat, Gui, new FakeWindow(), () => new BuddySettings(), _ => { }, clock, TimeZoneInfo.Utc, new object(), () => { }, null, _ => true);
         }
 
         public BuddyModel Model { get; }

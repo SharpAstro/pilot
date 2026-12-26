@@ -55,11 +55,11 @@ public sealed class ChatFileLinksTests
     }
 
     [Fact]
-    public void AFileLinkWithNoOpenerDoesNothing()
+    public void AFileLinkWithNoOpenerOpensNothingAndTheWebOpenerSaysSo()
     {
         using var w = new ChatLinksTests.Window(Answer);
         w.Click(Foo.Url);
-        w.Web.ShouldBeEmpty();
+        SystemOpen.Link(w.Web.ShouldHaveSingleItem(), _ => throw new InvalidOperationException("it was opened")).ShouldNotBeNull().Said.ShouldBe(SystemOpen.NotWeb);
     }
 
     [Fact]

@@ -38,7 +38,7 @@ public sealed class PlaneLinkTests
         var chrome = new PilotChrome<RgbaImage>(renderer, new SessionsView<RgbaImage>(renderer)) { FontPath = SessionsCapture.FontPath };
         chrome.Autopilot.OnToggle = _ => Task.FromResult<string?>(null);
         chrome.LinkRepos();
-        chrome.Repos.OnOpen = opened.Add;
+        chrome.Repos.OnOpenPath = path => opened.Add(path.Path);
         chrome.Repos.CopyText = _ => { };
         return chrome;
     }
@@ -186,14 +186,6 @@ public sealed class PlaneLinkTests
         arranged.Select(a => a.Node.Tooltip).OfType<string>().ShouldContain($"Open /r/orbit/.claude/worktrees/{LongName} in the file manager");
         TextOverlap.Faults(arranged).Select(f => f.Line).ShouldBeEmpty();
         FlightPlaneLinkTests.CutWithItsMarkShowing(arranged, new PixelMeasureContext<RgbaImage>(renderer, SessionsCapture.FontPath, 1f), LongName, 760f);
-    }
-
-    [Fact]
-    public void AMissedOpenIsTitledAsALinkForAWebAddressAndAsAFolderOtherwise()
-    {
-        FileOpening.MissedTitle("https://github.com/example-org/orbit/pull/7").ShouldBe(FileOpening.LinkTitle);
-        FileOpening.MissedTitle(Here).ShouldBe(FileOpening.FolderTitle);
-        FileOpening.MissedTitle(@"C:\r\orbit\.claude\worktrees\pil1").ShouldBe(FileOpening.FolderTitle);
     }
 
     [Fact]

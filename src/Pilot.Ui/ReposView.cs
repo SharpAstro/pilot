@@ -90,8 +90,11 @@ internal sealed class ReposView<TSurface>(Renderer<TSurface> renderer) : PilotWi
     /// <summary>Opens the Pull requests page listing only a repo's PRs (<c>owner/name</c>): the repo's open-PRs line. Null where the host has no such page.</summary>
     public Action<string>? OnPullRequests { get; set; }
 
-    /// <summary>Opens a URL (a PR) or a folder.</summary>
+    /// <summary>Opens a web page: a PR.</summary>
     public Action<string>? OnOpen { get; set; }
+
+    /// <summary>Opens a worktree's folder. Null in a window on a node of another machine.</summary>
+    public Action<OwnPath>? OnOpenPath { get; set; }
 
     /// <summary>Opens a flight's page on the Flights page, by code: where a PR of a flight goes. Null where the host has no such page.</summary>
     public Action<string>? OnFlightCode { get; set; }
@@ -482,9 +485,9 @@ internal sealed class ReposView<TSurface>(Renderer<TSurface> renderer) : PilotWi
         var shape = _shape.Of(columns, Table.Saved);
         var palette = new Same(Palette.Current);
         var theme = new Same(UiThemes.Current);
-        // The handlers the row builds from (a link's menu needs CopyText, a PR's route OnPullRequest, OnFlightCode and OnOpen), as presence bits.
+        // The handlers the row builds from (a link's menu needs CopyText, a PR's route OnPullRequest, OnFlightCode and OnOpen, a worktree's link OnOpenPath), as presence bits.
         var handlers = (OnPullRequests is not null ? 1 : 0) | (OnNewFlight is not null ? 2 : 0) | (CopyText is not null ? 4 : 0) | (OnOpen is not null ? 8 : 0)
-            | (OnFlightCode is not null ? 16 : 0) | (OnPullRequest is not null ? 32 : 0);
+            | (OnFlightCode is not null ? 16 : 0) | (OnPullRequest is not null ? 32 : 0) | (OnOpenPath is not null ? 64 : 0);
         // Which of a line's PRs the Pull requests page lists: a PR that enters or leaves that list changes its route (in-app row or the browser).
         long ListedOf(RepoLine repo) => PullBits(repo.Status.GitHub, repo.Pulls.Select(p => p.Pr.Number));
         long WorktreeListed(RepoLine repo, WorktreeLine w) => w.Pull is { } p ? PullBits(repo.Status.GitHub, [p.Pr.Number]) : 0;
@@ -797,7 +800,7 @@ internal sealed class ReposView<TSurface>(Renderer<TSurface> renderer) : PilotWi
                 Layout.Builder.Spacer().WFixed(Indent(depth)),
                 Layout.Builder.VStack(
                         Layout.Builder.Text($"↳ {worktree.Branch}", 13f, Body).Selectable().RowH(22f),
-                        PlaneLink.Of(_links, $"repo:{repo.Key}:plane:{worktree.Name}", worktree.Name, worktree.Status.Path, worktree.Node ?? repo.Node, OnOpen, PlaneInk(Palette.Current), Dim, RowHoverBg).RowH(18f))
+                        PlaneLink.Of(_links, $"repo:{repo.Key}:plane:{worktree.Name}", worktree.Name, worktree.Status.Path, worktree.Node ?? repo.Node, OnOpenPath, PlaneInk(Palette.Current), Dim, RowHoverBg).RowH(18f))
                     .WStar()),
             ListTable.Top(Layout.Builder.Text(worktree.DiffStat, 13f, worktree.Status.Dirty ? Waiting : Body).Selectable()),
             session,

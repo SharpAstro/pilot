@@ -29,20 +29,22 @@ internal sealed class PairedTestMachine : IDisposable
     public void Dispose() => TestDirs.DeleteTree(Folder);
 
     /// <summary>
-    /// Pairs it with <paramref name="node"/> called <paramref name="name"/>, over the node's own routes and with its person pressing Allow on the card; what it then holds
+    /// Pairs it with <paramref name="node"/> called <paramref name="name"/>, one way, over the node's own routes and with a person typing the code of each on the other; what it then holds
     /// for that node (<see cref="PairedNode"/>).
     /// </summary>
     public async Task<string> PairWithAsync(NodeHarness node, string name)
     {
-        var (id, peer) = await AskAsync(node, name);
-        await AllowAsync(node);
-        using var plain = NodeClient.Remote($"127.0.0.1:{node.Options.LanPort}");
-        (await plain.GrantTicketAsync(id, Ct)).Response.ShouldNotBeNull().Outcome.ShouldBe("accepted");
-        return PairedNode.Held(peer, DateTimeOffset.UtcNow);
+        var (id, who) = await AskAsync(node, name);
+        await TypeAsync(node, CardKinds.PairAsked, who.Code);
+        ShownBy(node, CardKinds.PairReply).ShouldBe(PairedNode.ShowCode(who.Reply));
+        var held = PairedNode.Held(who.Peer, DateTimeOffset.UtcNow);
+        using var paired = NodeClient.Remote($"127.0.0.1:{node.Options.LanPort}", held, node.Options.Machine, Keys);
+        (await paired.PairBackAsync(new PairBack { Id = id, Name = name, Host = "HOST" }, Ct)).ShouldSatisfyAllConditions(r => r.Success.ShouldBeTrue(r.Error));
+        return held;
     }
 
-    /// <summary>Asks <paramref name="node"/> to pair with it, up to where that one's card shows the code: the ask, and the node's key.</summary>
-    public async Task<(string Id, LanPeerKey Peer)> AskAsync(NodeHarness node, string name)
+    /// <summary>Asks <paramref name="node"/> to pair with it, up to where that one's card says so: the ask, and the node's key with the two codes.</summary>
+    public async Task<(string Id, LanPairingCandidate Who)> AskAsync(NodeHarness node, string name)
     {
         using var plain = NodeClient.Remote($"127.0.0.1:{node.Options.LanPort}");
         var ticket = (await plain.AskPairingAsync(name, bothWays: false, Ct)).Response.ShouldNotBeNull();
@@ -50,7 +52,7 @@ internal sealed class PairedTestMachine : IDisposable
         asker.TryShowKey(ticket.Commitment.ShouldNotBeNull(), out var key, out _).ShouldBeTrue();
         var shown = (await plain.ShowPairingKeyAsync(ticket.Id, key.ShouldNotBeNull(), Ct)).Response.ShouldNotBeNull();
         asker.TryFinish(shown.Reveal.ShouldNotBeNull(), out var candidate, out _).ShouldBeTrue();
-        return (ticket.Id, candidate.ShouldNotBeNull().Peer);
+        return (ticket.Id, candidate.ShouldNotBeNull());
     }
 
     /// <summary>What is held for a node this machine was paired with, whichever: for a test in which nobody answers.</summary>
@@ -70,13 +72,27 @@ internal sealed class PairedTestMachine : IDisposable
     }
 
     /// <summary>Presses the first choice of the open card of <paramref name="kind"/>, as that machine's person: yes.</summary>
-    public static async Task AllowAsync(NodeHarness node, string kind = CardKinds.PairAsked) =>
+    public static async Task AllowAsync(NodeHarness node, string kind) =>
         (await AnswerAsync(node, kind, 0)).Response.ShouldNotBeNull().Error.ShouldBeNull();
 
-    public static Task<ResponseEnvelope<CommandResult>> AnswerAsync(NodeHarness node, string kind, int choice, string who = "gui", bool agent = false)
+    /// <summary>The code that <paramref name="node"/> shows for the other machine, on its open card of <paramref name="kind"/>.</summary>
+    public static string ShownBy(NodeHarness node, string kind) => node.State.Cards(openOnly: true).Single(c => c.Kind == kind).Pairing.ShouldNotBeNull().Show.ShouldNotBeNull();
+
+    /// <summary>Types <paramref name="code"/> into the pairing of the open card of <paramref name="kind"/>, as that machine's person does in its window, and it is right.</summary>
+    public static async Task TypeAsync(NodeHarness node, string kind, string code) =>
+        (await AnswerAsync(node, kind, 0, words: code)).Response.ShouldNotBeNull().Error.ShouldBeNull();
+
+    /// <summary>A person types the code of <paramref name="asker"/>, which has asked, on <paramref name="asked"/>, and then that one's on the asker.</summary>
+    public static async Task TypeBothAsync(NodeHarness asker, NodeHarness asked)
+    {
+        await TypeAsync(asked, CardKinds.PairAsked, ShownBy(asker, CardKinds.PairCode));
+        await TypeAsync(asker, CardKinds.PairCode, ShownBy(asked, CardKinds.PairReply));
+    }
+
+    public static Task<ResponseEnvelope<CommandResult>> AnswerAsync(NodeHarness node, string kind, int choice, string who = "gui", bool agent = false, string? words = null)
     {
         var card = node.State.Cards(openOnly: true).Single(c => c.Kind == kind);
-        return node.Client.SendAsync(new CommandRequest { Verb = Verbs.Answer, Target = Verbs.CardTarget(card.Id), Args = [card.Choices[choice].Label], Who = who, Agent = agent }, Ct);
+        return node.Client.SendAsync(new CommandRequest { Verb = Verbs.Answer, Target = Verbs.CardTarget(card.Id), Args = [card.Choices[choice].Label, .. words is null ? [] : new[] { words }], Who = who, Agent = agent }, Ct);
     }
 
     public static int FreePort()

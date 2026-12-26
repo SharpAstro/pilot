@@ -86,6 +86,25 @@ public sealed partial class NodeLan
     // Whether the machine with that key may command this node, and is commanded from here.
     private bool IsBothWays(LanPeerKey peer) => _grants.TryFind(peer, out _) && HeldFor(peer, new HeldGrants(_heldFile).Entries) is not null;
 
+    /// <summary>
+    /// Whether the machine with that key is in this one's fleet, by the book: who is in it is paired with this machine both ways (<see cref="PutInForceAsync"/>), so it may run anything here anyway, and its
+    /// word is taken as this node's own read is (<see cref="IFleetPeer.InFleet"/>). The word of any other machine starts nothing here. While the book cannot be opened nobody is.
+    /// </summary>
+    public bool IsOfFleet(LanPeerKey peer)
+    {
+        try
+        {
+            return !GivesTokens && _fleet.IsIn(peer.ToString());
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>Whether a request comes from a machine of the fleet: one that proved its key on an encrypted connection (<see cref="SealedPeer"/>), and is in it by <see cref="IsOfFleet(LanPeerKey)"/>.</summary>
+    public bool IsOfFleet(HttpContext context) => context.Features.Get<SealedPeer>() is { } peer && IsOfFleet(peer.Key);
+
     /// <summary>The other machines of the fleet, by name, but for those called <paramref name="but"/> and the one with the key <paramref name="key"/>; none when that cannot be read.</summary>
     private string[] FleetNames(string? but = null, string? key = null)
     {

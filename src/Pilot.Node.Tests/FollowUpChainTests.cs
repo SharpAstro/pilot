@@ -290,6 +290,8 @@ public sealed class FollowUpChainTests : PackageWaitTestsBase
 
         public bool HasGrant => true;
 
+        public bool InFleet => true;
+
         public RepoInfo[] Repos { get; init; } = [];
 
         public FlightRow[] Flights { get; set; } = [];

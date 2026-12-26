@@ -5,10 +5,10 @@ namespace Pilot.Node.Flights;
 
 /// <summary>
 /// The review of every open PR head in a repo whose <c>pilot-review</c> property is <see cref="RepoReviewMode.OpenPrs"/> (pilot #270). Built like
-/// <see cref="PrRecheck"/>: it listens to <see cref="PullRequestWatch.Looked"/> and asks GitHub nothing for a PR it skips. On each look, a PR whose
+/// <see cref="PrRecheck"/>: it listens to the watch's reads and asks GitHub nothing for a PR it skips. On each look, a PR whose
 /// head has no review gets one, started as <c>review pr</c> starts it, by the node: a new PR, and a push to one already reviewed (the older head's
-/// review ends and its cards close as superseded, <see cref="PrReviews"/>). It acts only on a repo whose read stamp is this node's own (<see cref="Machine"/>):
-/// a repo taken from a peer's read is that peer's to look at.
+/// review ends and its cards close as superseded, <see cref="PrReviews"/>). It is told of the repos this node searched itself and no others (<see cref="PullRequestWatch.LookedHere"/>):
+/// a repo taken from a peer's read is that peer's to look at, whoever the peer says read it.
 /// <para>
 /// Skipped at no GitHub call, in this order: a flight's PR; a PR labelled <see cref="PilotMarks.SkipReview"/>; a fork; a draft, unless this node's own
 /// changes verdict made it one; a head that already has a <c>pilot/review</c> status; a head this node holds a review row of or already tried; a PR whose
@@ -34,7 +34,7 @@ public sealed class OpenPrReviews : IHostedService
         modes = new RepoReviewModeCache(github, time);
         if (watch is not null)
         {
-            watch.Looked += Looked;
+            watch.LookedHere += Looked;
         }
     }
 
@@ -53,16 +53,13 @@ public sealed class OpenPrReviews : IHostedService
     /// <summary>The nodes this one reaches; null, or none held, leaves the PR to this node.</summary>
     public IFleet? Fleet { get; set; }
 
-    /// <summary>This machine's code: a repo's read stamp is this node's own when it was put by this.</summary>
-    public string Machine { get; set; } = "";
-
     private readonly Lock _gate = new();
     private (string[] Read, PullRequestRow[] Prs)? _pending;
     private Task? _running;
     private readonly HashSet<string> _tried = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
-    /// One read of the watch: <paramref name="readRepos"/> are the repos it answered for and <paramref name="prs"/> their open PRs. Looks run one at a time,
+    /// One read of the watch: <paramref name="readRepos"/> are the repos this node read in it and <paramref name="prs"/> their open PRs. Looks run one at a time,
     /// a look arriving while one runs replacing any waiting one (the newest read is the truth). Costs no GitHub call of its own for a skipped PR.
     /// </summary>
     public void Looked(string[] readRepos, PullRequestRow[] prs)
@@ -136,9 +133,6 @@ public sealed class OpenPrReviews : IHostedService
         }
     }
 
-    private bool OwnRead(string repo) =>
-        state.PullRequests()?.RepoReads.Any(s => string.Equals(s.Repo, repo, StringComparison.OrdinalIgnoreCase) && string.Equals(s.By, Machine, StringComparison.OrdinalIgnoreCase)) == true;
-
     private static string Short(string repo, int number) => $"{repo[(repo.IndexOf('/') + 1)..]}#{number}";
 
     private static string TriedKey(string repo, int number, string head) => $"{repo}#{number}@{head}";
@@ -197,7 +191,7 @@ public sealed class OpenPrReviews : IHostedService
         var mode = new Dictionary<string, RepoReviewMode>(StringComparer.OrdinalIgnoreCase);
         var looked = 0;
         var started = 0;
-        foreach (var row in prs.Where(p => read.Contains(p.Repo) && OwnRead(p.Repo)))
+        foreach (var row in prs.Where(p => read.Contains(p.Repo)))
         {
             looked++;
             if (SkipWhy(row) is not null)

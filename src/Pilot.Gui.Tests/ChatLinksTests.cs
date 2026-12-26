@@ -352,7 +352,9 @@ public sealed class ChatLinksTests
     public void TheSessionsPagesTranscriptKeepsWebOnlyLinks()
     {
         var web = new List<string>();
-        var view = new TranscriptEntryView { OpenLink = web.Add };
+        var said = new List<string>();
+        // The opener of the hosts', with nothing started.
+        var view = new TranscriptEntryView { OpenLink = link => said.Add(SystemOpen.Link(link, what => { web.Add(what); return true; })?.Said ?? "opened") };
         List<TranscriptEntry> entries = [new() { Index = 0, Kind = TranscriptKind.Assistant, Text = "[card](pilot://card/c1) pilot://card/c2 https://example.org/x [pr](https://example.org/pr)", At = At }];
         using var renderer = new RgbaImageRenderer(900, 400);
         var arranged = Layout.Engine.Arrange(Layout.Builder.VStack([.. view.Rows(entries, live: false)]), new Rect<float>(0, 0, 900, 400),
@@ -362,8 +364,12 @@ public sealed class ChatLinksTests
         text.ShouldContain("pilot://card/c2", Case.Sensitive, "a bare reference stays words");
         text.ShouldContain("https://example.org/x", Case.Sensitive);
         text.ShouldNotContain(Followable.Away.Trim(), Case.Sensitive);
-        view.Follow("pilot://card/c1");
-        web.ShouldBeEmpty("a pilot: link is not the web's, and nothing here opens it");
+        foreach (var other in new[] { "pilot://card/c1", "file:///C:/repo/Foo.cs", "mailto:ada@example.org" })
+        {
+            view.Follow(other);
+        }
+        web.ShouldBeEmpty("nothing here opens them");
+        said.ShouldBe([SystemOpen.NotWeb, SystemOpen.NotWeb, SystemOpen.NotWeb]);
         view.Follow("https://example.org/pr");
         web.ShouldBe(["https://example.org/pr"]);
     }

@@ -202,8 +202,9 @@ public sealed partial class UnpairedTests : IDisposable
     [InlineData(NodeWire.CommandsRoute + "/", Asker.WithoutAKey, true, 10_000, 403, false)]
     [InlineData(NodeWire.CommandsRoute + "/", Asker.WithoutAKey, false, 1_000, 403, true)]
     [InlineData(NodeWire.CommandsRoute + "/", Asker.WithoutAKey, true, 1_000, 403, true)]
-    [InlineData(NodeWire.CodesRoute, Asker.WithAKeyNobodyKnows, false, 10_000, 403, false)]
+    [InlineData(NodeWire.HooksRoute, Asker.WithAKeyNobodyKnows, false, 10_000, 403, false)]
     [InlineData(NodeWire.FleetRoute, Asker.WithAKeyNobodyKnows, false, 10_000, 409, false)]
+    [InlineData(NodeWire.PairBackRoute, Asker.WithAKeyNobodyKnows, false, 10_000, 413, false)]
     [InlineData(NodeWire.AttachmentsRoute + "?ext=txt", Asker.Paired, false, 10_000, 400, true)]
     [InlineData(NodeWire.AttachmentsRoute + "?ext=txt", Asker.ThisMachine, false, 10_000, 400, true)]
     public async Task AfterARefusalALongBodyIsReadOnOnlyFromWhoIsLetIn(string route, Asker asker, bool inPieces, int bytes, int status, bool goesOn)

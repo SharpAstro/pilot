@@ -190,6 +190,8 @@ public sealed class ButtonFeedbackTests
         (@"^transcript:", "the transcript's folds and its way back"),
         (@"^wizard:", "the new-flight wizard's picks, steps and close; its Create and Create issue go through its Presses"),
         (@"^fleet:.+:(open|waiting)$", "opens a window of its own on that node, or takes a row's waiting count to those sessions"),
+        (@"^(fleet:pairing:[^:]+|card:[^:]+:pairing)$", "the way into a pairing, from its line on the Fleet page or its card: navigation, no command on the node (the codes and the way to stop it go through the cards' Presses)"),
+        (@"^pairing:(close|over)$", "the way back from a pairing, which ends nothing, and Close of one that is over"),
         (@"^card:[^:]+:(chat|leg)$", "opens the chat about the card, or the leg's page"),
         (@":table:[^:]*$", "a column header of a list: the page's sort"),
         (@"^chat:node:", "the chat's pick of a node's watchtower: which chat the page shows"),

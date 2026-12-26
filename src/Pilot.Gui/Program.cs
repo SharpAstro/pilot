@@ -476,16 +476,13 @@ bool CanCommand(string where, string? name) => string.Equals(where, remoteEndpoi
 // refuses the grant is commanded no more until a new one is saved (the fleet tick looks).
 using var clients = client is null ? null : new FleetClients(client, where => CanCommand(where, null), grantedByName: CanCommand);
 bool CanSteer(NodeMark? node) => clients?.CanSteer(node) ?? true;
-// A folder, a file or a link opened the platform's way: ShellExecute can take seconds (a browser starting, a network
+// A link, and a file or a folder of this machine's node, opened the platform's way. That can take seconds (a browser starting, a network
 // path), so never on the render thread.
-void OpenAway(string location, Action? failed = null) => tracker.Run(async () =>
+chrome.LinkAway(ownMachine: client is not null && remoteEndpoint is null, off: (open, what) => tracker.Run(async () =>
 {
-    if (!await Task.Run(() => DashboardCommands.Open(location)))
-    {
-        failed?.Invoke();
-        Redraw();
-    }
-}, $"open {location}");
+    await Task.Run(open);
+    Redraw();
+}, what));
 // A press of a button that asks the node: the work runs through the tracker (drained at shutdown, a fault logged), and its answer, the
 // node's refusal in its words or null when it took it, goes back to the view, which says it where the button was pressed. A fault the
 // work did not expect is the refusal too, in its message, and still reaches the tracker.
@@ -562,8 +559,6 @@ if (feed is not null && client is not null && clients is not null)
     chrome.Gallery.Lookup = attachmentPictures.Lookup;
     chrome.Gallery.Failed = attachmentPictures.Failed;
     chrome.Gallery.Draw = attachmentPictures.PaintOn(renderer);
-    // The session menu's folder and copy entries.
-    view.OnOpen = folder => OpenAway(folder);
     chrome.Flights.CopyText = text => SetClipboardText(text);
     // The ? card: this window and the node it talks to, asked again each time it opens.
     NodeInfo? nodeInfo = null;
@@ -719,7 +714,6 @@ if (feed is not null && client is not null && clients is not null)
 
     // The watchtower, from its panel: its Remote Control link one click away, and a shortcut to the Chat page.
     chrome.Cards.CanTell = true;
-    chrome.Cards.OnOpen = url => OpenAway(url);
     chrome.Cards.CopyText = text => SetClipboardText(text);
     // The pages with no menu of their own copy a text selection all the same.
     chrome.Home.CopyText = text => SetClipboardText(text);
@@ -933,7 +927,6 @@ if (feed is not null && client is not null && clients is not null)
         ? repos
         : throw new InvalidOperationException("the node did not list its repos");
     chrome.Ideas.OnAnswer = chrome.Cards.OnAnswer;
-    chrome.Ideas.OnOpen = url => OpenAway(url);
     chrome.Ideas.Track = (run, what) => tracker.Run(run, what);
     chrome.Ideas.Changed = Redraw;
     // An idea's images: Ctrl+V of a screenshot and a dropped image file go to this window's node, the box keeps the marker.
@@ -952,7 +945,6 @@ if (feed is not null && client is not null && clients is not null)
         }
     };
     chrome.Chat.Changed = Redraw;
-    chrome.Chat.OpenLink = url => OpenAway(url);
     // A file the watchtower names opens in an editor at its line, never by the shell: the disk and the editor's start are off the render thread, and a
     // file that is missing, foreign or in several checkouts is said in a toast (PIL1860).
     chrome.Chat.OpenFileLink = file =>
@@ -1064,7 +1056,6 @@ if (feed is not null && client is not null && clients is not null)
         Note($"pilot-gui: tell watchtower (why is {code} not moving): {refused ?? "told"}");
         return refused;
     };
-    chrome.Flights.OnOpen = location => OpenAway(location, () => chrome.Flights.Say($"could not open {location}"));
     // The Summary cards on Home and on a flight's page: Refresh sends the Summarise verb to the node the summary is of, and the card shows
     // it running until the node answers. The row it then shows is the node's own, from the stream, never this answer's.
     chrome.Summaries.Track = (run, what) => tracker.Run(run, what);
@@ -1110,7 +1101,6 @@ if (feed is not null && client is not null && clients is not null)
     chrome.Designs.Chat.GetClipboardImage = ClipboardImage.Read;
     chrome.Designs.Chat.GetClipboardText = GetClipboardText;
     chrome.Designs.Chat.CopyText = text => SetClipboardText(text);
-    chrome.Designs.Chat.OpenLink = url => OpenAway(url);
     chrome.Designs.OnStart = (brief, node) => _ = Task.Run(async () =>
     {
         // What pilot design new does on the node the page reads; the made design's page opens.
@@ -1150,7 +1140,6 @@ if (feed is not null && client is not null && clients is not null)
     chrome.Jobs.OnForceCancel = job => JobVerb(job, Verbs.CancelJob, "force cancel", [Verbs.ForceArg]);
     chrome.Jobs.OnPause = job => JobVerb(job, Verbs.PauseJob, "pause", []);
     chrome.Jobs.OnResume = job => JobVerb(job, Verbs.ResumeJob, "resume", []);
-    chrome.Jobs.OnOpen = location => OpenAway(location);
     chrome.Jobs.CopyText = text => SetClipboardText(text);
     // Rows on a node this user cannot steer (its grant just went, and its rows go at the next look) say "Pair with <node> to steer" in place of
     // their actions, and a Pair pill (the Fleet page's, the same ask) stands in for them. There is no second window per node: the lists steer them all.
@@ -1159,23 +1148,29 @@ if (feed is not null && client is not null && clients is not null)
     chrome.Flights.CanSteer = CanSteer;
     chrome.Cards.CanSteer = CanSteer;
     // Pairs this machine with a node, as pilot connect does: the answer is null once the two are paired, and what was said when they were not.
-    Task<string?> Connect(string where, string machine) => Tracked(async () =>
+    Task<string?> Connect(string where, string machine)
     {
-        chrome.Fleet.Said = FleetCommands.Pairing(machine, where);
-        view.SayStatus = chrome.Fleet.Said;
-        chrome.Flights.Lan?.Asking(where, DateTimeOffset.UtcNow);
-        Redraw();
-        var (granted, said) = await DashboardCommands.TryRunAsync($"connect {where}", NodeArgs(), GuiSay.Who, cts.Token);
-        // What was just saved is read now, so the rows steer, and the node is watched encrypted, at once rather than at the next 5 s look.
-        clients.Refresh();
-        builder?.LookAgain();
-        chrome.Flights.Lan?.Answered(where);
-        chrome.Fleet.Said = FleetCommands.Paired(said);
-        view.SayStatus = chrome.Fleet.Said;
-        Note($"pilot-gui: connect {where}: {chrome.Fleet.Said}");
-        Redraw();
-        return granted ? null : chrome.Fleet.Said;
-    }, $"connect {where}");
+        // With the press, on the page it was made on: the pairing then opens in this window by itself, where its codes are typed.
+        var begun = chrome.BeginPairing(machine);
+        return Tracked(async () =>
+        {
+            using var _ = begun;
+            chrome.Fleet.Said = FleetCommands.Pairing(machine, where);
+            view.SayStatus = chrome.Fleet.Said;
+            chrome.Flights.Lan?.Asking(where, DateTimeOffset.UtcNow);
+            Redraw();
+            var (granted, said) = await DashboardCommands.TryRunAsync($"connect {where}", NodeArgs(), GuiSay.Who, cts.Token);
+            // What was just saved is read now, so the rows steer, and the node is watched encrypted, at once rather than at the next 5 s look.
+            clients.Refresh();
+            builder?.LookAgain();
+            chrome.Flights.Lan?.Answered(where);
+            chrome.Fleet.Said = FleetCommands.Paired(said);
+            view.SayStatus = chrome.Fleet.Said;
+            Note($"pilot-gui: connect {where}: {chrome.Fleet.Said}");
+            Redraw();
+            return granted ? null : chrome.Fleet.Said;
+        }, $"connect {where}");
+    }
     chrome.Fleet.OnConnect = line => Connect(line.Where, line.Machine);
     view.OnConnect = node => Connect(node.Where, node.Name);
     chrome.Jobs.OnConnect = node => Connect(node.Where, node.Name);
@@ -1379,8 +1374,6 @@ chrome.LinkRepos();
 chrome.LinkPullRequests();
 // The Fleet page's "N waiting on you" opens those sessions on the Sessions page.
 chrome.LinkFleet();
-chrome.Repos.OnOpen = location => OpenAway(location, () => chrome.SayOpenMissed(location));
-chrome.PullRequests.OnOpen = location => OpenAway(location);
 // The pages, built off the render thread: every node's rows merged, filtered and ordered, the Fleet page's summaries, and
 // the five-second look at who is in the fleet (a file read and the LAN). Each frame built them all, under each feed's lock,
 // so a burst of events (181 archived on DE1, 2026-10-24) kept frames at full cost back to back and the window stalled. Built

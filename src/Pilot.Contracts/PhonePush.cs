@@ -56,8 +56,8 @@ public static class PhonePush
             ["watchtower-down", "watchtower-stopped"]),
         new(PhoneVerdict.Never, "needs nothing of the person: the digest is a summary, not a decision",
             ["digest"]),
-        new(PhoneVerdict.Never, "a code to compare on two screens within minutes: whoever pairs two machines sits at them, and a phone shows neither",
-            ["pair-asked", "pair-code"]),
+        new(PhoneVerdict.Never, "a code to type from one screen into another machine within minutes: whoever pairs two machines sits at them, and a phone shows neither",
+            ["pair-asked", "pair-reply", "pair-code"]),
     ];
 
     private static readonly Dictionary<string, (PhoneVerdict Verdict, string Reason)> Table = Build();

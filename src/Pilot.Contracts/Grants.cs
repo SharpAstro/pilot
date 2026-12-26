@@ -28,28 +28,38 @@ public sealed record GrantRequest
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? BothWays { get; init; }
+
+    /// <summary>
+    /// The asker's <see cref="NodeWire.Version"/>, with <see cref="Pair"/>: two machines pair in one way only, so an asker from before <see cref="NodeWire.PairsByTyping"/>, which says none, is told to update.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? Wire { get; init; }
 }
 
 /// <summary>
-/// Where the asker's own node is (<c>POST /api/v1/pair-back</c>), said over the encrypted connection once both people have said yes to a pairing that goes both ways
-/// (<see cref="GrantRequest.BothWays"/>): the node that was asked keeps it, and its user commands the asker's from there as if they had paired the two from their side.
+/// The end of a pairing (<c>POST /api/v1/pair-back</c>), said by the asker over the encrypted connection once the code of each machine was typed right on the other: only now the node that was asked lets it in, and for a
+/// pairing that goes both ways (<see cref="GrantRequest.BothWays"/>) it keeps where the asker's own node is, as if its user had paired the two from their side.
 /// </summary>
 public sealed record PairBack
 {
-    /// <summary>What it is called, <c>DE1</c>: the name on the card.</summary>
+    /// <summary>The ask this ends (<see cref="GrantTicket.Id"/>).</summary>
+    public required string Id { get; init; }
+
+    /// <summary>What the asker's machine is called, <c>DE1</c>: the name it asked by.</summary>
     public required string Name { get; init; }
 
     /// <summary>What its machine is called, which it is found by too.</summary>
     public required string Host { get; init; }
 
-    /// <summary>The port it listens on (<see cref="NodeInfo.LanPort"/>). Its address is the one the asker comes from.</summary>
-    public required int Port { get; init; }
+    /// <summary>The port its node listens on (<see cref="NodeInfo.LanPort"/>), for a pairing that goes both ways; null for one way. Its address is the one the asker comes from.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? Port { get; init; }
 }
 
-/// <summary>That a <see cref="PairBack"/> was kept.</summary>
+/// <summary>That the node that was asked has let the asker in (<see cref="PairBack"/>).</summary>
 public sealed record PairedBack
 {
-    /// <summary>Why the asker's node could not be reached there just now; null when it was.</summary>
+    /// <summary>Why the asker's node could not be reached just now, of a pairing that goes both ways; null when it was.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Unreached { get; init; }
 }
@@ -109,39 +119,12 @@ public sealed record PairingKey
     public required byte[] Key { get; init; }
 }
 
-/// <summary>
-/// A code for this machine's person to compare with the one on another machine's screen (<c>POST /api/v1/codes</c>, from this machine only): what a program
-/// asks for that pairs this machine with <see cref="Name"/> and has no terminal of its own to ask in. The answer is read as a <see cref="GrantTicket"/>.
-/// </summary>
-public sealed record CodeQuestion
-{
-    /// <summary>What the machine is called whose card shows the other code: <c>SE1</c>.</summary>
-    public required string Name { get; init; }
-
-    /// <summary>The six digits.</summary>
-    public required string Code { get; init; }
-
-    /// <summary>
-    /// The key of that machine when the pairing goes both ways: the yes is then also the word of this machine's person that it may command this one
-    /// (<see cref="Verbs.GrantPaired"/>). Null when only this machine is to command that one.
-    /// </summary>
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public string? Key { get; init; }
-
-    /// <summary>
-    /// Whether another machine is paired here under <see cref="Name"/> already. One is found by its name, so the one that is paired now takes that one's place, and the card says so.
-    /// Written only when it is so.
-    /// </summary>
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public bool TakesPlace { get; init; }
-}
-
 /// <summary>Where an ask stands (<c>GET /api/v1/grants/&lt;id&gt;</c>); the token comes back once, on the first read after the yes.</summary>
 public sealed record GrantTicket
 {
     public required string Id { get; init; }
 
-    /// <summary>pending, accepted, declined, withdrawn, or unknown (never asked, or answered long ago).</summary>
+    /// <summary>pending, accepted, declined, withdrawn, or unknown (never asked, or answered long ago). A pairing is accepted once the asker's code was typed right there; it is let in later (<see cref="PairBack"/>).</summary>
     public required string Outcome { get; init; }
 
     /// <summary>The bearer token, on the first read after an acceptance; null otherwise.</summary>
@@ -158,7 +141,7 @@ public sealed record GrantTicket
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public byte[]? Commitment { get; init; }
 
-    /// <summary>The node's key, in answer to the asker's (<see cref="PairingKey"/>): with it both ends work out the code that their screens must share.</summary>
+    /// <summary>The node's key, in answer to the asker's (<see cref="PairingKey"/>): with it both ends work out the two codes, each of which one shows and the other has typed.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public byte[]? Reveal { get; init; }
 }

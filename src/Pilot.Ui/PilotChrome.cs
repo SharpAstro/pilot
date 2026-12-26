@@ -176,6 +176,8 @@ internal sealed class PilotChrome<TSurface>
         // page straddling a turn differed by a glyph. Live, Pilot.Gui sets Clock to the wall clock, so the window reads as before; a
         // frame in a test reads Clock, else the AsOf of the screen it is drawn from. CardsView.Clock stays an override a test may set.
         Cards.Clock = () => Clock?.Invoke() ?? _frameNow ?? DateTimeOffset.UtcNow;
+        Fleet.Pairing = Pairing = new PairingView<TSurface>(Cards);
+        Cards.OnPairing = OpenPairing;
         Chat = new ChatView<TSurface>(renderer) { Gallery = sessions.Gallery };
         // A card's in-app link (the watchtower card's Fleet link) opens that page, in either host.
         Cards.OnGoTo = link => { if (link == InAppLinks.Fleet) { Show(PilotPage.Fleet); } };
@@ -223,7 +225,7 @@ internal sealed class PilotChrome<TSurface>
             Flights.Wizard.IsOpen ? "new flight wizard" : Flights.OpenCode is not null ? "flight page" : Flights.Mode == FlightsViewMode.Canvas ? "flights canvas" : "flights table",
             nodes, LayoutScale);
         Jobs.Arranged = nodes => TextCheck.Observe("jobs", nodes, LayoutScale);
-        Fleet.Arranged = nodes => TextCheck.Observe("fleet", nodes, LayoutScale);
+        Fleet.Arranged = nodes => TextCheck.Observe(Pairing.IsOpen ? "pairing" : "fleet", nodes, LayoutScale);
         Settings.Arranged = nodes => TextCheck.Observe("settings", nodes, LayoutScale);
         Repos.Arranged = nodes => TextCheck.Observe("repos", nodes, LayoutScale);
         PullRequests.Arranged = nodes => TextCheck.Observe("pull requests", nodes, LayoutScale);
@@ -245,6 +247,7 @@ internal sealed class PilotChrome<TSurface>
         Notifications.CardBody = ToastBody;
         Notifications.CardButtons = ToastButtons;
         Notifications.CardPage = (card, node) => () => WholeCard(card, node);
+        Notifications.OnScreen = card => card.Pairing is not null && Page == PilotPage.Fleet && Pairing.Shown?.Id == card.Id;
         Notifications.EventCard = Cards.EventCard;
         Notifications.EndRows = Cards.EndPageRows;
         NotificationsPage.Drawing = Cards.Lists.BeginFrame;
@@ -497,6 +500,9 @@ internal sealed class PilotChrome<TSurface>
     /// <summary>The Fleet page: every node at once.</summary>
     public FleetView<TSurface> Fleet { get; }
 
+    /// <summary>The pairing of two machines, which the Fleet page shows in place of the fleet while it is open.</summary>
+    internal PairingView<TSurface> Pairing { get; }
+
     /// <summary>The Settings page: the setup checklist and the node's settings.</summary>
     public SettingsView<TSurface> Settings { get; }
 
@@ -719,7 +725,7 @@ internal sealed class PilotChrome<TSurface>
     /// <summary>Posts the events the pages' changes since the last call make (a null page is skipped); the terminal's frame calls it as the window's does.</summary>
     public void ObserveEvents(JobsScreen? jobs, FlightsScreen? flights, DesignsScreen? designs, DateTimeOffset now)
     {
-        PostFileSays(now);
+        PostMissed(now);
         _flightsNow = flights ?? _flightsNow;
         if (flights is not null)
         {
@@ -787,6 +793,11 @@ internal sealed class PilotChrome<TSurface>
     // (the owner, 2026-11-22: "when in the toaster it should say that some parts are cropped off and provide a link").
     private Func<Layout.Node>? ToastBody(CardRow card, string? node)
     {
+        if (card.Pairing is not null)
+        {
+            // Nothing of it is cut, and what it leaves out is where its one button leads.
+            return () => Cards.ToastCard(card, node, cutShort: false, () => Show(PilotPage.Notifications));
+        }
         // A list card shows no choice in a toast: they are in the card the toast leads to (ChoiceListRule).
         var plain = ChoiceListRule.IsList(card) ? [] : card.Choices.Select((choice, i) => (choice, number: i + 1))
             .Where(c => c.choice.AsksFor is null && c.choice.Status != ChoiceStatus.Unavailable && !ChoiceStatus.IsChip(c.choice.Status)).Take(2).ToArray();
@@ -805,12 +816,15 @@ internal sealed class PilotChrome<TSurface>
     // pressed choice is told by its number. The label is the choice's whole one: the library's button row wraps when the buttons do not fit (DIR.Lib 11.94).
     private Func<IReadOnlyList<Layout.Node>>? ToastButtons(CardRow card, string? node)
     {
-        if (ChoiceListRule.IsList(card))
+        if (card.Pairing is not null || ChoiceListRule.IsList(card))
         {
-            // One button, which opens the card where its list is: a stray click on a toast never sends a choice of a list.
-            return () => [NotificationsLayout.PrimaryButton(ChoiceListRule.ChooseLabel,
+            // One button, which opens the pairing, or the card where its list is: a stray click on a toast never sends a choice of either.
+            var (label, part, open) = card.Pairing is not null
+                ? (ChoiceListRule.OpenLabel, "pairing", (Action)(() => Cards.OnPairing?.Invoke(card)))
+                : (ChoiceListRule.ChooseLabel, "choose", () => Show(PilotPage.Notifications));
+            return () => [NotificationsLayout.PrimaryButton(label,
                 card.Bin == CardBin.Ring ? NotificationSeverity.Warn : NotificationSeverity.Info, NotificationsHost.Colors(), NotificationsHost.Style,
-                new HitResult.ButtonHit($"toast:{card.Id}:choose"), () => Show(PilotPage.Notifications))];
+                new HitResult.ButtonHit($"toast:{card.Id}:{part}"), open)];
         }
         var plain = card.Choices.Select((choice, i) => (choice, number: i + 1))
             .Where(c => c.choice.AsksFor is null && c.choice.Status != ChoiceStatus.Unavailable && !ChoiceStatus.IsChip(c.choice.Status)).Take(2).ToArray();
@@ -988,13 +1002,91 @@ internal sealed class PilotChrome<TSurface>
     });
 
     /// <summary>
+    /// Opens the pairing that <paramref name="card"/> is about, on the Fleet page: what Open does on each of its cards, and a link to one. A move like any other, so <see cref="Back"/> returns to where it was pressed.
+    /// </summary>
+    public void OpenPairing(CardRow card) => Navigate(() =>
+    {
+        Switch(PilotPage.Fleet, _show);
+        Pairing.Open(card);
+        if (!Notifications.DockedNow)
+        {
+            // Open over the page, the bar would hide what was asked for.
+            Notifications.Open = false;
+        }
+    });
+
+    /// <summary>Opens the newest pairing that waits, or shows the one that a person is at already: pilot-tui's key. Nothing without one.</summary>
+    internal void OpenWaitingPairing()
+    {
+        if ((Pairing.Waiting.FirstOrDefault() ?? Pairing.Shown) is { } card)
+        {
+            OpenPairing(card);
+        }
+    }
+
+    // A press of Pair in this window: the machine it was for, and the page it was made on.
+    private sealed class BegunPairing(PilotChrome<TSurface> chrome, string machine, PilotPage from) : IDisposable
+    {
+        public string Machine => machine;
+
+        public PilotPage From => from;
+
+        public void Dispose() => Interlocked.CompareExchange(ref chrome._begun, null, this);
+    }
+
+    private BegunPairing? _begun;
+
+    /// <summary>
+    /// Pair was pressed in this window for <paramref name="machine"/> (its name, or what its row calls it): the pairing opens by itself once the node has begun it (<see cref="FollowPairings"/>). Called with the press, as the
+    /// page follows only while the person is still on the one they pressed it on; disposed of when the ask is over, whatever came of it.
+    /// </summary>
+    public IDisposable BeginPairing(string machine)
+    {
+        var begun = new BegunPairing(this, FleetLine.NameIn(machine), Page);
+        Volatile.Write(ref _begun, begun);
+        return begun;
+    }
+
+    /// <summary>
+    /// Gives the Fleet page what this window's node says of its pairings, once a frame in either host and before the toasts and the page are made: the line of each that waits, and the one that is shown
+    /// (<see cref="PairingView{TSurface}.Follow"/>). The one that this window began opens by itself, though not over another that a person is at.
+    /// </summary>
+    internal void FollowPairings(CardsScreen cards)
+    {
+        Pairing.Follow(cards.Pairings);
+        if (Volatile.Read(ref _begun) is not { } begun
+            || cards.Pairings?.FirstOrDefault(c => c is { Kind: CardKinds.PairCode, State: CardState.Open } && PairingView<TSurface>.Is(c, begun.Machine)) is not { } card)
+        {
+            return;
+        }
+        begun.Dispose();
+        if (Pairing.Busy)
+        {
+            return;
+        }
+        if (Page == begun.From)
+        {
+            OpenPairing(card);
+        }
+        else
+        {
+            Pairing.Open(card);
+        }
+    }
+
+    /// <summary>
     /// Opens what <paramref name="card"/> is about, the way the card's own title does: a card about an open PR (<see cref="PullRequestLinks"/>)
-    /// opens the Pull requests page on its row. The one entry for anything that brings a card to the person from outside the panel, a
+    /// opens the Pull requests page on its row, and one about a pairing opens that (<see cref="OpenPairing"/>). The one entry for anything that brings a card to the person from outside the panel, a
     /// desktop toast's click among them (the node raises one per Ring card, #1356; <see cref="OpenCardLink"/> is its entry, by id). False
-    /// for a card that is about no PR, which the caller opens by its own link.
+    /// for a card that is about neither, which the caller opens by its own link.
     /// </summary>
     public bool OpenCard(CardRow card)
     {
+        if (card.Pairing is not null)
+        {
+            OpenPairing(card);
+            return true;
+        }
         if (PullRequestLinks.Of(card) is not { } pr || !PullRequestLinks.Lists(Cards.PullRequests, pr))
         {
             return false;
@@ -1004,7 +1096,7 @@ internal sealed class PilotChrome<TSurface>
     }
 
     /// <summary>
-    /// Opens what a toast's <see cref="PilotLink"/> names: a PR card on its Pull requests row, any other open card in the For you bar (lit by its
+    /// Opens what a toast's <see cref="PilotLink"/> names: a PR card on its Pull requests row, a pairing's in the pairing's view, any other open card in the For you bar (lit by its
     /// flight), the bare cards link the bar alone. Null when it opened; otherwise the sentence to say, for a card that is closed or that this
     /// window does not know.
     /// </summary>
@@ -1016,7 +1108,8 @@ internal sealed class PilotChrome<TSurface>
             return null;
         }
         var now = _cardsNow;
-        if (now.Open.FirstOrDefault(c => c.Id == id) is { } card)
+        // A pairing opens whatever nodes are picked, and when that card of it is closed: the view goes on to the next one, or says how it ended.
+        if ((now.Open.FirstOrDefault(c => c.Id == id) ?? (link.Node is null ? now.Pairings?.FirstOrDefault(c => c.Id == id) : null)) is { } card)
         {
             Cards.Linked = now.KeyOf(card);
             if (!OpenCard(card))
@@ -1048,10 +1141,10 @@ internal sealed class PilotChrome<TSurface>
     }
 
     /// <summary>
-    /// Whether the card a link opened is on screen in the frame last drawn: in the For you panel, or by its row on the Pull requests page it opened.
+    /// Whether the card a link opened is on screen in the frame last drawn: in the For you panel, by its row on the Pull requests page it opened, or as the pairing it is about.
     /// A link is opened after a frame is drawn, and the panel may hold still under the pointer, so "opened" is not yet "shown".
     /// </summary>
-    public bool ShowsLinkedCard(string id) => Page == PilotPage.PullRequests || Cards.Shows(id);
+    public bool ShowsLinkedCard(string id) => Page == PilotPage.PullRequests || Cards.Shows(id) || Page == PilotPage.Fleet && Pairing.IsOpen && _cardsNow.Pairings?.Any(c => c.Id == id) == true;
 
     /// <summary>
     /// Opens what any <see cref="PilotLink"/> names (#1381 section 8): a card as <see cref="OpenCardLink"/> does; a flight on the Flights page, its page
@@ -1123,10 +1216,10 @@ internal sealed class PilotChrome<TSurface>
 
     /// <summary>
     /// What the render thread hands the off-thread part of a file link's click (PIL1860, <see cref="FileOpening"/>): the file, the node whose chat it was
-    /// read in when that is not this window's own, and the distinct repo checkouts of this window's own node's flights (the nodes' flights this window
+    /// read in when that node is on another machine, and the distinct repo checkouts of this window's own node's flights (the nodes' flights this window
     /// shows with no other node's mark), which a relative path is looked for in.
     /// </summary>
-    internal FileRequest FileRequest(FileRef file) => new(file, Chat.Node is { Here: false } other ? other.Name : null,
+    internal FileRequest FileRequest(FileRef file) => new(file, Chat.Node is { Here: false } other ? other.Name : _ownMachine ? null : Nodes.Choices.FirstOrDefault(c => c.Here)?.Name ?? "another node",
         [.. (_flightsNow?.Lines ?? []).Where(l => l.Node is null || l.Node.Here).Select(l => l.Row.RepoPath).Where(p => p.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase)]);
 
     // The flights as the last frame (or the events' look) was given them, whatever page is shown: a click in the chat does not wait for a visit to Flights.
@@ -1139,21 +1232,48 @@ internal sealed class PilotChrome<TSurface>
     internal string? OpenChatLink(PilotLink link) =>
         link is { Node: null, Kind: PilotLinkKind.Card, CardId: not null } && Chat.Node is { Here: false } other ? OpenLink(link with { Node = other.Name }) : OpenLink(link);
 
-    // What a file link's off-thread work said, to be posted as a toast on the render thread at the next frame's look (the toasts are not thread-safe).
-    private readonly System.Collections.Concurrent.ConcurrentQueue<(string Title, string Said)> _fileSays = new();
-
-    /// <summary>Says <paramref name="said"/> in a toast, as a missed link is said; callable from any thread, posted at the next <see cref="ObserveEvents"/>.</summary>
-    internal void SayFile(string said) => _fileSays.Enqueue((FileOpening.Title, said));
+    // Whether the window's own node runs on this machine, as LinkAway was told: the paths it names are here then.
+    private bool _ownMachine = true;
 
     /// <summary>
-    /// Says in a toast that <paramref name="location"/> (a plane's folder or a PR's link, from the Repos page's one opener) did not open, titled by
-    /// <see cref="FileOpening.MissedTitle"/>; callable from any thread, as <see cref="SayFile"/>.
+    /// Gives every page its ways out of the app, the same ones in the window and in the terminal: a link opens in the browser when it is a web address, and a file or a folder in the program it belongs to
+    /// when the window's own node names it (<see cref="SystemOpen"/>). What did not open is said in a toast.
     /// </summary>
-    internal void SayOpenMissed(string location) => _fileSays.Enqueue((FileOpening.MissedTitle(location), $"{location} did not open."));
-
-    private void PostFileSays(DateTimeOffset now)
+    /// <param name="ownMachine">Whether the window's own node runs on this machine. In a window on one that does not (<c>--node</c>) every path is on the other machine, so none is offered.</param>
+    /// <param name="off">Runs the opening off the render thread, as a browser can take seconds to start, and draws a frame after it; the text says what it is.</param>
+    /// <param name="opened">Told what the Flights page opened: the terminal says it there, as what opened may stand behind it.</param>
+    /// <param name="start">As in <see cref="SystemOpen.Link"/>.</param>
+    public void LinkAway(bool ownMachine, Action<Action, string> off, Action<string>? opened = null, Func<string, bool>? start = null)
     {
-        while (_fileSays.TryDequeue(out var missed))
+        void Open(Func<OpenMissed?> open, string what, Action<string>? done) => off(() =>
+        {
+            if (open() is { } missed)
+            {
+                _missed.Enqueue(missed);
+            }
+            else
+            {
+                done?.Invoke(what);
+            }
+        }, $"open {what}");
+        Action<string> Link(Action<string>? done) => link => Open(() => SystemOpen.Link(link, start), link, done);
+        Action<OwnPath>? Path(Action<string>? done) => ownMachine ? path => Open(() => SystemOpen.Path(path, start), path.Path, done) : null;
+
+        _ownMachine = ownMachine;
+        Cards.OnOpen = Ideas.OnOpen = PullRequests.OnOpen = Sessions.OnOpen = Jobs.OnOpen = Repos.OnOpen = Chat.OpenLink = Designs.Chat.OpenLink = Link(null);
+        Sessions.OnOpenPath = Jobs.OnOpenPath = Repos.OnOpenPath = Path(null);
+        (Flights.OnOpen, Flights.OnOpenPath) = (Link(opened), Path(opened));
+    }
+
+    // What did not open, said by the work off the render thread, to be posted as a toast on it at the next frame's look (the toasts are not thread-safe).
+    private readonly System.Collections.Concurrent.ConcurrentQueue<OpenMissed> _missed = new();
+
+    /// <summary>Says <paramref name="said"/> of a file in a toast, as a missed link is said; callable from any thread, posted at the next <see cref="ObserveEvents"/>.</summary>
+    internal void SayFile(string said) => _missed.Enqueue(new OpenMissed(FileOpening.Title, said));
+
+    private void PostMissed(DateTimeOffset now)
+    {
+        while (_missed.TryDequeue(out var missed))
         {
             Notifications.Open = false;
             Notifications.PostEvent(new PilotEvent(PilotEventKind.FileLinkMissed, "file", missed.Title, missed.Said, NotificationSeverity.Warn, null), null, now);
@@ -1732,6 +1852,8 @@ internal sealed class PilotChrome<TSurface>
         Cards.OnFleet = node => Navigate(() =>
         {
             Switch(PilotPage.Fleet, show);
+            // A row was asked for, and a pairing that is open stands in the rows' place: it goes on, with its line above them.
+            Pairing.Close();
             Nodes.ShowAll();
             Fleet.SelectNode(node.Where);
         });
@@ -1997,6 +2119,7 @@ internal sealed class PilotChrome<TSurface>
         if (cards is not null)
         {
             _cardsNow = cards;
+            FollowPairings(cards);
             if (_awaitingCard is { } awaiting && awaiting.CardId is { } wanted)
             {
                 if (cards.Open.Any(c => c.Id == wanted) || cards.Handled.Any(c => c.Id == wanted) || HistoryHere?.Invoke() != false)
@@ -2264,12 +2387,13 @@ internal sealed class PilotChrome<TSurface>
     }
 
     /// <summary>What a terminal cannot draw is turned off: the Flights arrow canvas and the Notifications columns of cards, so both keep their lists. The
-    /// choice lists say the number of each row, as <c>pilot answer</c> counts them, are chosen by keys, and draw no edge round a row. One place for pilot-tui and the terminal sweep.</summary>
+    /// choice lists say the number of each row, as <c>pilot answer</c> counts them, are chosen by keys, and draw no edge round a row. A pairing says its keys. One place for pilot-tui and the terminal sweep.</summary>
     internal void ForTerminal()
     {
         Flights.CanvasAvailable = false;
         NotificationsPage.GridAvailable = false;
         Cards.NumberRows = true;
         Ideas.Cells = true;
+        Pairing.Terminal = true;
     }
 }

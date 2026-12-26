@@ -1637,13 +1637,17 @@ internal sealed partial class FakeGitHub : IGitHub
 
     public Task<PullRequest> PullRequestOfAsync(string repo, int number, CancellationToken cancellationToken)
     {
+        // Taken before the read is counted: a test that waits for the count may change them right after.
+        string[] shown = Labels.TryGetValue(number, out var labels) ? [.. InOrder(labels)] : [];
         PrReads.AddOrUpdate($"{repo}#{number}", 1, (_, n) => n + 1);
         if (Gh is { } gh)
         {
             return gh.PullRequestOfAsync(repo, number, cancellationToken);
         }
         OnPullRequestRead?.Invoke($"{repo}#{number}");
-        return Prs.TryGetValue($"{repo}#{number}", out var pr) ? Task.FromResult(pr) : Task.FromException<PullRequest>(new FlightException($"gh could not read {repo}#{number}: not found"));
+        // With the labels the fake keeps on the PR, as PullRequestAsync answers them.
+        return Prs.TryGetValue($"{repo}#{number}", out var pr) ? Task.FromResult(pr with { Labels = shown })
+            : Task.FromException<PullRequest>(new FlightException($"gh could not read {repo}#{number}: not found"));
     }
 
     /// <summary>Where each repo, <c>owner/name</c>, clones from: a local bare repo standing in for GitHub.</summary>

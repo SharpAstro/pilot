@@ -3,6 +3,7 @@ using LAN.Lib;
 using Microsoft.Extensions.DependencyInjection;
 using Pilot.Commands;
 using Pilot.Contracts;
+using Pilot.Node.Flights;
 using Pilot.Node.Tests.Sessions;
 using Shouldly;
 using Xunit;
@@ -66,15 +67,14 @@ public sealed partial class PairedNodesTests : IAsyncLifetime
 
     private sealed record Pairing(string Said, CardRow There, CardRow Here);
 
-    /// <summary>Pairs <paramref name="on"/> with <paramref name="with"/> from the first, both people saying yes; what was said, and the two cards.</summary>
+    /// <summary>Pairs <paramref name="on"/> with <paramref name="with"/> from the first, a person typing the code of each on the other; what was said, and the two cards.</summary>
     private async Task<Pairing> PairAsync(string on, string with, bool agent = false)
     {
         var said = new StringWriter();
         var exit = RunAsync(on, said, said, agent, "connect", At(with));
-        await Task.WhenAny(exit, _time.WhenWaiting(2));
+        await Task.WhenAny(exit, _time.WhenWaiting(1));
         var (there, here) = (Card(with, CardKinds.PairAsked), Card(on, CardKinds.PairCode));
-        await PairedTestMachine.AllowAsync(_nodes[with]);
-        await PairedTestMachine.AllowAsync(_nodes[on], CardKinds.PairCode);
+        await PairedTestMachine.TypeBothAsync(_nodes[on], _nodes[with]);
         _time.Advance(LanAsk.DefaultInterval);
         (await exit.WaitAsync(TimeSpan.FromSeconds(20), Ct)).ShouldBe(0, said.ToString());
         return new Pairing(said.ToString(), there, here);
@@ -85,6 +85,13 @@ public sealed partial class PairedNodesTests : IAsyncLifetime
     private string[] HeldOn(string machine) => [.. new HeldGrants(HeldFileOf(machine)).Entries.Select(e => e.Key).Order(StringComparer.Ordinal)];
 
     private async Task<GrantInfo[]> GrantsOnAsync(string machine) => (await _nodes[machine].Client.GrantsAsync(Ct)).Response.ShouldNotBeNull();
+
+    /// <summary>The machines whose reads and word the node of <paramref name="on"/> takes, of those that it reaches.</summary>
+    private string[] InFleetOf(string on) => [.. _nodes[on].App.Services.GetRequiredService<PresenceFleet>().Peers().Where(p => p.InFleet).Select(p => p.Name).Order(StringComparer.Ordinal)];
+
+    /// <summary>What <paramref name="to"/> answers when <paramref name="from"/> tells it, as the keeper of the shared count, which sessions it has. That the sender calls itself one of the fleet does not go over the wire.</summary>
+    private Task<CommandResult> SyncAsync(string from, string to) => _nodes[from].App.Services.GetRequiredService<PresenceFleet>().Peers().Single(p => p.Name == to)
+        .SendAsync(new CommandRequest { Verb = Verbs.AdmissionSync, Target = Verbs.NodeTarget, Who = from, Args = [from], OfFleet = true }, Ct);
 
     private async Task ShouldCommandAsync(string from, string to)
     {
@@ -103,9 +110,6 @@ public sealed partial class PairedNodesTests : IAsyncLifetime
         }
     }
 
-    [GeneratedRegex(@"\d{3} \d{3}")]
-    private static partial Regex Code();
-
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -115,12 +119,11 @@ public sealed partial class PairedNodesTests : IAsyncLifetime
 
         var pairing = await PairAsync("DE1", "SE1", agent);
 
-        var code = Code().Match(pairing.There.Title).Value;
-        pairing.There.Title.ShouldBe($"Code {code}: DE1 asks to pair with this node");
-        pairing.Here.Title.ShouldBe($"Pairing with SE1: does its card show {code}?");
-        pairing.There.Detail.ShouldNotBeNull().ShouldContain("Allowing makes DE1, this machine and every machine that DE1 is in a fleet with one fleet");
-        pairing.Here.Detail.ShouldNotBeNull().ShouldContain("and it is allowed there, that makes SE1, this machine and every machine that SE1 is in a fleet with one fleet");
-        pairing.There.Choices[0].Label.ShouldBe($"{code}: pair with DE1");
+        pairing.There.Title.ShouldBe("DE1 wants to pair with this machine");
+        pairing.Here.Title.ShouldMatch(@"^Pairing with SE1: type \d{3} \d{3} there$");
+        pairing.There.Detail.ShouldNotBeNull().ShouldStartWith("It makes DE1, this machine and every machine that DE1 is in a fleet with one fleet");
+        pairing.Here.Detail.ShouldNotBeNull().ShouldContain("That makes SE1, this machine and every machine that SE1 is in a fleet with one fleet");
+        pairing.There.Choices[0].Label.ShouldBe("Pair with DE1");
         pairing.There.Choices[0].Consequence.ShouldBe(pairing.Here.Choices[0].Consequence);
         pairing.Said.ShouldContain($"paired both ways: commands go to SE1 ({At("SE1")}) with --node SE1");
         pairing.Said.ShouldContain("SE1 commands this machine with --node DE1");
@@ -141,8 +144,8 @@ public sealed partial class PairedNodesTests : IAsyncLifetime
 
         var pairing = await PairAsync("DE1", "SE1");
 
-        pairing.Here.Summary.ShouldNotBeNull().ShouldStartWith("This one takes the place of the SE1 that is paired here now, which leaves the fleet.");
-        pairing.There.Summary.ShouldBeNull("nobody has the name DE1 there");
+        pairing.Here.Pairing.ShouldNotBeNull().Warning.ShouldNotBeNull().ShouldStartWith("This one takes the place of the SE1 that is paired here now, which leaves the fleet.");
+        pairing.There.Pairing.ShouldNotBeNull().Warning.ShouldBeNull("nobody has the name DE1 there");
         await ShouldCommandAsync("DE1", "SE1");
     }
 
@@ -157,6 +160,8 @@ public sealed partial class PairedNodesTests : IAsyncLifetime
         await UntilAsync(() => Task.FromResult(HeldOn("DE1").Length == 2 && HeldOn("LE1").Length == 2), "DE1 and LE1 hear of each other");
         await ShouldCommandAsync("DE1", "LE1");
         await ShouldCommandAsync("LE1", "DE1");
+        await UntilAsync(() => Task.FromResult(InFleetOf("DE1") is ["LE1", "SE1"]), "DE1 has both in its fleet");
+        (await SyncAsync("SE1", "DE1")).Ok.ShouldBeTrue("the two keep one count");
         var (_, list) = await CliAsync("DE1", "grants");
         list.Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries).ShouldSatisfyAllConditions(
             l => l.Length.ShouldBe(2), l => l.ShouldAllBe(line => line.Contains("  in the fleet, paired on ", StringComparison.Ordinal) && line.EndsWith(", encrypted", StringComparison.Ordinal)));
@@ -167,6 +172,7 @@ public sealed partial class PairedNodesTests : IAsyncLifetime
             .ShouldBe((true, "LE1 is out of the fleet: it may no longer command this machine, nor this one it, and SE1 is told the same"));
 
         HeldOn("DE1").ShouldBe(["SE1"]);
+        InFleetOf("DE1").ShouldBe(["SE1"]);
         await UntilAsync(async () => HeldOn("SE1") is ["DE1"] && (await GrantsOnAsync("SE1")).Length == 1, "SE1 hears that LE1 is out");
         // It asks every minute, as it does when its network is back.
         _nodes["LE1"].App.Services.GetRequiredService<NodeLan>().TellFleetSoon();
@@ -185,8 +191,9 @@ public sealed partial class PairedNodesTests : IAsyncLifetime
 
         pairing.Said.ShouldContain("paired: commands go to SE1");
         pairing.Said.ShouldContain("One way only: this machine's own node is not on the network (pilot settings set lan on)");
-        pairing.There.Title.ShouldEndWith(": DE1 asks to pair with this node");
+        pairing.There.Title.ShouldBe("DE1 wants to pair with this machine");
         await ShouldCommandAsync("DE1", "SE1");
+        (await SyncAsync("DE1", "SE1")).Error.ShouldNotBeNull().ShouldStartWith("only the machines of a fleet share the count");
         HeldOn("SE1").ShouldBeEmpty();
         (await GrantsOnAsync("SE1")).ShouldHaveSingleItem().Fleet.ShouldBeNull();
         Environment.SetEnvironmentVariable("PILOT_CLIENT_GRANTS", HeldFileOf("DE1"));
@@ -203,26 +210,8 @@ public sealed partial class PairedNodesTests : IAsyncLifetime
         var (exit, said) = await CliAsync("the other SE1", "connect", At("SE1"));
 
         exit.ShouldBe(1);
-        said.ShouldContain("refused: both machines are called SE1, and a machine is known by its name: give one of them another (pilot settings set machine) and ask again");
+        said.ShouldContain($"refused: the node at {At("SE1")} is called SE1, as this one is: when it is another machine, give one of the two another name (pilot settings set machine) and ask again");
         _nodes["SE1"].State.Cards(openOnly: true).ShouldBeEmpty();
         HeldOn("the other SE1").ShouldBeEmpty();
-    }
-
-    [Fact]
-    public async Task AnAssistantHasNoKeyGrantedWhoseCodeNobodyCompared()
-    {
-        await StartAsync("DE1");
-        using var key = LanDeviceKey.Create();
-        var command = new CommandRequest { Verb = Verbs.GrantPaired, Target = Verbs.NodeTarget, Args = [key.Public.ToString(), "SE1"], Who = "an-assistant", Agent = true };
-
-        (await _nodes["DE1"].Client.SendAsync(command, Ct)).Error.ShouldBe(NodeLan.CodesAreThePersons);
-        (await GrantsOnAsync("DE1")).ShouldBeEmpty();
-        (await _nodes["DE1"].Client.SendAsync(command with { Args = ["p384.nonsense", "SE1"], Agent = false, Who = "cli" }, Ct)).Error.ShouldBe("that is no key of a machine that this pilot can read");
-        foreach (var name in new[] { "me@se1", "SE1 and more", "DE1" })
-        {
-            (await _nodes["DE1"].Client.SendAsync(command with { Args = [key.Public.ToString(), name], Agent = false, Who = "cli" }, Ct)).Error.ShouldNotBeNull(name).ShouldStartWith("a machine is called by two letters and a number");
-        }
-        (await _nodes["DE1"].Client.SendAsync(command with { Agent = false, Who = "cli" }, Ct)).Success.ShouldBeTrue();
-        (await GrantsOnAsync("DE1")).ShouldHaveSingleItem().ShouldSatisfyAllConditions(g => g.Name.ShouldBe("SE1"), g => g.Key.ShouldBe(key.Public.ToString()), g => g.Fleet.ShouldBeNull());
     }
 }

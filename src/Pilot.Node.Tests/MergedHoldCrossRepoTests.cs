@@ -243,6 +243,8 @@ public sealed class MergedHoldCrossRepoTests
 
         public bool HasGrant => true;
 
+        public bool InFleet => true;
+
         public FlightRow[] Flights { get; init; } = [];
 
         public Task<NodeInfo> NodeAsync(CancellationToken cancellationToken) =>

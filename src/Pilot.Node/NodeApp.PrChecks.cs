@@ -20,7 +20,7 @@ public static partial class NodeApp
         builder.Services.AddSingleton(services =>
         {
             var open = ActivatorUtilities.CreateInstance<OpenPrReviews>(services);
-            (open.Fleet, open.Machine, open.Error) = (services.GetRequiredService<FlightCommander>().Fleet, services.GetRequiredService<NodeOptions>().Machine, logWriter);
+            (open.Fleet, open.Error) = (services.GetRequiredService<FlightCommander>().Fleet, logWriter);
             return open;
         });
         builder.Services.AddHostedService(services => services.GetRequiredService<OpenPrReviews>());

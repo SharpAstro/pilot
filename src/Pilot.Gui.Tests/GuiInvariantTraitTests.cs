@@ -26,6 +26,8 @@ public sealed class GuiInvariantTraitTests
         typeof(LegNameSweepTests).GetMethod(nameof(LegNameSweepTests.EveryKnownLegNameOnEveryPageCarriesItsDescriptionInItsTooltipAtTheNarrowSize)).ShouldNotBeNull(),
         typeof(BackRowTests).GetMethod(nameof(BackRowTests.ALeftArrowLabelIsOnlyInBackRowAndTheArchivePagersNewerButton)).ShouldNotBeNull(),
         typeof(BackRowTests).GetMethod(nameof(BackRowTests.TheArrowScanSeesAPlantedBackLabelInEveryWritingAndIgnoresComments)).ShouldNotBeNull(),
+        typeof(SystemOpenTests).GetMethod(nameof(SystemOpenTests.TheSystemIsAskedToOpenSomethingInTheseFilesAlone)).ShouldNotBeNull(),
+        typeof(SystemOpenTests).GetMethod(nameof(SystemOpenTests.AHostGivesItsPagesTheChromesWaysOutAndNoneOfItsOwn)).ShouldNotBeNull(),
     ];
 
     [Fact]
