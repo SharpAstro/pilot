@@ -68,6 +68,7 @@ public static partial class PilotCommand
                 throw new UsageException(unknown);
             }
             using var client = await NodeTargets.ConnectAsync(target, hereSocket, ct, here: here);
+            await SeeWhoSpeaksAsync(client, ct);
             if (NodeLabelsWire.WireProblem(await client.GetNodeAsync(ct)) is { } old)
             {
                 throw new UsageException(old);
@@ -116,7 +117,8 @@ public static partial class PilotCommand
                     + (atTerminal is null ? "; a card on this machine asks whether it does" : ""));
                 if (sshTarget is not null)
                 {
-                    await output.WriteLineAsync($"to answer it from here: ssh {sshTarget} pilot cards shows it with its code, and ssh {sshTarget} pilot answer <its id> 1 says that the code is the same");
+                    // A code is the person's to compare, and what comes along with ssh is not seen to be theirs (CallerChain on the node there), so it takes a login.
+                    await output.WriteLineAsync($"to answer it from here, log in there (ssh {sshTarget}): pilot cards shows it with its code, and pilot answer <its id> 1 says that the code is the same");
                 }
             }, ct);
             await output.WriteLineAsync(result.Said + (result.Paired && oneWay is not null ? $". One way only: {oneWay}" : ""));

@@ -175,6 +175,9 @@ public static class NodeWire
     /// <summary>Where the machines of a fleet tell each other who is in it (<see cref="FleetWord"/>).</summary>
     public const string FleetRoute = "/api/v1/fleet";
 
+    /// <summary><c>GET</c>: whom the node takes the program that asks for (<see cref="CallerInfo"/>), as it does for a command. This machine only; an older node answers 404.</summary>
+    public const string CallerRoute = "/api/v1/caller";
+
     /// <summary><c>GET</c>: the node's <see cref="SettingsPage"/>, its settings as <c>settings.json</c> says them; no setup check runs. This machine only.</summary>
     public const string SettingsRoute = "/api/v1/settings";
 

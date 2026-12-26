@@ -322,8 +322,8 @@ public sealed class SshNodesCliTests
 
         var asked = rig.Far.State.Cards(openOnly: true).ShouldHaveSingleItem();
         (asked.Kind, asked.Title).ShouldBe((CardKinds.PairAsked, $"Code {asked.Title[5..12]}: {rig.Home.Options.Machine} asks to pair with this node"));
-        // The two lines it gives to run there over ssh, run on that node.
-        output.ToString().ShouldContain("ssh me@vm1 pilot cards shows it with its code, and ssh me@vm1 pilot answer <its id> 1 says that the code is the same");
+        // The two lines it gives to run in a login there, run on that node.
+        output.ToString().ShouldContain("log in there (ssh me@vm1): pilot cards shows it with its code, and pilot answer <its id> 1 says that the code is the same");
         async Task<string> ThereAsync(params string[] args)
         {
             var said = new StringWriter();

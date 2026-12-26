@@ -40,11 +40,11 @@ public static partial class NodeApp
             kestrel.ListenOnNodeSocket(held);
             if (hooksBound)
             {
-                kestrel.Listen(System.Net.IPAddress.Loopback, options.HooksPort);
+                kestrel.ListenForOwnUser(options.HooksPort);
             }
             if (mcpBound)
             {
-                kestrel.Listen(System.Net.IPAddress.Loopback, options.McpPort);
+                kestrel.ListenForOwnUser(options.McpPort);
             }
             if (options.Lan)
             {
@@ -96,6 +96,7 @@ public static partial class NodeApp
         // The guard's git call: bounded at 2 s and run off the request thread by HookHttp; a test replaces it.
         builder.Services.AddSingleton<MergeGuard.GitQuery>(MergeGuard.RunGit);
         builder.Services.AddSingleton<HookHttp>();
+        builder.Services.AddSingleton<IsOwnUsers>(OwnUserOnly.Asked);
         configure?.Invoke(builder);
 
         var app = builder.Build();
@@ -286,6 +287,10 @@ public static partial class NodeApp
 
         MapGrantRoutes(app);
 
+        // Who speaks, for a program of this machine whose command goes to another machine's node: this one can look at it, that one cannot.
+        app.MapGet(NodeWire.CallerRoute, (HttpContext context, CallerChain callers) =>
+            Results.Json(ResponseEnvelope<CallerInfo>.Ok(new CallerInfo { Agent = callers.Look(context) is not null }), PilotJsonContext.Default.ResponseEnvelopeCallerInfo));
+
         // A session's transcript, for the transcript page: by its row, read on from where the last read stopped; with
         // ?agent=, one of its subagents', named only as the row lists them.
         toGranted.MapGet(NodeWire.TranscriptPattern, (string id, int? after, string? agent, NodeState state, TranscriptBook transcripts) =>
@@ -435,7 +440,7 @@ public static partial class NodeApp
         });
 
         // Read by hand rather than bound, so a body that is not a command gets the envelope like any other refusal.
-        toGranted.MapPost(NodeWire.CommandsRoute, async (HttpContext context, NodeState state, NodeCommands commands, RunningCommands running, IHostApplicationLifetime lifetime, ILogger<NodeCommands> logger) =>
+        toGranted.MapPost(NodeWire.CommandsRoute, async (HttpContext context, NodeState state, NodeCommands commands, CallerChain callers, RunningCommands running, IHostApplicationLifetime lifetime, ILogger<NodeCommands> logger) =>
         {
             CommandRequest? command;
             try
@@ -452,23 +457,16 @@ public static partial class NodeApp
                 return Refuse("A command needs a verb, a target and who sends it");
             }
 
-            // From the LAN, under its grant: named by it, so it can pass for nobody here (the watchtower least), and never
-            // handing out or taking away grants, nor changing the node's settings or setup, which this machine's person does:
-            // but for maintenance, which the Fleet row menu puts a node in or out of from anywhere; label-node and taint-node (#255) are not
-            // on this list, so a person labels a peer from any machine under its grant.
+            // From the LAN, under its grant: named by it, so it can pass for nobody here (the watchtower least). Whether an assistant sent it is the other machine's to say, and stays as it says it
+            // (Standing.Of). What no other machine may do is refused where the command runs, by hand and by a card's button alike (Standing.IsForThisMachineOnly).
             if (context.Items[NodeLan.GrantNameKey] is string grant)
             {
-                if (command.Verb is Verbs.AnswerGrant or Verbs.GrantPaired or Verbs.RevokeGrant or Verbs.Set or Verbs.Setup or Verbs.SetupRepo && !MaintenanceSwitch(command))
-                {
-                    return Refuse($"{command.Verb} is for this machine only");
-                }
-                // What the watchtower asks is the person's to answer, from any node's GUI: a session on another node is told so here,
-                // while the wire still says an agent sent it (the grant's command below carries no agent mark).
-                if (command.Agent && Standing.AnswersWatchtowerAsk(command, state))
-                {
-                    return Refuse(command.Verb == Verbs.RevokeAllow ? Standing.AllowListIsThePersons : Standing.AskIsThePersons);
-                }
-                command = command with { Who = $"{grant}/{command.Who}", Grant = grant, Agent = false };
+                command = command with { Who = $"{grant}/{command.Who}", Grant = grant };
+            }
+            // From this machine: before anybody counts as its person, the process is looked at.
+            else if (Standing.AsksWhoSpeaks(command))
+            {
+                command = callers.AsSeen(command, context);
             }
 
             // A say takes seconds and runs off the state's lock. It is not cut short when its client goes: a session

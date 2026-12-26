@@ -24,6 +24,36 @@ public sealed class NodeClient : IDisposable
     private readonly bool _held;
     private readonly string? _heldName;
 
+    /// <summary>How long this machine's node has to say who is speaking.</summary>
+    private static readonly TimeSpan SpeakerLimit = TimeSpan.FromSeconds(3);
+
+    /// <summary>
+    /// The socket of this machine's node, which a window of pilot's sets once as it starts: each command it sends to another machine's node then says who this one saw at the window (<see cref="SaysAssistantAsync"/>).
+    /// Null in a program that asks by itself, as the CLI does.
+    /// </summary>
+    public static string? WindowSocket { get; set; }
+
+    /// <summary>The node asked who is speaking before a command goes to another machine (<see cref="WindowSocket"/>).</summary>
+    public string? SpeakerSocket { get; set; } = WindowSocket;
+
+    /// <summary>
+    /// Whether this machine's node, at <paramref name="socket"/>, takes this program for an assistant's (<c>GET /api/v1/caller</c>). False where none answers, or an older one: what the command says is all there is then.
+    /// </summary>
+    public static async Task<bool> SaysAssistantAsync(string socket, CancellationToken cancellationToken)
+    {
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        limit.CancelAfter(SpeakerLimit);
+        try
+        {
+            using var own = new NodeClient(socket);
+            return (await own.CallerAsync(limit.Token).ConfigureAwait(false)).Response is { Agent: true };
+        }
+        catch (Exception ex) when (ex is HttpRequestException or SocketException or IOException or OperationCanceledException && !cancellationToken.IsCancellationRequested)
+        {
+            return false;
+        }
+    }
+
     /// <summary>How long a node has to take a connection.</summary>
     private static readonly TimeSpan ConnectLimit = TimeSpan.FromSeconds(5);
 
@@ -275,6 +305,10 @@ public sealed class NodeClient : IDisposable
     public Task<ResponseEnvelope<GrantInfo[]>> GrantsAsync(CancellationToken cancellationToken) =>
         GetEnvelopeAsync(NodeWire.GrantsRoute, PilotJsonContext.Default.ResponseEnvelopeGrantInfoArray, cancellationToken);
 
+    /// <summary><c>GET /api/v1/caller</c>: whom the node takes this program for; this machine only, and a node from before it answers with no response.</summary>
+    public Task<ResponseEnvelope<CallerInfo>> CallerAsync(CancellationToken cancellationToken) =>
+        GetEnvelopeAsync(NodeWire.CallerRoute, PilotJsonContext.Default.ResponseEnvelopeCallerInfo, cancellationToken);
+
     /// <summary>A GET's envelope whatever its status: a refusal (403 from the LAN) says why in it, as a command's does.</summary>
     private async Task<ResponseEnvelope<T>> GetEnvelopeAsync<T>(string path, System.Text.Json.Serialization.Metadata.JsonTypeInfo<ResponseEnvelope<T>> type, CancellationToken cancellationToken)
     {
@@ -499,6 +533,11 @@ public sealed class NodeClient : IDisposable
     /// </summary>
     public async Task<ResponseEnvelope<CommandResult>> SendAsync(CommandRequest command, CancellationToken cancellationToken)
     {
+        // The node there sees no process of this machine; a window does not know by itself who opened it.
+        if (IsRemote && !command.Agent && SpeakerSocket is { } speaker && await SaysAssistantAsync(speaker, cancellationToken).ConfigureAwait(false))
+        {
+            command = command with { Agent = true };
+        }
         using var response = await _http.PostAsJsonAsync(NodeWire.CommandsRoute, command, PilotJsonContext.Default.CommandRequest, cancellationToken).ConfigureAwait(false);
         return await ReadEnvelopeAsync(response, PilotJsonContext.Default.ResponseEnvelopeCommandResult, cancellationToken).ConfigureAwait(false);
     }

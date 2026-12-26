@@ -28,8 +28,8 @@ namespace Pilot.Node;
 /// The person's own token (<see cref="PersonToken"/>, PIL1385) is for the sessions they start themselves: it maps to no session, each initialize
 /// gets an <c>Mcp-Session-Id</c> (an id the node does not know is that connection again), and the calls run in the first root the client's
 /// roots/list names, or the home folder.
-/// The listener is bound to loopback, and the route refuses a call from anywhere else, one with an <c>Origin</c> (a browser),
-/// and one without a valid token.</para>
+/// The listener is bound to loopback and takes a connection from this user's programs alone (<see cref="OwnUserOnly"/>), so a token that anybody else was sent is worth nothing to them. The route refuses a call from
+/// anywhere else, one with an <c>Origin</c> (a browser), and one without a valid token.</para>
 /// </remarks>
 public sealed class McpHttp(NodeOptions options, NodeState state, ILogger<McpHttp> logger)
 {

@@ -456,6 +456,12 @@ public static partial class NodeApp
     {
         builder.Services.AddSingleton<Autopilot>();
         builder.Services.AddSingleton<NodeCommands>();
+        builder.Services.AddSingleton(services => new CallerChain(OsProcessTable.Instance, services.GetRequiredService<ILogger<CallerChain>>())
+        {
+            Sessions = () => services.GetRequiredService<SessionTracker>().LivePids().Join(services.GetRequiredService<NodeState>().Sessions(), p => p.Id, s => s.Id, (p, s) => (p.Pid, s.Name)),
+            Jobs = () => services.GetRequiredService<NodeState>().LocalJobs(),
+            Watchtower = () => services.GetRequiredService<Watchtower>().Name,
+        });
         builder.Services.AddSingleton<NodeLan>().AddSingleton<SealedLan>().AddHostedService<GrantsAtStart>();
         builder.Services.AddHostedService(services => new FleetTalk(services.GetRequiredService<NodeLan>(), services.GetRequiredService<PresenceFleet>(), services.GetRequiredService<TimeProvider>(),
             services.GetService<IWakeSignal>() ?? new NetworkWake(), services.GetRequiredService<ILogger<FleetTalk>>()));

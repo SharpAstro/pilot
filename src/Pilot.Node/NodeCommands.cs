@@ -241,6 +241,11 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
         {
             return state.Complete(command, $"'{LegWatch.Who}' is the node's own name: a session sends under its own");
         }
+        // Asked here and nowhere else, since what a card's button runs comes through here as a command by hand does: a machine that may not send one may not press it either. The card stays open, for the person here.
+        if (command.Grant is not null && Standing.IsForThisMachineOnly(command))
+        {
+            return state.Complete(command, Standing.OnlyAt(Get<NodeOptions>().Machine, command.Verb));
+        }
         // Who sends it decides what it may do (Standing): the lookout and a flight's session are fenced from what is the
         // person's alone (a merge or a landing by any route, a card's included; the node's settings and setup; a review posted to
         // GitHub in the person's name; the answer to an overlap), a flight's session from other flights too, and the node
@@ -329,7 +334,7 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
         }
         if (standing.Refusal(command, state) is { } refused)
         {
-            return state.Complete(command, refused);
+            return state.Complete(command, WithWhatWasSeen(refused, command));
         }
         // A gate override (PIL702) needs a reason of the session's own, from anyone but the person and the node: the black box
         // keeps it. A card choice's canned words never count, so a card's answer is held to the same rule through its Why.
@@ -402,6 +407,10 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
         }
         return result;
     }
+
+    // What is refused because an assistant asks says what the node went by, when the command itself had not said that one does: it may be the person who reads it, in a window or a shell that an assistant opened.
+    private static string WithWhatWasSeen(string refused, CommandRequest command) =>
+        command.Seen is { } seen ? $"{refused}. This counts as an assistant's, as {seen}; it is yours from pilot's window or a terminal, opened by yourself" : refused;
 
     // The card whose answer runs a command, set around that command, so its own run does not record a second decision (it flows with the call).
     private static readonly AsyncLocal<CardRow?> _fromCard = new();
@@ -645,15 +654,19 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
                 return state.Complete(command, "answer-grant takes the ask's id, then allow or deny (for the code of a pairing this machine asked for: same or different)");
             }
             var byPerson = FromPersonHere(command);
-            return state.Complete(command, args[1] is "same" or "different"
+            var why = args[1] is "same" or "different"
                 ? Get<NodeLan>().AnswerCode(args[0], args[1] == "same", byPerson)
-                : await Get<NodeLan>().AnswerAsync(args[0], args[1] == "allow", byPerson, cancellationToken));
+                : await Get<NodeLan>().AnswerAsync(args[0], args[1] == "allow", byPerson, cancellationToken);
+            return state.Complete(command, why == NodeLan.CodesAreThePersons ? WithWhatWasSeen(why, command) : why);
         }
         if (command.Verb == Verbs.GrantPaired)
         {
-            return state.Complete(command, command.Args is [{ } key, { } name]
-                ? await Get<NodeLan>().GrantPairedAsync(key, name, FromPersonHere(command), cancellationToken)
-                : "grant-paired takes the key of a machine that was just paired with this one, and what that machine is called");
+            if (command.Args is not [{ } key, { } name])
+            {
+                return state.Complete(command, "grant-paired takes the key of a machine that was just paired with this one, and what that machine is called");
+            }
+            var why = await Get<NodeLan>().GrantPairedAsync(key, name, FromPersonHere(command), cancellationToken);
+            return state.Complete(command, why == NodeLan.CodesAreThePersons ? WithWhatWasSeen(why, command) : why);
         }
         if (command.Verb == Verbs.RevokeGrant)
         {
