@@ -3331,18 +3331,18 @@ for one, changed, and refused.
 
 ## Who may do what
 
-The node cannot tell its person from any Claude session on the machine by the socket alone, so a command says who sends it
-(#208): `Who` (`gui`, `cli`, a session's name, an MCP client's name), and `Agent`, set by the CLI when `CLAUDECODE` is in
-its environment (Claude Code puts it in everything its sessions run) and always by `pilot mcp` (an MCP client is a Claude
-session); the GUI and the TUI never set it. One place, `Standing.Of` on the node, sorts the sender, first match wins:
+A command says who sends it (#208): `Who` (`gui`, `cli`, a session's name, an MCP client's name), and `Agent`, set by the CLI when
+`CLAUDECODE` is in its environment (Claude Code puts it in everything its sessions run) and always by `pilot mcp` (an MCP client is a
+Claude session); the GUI and the TUI never set it. That a command does not say so does not make it the person's: where that matters
+the node looks at the program that sent it (Who is speaking, below). One place, `Standing.Of` on the node, sorts the sender, first match wins:
 
 | Standing | Known by | May do |
 |---|---|---|
 | **Grant** | the grant of the paired machine that made the connection, or the LAN token's (never read from the wire), without the `Agent` flag: the person at that machine, or its node | as before: never the settings, setup or grants of this machine (but `maintenance`), neither by hand nor by the button of a card |
 | **Lookout** | `Who` is the watchtower's session name, whatever the flag, unless it is acting on the person's message (an assistant, below) | watch, ring, nudge, answer (a ring card too, with a button whose command it may send itself: a stall's Resume, Nudge or Redo leg); nothing your-only (so no dismissing a ring card) but at the person's word in its chat (below), and not a review's verdict or posting, `sync-repos`, `create-issue`, `fold`, `separate` or `connect-overlap` |
 | **Flight's session** | not the node's own command (recognised first, see Person); `Who` is a leg's worker or validator, a flight's reviewer or a PR review's reviewer, or a planner, worker or reviewer session row that names its flight | its own flight's legs, checks, artifacts and reviews, and a PR review its own PR; a `flight/` or `pr/` target that is another's is refused, as is `stop` or `compact` of a session and `cancel-job` of a job that is not its flight's (or its own); nothing your-only, nor `post-review`, `fold`, `separate`, `connect-overlap`, `create-issue`, `create-flight` or `sync-repos` |
-| **Assistant** | the `Agent` flag, on another machine too, from no session above; and the watchtower while it acts on a message the person sent it (the node's `tell`, the GUI or TUI chat, a human's `pilot say`) | everything asked in words; its your-only commands are run by the node, as described below |
-| **Person** | the node's own steps (`Who` is `node`, no `Agent` flag, no grant), recognised first, before any leg, review or session row, whatever a row says; and the rest: a GUI click, a human-run CLI (no `CLAUDECODE`). An agent that calls itself `node` is refused: the name is the node's own | everything |
+| **Assistant** | the `Agent` flag, as the command says it, on another machine too, or as the node saw it, from no session above; and the watchtower while it acts on a message the person sent it (the node's `tell`, the GUI or TUI chat, a human's `pilot say`) | everything asked in words; its your-only commands are run by the node, as described below |
+| **Person** | the node's own steps (`Who` is `node`, no `Agent` flag, no grant), recognised first, before any leg, review or session row, whatever a row says; and the rest: a GUI click, a CLI that somebody runs. An agent that calls itself `node` is refused: the name is the node's own | everything |
 
 The **your-only** commands are `merge`, `land`, `set`, `setup`, `answer-grant`, `grant-paired`, `revoke-grant`, `update`,
 `restart-watchtower`, and dismissing or answering an open card in the ring bin (the answer to any other card is its chosen button's
@@ -3371,6 +3371,33 @@ row id or by name). A message from any other session, the node's own envelope, a
 hand-back or a compaction leaves the watchtower fenced. The match binds the press to the person's message, not to the card or the choice: any message of theirs in the
 turn lifts every fence for whichever card's choice the watchtower answers (`update`, `answer-grant` and `post-review`
 included), so the brief tells it to press only the choice the person asked for and to say which.
+
+### Who is speaking
+
+A job, or a shell of its own, need not have the mark that Claude Code puts into the environment. So the mark says that an assistant speaks, and
+its absence says nothing. For what is the person's, or is heard as theirs (`Standing.AsksWhoSpeaks`), the node reads the program at the other
+end of its socket and what stands above it (`CallerChain`). That is the your-only commands, the answer to any card and its dismissal,
+`answer-ask` and `revoke-allow`, a `tell`, a `say` and an `order`, a `run` and a `bench` (reviewed unless they are the person's), what a flight's
+own cap or hold gives way to at their word (`plan-leg`, `go-around`, `start-review`, `allow-round`, `ci-budget`, `clear`), and an override. Any
+other command is not looked at. The first of these that holds decides:
+
+1. **Above it is a session, a running job or any Claude Code process:** an assistant's, whatever the command says. It goes out under that
+   session's name, or that of the job's owner, so a flight's worker stays its flight's.
+2. **Somebody can be seen there:** the person's. That is one of pilot's own windows, or above it a shell that was given nothing to run, a
+   terminal, an editor with one in it, a login over SSH or the desktop.
+3. **Neither:** it counts as an assistant's. The program that started it has ended, or a timer started it. Whoever types a command has a
+   shell that waits for it, or that stays, so this is not how a person's looks, and a yes that is theirs is not taken on a guess. Little is
+   lost where the guess is wrong: most of what is asked runs all the same, with a Handled line.
+
+A refusal that rests on this says what the node went by, and so do the Handled line and `node.log`. A window or a terminal that a session
+opened is the session's as long as that one stands above it, so open your own for a yes that is yours. On Windows an id is handed out
+again, so a parent that started after its child is none; and where a parent has ended the console leads on, as Git Bash ends one between the
+shell and `env`, `nohup` or a script. On Linux the terminal says that somebody is there. macOS, which no release of pilot is for, is not
+asked, and there the mark is all there is. This is no sandbox: what runs as you has your rights. It is so that a yes of yours is one that you
+gave.
+
+**A command to another machine** is looked at by the node of the machine it is sent from: the CLI asks it who is speaking (`GET /api/v1/caller`)
+and says that to the other one, which cannot see a process here. With no node here the mark is all there is.
 
 ### An assistant's your-only request
 
@@ -3631,6 +3658,7 @@ A session the API stopped (its transcript's `apiError`, `usage_limit_reached` wi
 | `POST /api/v1/grants` | An ask for control from another machine, `{label, pair}`; its ticket. With `pair` the ticket holds the first message of a pairing; without, the ask is for a token, which only a node with `lan-loopback` gives (403 from any other). `GET` alone lists the grants given, to this machine only. |
 | `GET /api/v1/grants/<id>` | Where an ask stands: pending, accepted (with the token, once, unless it is a pairing), declined, withdrawn or unknown. |
 | `POST /api/v1/grants/<id>/key` | The asker's key for a pairing; the node's comes back, and its card rings with the code. |
+| `GET /api/v1/caller` | Whether the node sees an assistant in the program that asks (Who is speaking), for a command of that program to another machine's node. This machine only. |
 | `POST /api/v1/codes` | A code for this machine's person to compare with another machine's card (`GET /<id>` for the answer, `DELETE /<id>` when nobody waits for it any more). This machine only. |
 | `POST /api/v1/hooks` | One Claude Code hook's stdin, as `pilot-node hook` forwards it, or as Claude Code's HTTP hook posts it to the loopback hooks port 47733 (bearer token from `hook-token`, 401 without); 204, or the answer to a Stop it holds or a permission it allows. |
 | `POST /api/v1/hooks/guard` | A Bash or PowerShell PreToolUse, on the hooks port like the route above: the merge guard's deny, or 204. |

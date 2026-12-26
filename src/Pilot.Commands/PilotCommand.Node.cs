@@ -68,6 +68,7 @@ public static partial class PilotCommand
                 throw new UsageException(unknown);
             }
             using var client = await NodeTargets.ConnectAsync(target, hereSocket, ct, here: here);
+            await SeeWhoSpeaksAsync(client, ct);
             if (NodeLabelsWire.WireProblem(await client.GetNodeAsync(ct)) is { } old)
             {
                 throw new UsageException(old);

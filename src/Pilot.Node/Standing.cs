@@ -8,7 +8,7 @@ namespace Pilot.Node;
 /// <summary>Who a command is from, as the node sorts them (#208).</summary>
 public enum StandingKind
 {
-    /// <summary>The person: a GUI click, or the <c>pilot</c> CLI run by a human (no <c>CLAUDECODE</c> in its environment). May do everything.</summary>
+    /// <summary>The person: a GUI click, or the <c>pilot</c> CLI run by a human, which the node sees by the process where it matters (<see cref="CallerChain"/>). May do everything.</summary>
     Person,
 
     /// <summary>
@@ -39,7 +39,7 @@ public enum StandingKind
 
 /// <summary>
 /// Who sends a command: the one place the node classifies a sender, from <see cref="CommandRequest.Who"/>, the
-/// <see cref="CommandRequest.Agent"/> flag, the session rows and the flights' own workers, validators and reviewers. A
+/// <see cref="CommandRequest.Agent"/> flag (as the command says it, or as <see cref="CallerChain"/> saw it), the session rows and the flights' own workers, validators and reviewers. A
 /// command of the node's own (<see cref="IsNodesOwn"/>: <c>Who = "node"</c>, no agent mark, no grant) is the person's,
 /// since the node acts for the person, and is recognised before any leg, review or session row is read, whatever a row
 /// says. A command from no known session that an agent ran is an assistant's; any other is the person's.
@@ -59,6 +59,23 @@ public sealed record Standing(StandingKind Kind, string? Flight = null, string? 
     {
         Verbs.Merge, Verbs.RerunChecks, Verbs.Ground, Verbs.Unground, Verbs.MoveFlight, Verbs.AdoptFlight, Verbs.Land, Verbs.Set, Verbs.Setup, Verbs.SetupRepo, Verbs.AnswerGrant, Verbs.GrantPaired, Verbs.RevokeGrant, Verbs.RunAnyway, Verbs.Update, Verbs.RestartNode, Verbs.Reboot, Verbs.Maintenance, Verbs.LabelNode, Verbs.TaintNode, Verbs.LiftLimit, Verbs.AllowInvestigations, Verbs.RestartWatchtower, Verbs.ChatNow, Verbs.WatchtowerModel, Verbs.SessionInterrupt, Verbs.EndStray, Verbs.EndPoller, Verbs.DoneChecked,
     };
+
+    /// <summary>
+    /// What is no <see cref="YourOnlyVerbs"/> verb, and yet is taken otherwise from the person than from anybody else: the answer to a card, whose choice runs as the answerer's; what the watchtower asks leave for; words to a session and
+    /// a standing order, which are the person's to be followed; a line to run, which is reviewed unless it is theirs; and what a flight's own cap or hold gives way to when they ask it.
+    /// </summary>
+    private static readonly IReadOnlySet<string> HeardAsThePersons = new HashSet<string>(StringComparer.Ordinal)
+    {
+        Verbs.Answer, Verbs.Dismiss, Verbs.AnswerAsk, Verbs.RevokeAllow, Verbs.Tell, Verbs.Say, Verbs.Order, Verbs.OrderDone, Verbs.Run, Verbs.Bench,
+        Verbs.PlanLeg, Verbs.GoAround, Verbs.StartReview, Verbs.AllowRound, Verbs.CiBudget, Verbs.Clear,
+    };
+
+    /// <summary>
+    /// Whether it makes a difference to <paramref name="command"/> that the person sends it, so that the node looks at who does (<see cref="CallerChain"/>) before it takes them for the person: what is theirs alone, what is heard as
+    /// theirs (<see cref="HeardAsThePersons"/>), and an override, for which anybody else gives a reason.
+    /// </summary>
+    public static bool AsksWhoSpeaks(CommandRequest command) =>
+        YourOnlyVerbs.Contains(command.Verb) && !OnlyReads(command) || HeardAsThePersons.Contains(command.Verb) || DecisionSources.IsOverride(command, reviewer: "");
 
     /// <summary>
     /// What this machine's person alone gives, whatever another machine was granted: who else may command it, its settings and its setup.

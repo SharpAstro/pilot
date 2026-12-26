@@ -309,6 +309,10 @@ public static partial class NodeApp
 
         MapGrantRoutes(app);
 
+        // Who speaks, for a program of this machine whose command goes to another machine's node: this one can look at it, that one cannot.
+        app.MapGet(NodeWire.CallerRoute, (HttpContext context, CallerChain callers) =>
+            Results.Json(ResponseEnvelope<CallerInfo>.Ok(new CallerInfo { Agent = callers.Look(context) is not null }), PilotJsonContext.Default.ResponseEnvelopeCallerInfo));
+
         // A session's transcript, for the transcript page: by its row, read on from where the last read stopped; with
         // ?agent=, one of its subagents', named only as the row lists them.
         app.MapGet(NodeWire.TranscriptPattern, (string id, int? after, string? agent, NodeState state, TranscriptBook transcripts) =>
@@ -459,7 +463,7 @@ public static partial class NodeApp
         });
 
         // Read by hand rather than bound, so a body that is not a command gets the envelope like any other refusal.
-        app.MapPost(NodeWire.CommandsRoute, async (HttpContext context, NodeState state, NodeCommands commands, RunningCommands running, IHostApplicationLifetime lifetime, ILogger<NodeCommands> logger) =>
+        app.MapPost(NodeWire.CommandsRoute, async (HttpContext context, NodeState state, NodeCommands commands, CallerChain callers, RunningCommands running, IHostApplicationLifetime lifetime, ILogger<NodeCommands> logger) =>
         {
             CommandRequest? command;
             try
@@ -481,6 +485,11 @@ public static partial class NodeApp
             if (context.Items[NodeLan.GrantLabelKey] is string grant)
             {
                 command = command with { Who = $"{grant}/{command.Who}", Grant = grant };
+            }
+            // From this machine: before anybody counts as its person, the process is looked at.
+            else if (Standing.AsksWhoSpeaks(command))
+            {
+                command = callers.AsSeen(command, context);
             }
 
             // A say takes seconds and runs off the state's lock. It is not cut short when its client goes: a session

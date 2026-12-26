@@ -56,7 +56,8 @@ public sealed class Autopilot(NodeState state, IServiceProvider services)
     {
         var why = command.Why?.Trim();
         state.RaiseCard(CardBin.Handled, CardKinds.NodeRan, Subject(command), $"The node did for {command.Who}: {Describe(command).Done}",
-            why is { Length: > 0 } ? $"Acting on: {why}" : "No message given", askedBy: command.Who, why: why is { Length: > 0 } ? why : null, thisMachineOnly: card is { ThisMachineOnly: true });
+            (why is { Length: > 0 } ? $"Acting on: {why}" : "No message given") + (command.Seen is { } seen ? $"\nIt counts as an assistant's, as {seen}." : ""),
+            askedBy: command.Who, why: why is { Length: > 0 } ? why : null, thisMachineOnly: card is { ThisMachineOnly: true });
         if (record)
         {
             state.RecordDecision(Subject(command), DecisionSources.KindOf(command.Verb, command.Args) ?? DecisionKinds.Card,

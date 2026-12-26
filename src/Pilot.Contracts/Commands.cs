@@ -25,6 +25,7 @@ public sealed record CommandRequest
     /// Whether a Claude session sent it: the <c>pilot</c> CLI sets it when <c>CLAUDECODE</c> is in its environment, and
     /// <c>pilot mcp</c> always does (an MCP client is a Claude session). A GUI click never does. With <see cref="Who"/> it
     /// tells the node who is asking (the person, an assistant, the lookout, a flight's session): see <c>Standing</c> on the node.
+    /// Without it nobody is the person yet: the node looks at the process where that matters (<see cref="Seen"/>).
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool Agent { get; init; }
@@ -78,6 +79,13 @@ public sealed record CommandRequest
     /// </summary>
     [JsonIgnore]
     public string? PersonsWord { get; init; }
+
+    /// <summary>
+    /// Set by the node when it saw an assistant behind a command that did not say so (<c>CallerChain</c>): what it went by, which the refusal or the Handled line says too, as it may be the person who reads it.
+    /// Never read from the wire.
+    /// </summary>
+    [JsonIgnore]
+    public string? Seen { get; init; }
 }
 
 /// <summary>What became of a command: the response to its post, and a <see cref="CommandResultEvent"/> on the stream.</summary>
