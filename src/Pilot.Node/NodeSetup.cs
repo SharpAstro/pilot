@@ -267,6 +267,7 @@ public sealed class NodeSetup(NodeOptions options, string nodePath, string profi
                 Line = recent
                     ? $"gh {version}"
                     : $"gh {version} is older than {Flights.GhCli.AttachSince}: captures do not show in PRs and an idea's pictures do not reach GitHub"
+                        + (version < Updates.ReleaseBuilder.GhSince ? ", and no update is installed, since this gh cannot say who built one" : "")
                         + (canUpdate ? ". Update opens a window that runs winget" : UpdatesWithWinget ? "" : ". A newer one is at https://cli.github.com"),
                 Fix = canUpdate ? "Update (opens a window)" : null,
                 Prompts = canUpdate ? true : null,

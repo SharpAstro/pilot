@@ -39,7 +39,9 @@ A release is a tag (`v2.0.<n>`), whose run attaches `pilot-<version>-<rid>.zip` 
 to the GitHub Release. The repo is private, so sign gh in first (`gh auth login`).
 
 1. Unzip the release for your machine into a folder on `PATH` (`%LOCALAPPDATA%\pilot2\bin` by convention). It holds
-   `pilot-node`, `pilot`, `pilot-gui` and `pilot-tui`, and a `VERSION` marker.
+   `pilot-node`, `pilot`, `pilot-gui` and `pilot-tui`, and a `VERSION` marker. To check first that pilot's own workflow
+   built the zip (every release after 2.2.0):
+   `gh attestation verify <zip> --repo SharpAstro/pilot --signer-workflow SharpAstro/pilot/.github/workflows/release.yml --source-ref refs/tags/v<version> --deny-self-hosted-runners`
 2. Run `pilot-node setup` (with `--repo-root <org root>`, and `--machine <prefix>` if two machines' names start
    alike). It installs the hooks into `~/.claude/settings.json`, starts the node at logon and now, and turns the LAN
    on.
@@ -64,7 +66,8 @@ pilot update --check     # what is installed, and whether a newer one is out
 pilot update             # install the latest now, whatever the policy
 ```
 
-An update swaps the files in place and restarts the node; flights, cards, workers and the watchtower carry on.
+An update takes only a zip that pilot's own workflow built, as GitHub attests, swaps the files in place and restarts the
+node; flights, cards, workers and the watchtower carry on.
 
 `pilot node restart [why…]` restarts the node in place the same way, without an install, so a session never kills the
 process itself: the node starts its successor and stops, jobs are not waited for and the next node follows them again, and

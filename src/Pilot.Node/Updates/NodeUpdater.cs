@@ -26,6 +26,10 @@ public sealed class NodeUpdater(NodeState state, NodeOptions options, IReleaseFe
     public const string Kind = "update";
     public const string Repo = "SharpAstro/pilot";
 
+    /// <summary>The workflow files whose builds the node installs. It asks for them by these names, so renaming one leaves the nodes that are out
+    /// there without a build they take.</summary>
+    public static ReleaseWorkflows Workflows { get; } = new(Release: "release.yml", Beta: "dotnet.yml");
+
     /// <summary>The release zips: <c>pilot-&lt;version&gt;-&lt;rid&gt;.zip</c>, each with the four binaries.</summary>
     public static ReleaseLayout Layout { get; } = new("pilot",
         [.. new[] { "pilot-node", "pilot", "pilot-gui", "pilot-tui" }.Select(Executable)]);
@@ -76,6 +80,8 @@ public sealed class NodeUpdater(NodeState state, NodeOptions options, IReleaseFe
     private string? _failed;
     // The version auto-update last declined to install again, so the log says it once.
     private string? _declined;
+    // Why nobody could say who built a release, as the log last said it, so each reason is said once.
+    private string? _toldUnknown;
 
     /// <summary>The release this folder is, when it is one; null for a build of one's own.</summary>
     public ReleaseBuild? Installed => ReleaseInstall.Installed(InstallFolder, Version);
@@ -289,6 +295,16 @@ public sealed class NodeUpdater(NodeState state, NodeOptions options, IReleaseFe
             return automatic
                 ? $"GitHub's rate limit refused the download of {release.Version}; the node tries again at {retry:HH:mm:ss}Z"
                 : $"GitHub's rate limit refused the download of {release.Version}; install again after {retry:HH:mm:ss}Z";
+        }
+        catch (ReleaseInstallException ex) when (ex.InnerException is ReleaseBuilderUnknownException)
+        {
+            // Nobody could be asked who built it, which says nothing against the release: no card, _failed untouched, and the next look asks again.
+            if (_toldUnknown != ex.Message)
+            {
+                _toldUnknown = ex.Message;
+                logger.LogWarning("update: {Version} not installed, {Why}; the next look asks again", release.Version, ex.Message);
+            }
+            return $"{ex.Message}; {release.Version} is not installed, run the update again later";
         }
         catch (ReleaseInstallException ex)
         {
