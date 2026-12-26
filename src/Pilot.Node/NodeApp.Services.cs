@@ -507,6 +507,7 @@ public static partial class NodeApp
                 StartedPlanner = legs.StartedPlanner, PlannerStarting = legs.PlannerStarting, LegsStarting = legs.LegsStarting, PlannerGateHeld = legs.PlannerGateHeld, CallingAnything = legs.IsCallingAnything,
                 RestartPlanner = legs.RestartPlannerAsync,
                 ReadFixPr = legs.ReadFixPrAsync, FixPrMerged = legs.FixPrMergedAsync,
+                RaiseNothingToPlanAgain = legs.RaiseNothingToPlanAgainAsync,
                 StopPlanner = legs.StopPlannerAsync,
                 RestartWorker = legs.RestartWorkerAsync,
                 RestartValidator = legs.RestartValidatorAsync,

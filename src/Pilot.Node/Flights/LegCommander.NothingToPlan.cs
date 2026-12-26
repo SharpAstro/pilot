@@ -53,16 +53,33 @@ public sealed partial class LegCommander
         {
             PlannerAsks = new PlannerQuestion { Session = PlannerSessionOf(flight, rows), Question = evidence, At = at, NothingToPlan = true },
         });
-        var card = RaiseNothingToPlanCard(flight, evidence, at, issueClosed: false);
+        var card = RaiseNothingToPlanCard(flight, evidence, at, issueClosed: false, CardBin.Ring);
 
         // After the card: the session ends by the node's own word, so the report is never lost with it.
         await EndPlannersAsync(flight, rows, cancellationToken);
         return $"card {card.Id} asks the person what to do with {flight.Code}: plan no leg, say no planned, and end your turn now; your session ends";
     }
 
+    /// <summary>
+    /// #2167: the card of a nothing-to-plan report that stands with no card open (an older node's investigator closed it), raised again in For you,
+    /// which does not ring. The row is read afresh, and nothing is raised for a report that is answered, waits for a PR or has a card again.
+    /// </summary>
+    internal async Task RaiseNothingToPlanAgainAsync(string code, CancellationToken cancellationToken)
+    {
+        var closedAlready = await IssueClosedAlreadyAsync(FlightOf(Verbs.FlightTarget(code)), cancellationToken);
+        var flight = FlightOf(Verbs.FlightTarget(code));
+        if (flight.PlannerAsks is { NothingToPlan: true, Answer: null } asks && !FlightWaiting.WaitsForFixPr(flight))
+        {
+            RaiseNothingToPlanCard(flight, asks.Question, asks.At, closedAlready, CardBin.ForYou);
+        }
+    }
+
+    private async Task<bool> IssueClosedAlreadyAsync(FlightRow flight, CancellationToken cancellationToken) =>
+        flight.Tracker == TrackerKind.GitHub && flight.Issue > 0 && await github.IssueClosedAsync(flight.RepoPath, flight.Issue, cancellationToken) == true;
+
     // The one card of a nothing-to-plan report, from the planner's word or from the merge of the PR the flight waited for (#2167). An issue closed
     // already is not offered to be closed again.
-    private CardRow RaiseNothingToPlanCard(FlightRow flight, string evidence, DateTimeOffset at, bool issueClosed)
+    private CardRow RaiseNothingToPlanCard(FlightRow flight, string evidence, DateTimeOffset at, bool issueClosed, CardBin bin)
     {
         var subject = Verbs.FlightTarget(flight.Code);
         var line = OneLine(evidence);
@@ -78,7 +95,7 @@ public sealed partial class LegCommander
         choices.Add(new CardChoice { Label = $"Plan {flight.Code} again", Verb = Verbs.PlanFlight, Target = subject });
         var closed = issueClosed ? $" {flight.Item.Display} is closed already." : "";
         var closeToo = issueClosed ? "" : " Withdraw and close also closes the issue,";
-        return state.RaiseCard(CardBin.Ring, NothingToPlanKind, subject, title,
+        return state.RaiseCard(bin, NothingToPlanKind, subject, title,
             $"{flight.Code}'s planner found nothing to plan and says: {evidence}{closed}",
             choices,
             cause: $"{NothingToPlanKind} {at:O}",

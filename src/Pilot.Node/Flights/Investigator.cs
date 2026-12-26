@@ -113,6 +113,9 @@ public sealed partial class Investigator(NodeState state, IWorkerLauncher worker
     /// <summary>What a card's detail starts with once a run decided it needs nothing of the person.</summary>
     public const string QuietPrefix = "Not a ring (investigator): ";
 
+    /// <summary>What a nothing-to-plan card's detail starts with once a run left it with the person (#2167): the run's words follow.</summary>
+    public const string LeftPrefix = "Left for you (investigator): ";
+
     /// <summary>What a ringing card's detail starts with: the run's words.</summary>
     public const string TriedPrefix = "What was tried and what is needed (investigator): ";
 
@@ -689,8 +692,13 @@ public sealed partial class Investigator(NodeState state, IWorkerLauncher worker
         {
             foreach (var id in run.Held)
             {
-                QuietCard(id, why);
+                if (!LeaveWithThePerson(id, why))
+                {
+                    QuietCard(id, why);
+                }
             }
+            // A card the run closed itself (it recorded the wait for a fix PR) is in neither: the flight's hold goes here.
+            SyncStatus();
         }
         End(run, $"{SessionEndReasons.Investigated}: {outcome}");
         Log?.Invoke($"investigator: {run.Name} ended with {outcome} ({Cut(why)})");
@@ -988,6 +996,21 @@ public sealed partial class Investigator(NodeState state, IWorkerLauncher worker
 
     [GeneratedRegex(@"https?://github\.com/[A-Za-z0-9._-]+/[A-Za-z0-9._-]+/pull/\d+|[A-Za-z0-9._-]+/[A-Za-z0-9._-]+#\d+")]
     private static partial Regex PullRequestNames();
+
+    // #2167: only the person can withdraw a flight, so the card of a nothing-to-plan report that still stands (no wait for a PR) is never
+    // closed by a run that did something else: it moves to For you, which does not ring, with the run's words. False for every other card.
+    private bool LeaveWithThePerson(string id, string why)
+    {
+        if (state.Cards(openOnly: true).FirstOrDefault(c => c.Id == id) is not { Bin: not CardBin.Ring, Kind: LegCommander.NothingToPlanKind } now
+            || state.Flights().FirstOrDefault(f => Verbs.FlightTarget(f.Code) == now.Subject) is not { PlannerAsks: { NothingToPlan: true, Answer: null } } flight
+            || FlightWaiting.WaitsForFixPr(flight))
+        {
+            return false;
+        }
+        var detail = Unheld(now.Detail);
+        state.UpdateCard(now.Id, now.Title, LeftPrefix + why + (string.IsNullOrWhiteSpace(detail) ? "" : "\n\n" + detail), now.Choices, now.Link, bin: CardBin.ForYou);
+        return true;
+    }
 
     private void QuietCard(string id, string why)
     {

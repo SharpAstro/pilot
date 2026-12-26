@@ -112,8 +112,7 @@ public sealed partial class LegCommander
             return;
         }
         var flight = FlightOf(Verbs.FlightTarget(code));
-        var closedAlready = flight.Tracker == TrackerKind.GitHub && flight.Issue > 0
-            && await github.IssueClosedAsync(flight.RepoPath, flight.Issue, cancellationToken) == true;
+        var closedAlready = await IssueClosedAlreadyAsync(flight, cancellationToken);
         flight = FlightOf(Verbs.FlightTarget(code));
         if (!FlightWaiting.WaitsForFixPr(flight) || flight.PlannerAsks is not { FixPr: { } wait } asks || wait.Number != pull.Number)
         {
@@ -128,7 +127,7 @@ public sealed partial class LegCommander
         var subject = Verbs.FlightTarget(flight.Code);
         if (!state.Cards(openOnly: true).Any(c => c.Kind == NothingToPlanKind && c.Subject == subject))
         {
-            RaiseNothingToPlanCard(flight, evidence, time.GetUtcNow(), closedAlready);
+            RaiseNothingToPlanCard(flight, evidence, time.GetUtcNow(), closedAlready, CardBin.Ring);
         }
         state.UpdateFlight(flight.Code, f => f.PlannerAsks is { Answer: null, FixPr: { MergedAs: null } kept } now && kept.Number == pull.Number
             ? f with { PlannerAsks = now with { Question = evidence, FixPr = kept with { MergedAs = pull.MergeCommit } } }
