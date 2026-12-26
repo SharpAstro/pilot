@@ -499,6 +499,11 @@ public sealed partial class NodeLan
                         $"The {name} that is paired now has another key, and a name can be one machine's only. The one before may no longer run commands on the machines of the fleet, nor they on it. "
                         + $"If they are two machines, give one of them another name (pilot settings set machine), and pair the one before again ({PairItWays}).");
                 }
+                foreach (var _ in commanders.Where(g => !named.Any(m => m.Key == $"{g.PeerKey}")))
+                {
+                    state.RaiseCard(CardBin.Handled, CardKinds.FleetChanged, Verbs.NodeTarget, $"The {name} that was paired before may command this machine no more",
+                        $"The {name} that is paired now has another key, and a name can be one machine's only. If they are two machines, give one of them another name (pilot settings set machine), and pair the one before again ({PairItWays}).");
+                }
                 foreach (var along in WentAlong(own, before, after, named.Select(m => m.Key)))
                 {
                     SayWentAlong(along, name);
@@ -519,16 +524,21 @@ public sealed partial class NodeLan
         return [.. before.Reach(own).Where(m => !now.Contains(m.Key)).Select(m => before.NameOf(m.Key)).OfType<string>().Order(StringComparer.OrdinalIgnoreCase)];
     }
 
-    // What a person is told before they type, when the name of the machine they pair with, whose key is peer, is another one's here: whose place it takes, and who goes from the fleet with that one.
-    private string PlaceTakenBy(string name, LanPeerKey peer, bool bothWays)
+    // What a person is told before they type, when the name of the machine they pair with, whose key is peer, is another one's here: whose place it takes and what becomes of that one, and who goes from the fleet with it. Null when the
+    // name is no other's.
+    private (string Goes, string Warning)? PlaceTakenBy(string name, LanPeerKey peer, bool bothWays)
     {
-        if (!bothWays || Members() is not (var roll, var others, { } own))
+        if (!IsAnothers(name, peer))
         {
-            return HeldGrants.TakesPlace(name, bothWays);
+            return null;
         }
-        string[] named = [.. others.Select(m => m.Key).Where(k => k != peer.ToString() && Same(roll.NameOf(k), name))];
-        var after = named.Aggregate(roll, (left, key) => left.TakeOut(own, key, options.Machine, time.GetUtcNow())).Pair(own, new FleetMachine { Key = peer.ToString(), Name = name }, time.GetUtcNow());
-        return HeldGrants.TakesPlace(name, bothWays, WentAlong(own, roll, after, named));
+        if (bothWays && Members() is (var roll, var others, { } own) && others.Select(m => m.Key).Where(k => k != peer.ToString() && Same(roll.NameOf(k), name)).ToArray() is { Length: > 0 } named)
+        {
+            var after = named.Aggregate(roll, (left, key) => left.TakeOut(own, key, options.Machine, time.GetUtcNow())).Pair(own, new FleetMachine { Key = peer.ToString(), Name = name }, time.GetUtcNow());
+            return (HeldGrants.LeavesTheFleet, HeldGrants.TakesPlace(name, HeldGrants.LeavesTheFleet, WentAlong(own, roll, after, named)));
+        }
+        var goes = bothWays && IsCommander(name, peer) ? HeldGrants.CommandsNoMore : HeldGrants.IsCommandedNoMore;
+        return (goes, HeldGrants.TakesPlace(name, goes));
     }
 
     // Takes the machine with that key out of the fleet, as this machine's person said, and tells the others: what came of it, or null when it is in none.
@@ -629,11 +639,16 @@ public sealed partial class NodeLan
             state.UpdateCard(card.Id, title, detail, choices, link: null, cause: cause);
         }
         // Once for each removal: a person who dismissed it knows, also after the node was started again.
-        var dismissed = card is not null ? [] : state.CardsOf(CardKinds.FleetUnheard, Verbs.NodeTarget).Where(NodeState.IsPersonsDismissal).SelectMany(c => (c.Cause ?? "").Split(' ')).ToHashSet(StringComparer.Ordinal);
-        if (gone.Count(o => _told.TryAdd($"unheard {o.Own}", true) && !dismissed.Contains(o.Own)) > 0 && card is null)
+        if (card is null)
+        {
+            _fleet.Dismissed(state.CardsOf(CardKinds.FleetUnheard, Verbs.NodeTarget).Where(NodeState.IsPersonsDismissal).SelectMany(c => (c.Cause ?? "").Split(' ')).ToHashSet(StringComparer.Ordinal));
+        }
+        if (gone.Count(o => _told.TryAdd($"unheard {o.Own}", true) && !IsDismissed(o)) > 0 && card is null)
         {
             state.RaiseCard(CardBin.ForYou, CardKinds.FleetUnheard, Verbs.NodeTarget, title, detail, choices, cause: cause);
         }
+
+        bool IsDismissed(FleetOut removal) => _fleet.Roll.Out.GetValueOrDefault(removal.Key) is { IsDismissed: true } kept && kept.Own == removal.Own;
 
         // One that went with the machine that brought it in can be one of many.
         string Names(IEnumerable<string> keys)

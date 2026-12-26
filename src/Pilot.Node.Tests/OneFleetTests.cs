@@ -478,7 +478,7 @@ public sealed class OneFleetTests : IDisposable
         var anew = Start("LE1");
         var card = await PairAsync(anew, se1);
 
-        card.Pairing.ShouldNotBeNull().Warning.ShouldBe(HeldGrants.TakesPlace("LE1", bothWays: true, "NA1", "NA2"));
+        card.Pairing.ShouldNotBeNull().Warning.ShouldBe(HeldGrants.TakesPlace("LE1", HeldGrants.LeavesTheFleet, "NA1", "NA2"));
         card.Summary.ShouldBe(card.Pairing.Warning);
         (await TiesAsync(se1)).ShouldBe(($"LE1@{anew.Ip}", $"LE1@{anew.Ip}"));
         se1.Told[^3..].ShouldBe(["The LE1 that was paired before is out of the fleet", "NA1 is out of the fleet with LE1", "NA2 is out of the fleet with LE1"]);
@@ -492,8 +492,14 @@ public sealed class OneFleetTests : IDisposable
         (await TiesAsync(se1)).ShouldBe(("", "LE1"));
 
         var anew = Start("LE1");
-        (await PairAsync(anew, se1)).Pairing.ShouldNotBeNull().Warning.ShouldBe(Replaces);
+        var card = await PairAsync(anew, se1);
 
+        // It is in no fleet that it could leave, and that is what the person is told, before and after.
+        card.Pairing.ShouldNotBeNull().Warning.ShouldBe(Replaces.Replace("which leaves the fleet", "which then commands this machine no more", StringComparison.Ordinal));
+        card.Choices[0].Consequence.ShouldBe(PutsInPlace.Replace("which leaves the fleet", "which then commands this machine no more", StringComparison.Ordinal));
+        CardLint.Consequence(card.Choices[0].Label, card.Choices[0].Consequence).ShouldBeEmpty();
+        se1.Told.ShouldContain("The LE1 that was paired before may command this machine no more");
+        se1.Told.ShouldNotContain("The LE1 that was paired before is out of the fleet");
         (await TiesAsync(se1)).ShouldBe(($"LE1@{anew.Ip}", $"LE1@{anew.Ip}"));
         se1.Restart();
         await RoundAsync(se1);
@@ -506,7 +512,7 @@ public sealed class OneFleetTests : IDisposable
     [InlineData("NA1 NA2", "which leaves the fleet, and so do NA1 and NA2, which it had brought in. That is right when LE1 was set up anew. ")]
     [InlineData("NA1 NA2 NA3", "which leaves the fleet, and so do NA1, NA2 and NA3, which it had brought in. That is right when LE1 was set up anew. ")]
     public void TheNoticeBeforeTheCodeNamesThoseThatGoAlong(string along, string said) =>
-        HeldGrants.TakesPlace("LE1", bothWays: true, along.Split(' ', StringSplitOptions.RemoveEmptyEntries)).ShouldStartWith($"This one takes the place of the LE1 that is paired here now, {said}");
+        HeldGrants.TakesPlace("LE1", HeldGrants.LeavesTheFleet, along.Split(' ', StringSplitOptions.RemoveEmptyEntries)).ShouldStartWith($"This one takes the place of the LE1 that is paired here now, {said}");
 
     private const string Replaces = "This one takes the place of the LE1 that is paired here now, which leaves the fleet. That is right when LE1 was set up anew. "
         + "When they are two machines, say no, and give one of them another name first (pilot settings set machine).";
@@ -956,8 +962,11 @@ public sealed class OneFleetTests : IDisposable
         de1.State.CloseCard(Waits(de1).ShouldHaveSingleItem().Id, "dismissed", "gui").ShouldBeTrue();
 
         await RoundAsync(de1);
-        // Not after days either, for which the cards remember that by themselves.
-        _time.Advance(TimeSpan.FromDays(2));
+        // Not after days either, when the card that was dismissed is not kept any more.
+        _time.Advance(TimeSpan.FromDays(4));
+        de1.State.CardRecords = new CardRecords(de1.Folder);
+        (await new CardRetentionSweep(de1.State, _time).SweepAsync(Ct)).ShouldBeGreaterThan(0);
+        de1.State.CardsOf(CardKinds.FleetUnheard, Verbs.NodeTarget).ShouldBeEmpty();
         de1.Restart();
         await RoundAsync(de1);
         Waits(de1).ShouldBeEmpty();

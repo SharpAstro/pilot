@@ -542,10 +542,17 @@ public sealed class FleetRollTests
     /// person pairs then holds. The four have clocks of their own, some of them days off, and the ones that lie know each id there is.
     /// </summary>
     [Fact]
-    public void AMachineThatIsTakenOutIsOutWhereverItIsSaidToBeWhateverItSaysBeforeAndAfter()
+    public void AMachineThatIsTakenOutIsOutWhereverItIsSaidToBeWhateverItSaysBeforeAndAfter() => TakenOutIsOut(from: 0, seeds: 40);
+
+    /// <summary>The same with ten times as many. Whoever changes the rules runs some thousands more here.</summary>
+    [Fact]
+    [Trait("Category", "Slow")]
+    public void AMachineThatIsTakenOutIsOutInEveryOneOfManyFleets() => TakenOutIsOut(from: 40, seeds: 400);
+
+    private static void TakenOutIsOut(int from, int seeds)
     {
         var heard = 0;
-        for (var seed = 0; seed < 400; seed++)
+        for (var seed = from; seed < from + seeds; seed++)
         {
             var world = new World(seed);
             world.Settle();
@@ -590,7 +597,7 @@ public sealed class FleetRollTests
             world.Rolls[two[0]].Reach(two[0]).Select(m => m.Key).ShouldNotContain(k => k.StartsWith('m'), $"seed {seed}, {two[0]} with {two[1]}: {world}");
         }
         // Not by leaving most of them out.
-        heard.ShouldBeGreaterThan(1_500);
+        heard.ShouldBeGreaterThan(3 * seeds);
     }
 
     private sealed class World

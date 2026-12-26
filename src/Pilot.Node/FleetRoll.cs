@@ -76,9 +76,30 @@ internal sealed record FleetRoll
     /// <summary>One machine of the fleet, and the one whose pairing brought it in; null for this machine.</summary>
     public readonly record struct Reached(string Key, string? Through);
 
+    // Who is reached over the pairings Over: every question here comes down to that, so it is worked out once for as long as these are the same. It goes along with a copy, and is no part of what a roll is (Equals).
+    private sealed record Fleet(ImmutableDictionary<(string By, string Key), FleetPaired> Over, string Own, IReadOnlyList<Reached> All, HashSet<string> Keys);
+
+    private Fleet? _fleet;
+
+    public bool Equals(FleetRoll? other) => other is not null && Machines == other.Machines && Pairings == other.Pairings && Out == other.Out;
+
+    public override int GetHashCode() => HashCode.Combine(Machines, Pairings, Out);
+
+    private Fleet Of(string own)
+    {
+        if (_fleet is { } known && known.Over == Pairings && known.Own == own)
+        {
+            return known;
+        }
+        var all = Walk(own, null);
+        return _fleet = new Fleet(Pairings, own, all, all.Select(r => r.Key).ToHashSet(StringComparer.Ordinal));
+    }
+
     /// <summary>The fleet of the machine <paramref name="own"/>, itself first and then the nearest, the oldest pairing first.</summary>
     /// <param name="but">One that is looked past, for who would be left without it.</param>
-    public IReadOnlyList<Reached> Reach(string own, string? but = null)
+    public IReadOnlyList<Reached> Reach(string own, string? but = null) => but is null ? Of(own).All : Walk(own, but);
+
+    private List<Reached> Walk(string own, string? but)
     {
         var all = new List<Reached> { new(own, null) };
         var seen = new HashSet<string>(StringComparer.Ordinal) { own };
@@ -100,10 +121,11 @@ internal sealed record FleetRoll
         return all;
     }
 
+    // The caller's own, to take from.
     private HashSet<string> Keys(string own, string? but = null) => Reach(own, but).Select(r => r.Key).ToHashSet(StringComparer.Ordinal);
 
     /// <summary>Whether <paramref name="key"/> is another machine of the fleet of <paramref name="own"/>.</summary>
-    public bool IsIn(string own, string key) => key != own && Reach(own).Any(r => r.Key == key);
+    public bool IsIn(string own, string key) => key != own && Of(own).Keys.Contains(key);
 
     /// <summary>Whether the machine with that key is in the fleet or was, as far as is known here.</summary>
     public bool Knows(string key) => Machines.ContainsKey(key) || Out.ContainsKey(key);
@@ -458,4 +480,7 @@ internal sealed record FleetOut
 
     /// <summary>The machines that have to hear of it and have not said yet that they know. Those of the fleet are among them where a person did it.</summary>
     public ImmutableArray<string> Unheard { get; init => field = value.IsDefault ? [] : value; } = [];
+
+    /// <summary>Whether a person has dismissed the card that says who has not heard of it: they are not told again.</summary>
+    public bool IsDismissed { get; init; }
 }
