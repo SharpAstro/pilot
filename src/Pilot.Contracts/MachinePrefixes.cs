@@ -19,6 +19,16 @@ public static class MachinePrefixes
             ? v.ToUpperInvariant()
             : null;
 
+    /// <summary>Whether <paramref name="host"/> can be a computer's own name (<see cref="NodeInfo.MachineName"/>), which its node can be asked for by as well. It goes into lists and is said by the machine itself.</summary>
+    public static bool IsHostName(string host) => host.Length is > 0 and <= 255 && host.All(c => char.IsLetterOrDigit(c) || c is '-' or '_' or '.');
+
+    /// <summary>
+    /// The computer's own name that a machine says before the two are paired, as it is shown beside its short one: in the form of one, and with fewer digits than the code of a pairing, so that it cannot say one; else empty.
+    /// </summary>
+    public static string ShownHost(string? host) => host is { Length: <= 63 } && IsHostName(host) && host.Count(char.IsDigit) < CodeDigits ? host : "";
+
+    private const int CodeDigits = 6;
+
     /// <summary>The first two letters of the machine's own name and 1 (SEB-SURFACE SE1), or PC1 for a name with fewer.</summary>
     public static string FromName(string machineName)
     {

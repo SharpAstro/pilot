@@ -666,7 +666,7 @@ public sealed class SshTunnels(SshNodeFile file, ITunnelLauncher launcher, Tunne
         }
         catch (Exception ex) when (ex is HttpRequestException or IOException or JsonException)
         {
-            return $"{node.Name} did not answer through {node.Local}: {FleetAdmission.FirstLine(ex.Message)}";
+            return $"{node.Name} did not answer through {node.Local}: {NodeClient.WhyNot(ex)}";
         }
     }
 }

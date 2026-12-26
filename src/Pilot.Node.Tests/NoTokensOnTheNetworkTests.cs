@@ -23,9 +23,11 @@ public sealed class NoTokensOnTheNetworkTests
     public async Task AnAskForATokenIsRefusedWithWhatToDoInsteadAndNobodyIsAsked()
     {
         await using var node = await NodeHarness.StartAsync(Ct, lanPort: PairedTestMachine.FreePort(), machine: "SE7", onTheNetwork: true);
-        using var asking = NodeClient.Remote(At(node));
+        // As an older pilot asks, which knows no other way and shows what it is told.
+        using var asking = new HttpClient { BaseAddress = new Uri($"http://{At(node)}/") };
 
-        var refused = await asking.AskGrantAsync("NA2", Ct);
+        using var answer = await asking.PostAsJsonAsync(NodeWire.GrantsRoute, new GrantRequest { Name = "NA2" }, PilotJsonContext.Default.GrantRequest, Ct);
+        var refused = (await answer.Content.ReadFromJsonAsync(PilotJsonContext.Default.ResponseEnvelopeGrantTicket, Ct)).ShouldNotBeNull();
 
         (refused.Success, refused.StatusCode, refused.Error).ShouldBe((false, 403, NodeLan.PairInstead));
         node.State.Cards(openOnly: true).ShouldBeEmpty();

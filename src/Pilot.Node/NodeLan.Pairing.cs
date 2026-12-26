@@ -150,7 +150,7 @@ public sealed partial class NodeLan
     {
         if (PairingOf(id) is not { } pairing || !_asks.Seen(id))
         {
-            return ResponseEnvelope<GrantTicket>.Fail("That ask is not waiting any more: ask again", 409);
+            return ResponseEnvelope<GrantTicket>.Fail("That ask is not waiting any more: ask again", 410);
         }
         if (!pairing.Answerer.TryReveal(key, out var who, out var reveal, out var why))
         {
@@ -384,7 +384,7 @@ public sealed partial class NodeLan
         catch (Exception ex) when (Unanswered(ex, cancellationToken))
         {
             return SealedRefusedException.In(ex) is { } refused ? (true, refused.Message)
-                : (false, ex is OperationCanceledException ? $"nothing answered within {ReachLimit.TotalSeconds:0} s" : ex.GetBaseException().Message);
+                : (false, ex is OperationCanceledException ? $"nothing answered within {ReachLimit.TotalSeconds:0} s" : NodeClient.WhyNot(ex));
         }
     }
 

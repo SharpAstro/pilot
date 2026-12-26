@@ -110,9 +110,9 @@ public sealed partial class NodeLan
             }
             var oneWay = OneWay(there, target, name);
             var offered = await plain.AskPairingAsync(options.Machine, bothWays: oneWay is null, limit.Token);
-            if (offered is not { Success: true, Response: { Commitment: { } commitment } ticket })
+            if (offered is not { Success: true, Response: { Commitment: { } commitment } ticket } || !IsTicket(ticket.Id))
             {
-                return (offered.Error ?? $"{name} did not start a pairing", null);
+                return (NotBegun(offered.StatusCode, name), null);
             }
             var asker = new LanPairingAsker(own, _codesShown);
             if (!asker.TryShowKey(commitment, out var key, out var why))
@@ -122,7 +122,7 @@ public sealed partial class NodeLan
             var shown = await plain.ShowPairingKeyAsync(ticket.Id, key, limit.Token);
             if (shown is not { Success: true, Response.Reveal: { } reveal })
             {
-                return (shown.Error ?? $"{name} did not show its key", null);
+                return (NotShown(shown.StatusCode, name), null);
             }
             if (!asker.TryFinish(reveal, out var who, out why))
             {
@@ -150,7 +150,7 @@ public sealed partial class NodeLan
         }
         catch (Exception ex) when (Unanswered(ex, cancellationToken))
         {
-            return ($"no node answers at {target}: start it, or check the address ({(ex is OperationCanceledException ? $"nothing came within {FirstRequests.TotalSeconds:0} s" : ex.GetBaseException().Message)})", null);
+            return ($"no node answers at {target}: start it, or check the address ({(ex is OperationCanceledException ? $"nothing came within {FirstRequests.TotalSeconds:0} s" : NodeClient.WhyNot(ex))})", null);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -178,6 +178,28 @@ public sealed partial class NodeLan
         : there.LanPort is null ? $"{name} is reached over SSH only"
         : Port is null ? "this machine's own node is not on the network (pilot settings set lan on)"
         : null;
+
+    // Until the right code was typed here, any machine may be answering in the other one's place, and whoever sits here does what pilot's window says. So nothing that comes from there is shown but its name, which has a form: why it does
+    // not go on is said here, by the status it answers with.
+    private static string NotBegun(int status, string name) => status switch
+    {
+        409 => $"{name} did not begin a pairing: another machine is asking it just now, or it is called as this one is. Look at pilot's window there, and ask again shortly",
+        429 => TooOftenThere(name),
+        _ => $"{name} did not begin a pairing (status {status}): update the pilot there (pilot update) and ask again",
+    };
+
+    private string NotShown(int status, string name) => status switch
+    {
+        409 => $"{name} knows another machine that is called {options.Machine}: give one of the two another name (pilot settings set machine), or take that one out there first (pilot grants)",
+        410 => $"the ask lapsed on {name}: ask again",
+        429 => TooOftenThere(name),
+        _ => $"{name} did not go on with the pairing (status {status}): update the pilot there (pilot update) and ask again",
+    };
+
+    private static string TooOftenThere(string name) => $"{name} has shown as many pairing codes as it may for now; try again in a minute";
+
+    // What the asked machine calls the ask by goes into the card's answers and into what is logged of them.
+    private static bool IsTicket(string id) => id.Length is > 0 and <= 64 && id.All(char.IsAsciiHexDigit);
 
     private static string Words(LanRefusal why, string name) => why switch
     {
@@ -315,8 +337,7 @@ public sealed partial class NodeLan
         catch (Exception ex) when (Unanswered(ex, cancellationToken))
         {
             // The code stays right: typed again it is tried again, for as long as the pairing lives.
-            var why = SealedRefusedException.In(ex)?.Message ?? ex.GetBaseException().Message;
-            return ($"the code is right, but no encrypted connection to {name} came about, so nothing was kept yet ({why}): type it again to try again", null, false);
+            return ($"the code is right, but no encrypted connection to {name} came about, so nothing was kept yet ({NodeClient.WhyNot(ex)}): type it again to try again", null, false);
         }
     }
 

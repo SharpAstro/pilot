@@ -544,12 +544,14 @@ public sealed class FollowUpCountTests : ReviewTestsBase
 
     // ---- One ring for the fleet (the follow-up rings were raised by every node, and a dismiss on one left the other's) ----
 
-    private sealed class OnePeerFleet(FlightRow[] flights, Exception? fails = null) : IFleet
+    private sealed class OnePeerFleet(FlightRow[] flights, Exception? fails = null, bool inFleet = true) : IFleet
     {
-        public IReadOnlyList<IFleetPeer> Peers() => [new Peer(flights, fails)];
+        public IReadOnlyList<IFleetPeer> Peers() => [new Peer(flights, fails, inFleet)];
 
-        private sealed class Peer(FlightRow[] flights, Exception? fails) : IFleetPeer
+        private sealed class Peer(FlightRow[] flights, Exception? fails, bool inFleet) : IFleetPeer
         {
+            public bool InFleet => inFleet;
+
             public string Name => "DE1";
 
             public string Endpoint => "de1.local:47731";
@@ -683,13 +685,16 @@ public sealed class FollowUpCountTests : ReviewTestsBase
         OpenRings().ShouldHaveSingleItem().Subject.ShouldBe($"follow-up:{Repo_}#{number}");
     }
 
-    [Fact]
-    public async Task APeerThatLetsThisMachineInNoMoreHoldsNoRing()
+    /// <summary>Nor does one that is only commanded from here and is away.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task APeerThatLetsThisMachineInNoMoreHoldsNoRing(bool inFleet)
     {
         var number = FollowUp(TimeSpan.FromDays(2));
         FlightOn(900, "SWP1");
 
-        await SweepOn("SE1", new OnePeerFleet([], new NotPairedException(NodeClient.RefusedHeldGrant("DE1")))).SweepAsync(Ct);
+        await SweepOn("SE1", new OnePeerFleet([], inFleet ? new NotPairedException(NodeClient.RefusedHeldGrant("DE1")) : new IOException("peer is down"), inFleet)).SweepAsync(Ct);
 
         OpenRings().ShouldHaveSingleItem().Subject.ShouldBe($"follow-up:{Repo_}#{number}");
     }

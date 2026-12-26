@@ -13,14 +13,15 @@ public static class PeerHolds
         flight.PullRequest == number && string.Equals(PrMarks.RepoOf(flight.PullRequestUrl), repo, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
-    /// The name of the first granted peer that holds a live flight on, or a review of, the PR; null when none does. A peer that does not
+    /// The name of the first machine of the fleet (<see cref="IFleetPeer.InFleet"/>) that holds a live flight on, or a review of, the PR; null when none does. One that
+    /// is only commanded from here holds up nothing by its word. A peer that does not
     /// answer holds nothing for this: its name is added to <paramref name="silent"/> and a line says so on <paramref name="error"/>.
     /// </summary>
     public static async Task<string?> HolderAsync(IFleet? fleet, string repo, int number, List<string> silent, TextWriter error, string who, CancellationToken cancellationToken)
     {
         foreach (var peer in fleet?.Peers() ?? [])
         {
-            if (!peer.HasGrant)
+            if (!peer.HasGrant || !peer.InFleet)
             {
                 continue;
             }

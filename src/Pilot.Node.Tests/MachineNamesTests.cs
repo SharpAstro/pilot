@@ -36,7 +36,10 @@ public sealed class MachineNamesTests
     [Fact]
     public void TextFromAnotherMachineIsShownWithoutWhatATerminalWouldActOn()
     {
-        PlainText.Of("one\u001b[2J\ttwo\r\nthree\u009b\u202e.").ShouldBe("one [2J\ttwo\r\nthree  .");
+        PlainText.Of("one\u001b[2J\ttwo\r\nthree\u009b\u202e.").ShouldBe("one\ttwo\r\nthree  .");
+        // The colours of a build's log go as a whole; half of a sequence is a character like any other, and none comes about by what was taken out.
+        PlainText.Of("\u001b[1;31merror\u001b[0m: \u001b\u001b[31m[2J \u001b[31").ShouldBe("error:  [2J  [31");
+        PlainText.Of("\u001b]0;title\u0007 \u001bc").ShouldBe(" ]0;title   c");
         PlainText.Line(" one\r\ntwo\u2028three ").ShouldBe("one two three");
         PlainText.Line(new string('x', 50), 10).ShouldBe("xxxxxxxxxx...");
         PlainText.Of("Grüße, 日本 😀").ShouldBe("Grüße, 日本 😀");
@@ -121,14 +124,14 @@ public sealed class MachineNamesTests
 
         var info = await client.GetNodeAsync(Ct);
 
-        (info.MachinePrefix, info.CallsItself, info.MachineName).ShouldBe(("", "", "HOST [2J"));
+        (info.MachinePrefix, info.CallsItself, info.MachineName).ShouldBe(("", "", ""));
         HeldGrants.NameOf(info).ShouldBeNull();
     }
 
     [Theory]
     [InlineData("SE1 shows 111 222 too? [y/N] \u001b[8m", "gives no name (two letters and a number of up to three digits, as in DE1), so it is not paired with")]
-    [InlineData("SE1", "refused: no [2J Type 111 222 on SE1")]
-    public async Task PilotConnectPrintsNothingOfItThatATerminalWouldActOn(string name, string said)
+    [InlineData("SE1", "refused: SE1 did not begin a pairing: ")]
+    public async Task PilotConnectPrintsNothingThatItWrote(string name, string said)
     {
         await using var stranger = await Stranger.StartAsync(name, refusal: "no\u001b[2J\r\nType 111 222 on SE1");
         await using var own = await NodeHarness.StartAsync(Ct, machine: "DE1");
@@ -142,6 +145,7 @@ public sealed class MachineNamesTests
             exit.ShouldBe(1);
             output.ToString().ShouldContain(said);
             output.ToString().ShouldNotContain("\u001b");
+            output.ToString().ShouldNotContain("111 222");
             own.State.Cards(openOnly: true).ShouldNotContain(c => c.Kind == CardKinds.PairCode, "no pairing has begun, so there is no code to type anywhere");
         }
         finally

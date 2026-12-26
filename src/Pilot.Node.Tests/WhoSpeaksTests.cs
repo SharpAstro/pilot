@@ -297,8 +297,8 @@ public sealed class WhoSpeaksTests
 
             (await SentAsync(From.Session)).Agent.ShouldBeTrue();
             (await SentAsync(From.Terminal)).Agent.ShouldBeFalse();
-            // With no node here there is nobody to look.
-            (await SentAsync(From.Session, socket: Path.Combine(here.Node.Folder, "none.sock"))).Agent.ShouldBeFalse();
+            // With no node here nobody has seen a person, so nobody says that it is one, whoever it is.
+            (await SentAsync(From.Terminal, socket: Path.Combine(here.Node.Folder, "none.sock"))).Agent.ShouldBeTrue();
         }
         finally
         {
@@ -327,8 +327,8 @@ public sealed class WhoSpeaksTests
 
         (await SentAsync(From.Session, here.Node.SocketPath)).Agent.ShouldBeTrue();
         (await SentAsync(From.Terminal, here.Node.SocketPath)).Agent.ShouldBeFalse();
-        // With no node here there is nobody to look.
-        (await SentAsync(From.Session, Path.Combine(here.Node.Folder, "none.sock"))).Agent.ShouldBeFalse();
+        // With no node here nobody has seen a person, so nobody says that it is one.
+        (await SentAsync(From.Terminal, Path.Combine(here.Node.Folder, "none.sock"))).Agent.ShouldBeTrue();
     }
 
     [Fact]
