@@ -11,8 +11,9 @@ namespace Pilot.Node;
 /// and its jobs were frozen, and its timers fire late on wake under Modern Standby, S3, hibernation and Linux suspend alike.
 /// So a tick more than <see cref="Tick"/> plus <see cref="Slack"/> after the last look means the machine slept from the last look plus
 /// <see cref="Tick"/> until now. The first look after the node starts records nothing: that gap is the node's downtime, not known to be sleep.
-/// Any reader of the clock may call <see cref="Observe()"/> first (the job loop does, and every read of <see cref="NodeState.Slept"/> does through
-/// <see cref="NodeState.BeforeSleptRead"/>), so a loop that wakes before this tick still sees the span counted.
+/// Any reader of the clock may call <see cref="Observe()"/> first (every read of <see cref="NodeState.Slept"/> does through
+/// <see cref="NodeState.BeforeSleptRead"/>), so a loop that wakes before this tick still sees the span counted. A caller that goes on to decide on the
+/// time, as the job loop does, reads the clock once and passes that reading to <see cref="Observe(DateTimeOffset)"/>.
 /// A node tick stalled past that (a long GC, thread-pool starvation, a forward wall-clock correction) reads as sleep too, and extends the jobs' deadlines by the stall.
 /// </summary>
 public sealed class SleepClock(NodeState state, TimeProvider time) : BackgroundService
@@ -35,7 +36,10 @@ public sealed class SleepClock(NodeState state, TimeProvider time) : BackgroundS
     /// <summary>Looks at the clock now: a gap past <see cref="Tick"/> plus <see cref="Slack"/> since the last look is recorded as slept and given to the jobs it ran across.</summary>
     public void Observe() => Observe(time.GetUtcNow());
 
-    /// <summary>Looks at the clock as of <paramref name="now"/>.</summary>
+    /// <summary>
+    /// Looks at the clock as of <paramref name="now"/>. A caller that decides on the time reads the clock once, passes that reading here and
+    /// decides with the same one: with two reads, a sleep between them is past in the decision and not yet given back (#2158).
+    /// </summary>
     public void Observe(DateTimeOffset now)
     {
         // The credit is written inside the lock: a second look (the job loop's) waits for it, so it never reads a job's time left before the span is given back.

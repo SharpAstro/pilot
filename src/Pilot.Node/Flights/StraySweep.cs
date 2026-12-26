@@ -627,6 +627,10 @@ public sealed class StraySweep(NodeState state, IProcessTable table, TimeProvide
 
     private List<StrayJob> GatherJobs(DateTimeOffset now)
     {
+        // A sweep that runs on wake can come before the sleep clock's own tick. Its look first, so that the slept
+        // time is on the job rows read below and a limit is not counted as passed by the sleep (#1889). `now` is
+        // from before the look, which can only make a job younger.
+        _ = state.Slept();
         var jobs = new List<StrayJob>();
         foreach (var job in state.LocalJobs())
         {

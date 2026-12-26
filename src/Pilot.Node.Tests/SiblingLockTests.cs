@@ -114,9 +114,8 @@ public sealed class SiblingLockTests : JobTestsBase
         var first = Hand(jobs, command);
         await Until(first, j => j.State == JobState.Running);
         sleep.Observe();
-        clock.Advance(TimeSpan.FromMinutes(10));
-        sleep.Observe();
-        // Two hours asleep, and nobody looks at the sleep clock after it: the dispatch counts the span before it says the holder's time left (#1889).
+        StayAwake(clock, sleep, TimeSpan.FromMinutes(10));
+        // Two hours asleep, and the test does not look at the sleep clock after it: the dispatch has the span counted before it says the holder's time left (#1889).
         clock.Advance(TimeSpan.FromHours(2));
         var second = Hand(jobs, "echo 'two'; sleep 20");
 

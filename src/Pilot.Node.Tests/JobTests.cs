@@ -299,6 +299,34 @@ public abstract class JobTestsBase : IDisposable
             MemoryKey = JobKey.Of(command, _root).ToString(), MemoryMedian = median, MemoryPeak = peak,
         });
 
+    /// <summary>
+    /// A log that runs <paramref name="jump"/> once, on the first line written to it. As a <see cref="SleepClock.Error"/> it runs inside the look
+    /// that records a span, so a jump of the clock lands right after that look and before whatever its caller reads next (#2158).
+    /// </summary>
+    private protected sealed class JumpOnFirstLine(Action jump) : StringWriter
+    {
+        private Action? _jump = jump;
+
+        public override void WriteLine(string? value)
+        {
+            base.WriteLine(value);
+            Interlocked.Exchange(ref _jump, null)?.Invoke();
+        }
+    }
+
+    /// <summary>
+    /// Moves <paramref name="clock"/> on by <paramref name="span"/> awake: a <see cref="SleepClock.Tick"/> at a time, with a look of
+    /// <paramref name="sleep"/> after each step, so none of it counts as sleep. One advance of the whole span would be recorded as slept (#2158).
+    /// </summary>
+    private protected static void StayAwake(Clock clock, SleepClock sleep, TimeSpan span)
+    {
+        for (var left = span; left > TimeSpan.Zero; left -= sleep.Tick)
+        {
+            clock.Advance(left < sleep.Tick ? left : sleep.Tick);
+            sleep.Observe();
+        }
+    }
+
     /// <summary>A clock the test moves.</summary>
     private protected sealed class Clock : TimeProvider
     {
@@ -332,6 +360,9 @@ public abstract class JobTestsBase : IDisposable
 
         private readonly List<VirtualTimer> _timers = [];
 
+        /// <summary>Told the due time of each virtual timer as it is made: a test waits for a watch to sit down on its delay with it.</summary>
+        public Action<TimeSpan>? TimerMade { get; set; }
+
         public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
         {
             if (!VirtualTimers)
@@ -344,6 +375,7 @@ public abstract class JobTestsBase : IDisposable
             {
                 _timers.Add(timer);
             }
+            TimerMade?.Invoke(dueTime);
             return timer;
         }
 
