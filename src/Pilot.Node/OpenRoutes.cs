@@ -106,7 +106,7 @@ internal static class OpenRoutes
         }
         finally
         {
-            if (!NodeAccessGate.CameOverTheSocket(context) && context.Items[NodeLan.GrantLabelKey] is null && context.Features.Get<IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } body)
+            if (!NodeAccessGate.CameOverTheSocket(context) && context.Items[NodeLan.GrantNameKey] is null && context.Features.Get<IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } body)
             {
                 body.MaxRequestBodySize = MostInAsk;
             }
