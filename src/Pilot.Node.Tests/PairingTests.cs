@@ -273,12 +273,11 @@ public sealed partial class PairingTests : IAsyncLifetime
 
         (await GrantsThereAsync()).ShouldBeEmpty();
         (await early.SendAsync(Note("before the other code was typed"), Ct)).Success.ShouldBeFalse();
-        // Nor is another machine let in on that code, or this one under another name.
+        // Nor is another machine let in on that code.
         using var other = new PairedTestMachine();
         await other.Keys.ReadOrMakeAsync(Ct);
         using var fromOther = NodeClient.Remote(There, PairedNode.Held(who.Peer, _time.GetUtcNow()), "SE1", other.Keys);
         (await fromOther.PairBackAsync(new PairBack { Id = id, Name = "LE2", Host = "HOST" }, Ct)).Success.ShouldBeFalse();
-        (await early.PairBackAsync(new PairBack { Id = id, Name = "LE3", Host = "HOST" }, Ct)).Error.ShouldBe("it asked as LE2, and now it says LE3");
         (await early.PairBackAsync(new PairBack { Id = "another", Name = "LE2", Host = "HOST" }, Ct)).Success.ShouldBeFalse();
         (await GrantsThereAsync()).ShouldBeEmpty();
 

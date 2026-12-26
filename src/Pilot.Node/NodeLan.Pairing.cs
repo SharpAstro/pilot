@@ -286,6 +286,16 @@ public sealed partial class NodeLan
         }
     }
 
+    // A machine whose codes were both right is not let in all the same. It ends the pairing with that answer, so it is over here too, and this machine's person reads why.
+    private ResponseEnvelope<PairedBack> EndRefused(LanPeerKey peer, Agreed agreed, string why)
+    {
+        if (agreed.Done is null && _agreed.TryRemove(new(peer.ToString(), agreed)))
+        {
+            EndCard(agreed.Card, $"the codes were right, and this machine let nobody in: {why}. Start it again from {agreed.Name}");
+        }
+        return ResponseEnvelope<PairedBack>.Fail(why, 409);
+    }
+
     /// <summary>
     /// The end of a pairing: the machine that proved <paramref name="peer"/>, whose code was typed right here, says that this machine's was typed right over there. It is let in now, and for a pairing both ways this node keeps
     /// where that machine's own is, among what its user holds for other nodes, as if they had asked from here. Only under the name it asked by. Said again, as after an answer that was lost, it is answered as before, unless the
@@ -301,7 +311,7 @@ public sealed partial class NodeLan
         }
         if (!Same(agreed.Name, back.Name) || agreed.BothWays && back.Port is not (>= 1 and <= 65535))
         {
-            return ResponseEnvelope<PairedBack>.Fail($"it asked as {agreed.Name}, and now it says {MachinePrefixes.Normalise(back.Name) ?? "nothing that is a name"}{(back.Port is { } port ? $", port {port}" : "")}", 409);
+            return EndRefused(peer, agreed, $"it asked as {agreed.Name}, and now it says {MachinePrefixes.Normalise(back.Name) ?? "nothing that is a name"}{(back.Port is { } port ? $", port {port}" : "")}");
         }
         await EnsureLoadedAsync(cancellationToken);
         if (agreed.Done is { } done)
@@ -317,7 +327,7 @@ public sealed partial class NodeLan
             // A machine that comes over a forward of SSH seems to be at this machine's own loopback, where its node is not.
             if (another || unreached is not null && IPAddress.IsLoopback(from))
             {
-                return ResponseEnvelope<PairedBack>.Fail($"its node is not at {at}, where it comes from ({unreached})", 409);
+                return EndRefused(peer, agreed, $"its node is not at {at}, where it comes from ({unreached})");
             }
         }
         // Reaching it takes seconds, in which it can be stopped here. From here on it cannot: whoever tries is told that it is over.
