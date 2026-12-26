@@ -120,7 +120,7 @@ public sealed partial class PairedNodesTests : IAsyncLifetime
         pairing.Here.Title.ShouldBe($"Pairing with SE1: does its card show {code}?");
         pairing.There.Detail.ShouldNotBeNull().ShouldContain("Allowing makes DE1, this machine and every machine that DE1 is in a fleet with one fleet");
         pairing.Here.Detail.ShouldNotBeNull().ShouldContain("and it is allowed there, that makes SE1, this machine and every machine that SE1 is in a fleet with one fleet");
-        pairing.There.Choices[0].Label.ShouldBe($"It shows {code} too: pair with DE1");
+        pairing.There.Choices[0].Label.ShouldBe($"{code}: pair with DE1");
         pairing.There.Choices[0].Consequence.ShouldBe(pairing.Here.Choices[0].Consequence);
         pairing.Said.ShouldContain($"paired both ways: commands go to SE1 ({At("SE1")}) with --node SE1");
         pairing.Said.ShouldContain("SE1 commands this machine with --node DE1");

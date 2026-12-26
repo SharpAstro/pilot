@@ -68,7 +68,7 @@ public sealed class NodeCardTests : IDisposable
         var code = PairedNode.ShowCode(node.ShouldNotBeNull().Code);
         var card = state.Cards(openOnly: true).Single(c => c.Kind == CardKinds.PairAsked);
         (card.Bin, card.Title).ShouldBe((CardBin.Ring, $"Code {code}: LE2 asks to pair with this node"));
-        card.Choices.Select(c => c.Label).ShouldBe([$"It shows {code} too: allow LE2", "Refuse LE2"]);
+        card.Choices.Select(c => c.Label).ShouldBe([$"{code}: allow LE2", "Refuse LE2"]);
         card.Detail.ShouldNotBeNull().ShouldContain("somebody is between the two machines");
     }
 

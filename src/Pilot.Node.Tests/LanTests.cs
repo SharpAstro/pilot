@@ -381,7 +381,7 @@ public sealed class GrantAskCardTests : IDisposable
         using var lan = new NodeLan(state, new NodeOptions("/s", _data, LanLoopbackOnly: true), time);
         CardRow AskCard() => state.Cards(openOnly: true).ShouldHaveSingleItem();
 
-        var first = lan.Ask("se1-gui").Response.ShouldNotBeNull();
+        var first = lan.Ask("SE2").Response.ShouldNotBeNull();
         AskCard().Choices.First().Args[0].ShouldBe(first.Id);
 
         // Its asker reads the ticket, so it waits; then it gives up (pilot connect stopped), and the sweep closes its card.
@@ -395,9 +395,9 @@ public sealed class GrantAskCardTests : IDisposable
         state.Cards().Single().Outcome.ShouldBe("the asker went away");
 
         // A newer ask, the earlier card's sweep not yet run: the earlier card closes, and the new one names the new ask.
-        var second = lan.Ask("se1-gui").Response.ShouldNotBeNull();
+        var second = lan.Ask("SE2").Response.ShouldNotBeNull();
         time.Advance(NodeLan.PresenceLapse + TimeSpan.FromSeconds(1));
-        var third = lan.Ask("se1-gui").Response.ShouldNotBeNull();
+        var third = lan.Ask("SE2").Response.ShouldNotBeNull();
         third.Id.ShouldNotBe(second.Id);
         AskCard().Choices.Select(c => c.Args[0]).ShouldAllBe(id => id == third.Id);
         state.Cards().Count(c => c.Kind == NodeLan.AskedKind).ShouldBe(3);

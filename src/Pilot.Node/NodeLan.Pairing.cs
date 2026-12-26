@@ -143,7 +143,7 @@ public sealed partial class NodeLan
                 ? $"Allowing {OneFleet(called, who.Peer.ToString())}."
                 : $"Allowing lets it run any command here as {called}/… until you revoke it (pilot grants), and everything between the two is encrypted."),
             [
-                new CardChoice { Label = $"It shows {code} too: {(pairing.BothWays ? "pair with" : "allow")} {called}", Verb = Verbs.AnswerGrant, Target = Verbs.NodeTarget, Args = [id, "allow"],
+                new CardChoice { Label = $"{code}: {(pairing.BothWays ? "pair with" : "allow")} {called}", Verb = Verbs.AnswerGrant, Target = Verbs.NodeTarget, Args = [id, "allow"],
                     Consequence = ConsequenceOf(called, pairing.BothWays, takesPlace) },
                 new CardChoice { Label = $"Refuse {called}", Verb = Verbs.AnswerGrant, Target = Verbs.NodeTarget, Args = [id, "deny"] },
             ],

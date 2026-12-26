@@ -255,7 +255,7 @@ public sealed class OneFleetTests : IDisposable
 
         alone.Detail.ShouldNotBeNull().ShouldContain("Allowing makes DE1, this machine and every machine that DE1 is in a fleet with one fleet: each may run any command on the others");
         third.Detail.ShouldNotBeNull().ShouldContain("Allowing makes LE1, this machine, DE1 and every machine that LE1 is in a fleet with one fleet");
-        third.Choices[0].Label.ShouldEndWith(" too: pair with LE1");
+        third.Choices[0].Label.ShouldEndWith(": pair with LE1");
     }
 
     [Fact]
