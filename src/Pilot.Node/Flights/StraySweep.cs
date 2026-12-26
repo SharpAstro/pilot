@@ -15,7 +15,8 @@ namespace Pilot.Node.Flights;
 /// process descends from it or works in the landed plane's folder, and whose start was read; and a node session's own claude process, found by
 /// its identity, that spins after its row has ended or while its session is idle (see <c>CanEnd</c>). Everything else is named and left to a
 /// person, who ends it on its card or with <c>pilot strays end</c>. Any process on the machine that computes without a break for
-/// <see cref="BusyFor"/> rings a <see cref="BusyKind"/> card, for the person to end. Waiting is a timer (<see cref="TimeProvider"/>), never a
+/// <see cref="BusyFor"/> rings a <see cref="BusyKind"/> card, for the person to end (the shared compiler server only while no build is alive,
+/// see <c>FindBusy</c>). Waiting is a timer (<see cref="TimeProvider"/>), never a
 /// loop on the CPU. A sweep reads the process table twice: the finder for the node's own trees, and the busy look for every process's CPU time.
 /// </remarks>
 public sealed class StraySweep(NodeState state, IProcessTable table, TimeProvider time) : BackgroundService
@@ -34,6 +35,11 @@ public sealed class StraySweep(NodeState state, IProcessTable table, TimeProvide
 
     /// <summary>What a process that has computed without a break for <see cref="BusyFor"/> is: a Ring card, any process on the machine.</summary>
     public const string BusyKind = "busy-process";
+
+    /// <summary>
+    /// The outcome the compiler server's busy card closes with when it computes on and a build has started (pilot #2164): it did not stop.
+    /// </summary>
+    public const string BuildRunningOutcome = "a build is running that it may be compiling for";
 
     /// <summary>The CPU, in cores, a process uses in every sweep's interval to count as busy: one thread spinning is a whole core.</summary>
     public double BusyCores { get; init; } = 0.8;
@@ -154,7 +160,8 @@ public sealed class StraySweep(NodeState state, IProcessTable table, TimeProvide
 
         // Any process on the machine that computes without a break (NO BUSY SPINNING): it rings, as the owner wants it named at once.
         var busy = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var (stray, busyFor, chain) in FindBusy(now, reading))
+        var building = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var (stray, busyFor, chain) in FindBusy(now, reading, building))
         {
             var key = KeyOf(stray);
             busy.Add(key);
@@ -177,7 +184,7 @@ public sealed class StraySweep(NodeState state, IProcessTable table, TimeProvide
         }
         foreach (var card in state.Cards(openOnly: true).Where(c => c.Kind == BusyKind && !busy.Contains(c.Subject)))
         {
-            state.CloseCardsAbout(card.Subject, "the process stopped computing or is gone", BusyKind);
+            state.CloseCardsAbout(card.Subject, building.Contains(card.Subject) ? BuildRunningOutcome : "the process stopped computing or is gone", BusyKind);
         }
         _tried.RemoveWhere(k => !current.Contains(k) && !reading.Strays.Any(s => KeyOf(s) == k));
         foreach (var gone in _named.Keys.Where(k => !current.Contains(k)).ToList())
@@ -394,9 +401,11 @@ public sealed class StraySweep(NodeState state, IProcessTable table, TimeProvide
     /// (se1-fix-tianwen-2480's claude span a core for 33 h, SE1, 2026-11-23 to 11-25, while the machine sampler read its CPU every few seconds and
     /// said nothing). Left out: a running job's tree (its time limit is its bound, and the finder names it when it runs over), the System
     /// and Idle pseudo-processes, and what the finder already named. Its own reading of each process's CPU, against the process's start, so a
-    /// reused pid starts afresh.
+    /// reused pid starts afresh. Also left out: the shared compiler server (<see cref="CompilerServer"/>) at any sweep that finds a build alive,
+    /// in a running job's tree or outside any job, as it computes for that build (pilot #2164). Its streak restarts there and it goes into
+    /// <paramref name="building"/>. A job that does not build does not hide it. Builds are seen at each sweep, not between two.
     /// </summary>
-    private List<(Stray Stray, TimeSpan For, CardProcess? Chain)> FindBusy(DateTimeOffset now, StrayReading reading)
+    private List<(Stray Stray, TimeSpan For, CardProcess? Chain)> FindBusy(DateTimeOffset now, StrayReading reading, HashSet<string> building)
     {
         var entries = table.Snapshot();
         var parents = entries.GroupBy(e => e.Pid).ToDictionary(g => g.Key, g => g.First().ParentPid);
@@ -431,6 +440,11 @@ public sealed class StraySweep(NodeState state, IProcessTable table, TimeProvide
         }
         var named = reading.Strays.Select(s => s.Pid).ToHashSet();
 
+        // Each process's command line is read at most once a sweep, and whether a build is alive is asked at most once.
+        var lines = new Dictionary<int, string?>();
+        string? LineOf(int pid) => lines.TryGetValue(pid, out var line) ? line : lines[pid] = table.DetailsOf(pid)?.CommandLine;
+        bool? buildAlive = null;
+
         var seen = new HashSet<string>(StringComparer.Ordinal);
         var found = new List<(Stray, TimeSpan, CardProcess?)>();
         var processNames = entries.GroupBy(e => e.Pid).ToDictionary(g => g.Key, g => g.First().Name);
@@ -456,12 +470,18 @@ public sealed class StraySweep(NodeState state, IProcessTable table, TimeProvide
             }
             var cores = (cpu - before.Cpu).TotalSeconds / window.TotalSeconds;
             DateTimeOffset? since = cores >= BusyCores ? before.Since ?? before.At : null;
+            var compiler = since is not null && CompilerServer.Is(entry.Name, () => LineOf(entry.Pid));
+            if (compiler && (buildAlive ??= CompilerServer.BuildAlive(entries, LineOf, table.StartOf)))
+            {
+                building.Add(key);
+                since = null;
+            }
             _busy[key] = (since, cpu, now);
             if (since is not { } from || now - from < BusyFor || named.Contains(entry.Pid) || Chain(entry.Pid, parents).Any(jobs.Contains))
             {
                 continue;
             }
-            var commandLine = table.DetailsOf(entry.Pid)?.CommandLine;
+            var commandLine = LineOf(entry.Pid);
             var session = Chain(entry.Pid, parents).Select(p => sessions.GetValueOrDefault(p)).FirstOrDefault(n => n is not null)
                 ?? OwnSessionName(commandLine, byId);
             // The node's own process is named as the node: its card was read as a stranger's for 4 h while the node spun a core (DE1, 2026-11-26).
@@ -470,7 +490,7 @@ public sealed class StraySweep(NodeState state, IProcessTable table, TimeProvide
             var owner = self ? "the node itself" : session is not null ? $"session {session}" : "no job or session of the node's";
             var why = self
                 ? $"it has used {cores:0.0} cores without a break for {StrayAge(now - from)}; that is the node's own work, which is a bug in the node"
-                : $"it has used {cores:0.0} cores without a break for {StrayAge(now - from)}, and nothing that waits computes";
+                : $"it has used {cores:0.0} cores without a break for {StrayAge(now - from)}, and {(compiler ? "no build is running that it could be compiling for" : "nothing that waits computes")}";
             // The ancestors that name its work, read only for a process about to be named: a later arm of the same chain is held by this card's fate (PIL1884).
             var chain = new CardProcess { Name = entry.Name, Ancestors = ProcessChain.Of(entry.Pid, start, parents, processNames, table, livePids, SelfPid) };
             found.Add((new Stray(entry.Pid, entry.Name, commandLine, now - start, cpu, owner, why,
