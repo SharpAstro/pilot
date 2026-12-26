@@ -129,6 +129,8 @@ public sealed partial class NodeState
         {
             if (_legs.TryGetValue((leg.Flight, leg.Name), out var known))
             {
+                // Before the comparison: the rounds the state holds are carried over, the same array when nothing changed.
+                leg = LegRounds.Record(known, leg, _time.GetUtcNow());
                 if (known with { Checklist = [], Artifacts = [] } == leg with { Checklist = [], Artifacts = [] }
                     && known.Checklist.SequenceEqual(leg.Checklist) && known.Artifacts.SequenceEqual(leg.Artifacts))
                 {
