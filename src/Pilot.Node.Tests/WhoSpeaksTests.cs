@@ -113,7 +113,7 @@ public sealed class WhoSpeaksTests
 
         // On a machine where nobody sits, the person logs in and types it.
         (await rig.RefusalAsync(From.Login, Answer(card, 0))).ShouldBeNull();
-        (await rig.Node.Client.GrantsAsync(Ct)).Response.ShouldNotBeNull().ShouldHaveSingleItem().Label.ShouldBe("me@se2");
+        (await rig.Node.Client.GrantsAsync(Ct)).Response.ShouldNotBeNull().ShouldHaveSingleItem().Name.ShouldBe("me@se2");
     }
 
     /// <summary>A token has no code to compare, so its ask is no question for the person alone: the line that <c>pilot nodes add</c> gives to run along with ssh answers it, as an assistant's answer does, and the Handled line says so.</summary>

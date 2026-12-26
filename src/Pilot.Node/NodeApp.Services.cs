@@ -1,5 +1,6 @@
 using System.Globalization;
 using LAN.Lib;
+using Microsoft.AspNetCore.Server.Kestrel.Transport.Sockets;
 using Pilot.Contracts;
 using Pilot.Node.Flights;
 using Pilot.Node.Sessions;
@@ -464,6 +465,8 @@ public static partial class NodeApp
         builder.Services.AddSingleton<NodeLan>().AddSingleton<SealedLan>().AddHostedService<GrantsAtStart>();
         builder.Services.AddHostedService(services => new FleetTalk(services.GetRequiredService<NodeLan>(), services.GetRequiredService<PresenceFleet>(), services.GetRequiredService<TimeProvider>(),
             services.GetService<IWakeSignal>() ?? new NetworkWake(), services.GetRequiredService<ILogger<FleetTalk>>()));
+        builder.Services.AddSingleton(new LanPlaces());
+        builder.Services.Configure<SocketTransportOptions>(sockets => sockets.MaxReadBufferSize = LanPlaces.ReadAhead);
         if (options.Lan && options.LanAnnounce && !options.LanLoopbackOnly)
         {
             NetworkBinds.Check("the node's LAN discovery (UDP, every interface) with LanAnnounce on");
