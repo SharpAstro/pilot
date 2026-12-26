@@ -2629,7 +2629,7 @@ over any network that reaches the node's port.
 4. **That one is typed on this machine**, in the pairing's window here or at the terminal `pilot connect` runs in, and this machine compares it. Then the two are paired.
 
 **The machines compare, and nobody has to.** With somebody between the two, each has a pairing with them and none with the other, so the codes differ and the first one
-that is typed is wrong. After three wrong ones the pairing is over, and it is over after five minutes too. A click on a card neither pairs nor refuses anything.
+that is typed is wrong. After three wrong ones the pairing is over, and it is over after five minutes too. No click pairs anything: on a card, Open leads to the window and Dismiss is a no.
 **Nothing is let in before both codes were typed:** this machine says that they were, over the encrypted connection (`POST /api/v1/pair-back`), and a pairing that ends earlier leaves nothing behind.
 
 At SE1's own terminal, over ssh too, `pilot connect --code 123456` types the code, and prints the one to type here.
