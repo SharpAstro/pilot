@@ -574,8 +574,8 @@ public static partial class NodeApp
             Ticket(await ReadAsync(context, PilotJsonContext.Default.PairingKey) is { } shown ? lan.ShowKey(id, shown.Key) : ResponseEnvelope<GrantTicket>.Fail("The body is no key")));
         app.MapGet(NodeWire.GrantsRoute + "/{id}", async (string id, HttpContext context, NodeLan lan) =>
         {
-            // A machine just paired reads its ticket once more, encrypted, and hands back the token it had, which this ends. It is told who commands it from here.
-            var paired = await lan.VerifyAsync(context) is { PeerKey: not null };
+            // A machine just paired reads its ticket once more, encrypted, and hands back the token it had, which looking at it ends.
+            await lan.VerifyAsync(context);
             return Ticket(ResponseEnvelope<GrantTicket>.Ok(lan.Ticket(id)));
         });
         app.MapPost(NodeWire.PairBackRoute, async (HttpContext context, NodeLan lan) =>

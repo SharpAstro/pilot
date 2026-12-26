@@ -815,7 +815,7 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
         }
         if (command.Verb == Verbs.Set)
         {
-            if (NameIsAnothers(command) is { } another)
+            if (await NameIsAnothersAsync(command, cancellationToken) is { } another)
             {
                 return state.Complete(command, another);
             }
@@ -993,9 +993,9 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
         command is { PersonsWord: null, Autopilot: false } && Standing.Of(command, state, Get<Watchtower>().Name, Get<Watchtower>().ActingForPerson).Kind == StandingKind.Person;
 
     // Why the name that a setting would give this machine is not for it: a machine is known by its name, so it is one machine's. Null when nothing speaks against it.
-    private string? NameIsAnothers(CommandRequest command) =>
+    private async Task<string?> NameIsAnothersAsync(CommandRequest command, CancellationToken cancellationToken) =>
         command.Args is [{ } key, { } value] && key.Trim().Equals(NodeSettings.MachineKey, StringComparison.OrdinalIgnoreCase) && MachinePrefixes.Normalise(value.Trim()) is { } name
-        && Get<NodeLan>().IsAnothers(name) ? $"another machine is called {name} here already (pilot nodes, pilot grants), and a machine is known by its name: give this one another" : null;
+        && await Get<NodeLan>().IsAnothersAsync(name, cancellationToken) ? $"another machine is called {name} here already (pilot nodes, pilot grants), and a machine is known by its name: give this one another" : null;
 
     private void NoteWork(CommandRequest command)
     {

@@ -92,7 +92,7 @@ internal sealed class OlderPilot : IAsyncDisposable
 {
     private readonly WebApplication _app;
 
-    private OlderPilot(string name)
+    private OlderPilot(string name, int wire)
     {
         var builder = WebApplication.CreateSlimBuilder(new WebApplicationOptions { Args = [] });
         builder.Logging.ClearProviders();
@@ -100,7 +100,7 @@ internal sealed class OlderPilot : IAsyncDisposable
         _app = builder.Build();
         var info = new NodeInfo
         {
-            WireVersion = NodeWire.Version, Version = "2.0.1", MachineName = name, MachinePrefix = name, ProcessId = 1, StartedAt = DateTimeOffset.UnixEpoch, DataFolder = "/d", SocketPath = "/s", Stream = "s",
+            WireVersion = wire, Version = "2.0.1", MachineName = name, MachinePrefix = name, ProcessId = 1, StartedAt = DateTimeOffset.UnixEpoch, DataFolder = "/d", SocketPath = "/s", Stream = "s",
         };
         _app.Run(async http =>
         {
@@ -115,9 +115,9 @@ internal sealed class OlderPilot : IAsyncDisposable
         });
     }
 
-    public static async Task<OlderPilot> StartAsync(string name)
+    public static async Task<OlderPilot> StartAsync(string name, int wire = NodeWire.Version)
     {
-        var older = new OlderPilot(name);
+        var older = new OlderPilot(name, wire);
         await older._app.StartAsync(TestContext.Current.CancellationToken);
         return older;
     }
