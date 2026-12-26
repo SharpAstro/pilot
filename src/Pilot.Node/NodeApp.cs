@@ -40,11 +40,11 @@ public static partial class NodeApp
             kestrel.ListenOnNodeSocket(held);
             if (hooksBound)
             {
-                kestrel.Listen(System.Net.IPAddress.Loopback, options.HooksPort);
+                kestrel.ListenForOwnUser(options.HooksPort);
             }
             if (mcpBound)
             {
-                kestrel.Listen(System.Net.IPAddress.Loopback, options.McpPort);
+                kestrel.ListenForOwnUser(options.McpPort);
             }
             if (options.Lan)
             {
@@ -96,6 +96,7 @@ public static partial class NodeApp
         // The guard's git call: bounded at 2 s and run off the request thread by HookHttp; a test replaces it.
         builder.Services.AddSingleton<MergeGuard.GitQuery>(MergeGuard.RunGit);
         builder.Services.AddSingleton<HookHttp>();
+        builder.Services.AddSingleton<IsOwnUsers>(OwnUserOnly.Asked);
         configure?.Invoke(builder);
 
         var app = builder.Build();
