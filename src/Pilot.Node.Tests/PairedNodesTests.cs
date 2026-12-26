@@ -154,8 +154,9 @@ public sealed partial class PairedNodesTests : IAsyncLifetime
         await ShouldCommandAsync("DE1", "LE1");
         await ShouldCommandAsync("LE1", "DE1");
         var (_, list) = await CliAsync("DE1", "grants");
-        list.Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries).ShouldSatisfyAllConditions(
-            l => l.Length.ShouldBe(2), l => l.ShouldAllBe(line => line.Contains("  in the fleet, paired on ", StringComparison.Ordinal) && line.EndsWith(", encrypted", StringComparison.Ordinal)));
+        // LE1 is in through SE1 alone, so it would go with it, which the list says before anybody takes SE1 out.
+        list.Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries).Select(line => line[(line.IndexOf("  ", StringComparison.Ordinal) + 2)..]).Select(line => (line[..3], line[(line.IndexOf(':') + 5)..]))
+            .ShouldBe([("SE1", "in the fleet, paired on DE1, encrypted; LE1 came in through it and goes with it"), ("LE1", "in the fleet, paired on SE1, encrypted")], ignoreOrder: true);
 
         // As the windows' Forget and pilot grants revoke do.
         Environment.SetEnvironmentVariable("PILOT_CLIENT_GRANTS", HeldFileOf("DE1"));
@@ -167,7 +168,7 @@ public sealed partial class PairedNodesTests : IAsyncLifetime
         // It asks every minute, as it does when its network is back.
         _nodes["LE1"].App.Services.GetRequiredService<NodeLan>().TellFleetSoon();
         await UntilAsync(async () => HeldOn("LE1").Length == 0 && (await GrantsOnAsync("LE1")).Length == 0, "LE1 hears that it is out");
-        _nodes["LE1"].State.Cards().ShouldContain(c => c.Kind == CardKinds.FleetChanged && c.Title == "This machine was taken out of the fleet on DE1");
+        await UntilAsync(() => Task.FromResult(_nodes["LE1"].State.Cards().Any(c => c.Kind == CardKinds.FleetChanged && c.Title == "This machine was taken out of the fleet on DE1")), "LE1 says so on a line");
         await ShouldCommandAsync("SE1", "DE1");
     }
 

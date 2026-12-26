@@ -432,6 +432,26 @@ public sealed class SettingsPageTests
         words.ShouldContain("you may command it, encrypted Forget drops the pairing");
     }
 
+    /// <summary>Whoever a machine brought into the fleet goes with it, so its two rows name them before either is pressed.</summary>
+    [Fact]
+    public async Task AMachineThatBroughtOthersInNamesThemOnBothOfItsRows()
+    {
+        using var renderer = new RgbaImageRenderer(2000, 2000);
+        var chrome = Chrome(renderer);
+        PairedNode.TryRead(PairedFleetTests.Pairing, out var peer).ShouldBeTrue();
+        chrome.Settings.Load = _ => Task.FromResult(Sample);
+        chrome.Settings.LoadGrants = _ => Task.FromResult<GrantInfo[]>([new() { Id = "g1", Name = "SE1", GrantedAt = Live.At, Paired = true, Key = peer.ShouldNotBeNull().ToString(), Fleet = "DE1", Along = ["NA1", "NB1"] }]);
+        chrome.Settings.LoadHeld = () => [new HeldGrant("SE1", "10.0.0.1:47731", PairedFleetTests.Pairing)];
+        chrome.Show(PilotPage.Settings);
+        Draw(chrome);
+        await WaitAsync(() => chrome.Settings.Page is not null && chrome.Settings.Given.Length == 1 && chrome.Settings.Held.Length == 1);
+
+        var words = Joined(Look(chrome, renderer, DateTimeOffset.UtcNow).Texts);
+
+        words.ShouldContain("in your fleet, paired on DE1; Revoke takes it out on every machine, and NA1, NB1 with it, which it brought in.");
+        words.ShouldContain("in your fleet; Forget takes it out on every machine, and NA1, NB1 with it, which it brought in");
+    }
+
     [Fact]
     public async Task TheHeldListShowsEachNameWithItsLastAddressAndForgetDropsByName()
     {

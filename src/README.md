@@ -2706,21 +2706,37 @@ four machines take three pairings (`NodeLan.Fleet.cs`).
 - **The others hear of it from the one it was paired with,** over the encrypted connection the two have (`POST /api/v1/fleet`), at once,
   and with the next round (one a minute) when they were off or away. A Handled line says it on each: `LE1 joined the fleet, paired on
   SE1`. In `pilot grants` such a machine is `in the fleet, paired on SE1`.
-- **Taken out on one, it is out on all.** `pilot grants revoke` or **Forget** on any machine of the fleet does it. The others hear of it the same way. The
-  machine itself is told when it next asks, within a minute, and lets go of the whole fleet. Nothing it says of the fleet is taken any more, until a person
-  pairs it again, with any of them. To take *this* machine out, do it on another one.
-- **Pairings from before there was a fleet count:** two machines that were paired in both directions are one once both have this version.
-  A machine that is paired one way, or reached over SSH, is in no fleet: it is told nothing, and what it says is not read.
+- **Taken out on one, it is out on all.** `pilot grants revoke` or **Forget** on any machine of the fleet does it. The answer says which of the others know, and a
+  card stays for each that does not until it does (`DE2 has not heard yet that SE1 is out of the fleet`), as SE1 may command that one for so long. The
+  machine itself is told when it next asks, within a minute, and lets go of the whole fleet. To take *this* machine out, do it on another one.
+- **Whoever it brought in goes with it.** A machine that is in the fleet through SE1 alone is out when SE1 is, and does not come back with it. `pilot grants` and the
+  Settings page name them before, and the answer names them after. What is still yours is paired again.
+- **What it had this machine go on with ends too:** the jobs it had asked for, kept ones among them, and its schedules (`WorkOfMachines`). A Handled line names them.
+- **A machine that is paired one way,** or reached over SSH, is in no fleet: it is told nothing, and what it says is not read.
 - **A machine that was set up anew has a new key,** so it is paired again; under the same name it takes the place of the one before, which is taken
   out of the fleet. It may also be a second machine of that name, so whoever pairs the two is told this before they type, in the window of either and at
-  the terminal. Then the pairing is stopped, and one of the two is given another name first. When another node already has the name of a machine that
-  joins, the line about it says that it cannot be commanded from there until one of the two is renamed.
+  the terminal. Then the pairing is stopped, and one of the two is given another name first.
 - **A name is one machine's.** A machine that was given another name (`pilot settings set machine`) says so to each of the others itself, and is called that there
   from then on, with a line: `SE1 is called SE2 now`. What one machine says of the name of another that is known already is not taken. Nor is a name that another machine
-  has: that one goes by its old name there, the person is told, and `pilot settings set machine` refuses it to begin with.
+  has: that one goes by its old name there, the person is told, and `pilot settings set machine` refuses it to begin with. One that joins under a name that is another's
+  is not let in there until it has one of its own, and a line says so.
 
-Who is in the fleet, and who was taken out, each node keeps in `<data>/fleet.json` (`FleetBook`). Of two words on one machine the later
-counts, so all come to the same whatever the order they hear it in, and a file that is lost is filled again by the others.
+**Who is in the fleet no machine says.** Each works it out (`FleetRoll`) from two things that persons did:
+
+- **Who was paired with whom, and when.** Of that each machine says its own, over the connection that proves which one it is, and nobody says another's.
+- **Who was taken out, and when.** That any machine of the fleet may say, and each passes it on with the machines it came by. A pairing from before it does not count any
+  more, of either of its two. What is dated later than now is dated back, and one that is out is kept as out for good, so nothing from before brings it back.
+
+The fleet is whoever is reached from this machine over pairings that count. That settles the rest:
+
+- **A machine that is out is not heard,** but for one thing: that the one it went by is out as well. Of two that take each other out nobody else can know which one is
+  still its person's, so both are out then, and the person pairs the right one again.
+- **This machine lets go of the fleet when one of its machines says that it is out,** but not when that came by one that is out here. Then a line says who has it so.
+- **A removal goes to all who were in the fleet, and to those that went from it lately by another machine's word:** the one that is out may have cut them off.
+  A line about a removal says where it was done. When nobody did it there, that machine is somebody else's now: take it out as well.
+
+Each node keeps this in `<data>/fleet.json` (`FleetBook`), and what it grants and holds follows it. The file from before is taken over once: the machines that were in the fleet are
+then paired with this one, and those that were out are out. The machines of a fleet hear each other once both have this version (wire 51).
 
 ### Nodes over SSH
 
