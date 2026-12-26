@@ -96,7 +96,7 @@ internal static class OpenRoutes
     /// <summary>
     /// Ends the connection after the answer when whoever asks is not let in and sent a longer body than is read from anybody (<see cref="MostInAsk"/>), which nobody here has looked at. The server would read it
     /// on, up to the 30 MB that most routes take, to answer the next request over the same connection.
-    /// <para>From this machine's programs, and from a machine that is let in, it is read on: who finds the connection closed while still sending may not get to read the answer, which says why they are refused.</para>
+    /// <para>What comes over the node's socket is read on, and so is what a machine sends on a request whose grant the node read: who finds the connection closed while still sending may not get to read the answer, which says why they are refused.</para>
     /// </summary>
     public static IApplicationBuilder UseNoReadingOn(this IApplicationBuilder app) => app.Use(static async (context, next) =>
     {
