@@ -752,8 +752,8 @@ internal sealed class SessionsView<TSurface>(Renderer<TSurface> renderer) : Pilo
         }
         if (CopyText is { } copy)
         {
-            items.Add(new DropdownItem<string>("Copy session id", "copy-id") { OnChoose = () => copy(row.SessionId) });
-            items.Add(new DropdownItem<string>("Copy its folder", "copy-folder") { OnChoose = () => copy(row.Cwd) });
+            items.Add(new DropdownItem<string>("Copy session id", "copy-id") { OnChoose = () => copy(Pilot.Contracts.PlainText.Row(row.SessionId)) });
+            items.Add(new DropdownItem<string>("Copy its folder", "copy-folder") { OnChoose = () => copy(Pilot.Contracts.PlainText.Row(row.Cwd)) });
         }
         if (items.Count == 0)
         {
