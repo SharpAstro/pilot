@@ -80,6 +80,20 @@ internal static class GhAnswers
         return GhCli.ParsePullRequestByNumber(o.Json);
     }
 
+    /// <summary>A PR read by number over REST (<c>rest-pull-request</c>: <c>open</c>, <c>merged</c> or <c>closed</c>), with the named fields changed.</summary>
+    public static PullRequest RestPullRequest(string state, int number, string head, string url, string? mergeCommit = null)
+    {
+        var o = JsonNode.Parse(GhRecordingTests.Recording("rest-pull-request", state)).ShouldNotBeNull().AsObject();
+        o["number"] = number;
+        o["html_url"] = url;
+        o["head"].ShouldNotBeNull()["sha"] = head;
+        if (mergeCommit is not null)
+        {
+            o["merge_commit_sha"] = mergeCommit;
+        }
+        return GhCli.ParseRestPullRequest(o.ToJsonString());
+    }
+
     /// <summary>One entry of <c>MergedPullRequestsAsync</c>: the first of the merged recording, with the named fields changed.</summary>
     public static MergedPullRequest MergedPullRequest(int? number = null, string? headRef = null, string? head = null)
     {

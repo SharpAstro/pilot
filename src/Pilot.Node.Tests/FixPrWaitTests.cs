@@ -37,7 +37,9 @@ public sealed class FixPrWaitTests : LegCommanderTestsBase
     });
 
     private void Pr(int number, string state = "OPEN", string[]? commits = null, string mergeCommit = "") =>
-        _github.PrCommits[number] = new PullRequestCommits(new PullRequest(number, state, Fix, $"https://github.com/o/pilot/pull/{number}", MergeCommit: mergeCommit), commits ?? [Other, Fix]);
+        _github.PrCommits[number] = new PullRequestCommits(
+            GhAnswers.RestPullRequest(state.ToLowerInvariant(), number, Fix, $"https://github.com/o/pilot/pull/{number}", mergeCommit.Length == 0 ? null : mergeCommit),
+            commits ?? [Other, Fix]);
 
     private Task<CommandResult> Say(params string[] args) =>
         _legs.RunAsync(new CommandRequest { Verb = Verbs.NothingToPlan, Target = "flight/PIL9", Args = args, Who = "planner" }, Ct);
