@@ -223,7 +223,7 @@ public static partial class PilotCommand
             LanPeer[] others = [.. asIt.Where(p => info is null || !string.Equals(p.MachineName, info.MachineName, StringComparison.OrdinalIgnoreCase))];
             foreach (var other in others.Take(Most))
             {
-                await output.WriteLineAsync($"  {other.EndPoint} announces itself as {paired.Name} ({NodeTargets.ShownAs(other)}) and did not prove to be it: when {paired.Name} was set up anew, pilot connect {other.EndPoint} pairs the two again");
+                await output.WriteLineAsync($"  {other.EndPoint} is announced as {paired.Name} too ({NodeTargets.ShownAs(other)}), {(info is null ? "and nobody proved to be it" : "which is not where it was proved")}: when {paired.Name} was set up anew, pilot connect {other.EndPoint} pairs the two again");
             }
             if (others.Length > Most)
             {

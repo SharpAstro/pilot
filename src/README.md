@@ -2656,7 +2656,7 @@ else that a machine says of itself stands beside a pairing's code. A name says w
   taken, and kept as the address it was proved at last. Eight are tried at most, those on record always among them, and when more are announced chance says which.
   An announcement that is not the node's costs one attempt and changes nothing else: the others do not wait for it, and a node that is away is said to be not
   reached, whoever has its name. The node's calls to the others, their event streams, `--node`, `pilot mcp` and the windows all find a node so. One that is given by
-  its address alone is asked for there and nowhere else.
+  its address alone is asked for there and nowhere else, but for a window, which asks it its name as it starts and goes by that.
 - **An address is a host and a port from 1 to 65535** (`NodeClient.IsAddress`). What is none is dropped where it comes in, be it from a file, from another machine
   or typed. A paired node with no address on record is looked for where it is announced.
 

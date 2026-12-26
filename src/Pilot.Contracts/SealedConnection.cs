@@ -6,6 +6,9 @@ namespace Pilot.Contracts;
 /// <summary>An encrypted connection that did not come about, in words for the person: the other end is an older pilot, or did not prove its key, or this machine's own key cannot be read.</summary>
 public sealed class SealedRefusedException(string message, Exception? inner = null) : IOException(message, inner)
 {
+    /// <summary>The address of what did not prove the key, which is the one to pair with when that is the machine set up anew; null when nobody was asked, as without a key of this machine's.</summary>
+    public string? At { get; init; }
+
     /// <summary>The one <paramref name="ex"/> was caused by, or null: HTTP and a web socket each wrap what ended their connection in an exception of their own, and a web socket's message does not say why.</summary>
     public static SealedRefusedException? In(Exception? ex)
     {

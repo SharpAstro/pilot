@@ -576,6 +576,24 @@ public sealed partial class PairingTests : IAsyncLifetime
         Se1.State.Snapshot().Notes.ShouldHaveSingleItem().Text.ShouldBe("the first");
     }
 
+    /// <summary>SE1 was set up anew, and is somewhere else than where it was proved last. A command that is given that address says to pair with that one, whoever is at the other by now.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ACommandGivenWhereAMachineIsThatWasSetUpAnewSaysToPairThere(bool somebodyWhereItWas)
+    {
+        await using var other = await NodeHarness.StartAsync(Ct, lanPort: PairedTestMachine.FreePort(), machine: "NA1");
+        var before = somebodyWhereItWas ? $"127.0.0.1:{other.Options.LanPort}" : $"127.0.0.1:{PairedTestMachine.FreePort()}";
+        await PairAsync();
+        NodeTargets.Held().SavePaired("SE1", before, PairedTestMachine.PairingWithSomebody());
+
+        var (exit, said) = await CliAsync("note", "hello", "--node", $"SE1@{There}");
+
+        exit.ShouldBe(3, said);
+        said.ShouldContain($"To pair again: pilot connect {There}");
+        said.ShouldNotContain(before);
+    }
+
     /// <summary>A network on which <paramref name="name"/> announces itself at <paramref name="at"/>; no socket listens for it.</summary>
     private static NodeTargets.PeerDiscovery Announced(string at, string name = "SE1")
     {

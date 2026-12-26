@@ -120,8 +120,12 @@ internal static class PairedSearch
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
             socket?.Dispose();
-            return new(address, recorded, null, ex is OperationCanceledException && !cancellationToken.IsCancellationRequested
-                ? new TimeoutException($"nothing answered at {address} within {NodeClient.ConnectLimit.TotalSeconds:0} s", ex) : ex);
+            return new(address, recorded, null, ex switch
+            {
+                OperationCanceledException when !cancellationToken.IsCancellationRequested => new TimeoutException($"nothing answered at {address} within {NodeClient.ConnectLimit.TotalSeconds:0} s", ex),
+                SealedRefusedException refused => new SealedRefusedException(refused.Message, refused) { At = address },
+                _ => ex,
+            });
         }
     }
 

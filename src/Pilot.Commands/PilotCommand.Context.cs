@@ -125,7 +125,7 @@ public static partial class PilotCommand
                 }
                 catch (Exception ex) when (SealedRefusedException.In(ex) is { } refused)
                 {
-                    await error.WriteLineAsync($"pilot: {refused.Message.TrimEnd('.')}. To pair again: pilot connect {client.SocketPath}");
+                    await error.WriteLineAsync($"pilot: {refused.Message.TrimEnd('.')}. To pair again: pilot connect {refused.At ?? client.SocketPath}");
                     return 3;
                 }
                 catch (Exception ex) when (NotPairedException.In(ex) is { } unpaired)

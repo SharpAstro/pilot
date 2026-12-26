@@ -206,18 +206,16 @@ public sealed class UnpairedTests : IDisposable
             (await PilotCommand.InvokeAsync(["nodes", "--node-socket", own.SocketPath], Path.GetTempPath(), said, said, "cli", bySession: true, console: false, Ct)).ShouldBe(0, said.ToString());
             return said.ToString().Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries);
         }
-        string AsItToo(int i) => $"  127.77.0.{i}:1 announces itself as SE1 (SE1 LAPTOP-3) and did not prove to be it: when SE1 was set up anew, pilot connect 127.77.0.{i}:1 pairs the two again";
+        string AsItToo(int i, string which) => $"  127.77.0.{i}:1 is announced as SE1 too (SE1 LAPTOP-3), {which}: when SE1 was set up anew, pilot connect 127.77.0.{i}:1 pairs the two again";
+        const string NotThere = "which is not where it was proved";
         try
         {
-            // Its first look for a machine that is nowhere on record tries some of them: again until it was among those.
-            while (NodeTargets.Held().Entries.ShouldHaveSingleItem().Address.Length == 0)
-            {
-                await NodesAsync();
-            }
+            // SE1 is nowhere on record, and as few as these are all looked at.
             var lines = await NodesAsync();
+            NodeTargets.Held().Entries.ShouldHaveSingleItem().Address.ShouldBe(At(other));
             lines[0].ShouldBe($"{At(other)}  SE1 {Environment.MachineName}  (SE1)");
             lines[1].ShouldBe("  no watchtower kept");
-            lines.Where(l => l.Contains("announces itself as SE1", StringComparison.Ordinal)).ShouldBe([AsItToo(1), AsItToo(2), AsItToo(3)]);
+            lines.Where(l => l.Contains("is announced as SE1", StringComparison.Ordinal)).ShouldBe([AsItToo(1, NotThere), AsItToo(2, NotThere), AsItToo(3, NotThere)]);
             lines.ShouldContain("  and so do 2 more");
             lines.Count(l => l.Contains("SE1 ", StringComparison.Ordinal) && !l.StartsWith(' ')).ShouldBe(1);
         }
@@ -225,7 +223,7 @@ public sealed class UnpairedTests : IDisposable
         {
             await other.DisposeAsync();
         }
-        (await NodesAsync())[..2].ShouldBe([$"SE1  not reached, last at {At(other)}", AsItToo(1)]);
+        (await NodesAsync())[..2].ShouldBe([$"SE1  not reached, last at {At(other)}", AsItToo(1, "and nobody proved to be it")]);
     }
 
     /// <summary>What the network says of <paramref name="node"/>.</summary>

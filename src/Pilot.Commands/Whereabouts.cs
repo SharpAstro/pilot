@@ -23,9 +23,9 @@ public sealed class Whereabouts(HeldGrants held, NodeTargets.PeerDiscovery disco
         new(held, discover ?? ((listen, cancellationToken, enough) => NodeTargets.DiscoverAsync(listen, cancellationToken, enough)), SshNodeFile.In(Path.GetDirectoryName(Path.GetFullPath(held.FilePath)) ?? NodeSocket.DefaultDataFolder));
 
     /// <summary>A client of <paramref name="machine"/>, wherever it is.</summary>
-    /// <param name="given">Where whoever asks has it from, which is tried as the addresses on record are.</param>
+    /// <param name="given">Where whoever asks has it from. It is tried with the addresses on record, and what came of it is said before what came of those.</param>
     public NodeClient Connect(HeldGrant machine, string? given = null) =>
-        NodeClient.Paired(machine.Token, machine.Name, held.Keys, new Places(this, machine, given), new[] { machine.Address, given }.FirstOrDefault(NodeClient.IsAddress));
+        NodeClient.Paired(machine.Token, machine.Name, held.Keys, new Places(this, machine, given), new[] { given, machine.Address }.FirstOrDefault(NodeClient.IsAddress));
 
     /// <summary>Where <paramref name="machine"/> is looked for first: where it was proved last, else its forward, else where it is announced among <paramref name="heard"/>. Null when there is nowhere to look.</summary>
     public string? FirstPlaceOf(HeldGrant machine, IReadOnlyList<LanPeer> heard) => RecordedFor(machine, null).Concat(AnnouncedFor(machine, heard)).FirstOrDefault();
@@ -44,13 +44,13 @@ public sealed class Whereabouts(HeldGrants held, NodeTargets.PeerDiscovery disco
     // The forward's file is read by whoever goes on to it.
     private IEnumerable<string> RecordedFor(HeldGrant machine, string? given)
     {
-        if (machine.Address.Length > 0)
-        {
-            yield return machine.Address;
-        }
         if (given is { Length: > 0 })
         {
             yield return given;
+        }
+        if (machine.Address.Length > 0)
+        {
+            yield return machine.Address;
         }
         if (ForwardOf(machine) is { } forward)
         {
