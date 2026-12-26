@@ -139,6 +139,12 @@ public abstract class ReviewTestsBase : IDisposable
     private protected void PrHeadAsPushed(FlightRow flight) =>
         _github.Pr = _github.Pr.ShouldNotBeNull() with { Head = Git(flight.Worktree, "rev-parse", "HEAD").Trim() };
 
+    /// <summary>
+    /// True in a class whose tests fail a passed flight's checks: <see cref="Passed"/> and <see cref="ArmedPassedFlight"/> then call
+    /// <see cref="PrHeadAsPushed"/>. Elsewhere the head stays made up, since a test that commits to the plane afterwards merges it.
+    /// </summary>
+    private protected virtual bool ShowsThePush => false;
+
     private protected FlightRow F(string code) => _state.Flights().Single(f => f.Code == code);
 
     private protected CardRow[] Open() => _state.Cards(openOnly: true);
@@ -199,13 +205,13 @@ public abstract class ReviewTestsBase : IDisposable
     private protected static string[] PilotLabels(ConcurrentDictionary<string, byte>? labels) => [.. (labels?.Keys ?? []).Where(l => l.StartsWith("pilot: ", StringComparison.Ordinal))];
 
     /// <summary>A flight whose done leg's PR passed its review, so its marks are set and its ready card open.</summary>
-    /// <param name="headAsPushed">False leaves the made-up head on the PR (see <see cref="PrHeadAsPushed"/>), for a test where GitHub has yet to show the push.</param>
-    private protected async Task<(FlightRow Flight, int Pr)> Passed(string issue, bool headAsPushed = true)
+    /// <param name="headAsPushed">Overrides <see cref="ShowsThePush"/>: false for a test where GitHub has yet to show the push.</param>
+    private protected async Task<(FlightRow Flight, int Pr)> Passed(string issue, bool? headAsPushed = null)
     {
         var flight = await NewFlight(issue, "parser");
         await Fly(flight, "parser");
         await Run(Verbs.OpenPr, Verbs.FlightTarget(flight.Code), "controller");
-        if (headAsPushed)
+        if (headAsPushed ?? ShowsThePush)
         {
             PrHeadAsPushed(flight);
         }
@@ -222,7 +228,10 @@ public abstract class ReviewTestsBase : IDisposable
         var flight = await NewFlight(issue, leg);
         await Fly(flight, leg);
         await Run(Verbs.OpenPr, Verbs.FlightTarget(flight.Code), "controller");
-        PrHeadAsPushed(flight);
+        if (ShowsThePush)
+        {
+            PrHeadAsPushed(flight);
+        }
         (await Run(Verbs.Review, Verbs.FlightTarget(flight.Code), Reviewer(flight.Code), "pass", "fine")).Ok.ShouldBeTrue();
         var pr = _github.Pr.ShouldNotBeNull();
         _github.AutoMergeAllowed = true;
@@ -237,6 +246,8 @@ public abstract class ReviewTestsBase : IDisposable
 /// <summary>Part 1 of ReviewTests: the class is split so its tests run side by side, not one after another.</summary>
 public sealed class ReviewTests1 : ReviewTestsBase
 {
+    private protected override bool ShowsThePush => true;
+
     [Fact]
     [Trait("Category", "Slow")]
     public async Task HighUsageMakesALightReviewSaidInItsBriefAndOnThePrReadyCard()
@@ -801,6 +812,8 @@ public sealed class ReviewTests1 : ReviewTestsBase
 /// <summary>Part 2 of ReviewTests: the class is split so its tests run side by side, not one after another.</summary>
 public sealed class ReviewTests2 : ReviewTestsBase
 {
+    private protected override bool ShowsThePush => true;
+
     [Fact]
     [Trait("Category", "Slow")]
     public async Task APrThatIsNotOpenIsNotNoted()

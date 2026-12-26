@@ -11,6 +11,8 @@ namespace Pilot.Node.Tests;
 /// </summary>
 public sealed class NetworkRerunTests : ReviewTestsBase
 {
+    private protected override bool ShowsThePush => true;
+
     private const long NetRun = 50377446855;
 
     private static string NetworkLog() => File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Fixtures", "gh", "failed-run-log-checkout-network.log"));

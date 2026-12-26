@@ -8,6 +8,8 @@ namespace Pilot.Node.Tests;
 /// <summary>The summaries the node's raisers write for the cards about a leg, as a person reads them: each names <c>code/leg</c>.</summary>
 public sealed class CardSummaryRaiserTests : ReviewTestsBase
 {
+    private protected override bool ShowsThePush => true;
+
     [Fact]
     [Trait("Category", "Slow")]
     public async Task AReviewThatAsksForChangesSaysWhichLegsFindingsAreFixedNotRedone()
