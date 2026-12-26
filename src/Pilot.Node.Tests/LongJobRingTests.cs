@@ -77,9 +77,8 @@ public sealed class LongJobRingTests : JobTestsBase
         var first = Hand(jobs, "stack M42");
         var second = Hand(jobs, "later");
         sleep.Observe();
-        clock.Advance(TimeSpan.FromMinutes(10));
-        sleep.Observe();
-        // The machine sleeps two hours, and nobody looks at the sleep clock after it: the dispatch has to count the span itself (#1889).
+        StayAwake(clock, sleep, TimeSpan.FromMinutes(10));
+        // The machine sleeps two hours, and the test does not look at the sleep clock after it: the dispatch has to have the span counted (#1889).
         clock.Advance(TimeSpan.FromHours(2));
         jobs.Dispatch(JobRunner.LookAgain.Instance);
 

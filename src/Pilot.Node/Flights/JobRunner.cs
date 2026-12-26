@@ -1904,8 +1904,10 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
     internal void Dispatch(Signal signal)
     {
         // A dispatch before the sleep clock's own tick on wake: the span slept is counted first, so the long-job window (CheckLongJob) and a
-        // holder's time left (RemainingOf) read the jobs' run time awake, not the sleep (#1889).
-        Sleep?.Observe();
+        // holder's time left (RemainingOf) read the jobs' run time awake, not the sleep (#1889). The long-job check decides with this same
+        // read, so a sleep that begins during the dispatch is left to the next one (#2158).
+        var lookedAt = time.GetUtcNow();
+        Sleep?.Observe(lookedAt);
         // The estimates read every job row: worked out once per dispatch and kind, not per call.
         _estimates.Clear();
         _judgeable = null;
@@ -2010,7 +2012,7 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
         }
 
         CheckIdle();
-        CheckLongJob(holds);
+        CheckLongJob(holds, lookedAt);
         CheckBenchBusy();
     }
 
@@ -2049,9 +2051,8 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
     /// node looks before the carried rows are handed over, and a hold can change from look to look while a closed card never rings
     /// again). Once per job holds across a node restart: recovery seeds the set from the stored cards.
     /// </summary>
-    private void CheckLongJob(List<Hold?> waits)
+    private void CheckLongJob(List<Hold?> waits, DateTimeOffset now)
     {
-        var now = time.GetUtcNow();
         foreach (var told in _longJobTold.Keys.Where(id => !_running.ContainsKey(id)).ToList())
         {
             _longJobTold.TryRemove(told, out _);

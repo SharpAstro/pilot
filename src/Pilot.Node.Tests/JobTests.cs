@@ -314,6 +314,19 @@ public abstract class JobTestsBase : IDisposable
         }
     }
 
+    /// <summary>
+    /// Moves <paramref name="clock"/> on by <paramref name="span"/> awake: a <see cref="SleepClock.Tick"/> at a time, with a look of
+    /// <paramref name="sleep"/> after each step, so none of it counts as sleep. One advance of the whole span would be recorded as slept (#2158).
+    /// </summary>
+    private protected static void StayAwake(Clock clock, SleepClock sleep, TimeSpan span)
+    {
+        for (var left = span; left > TimeSpan.Zero; left -= sleep.Tick)
+        {
+            clock.Advance(left < sleep.Tick ? left : sleep.Tick);
+            sleep.Observe();
+        }
+    }
+
     /// <summary>A clock the test moves.</summary>
     private protected sealed class Clock : TimeProvider
     {
