@@ -17,7 +17,8 @@ internal static class SelectableTree
     /// markdown gives a shorter one, as a table's cell in the cards panel holds some fifteen characters (#1441).
     public static Layout.Node Of(Layout.Node node, bool breakLongWords = false, bool selectable = true, int longWord = WrappedProse.LongWord) => node switch
     {
-        Layout.Node.Leaf { Content: Layout.Content.Text } leaf => selectable ? leaf.Selectable() : leaf,
+        // A code block of Markdown keeps its tabs: they are drawn as spaces (DrawnText).
+        Layout.Node.Leaf { Content: Layout.Content.Text run } leaf => Marked(DrawnText.Plain(run.Value) is var plain && ReferenceEquals(plain, run.Value) ? leaf : leaf with { Content = run with { Value = plain } }, selectable),
         Layout.Node.Stack stack => stack with { Children = Each(stack.Children, breakLongWords, selectable, longWord) },
         Layout.Node.Wrap wrap => wrap with { Children = breakLongWords ? BreakLong(Each(wrap.Children, breakLongWords, selectable, longWord), longWord) : Each(wrap.Children, breakLongWords, selectable, longWord) },
         Layout.Node.Grid grid => grid with { Cells = Each(grid.Cells, breakLongWords, selectable, longWord) },
@@ -31,6 +32,8 @@ internal static class SelectableTree
         Layout.Node.Anchored anchored => anchored with { Child = Of(anchored.Child, breakLongWords, selectable, longWord) },
         _ => node,
     };
+
+    private static Layout.Node Marked(Layout.Node.Leaf leaf, bool selectable) => selectable ? leaf.Selectable() : leaf;
 
     private static ImmutableArray<Layout.Node> Each(ImmutableArray<Layout.Node> nodes, bool breakLongWords, bool selectable, int longWord) =>
         [.. nodes.Select(n => Of(n, breakLongWords, selectable, longWord))];

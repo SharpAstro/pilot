@@ -128,6 +128,34 @@ public sealed class ChatOtherScriptsTests
         File.WriteAllBytes(Path.Combine(ArtifactDir(), $"buddy-other-scripts-{(dark ? "dark" : "light")}.png"), PngWriter.Encode(renderer.Surface.Pixels, width, height));
     }
 
+    // As the window's: the words a mark stays with go to the next line with it, after a code span or a bold run too.
+    [Fact]
+    public void NoLineOfTheBuddysMarkdownBeginsWithAClosingMarkAfterACodeSpanEither()
+    {
+        var text = "修复在 `src/x.cs`，分支 `glyphs`（**今天早上**）。" + Question;
+        using var renderer = new WideRenderer();
+        var pen = new Pen<RgbaImage>(renderer, SessionsCapture.FontPath, 0, 0, 1f);
+
+        // From 9 characters a line: in less, a name and its mark may not fit on one.
+        for (var width = 120; width <= 500; width += 3)
+        {
+            var md = ChatMarkdown.Layout(pen, text, 0, 0, width, 13f, 18f, int.MaxValue);
+            var lines = md.Lines.GroupBy(l => l.Y).Select(g => string.Concat(g.OrderBy(l => l.X).Select(l => l.Text))).ToList();
+
+            lines.ShouldAllBe(l => MayStandAlone(l), $"at {width}");
+            lines.Count.ShouldBeGreaterThan(1, $"at {width}");
+        }
+    }
+
+    // What no line may begin and end with, of the marks the text holds.
+    private static bool MayStandAlone(string line) => !"，。）！？」、".Contains(line.TrimStart()[0]) && !"（「".Contains(line.TrimEnd()[^1]);
+
+    // Every character as wide as the font size, so the buddy's lines are the same on a machine with no face for them.
+    private sealed class WideRenderer() : RgbaImageRenderer(16, 16)
+    {
+        public override (float Width, float Height) MeasureText(ReadOnlySpan<char> text, string fontFamily, float fontSize) => (text.Length * fontSize, fontSize * 1.3f);
+    }
+
     // Whether anything is drawn in the rectangle: a few pixels of it differ from its first one, as few as a full stop's in the night reds.
     private static bool HasInk(RgbaImage image, Rect<float> at)
     {

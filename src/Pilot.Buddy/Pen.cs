@@ -181,6 +181,8 @@ public sealed class Pen<TSurface>(Renderer<TSurface> renderer, string fontPath, 
 
     private void DrawText(string text, float size, RGBAColor32 color, RectInt rect, TextAlign align, TextAlign vertical)
     {
+        // Drawn as it is measured.
+        text = DrawnText.Plain(text);
         TextSeen?.Invoke(text);
         if (_fonts is null || _fonts.PrimaryCoversAll(text))
         {
@@ -193,6 +195,7 @@ public sealed class Pen<TSurface>(Renderer<TSurface> renderer, string fontPath, 
     /// <summary>The width and line height of <paramref name="text"/> at <paramref name="size"/>, in design pixels.</summary>
     public (float Width, float Height) Measure(string text, float size)
     {
+        text = DrawnText.Plain(text);
         var (w, h) = _fonts?.Measure(Renderer, text, size * Scale) ?? Renderer.MeasureText(text, FontPath, size * Scale);
         return (w / Scale, h / Scale);
     }

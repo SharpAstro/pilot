@@ -276,21 +276,25 @@ internal sealed class SummaryCard
                 return held.Shown;
             }
             Walks++;
-            var walked = new LegText(legs ?? LegBook.Empty).Walk(held.Parsed);
+            var walked = Cut(new LegText(legs ?? LegBook.Empty).Walk(held.Parsed));
             _parsed = held with { Shown = walked, Book = legs };
             return walked;
         }
         Parses++;
         var node = Layout.Builder.Markdown(source, Style(p));
-        var shown = node;
+        var walkedNow = node;
         if (names)
         {
             Walks++;
-            shown = new LegText(legs ?? LegBook.Empty).Walk(node);
+            walkedNow = new LegText(legs ?? LegBook.Empty).Walk(node);
         }
+        var shown = Cut(walkedNow);
         _parsed = (source, p, node, shown, names ? legs : null);
         return shown;
     }
+
+    // Markdown wraps at white space only: a sentence in Chinese or Japanese, or a long path, is cut as in the other Markdown views, or it runs off the card.
+    private static Layout.Node Cut(Layout.Node tree) => SelectableTree.Of(tree, breakLongWords: true, selectable: false);
 
     private static Layout.Node Button(SummaryBoard board, SummaryAsk ask, SummaryRow? row, bool running, Palette p)
     {

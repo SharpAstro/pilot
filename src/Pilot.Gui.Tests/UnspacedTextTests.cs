@@ -109,6 +109,87 @@ public sealed class UnspacedTextTests
         wrapped.Lines[0].Length.ShouldBeGreaterThan(15, "the sentence begins on the line of the word before it");
     }
 
+    // The Summary card of Home and a flight's page is a Markdown view too, with and without the walk for the legs it names.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void TheSummaryCardsSentenceStaysInTheCard(bool namesALeg)
+    {
+        var flight = new Pilot.Contracts.FlightRow
+        {
+            Code = "PIL1", Repo = "pilot", RepoPath = "/r/pilot", Issue = 1, Title = "Fix it", Branch = "flight/PIL1",
+            Worktree = "/r/pilot/w", Base = "main", State = Pilot.Contracts.FlightState.Flying, CreatedAt = Live.At,
+        };
+        var leg = new Pilot.Contracts.LegRow { Flight = "PIL1", Name = "parser", Order = 1, Goal = "g", DoneWhen = "d", State = Pilot.Contracts.LegState.Flying };
+        var legs = namesALeg ? LegBook.For([FlightLine.Build([flight], [], Live.At, [leg]).Single()], null) : null;
+        var card = new SummaryCard();
+
+        var tree = card.Parsed((namesALeg ? "PIL1/parser " : "") + Sentence, Palette.Standard, legs);
+        var leaves = Layout.Engine.Arrange(tree, new Rect<float>(0, 0, 400, 4000), new WideMeasure())
+            .Where(a => a.Node is Layout.Node.Leaf { Content: Layout.Content.Text })
+            .ToList();
+
+        card.Walks.ShouldBe(namesALeg ? 1 : 0);
+        leaves.Count.ShouldBeGreaterThan(1);
+        leaves.ShouldAllBe(a => a.Bounds.X >= 0 && a.Bounds.X + a.Bounds.Width <= 400);
+    }
+
+    // A space the text does not have never shows in a cut one, between the pieces of a sentence or of a word broken by character.
+    [Theory]
+    [InlineData(Sentence)]
+    [InlineData("看看aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa然后")]
+    public void TheBuddysCutTextHasNoSpaceTheTextDoesNot(string text)
+    {
+        var cut = 0;
+        for (var width = 60; width <= 300; width += 12)
+        {
+            for (var lines = 1; lines <= 3; lines++)
+            {
+                var wrapped = TextWrap.Lines(Wide, text, width, lines);
+                if (wrapped.Truncated)
+                {
+                    cut++;
+                    // The last line begins partway through the text.
+                    text.ShouldContain(wrapped.Lines[^1][..^TextWrap.Ellipsis.Length].Trim(), Case.Sensitive, $"at {width}, {lines}");
+                    wrapped.Lines[^1].ShouldNotContain(" ", Case.Sensitive, $"at {width}, {lines}");
+                }
+            }
+        }
+        cut.ShouldBeGreaterThan(10);
+    }
+
+    // A command's output and a code block keep their tabs and escapes, which no face has a glyph for.
+    [Fact]
+    public void NoControlCharacterReachesALeafOrTheBuddysMeasure()
+    {
+        DrawnText.Plain("a\tbb\r\n\tc\u001b…").ShouldBe("a   bb\n    c…");
+        DrawnText.Plain(Sentence).ShouldBeSameAs(Sentence);
+
+        var trees = new[]
+        {
+            WrappedProse.OneLine("\tok\u001b …", 13f, default),
+            SelectableTree.Of(Layout.Builder.Markdown("```\n\tok …\n```", TranscriptEntryView.Prose)),
+        };
+        foreach (var tree in trees)
+        {
+            var words = Layout.Engine.Arrange(tree, new Rect<float>(0, 0, 400, 400), new WideMeasure())
+                .Select(a => (a.Node as Layout.Node.Leaf)?.Content as Layout.Content.Text)
+                .OfType<Layout.Content.Text>()
+                .ToList();
+            words.ShouldContain(w => w.Value.Contains("ok"));
+            words.ShouldAllBe(w => !w.Value.Any(char.IsControl));
+        }
+
+        using var renderer = new WideRenderer();
+        new Pen<RgbaImage>(renderer, SessionsCapture.FontPath, 0, 0, 1f).Measure("\tok", 10f).Width.ShouldBe(60f);
+    }
+
+    // Every character as wide as the font size, so the buddy's lines are the same on a machine with no face for them.
+    private sealed class WideRenderer() : RgbaImageRenderer(16, 16)
+    {
+        public override (float Width, float Height) MeasureText(ReadOnlySpan<char> text, string fontFamily, float fontSize) => (text.Length * fontSize, fontSize * 1.3f);
+    }
+
     private static float Wide(string text) => text.Length * 12f;
 
     // Every character as wide as a Chinese one, so the lines are the same on a machine with no face for them.

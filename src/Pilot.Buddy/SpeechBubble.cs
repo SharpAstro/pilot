@@ -239,23 +239,27 @@ public static class TextWrap
     /// <summary>Wraps <paramref name="text"/> to <paramref name="width"/> (as <paramref name="measure"/> sees it) in at most <paramref name="maxLines"/> lines.</summary>
     public static Result Lines(Func<string, float> measure, string text, float width, int maxLines)
     {
-        var lines = new List<string>();
+        // Each line with what joins it to the line before: a space, or nothing between two pieces of a Chinese sentence or of a word broken by character.
+        var lines = new List<(string Text, string Joiner)>();
         var current = string.Empty;
+        var joiner = string.Empty;
         foreach (var (raw, space) in text.Replace('\n', ' ').Split(' ', StringSplitOptions.RemoveEmptyEntries).SelectMany(w =>
             UnspacedText.In(w) ? UnspacedText.Pieces(w).Select((piece, i) => (piece, i == 0 ? " " : "")) : [(w, " ")]))
         {
             var word = raw;
+            var gap = space;
             while (true)
             {
-                var candidate = current.Length == 0 ? word : current + space + word;
+                var candidate = current.Length == 0 ? word : current + gap + word;
                 if (measure(candidate) <= width)
                 {
+                    joiner = current.Length == 0 ? gap : joiner;
                     current = candidate;
                     break;
                 }
                 if (current.Length > 0)
                 {
-                    lines.Add(current);
+                    lines.Add((current, joiner));
                     current = string.Empty;
                     continue;
                 }
@@ -265,8 +269,9 @@ public static class TextWrap
                 {
                     take++;
                 }
-                lines.Add(word[..take]);
+                lines.Add((word[..take], gap));
                 word = word[take..];
+                gap = string.Empty;
                 if (word.Length == 0)
                 {
                     break;
@@ -275,14 +280,14 @@ public static class TextWrap
         }
         if (current.Length > 0)
         {
-            lines.Add(current);
+            lines.Add((current, joiner));
         }
         if (lines.Count <= maxLines)
         {
-            return new Result(lines, false);
+            return new Result([.. lines.Select(l => l.Text)], false);
         }
-        var kept = lines.Take(maxLines).ToList();
-        kept[^1] = WithEllipsis(measure, kept[^1] + " " + string.Join(' ', lines.Skip(maxLines)), width);
+        var kept = lines.Take(maxLines).Select(l => l.Text).ToList();
+        kept[^1] = WithEllipsis(measure, kept[^1] + string.Concat(lines.Skip(maxLines).Select(l => l.Joiner + l.Text)), width);
         return new Result(kept, true);
     }
 

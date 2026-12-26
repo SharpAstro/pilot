@@ -45,6 +45,8 @@ internal static class WrappedProse
     /// </summary>
     public static Layout.Node OneLine(string text, float size, RGBAColor32 color, TextAlign hAlign = TextAlign.Near, TextAlign vAlign = TextAlign.Near, bool selectable = true, bool cut = false, bool fill = true)
     {
+        // A command's output keeps its tabs and escapes.
+        text = DrawnText.Plain(text);
         if (!cut && text.Length <= OneLineChars)
         {
             return Layout.Builder.Text(text, size, color, hAlign, vAlign).Selectable(selectable).WStar();
