@@ -16,18 +16,63 @@ public sealed partial class LegCommander
     private const int NothingToPlanTitleCut = 120;
 
     /// <summary>
-    /// <c>nothing-to-plan flight/&lt;code&gt; &lt;evidence…&gt;</c>: returns what the planner is told. Refused with no evidence, on a landed or held flight,
-    /// one with a PR or a merged PR and one with legs. Otherwise the report is recorded on the flight, one Ring card is raised (a repeat while it is open
-    /// names it and raises none) and the planner's session is ended by the node.
+    /// <c>nothing-to-plan flight/&lt;code&gt; [pr=&lt;n&gt; [commit=&lt;sha&gt;]] &lt;evidence…&gt;</c>: returns what the planner is told. Refused with no evidence, on a landed
+    /// or held flight, one with a PR or a merged PR and one with legs. With <c>pr=</c> and that PR open the flight waits for it (#2167,
+    /// <c>LegCommander.FixPr.cs</c>). Otherwise the report is recorded on the flight, one Ring card is raised (a repeat while it is open names it and
+    /// raises none) and the planner's session is ended by the node.
     /// </summary>
     private async Task<string> NothingToPlanAsync(CommandRequest command, CancellationToken cancellationToken)
     {
         var flight = FlightOf(command.Target);
-        var evidence = string.Join(' ', command.Args ?? []).Trim();
+        var (fixPr, fixCommit, evidence) = FixPrArgs(command.Args ?? []);
         if (evidence.Length == 0)
         {
             throw new FlightException($"nothing-to-plan needs the evidence: the commit, PR or code on main that already does {flight.Code}'s issue, as in nothing-to-plan flight/{flight.Code} <evidence>");
         }
+        RefuseNothingToPlan(flight);
+        if (fixPr is { } number)
+        {
+            var (waiting, merged) = await WaitForFixPrAsync(command, number, fixCommit, evidence, cancellationToken);
+            if (waiting is not null)
+            {
+                return waiting;
+            }
+            evidence = merged;
+            flight = FlightOf(command.Target);
+        }
+        var subject = Verbs.FlightTarget(flight.Code);
+        if (state.Cards(openOnly: true).FirstOrDefault(c => c.Kind == NothingToPlanKind && c.Subject == subject) is { } open)
+        {
+            return $"{flight.Code}'s nothing-to-plan is on card {open.Id} already and no card rings again: plan nothing and end your turn, your session ends";
+        }
+
+        var rows = LivePlanners(flight);
+        var at = time.GetUtcNow();
+        // Kept as a question nobody has answered: the ladder leaves the flight alone, and the person's Plan again or Withdraw ends it (#1929).
+        state.UpdateFlight(flight.Code, f => f with
+        {
+            PlannerAsks = new PlannerQuestion { Session = PlannerSessionOf(flight, rows), Question = evidence, At = at, NothingToPlan = true },
+        });
+        var line = OneLine(evidence);
+        var title = $"{flight.Code} has nothing to plan: {(line.Length > NothingToPlanTitleCut ? line[..(NothingToPlanTitleCut - 3)] + "..." : line)}";
+        var card = state.RaiseCard(CardBin.Ring, NothingToPlanKind, subject, title,
+            $"{flight.Code}'s planner found nothing to plan and says: {evidence}",
+            [
+                new CardChoice { Label = $"Withdraw {flight.Code}", Verb = Verbs.WithdrawFlight, Target = subject, Args = [evidence] },
+                new CardChoice { Label = $"Withdraw {flight.Code} and close {flight.Item.Display}", Verb = Verbs.WithdrawFlight, Target = subject, Args = [Verbs.CloseIssueArg, evidence] },
+                new CardChoice { Label = $"Plan {flight.Code} again", Verb = Verbs.PlanFlight, Target = subject },
+            ],
+            cause: $"{NothingToPlanKind} {at:O}",
+            summary: $"The planner of {flight.Code} says its issue needs no plan: {evidence} Withdraw removes the flight, Withdraw and close also closes the issue, Plan again starts a new planner.");
+
+        // After the card: the session ends by the node's own word, so the report is never lost with it.
+        await EndPlannersAsync(flight, rows, cancellationToken);
+        return $"card {card.Id} asks the person what to do with {flight.Code}: plan no leg, say no planned, and end your turn now; your session ends";
+    }
+
+    // The refusals that hold for every nothing-to-plan: a flight with no work left to plan is the only one.
+    private void RefuseNothingToPlan(FlightRow flight)
+    {
         if (flight.State == FlightState.Landed)
         {
             throw new FlightException($"{flight.Code} has landed; it has nothing to plan now");
@@ -49,34 +94,21 @@ public sealed partial class LegCommander
         {
             throw new FlightException($"{flight.Code} has legs: nothing-to-plan is for a flight with none; plan what is left or end its legs");
         }
-        var subject = Verbs.FlightTarget(flight.Code);
-        if (state.Cards(openOnly: true).FirstOrDefault(c => c.Kind == NothingToPlanKind && c.Subject == subject) is { } open)
-        {
-            return $"{flight.Code}'s nothing-to-plan is on card {open.Id} already and no card rings again: plan nothing and end your turn, your session ends";
-        }
+    }
 
+    private List<SessionRow> LivePlanners(FlightRow flight)
+    {
         var planner = PlannerName(flight);
-        var rows = state.Sessions().Where(s => string.Equals(s.Name, planner, StringComparison.OrdinalIgnoreCase) && !s.Gone
+        return state.Sessions().Where(s => string.Equals(s.Name, planner, StringComparison.OrdinalIgnoreCase) && !s.Gone
             && s.State is SessionState.Working or SessionState.Waiting or SessionState.Idle && !_plannersEnded.ContainsKey(s.Id)).ToList();
-        var at = time.GetUtcNow();
-        // Kept as a question nobody has answered: the ladder leaves the flight alone, and the person's Plan again or Withdraw ends it (#1929).
-        state.UpdateFlight(flight.Code, f => f with
-        {
-            PlannerAsks = new PlannerQuestion { Session = rows.FirstOrDefault()?.Id ?? (_plannerJobs.TryGetValue(flight.Code, out var job) ? job : "none"), Question = evidence, At = at, NothingToPlan = true },
-        });
-        var line = OneLine(evidence);
-        var title = $"{flight.Code} has nothing to plan: {(line.Length > NothingToPlanTitleCut ? line[..(NothingToPlanTitleCut - 3)] + "..." : line)}";
-        var card = state.RaiseCard(CardBin.Ring, NothingToPlanKind, subject, title,
-            $"{flight.Code}'s planner found nothing to plan and says: {evidence}",
-            [
-                new CardChoice { Label = $"Withdraw {flight.Code}", Verb = Verbs.WithdrawFlight, Target = subject, Args = [evidence] },
-                new CardChoice { Label = $"Withdraw {flight.Code} and close {flight.Item.Display}", Verb = Verbs.WithdrawFlight, Target = subject, Args = [Verbs.CloseIssueArg, evidence] },
-                new CardChoice { Label = $"Plan {flight.Code} again", Verb = Verbs.PlanFlight, Target = subject },
-            ],
-            cause: $"{NothingToPlanKind} {at:O}",
-            summary: $"The planner of {flight.Code} says its issue needs no plan: {evidence} Withdraw removes the flight, Withdraw and close also closes the issue, Plan again starts a new planner.");
+    }
 
-        // After the card: the session ends by the node's own word, so the report is never lost with it.
+    private string PlannerSessionOf(FlightRow flight, List<SessionRow> rows) =>
+        rows.FirstOrDefault()?.Id ?? (_plannerJobs.TryGetValue(flight.Code, out var job) ? job : "none");
+
+    // The node ends the flight's planner: its report is on the flight's record, so nothing is lost with the session.
+    private async Task EndPlannersAsync(FlightRow flight, List<SessionRow> rows, CancellationToken cancellationToken)
+    {
         var allRows = state.Sessions().ToList();
         var jobs = rows.Select(r => r.Id).Concat(_plannerJobs.TryGetValue(flight.Code, out var started) ? new[] { started } : []).Distinct()
             .SelectMany(j => Sessions.SessionJobs.ToStop(allRows, j)).Distinct(StringComparer.Ordinal).ToList();
@@ -87,6 +119,5 @@ public sealed partial class LegCommander
         }
         _plannerJobs.TryRemove(flight.Code, out _);
         _plannersStarted.TryRemove(flight.Code, out _);
-        return $"card {card.Id} asks the person what to do with {flight.Code}: plan no leg, say no planned, and end your turn now; your session ends";
     }
 }

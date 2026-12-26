@@ -9,6 +9,10 @@ public static partial class Briefs
     /// What a flight's reviewer is told: the flight, every leg's goal and Done-when, what the branch holds, and how to give
     /// its verdict. It reads and runs; it changes nothing, so its verdict is about the work as the workers left it.
     /// </summary>
+    // #2167: a fix that sits in an open PR is waited for, not written a second time and not asked about.
+    private static string FixPrRule(FlightRow flight, string run) =>
+        $"When an open PR that is no flight's holds the WHOLE fix, run `{run} flight nothing-to-plan {flight.Code} --pr <n> --commit <sha> \"<evidence>\"` (the flight then waits for that PR) and end your turn. When the PR is a flight's, connect to that flight; when it only shares files, plan as usual and name it.";
+
     /// <summary>
     /// The planner's brief: read the issue and the code, and plan the flight's legs as the node flies them (one worker each,
     /// in order, on one branch), then say <c>planned</c>. It writes no code.
@@ -44,6 +48,7 @@ public static partial class Briefs
         // #1929: an issue already done on main is reported with its evidence, not as blocked: a blocked planner is replaced when its session ends.
         text.AppendLine($"When the issue is already done on main, or nothing in it is left to plan, run `{run} flight nothing-to-plan {flight.Code} \"<evidence: the commit, PR or code that already does it>\"` and end your turn:");
         text.AppendLine("plan no leg, say no planned, and do not report blocked for it.");
+        text.AppendLine(FixPrRule(flight, run));
         text.AppendLine(ReportRule(run));
         text.Append(NoSpinRule);
         if (flight.FromIdea is { Length: > 0 } idea)
@@ -169,6 +174,7 @@ public static partial class Briefs
         text.AppendLine("  `flight overlap` (the card then offers connect or plan in parallel) when it is not clear whether yours must wait for it.");
         text.AppendLine("- a line for an open PR: it is no flight to fold into or connect to. Do not ask; plan as usual and name that PR and the shared");
         text.AppendLine("  files in your planned summary, for the controller to settle.");
+        text.AppendLine($"  Only when that PR holds the WHOLE fix of this issue: do not plan it again, run `{run} flight nothing-to-plan {flight.Code} --pr <n> --commit <sha> \"<evidence>\"` and end your turn.");
         text.AppendLine("- parallel (no file in common), or no lines at all: plan as below, and ask nothing.");
         text.AppendLine("A real overlap is the same files or the same area of the issue: sharing a repo, or a word in a title, is not one. Run touches again");
         text.AppendLine("when you change which files your legs touch.");

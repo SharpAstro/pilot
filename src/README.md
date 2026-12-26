@@ -420,6 +420,13 @@ shared files and a choice. A real overlap is the same files or the same area of 
   files are touched only in passing, it plans beside it and says so.
 - **A line for an open PR** is no flight to fold into or connect to, so the planner plans as usual and names that PR and the
   shared files in its planned summary. An **unknown** line is said in the planned summary too: it is not "no overlap".
+- **An open PR that holds the whole fix** (#2167) is waited for, not written a second time: the planner runs
+  `pilot flight nothing-to-plan <code> --pr <n> --commit <sha> <evidence>` and ends its turn. The flight then waits for that
+  PR with no card, no ring and no planner, holds no repo, stays so over a restart, and `pilot status` says
+  `its planner found the whole fix in the open PR #n (commit): it waits for the merge`. Saying the same PR again changes
+  nothing; another PR replaces the wait, and a nothing-to-plan card of the flight is closed by it. A PR that closed without
+  merging, one without the commit and one GitHub cannot read are refused, changing nothing. A PR already merged with the
+  fix goes on as the plain command, the merge added to the evidence.
 - **parallel**, or no lines: it plans and says `planned` as always, and no overlap card appears.
 
 **Nothing is left behind.** A flight's work reaches main or is said, never kept where nobody looks: a leg finishes as
@@ -1413,6 +1420,7 @@ pilot flight create <issue> [title…] [--repo <path>] [--anyway] [--unblocks <c
 pilot follow-up <owner/name> --title <t> --body <text> [--package] [--flight <code>]   # (--issue <n> --point <key> instead of --title/--body ties an issue already open there; none is opened; on an issue the flight already recorded with no point it records the point on that row, and on a row holding another point it changes nothing and names that point, pilot #1963) an issue in another repo's clone (beside this one or under a repo root) for what the flight cannot do in its own, kept on the flight and listed in status and its PR; from a plane it finds the flight; the flight's own repo is refused (see Flights)
 pilot flight plan <code>                       # a planner plans the legs from the issue
 pilot flight planned <code> [summary…]         # what the planner says when it is done
+pilot flight nothing-to-plan <code> [--pr <n> [--commit <sha>]] <evidence…>  # the planner: already done on main (a card asks the person); with --pr the flight waits for that open PR, which holds the whole fix
 pilot flight touches <code> <file…>          # the planner's overlap check: the legs' files against every flight in the air on every node and every open PR; fold, connect or parallel each
 pilot flight overlap <code> <other> [--pick fold|connect] [--file <path>…] <why…>   # the planner: this flight overlaps <other> (any node); rings a Fold into / Connect to / Plan in parallel card, titled for the pick
 pilot flight separate <code> <other>           # plan it in parallel: a fresh planner is started, told the answer
