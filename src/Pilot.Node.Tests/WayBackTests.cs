@@ -18,6 +18,7 @@ public sealed class WayBackTests : IDisposable
     private readonly MovedTime _time = new();
     private readonly NodeLan _lan;
     private readonly LanDeviceKey _asker = LanDeviceKey.Create();
+    private readonly NodeState _state;
 
     private sealed class MovedTime : TimeProvider
     {
@@ -34,7 +35,8 @@ public sealed class WayBackTests : IDisposable
 
     public WayBackTests()
     {
-        _lan = new NodeLan(new NodeState(new InMemoryJournal(), _time), new NodeOptions("/s", _data, MachinePrefix: "SE1"), _time);
+        _state = new NodeState(new InMemoryJournal(), _time);
+        _lan = new NodeLan(_state, new NodeOptions("/s", _data, MachinePrefix: "SE1"), _time);
         Answers("DE1");
     }
 
@@ -113,6 +115,15 @@ public sealed class WayBackTests : IDisposable
 
         (await GrantedAsync()).ShouldBeEmpty();
         Held.ShouldBeEmpty();
+        await ShouldBeOverAsync(why);
+    }
+
+    /// <summary>DE1 ends the pairing with a refusal, so it is over on this machine too, and the card with the code for DE1 says why.</summary>
+    private async Task ShouldBeOverAsync(string why)
+    {
+        var card = _state.Cards().Where(c => c.Kind == CardKinds.PairReply).MaxBy(c => c.At).ShouldNotBeNull();
+        (card.State, card.Outcome).ShouldBe((CardState.Closed, $"the codes were right, and this machine let nobody in: {why}. Start it again from DE1"));
+        (await KeepAsync()).Error.ShouldBe("it was stopped here, or nobody here has just typed that machine's code");
     }
 
     [Fact]
@@ -177,8 +188,10 @@ public sealed class WayBackTests : IDisposable
         await TypeAsync();
         Answers("LE1");
         (await KeepAsync()).Error.ShouldBe("its node is not at 10.0.0.7:47731, where it comes from (the one there is called LE1)");
+        await ShouldBeOverAsync("its node is not at 10.0.0.7:47731, where it comes from (the one there is called LE1)");
 
         // As over a forward of SSH, which ends on this machine.
+        _time.Advance(TimeSpan.FromMinutes(1));
         await TypeAsync();
         _lan.AskBack = (_, _) => throw new HttpRequestException("refused");
         (await KeepAsync(from: "127.0.0.1")).StatusCode.ShouldBe(409);

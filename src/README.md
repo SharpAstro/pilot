@@ -3481,7 +3481,7 @@ gave.
 
 **Over SSH** it is the same. Log in (`ssh me@vm`) and type it there: the login has a terminal, or on Windows a shell that was given nothing to
 run. What is sent along (`ssh me@vm pilot answer <card> 1`) has neither, and who sent it is on another machine, so it counts as an
-assistant's, which is enough to allow a node a token (Nodes over SSH, above) and not to say that two codes are the same. With `ssh -t` it has a
+assistant's, which is enough to allow a node a token (Nodes over SSH, above) and not to type a pairing's code. With `ssh -t` it has a
 terminal and is yours, but not on Windows, which does not say so.
 
 **A command to another machine** is looked at by the node of the machine it is sent from: the CLI and pilot's windows ask it who is speaking
