@@ -17,7 +17,7 @@ namespace Pilot.Node;
 /// </summary>
 /// <remarks>
 /// A request on the hooks port must carry <c>Authorization: Bearer &lt;token&gt;</c>, the token kept in the data folder
-/// (<see cref="TokenFile"/>); one on the socket needs none, as the socket folder's permissions are its access control. A request on
+/// (<see cref="TokenFile"/>), over a connection that a program of this user's made (<see cref="OwnUserOnly"/>); one on the socket needs none, as the socket folder's permissions are its access control. A request on
 /// the port that is not from loopback, or carries an <c>Origin</c> (a browser), is refused 403, one without the token 401, and
 /// neither is applied.
 /// </remarks>
@@ -25,9 +25,6 @@ public sealed class HookHttp(NodeOptions options, HookBook hooks, StopGate stopG
 {
     /// <summary>The file in the data folder that holds the hooks token.</summary>
     public const string TokenFile = "hook-token";
-
-    /// <summary>The routes the hooks port opens .</summary>
-    internal static readonly HashSet<string> Routes = [NodeWire.HooksRoute, NodeWire.HooksGuardRoute];
 
     /// <summary>Whether the node bound its hooks port (false when another program holds it, or on a node that serves none); NodeSetup reads it.</summary>
     public bool Serving { get; set; }

@@ -310,6 +310,59 @@ public sealed class AdmissionFleetTests : IAsyncLifetime
         GateA.Fleet.Leases().ShouldContain(l => l.Node == "BB1" && l.Label == "PIL2 worker");
     }
 
+    [Fact]
+    public async Task AMachineOutsideTheFleetKeepsNoCountIsAskedForNoSlotAndItsCapIsNotTaken()
+    {
+        // AA1 has the lower name, and its one slot is taken. BB1 commands it, and that is all there is between the two.
+        ToA.InFleet = false;
+        Flight(_a, "PIL1");
+        Flight(_b, "PIL2");
+        TryStart(_a, GateA, "PIL1").Decision.ShouldBeOfType<AdmissionDecision.Admit>();
+
+        TryStart(_b, GateB, "PIL2").Decision.ShouldBeOfType<AdmissionDecision.Admit>();
+        await GateB.SweepAsync(Ct);
+
+        GateB.Fleet.IsOwner(GateB.Fleet.Cached).ShouldBeTrue();
+        GateA.Fleet.Leases().ShouldNotContain(l => l.Node == "BB1");
+        // Its flights are not counted in BB1's repos either, and its cap is its own.
+        Cap(_a, 5, onePerRepo: true);
+        await GateB.Fleet.RefreshAsync(Ct);
+        GateB.Input().ShouldSatisfyAllConditions(i => i.OpusCap.ShouldBe(1), i => i.OneFlightPerRepo.ShouldBeFalse(), i => i.Flights.Select(f => f.Code).ShouldBe(["PIL2"]));
+        // Nor is one sent there.
+        GateB.PushSetting(NodeSettings.OpusCapKey, ["2"]).ShouldBeNull();
+        _a.App.Services.GetRequiredService<RoleModels>().OpusCap.ShouldBe(5);
+
+        // In the fleet it is the one that keeps the count, as before.
+        ToA.InFleet = true;
+        await GateB.Fleet.RefreshAsync(Ct);
+        GateB.Input().OpusCap.ShouldBe(5);
+        GateB.Fleet.OwnerPeer(GateB.Fleet.Cached).ShouldNotBeNull().Name.ShouldBe("AA1");
+    }
+
+    /// <summary>What another machine sends for the shared counts, as this node's route passes it on: under its grant, and with whether it is of the fleet.</summary>
+    [Theory]
+    [InlineData(Verbs.AdmissionClaim, "LE1;worker:PIL9;PIL9 worker;opus;Worker")]
+    [InlineData(Verbs.AdmissionSync, "LE1;worker:PIL9|PIL9 worker|opus")]
+    [InlineData(Verbs.AdmissionSetting, NodeSettings.OpusCapKey + ";7")]
+    [InlineData(Verbs.CiReserve, "O/r;flight/pil9;h1;4")]
+    public async Task WhatTheMachinesOfAFleetShareIsTakenFromOneOfThemAlone(string verb, string args)
+    {
+        const string onlyTheFleet = "only the machines of a fleet share the count";
+        var commands = _a.App.Services.GetRequiredService<NodeCommands>();
+        var asked = new CommandRequest { Verb = verb, Target = Verbs.NodeTarget, Who = "LE1/LE1", Args = args.Split(';'), Grant = "LE1" };
+
+        var refused = await commands.RunAsync(asked, Ct);
+
+        refused.Ok.ShouldBeFalse();
+        refused.Error.ShouldNotBeNull().ShouldStartWith(onlyTheFleet);
+        refused.Error.ShouldContain("pair the two both ways");
+        GateA.Fleet.Leases().ShouldBeEmpty();
+        _a.App.Services.GetRequiredService<RoleModels>().OpusCap.ShouldBe(1);
+        _a.App.Services.GetRequiredService<CiReservations>().Held.ShouldBeEmpty();
+
+        ((await commands.RunAsync(asked with { OfFleet = true }, Ct)).Error ?? "").ShouldNotContain(onlyTheFleet);
+    }
+
     private sealed class ListFleet(params IFleetPeer[] peers) : IFleet
     {
         public IReadOnlyList<IFleetPeer> Peers() => peers;
@@ -329,6 +382,8 @@ public sealed class AdmissionFleetTests : IAsyncLifetime
         public string Endpoint => $"{node.Options.Machine.ToLowerInvariant()}.local:47731";
 
         public bool HasGrant => true;
+
+        public bool InFleet { get; set; } = true;
 
         private void Reach()
         {

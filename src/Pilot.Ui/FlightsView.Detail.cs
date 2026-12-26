@@ -720,20 +720,11 @@ internal sealed partial class FlightsView<TSurface>
             {
                 _reports.Clear();
             }
-            var parsed = Layout.Builder.Markdown(text, ReportStyle(older) with { OnLink = Follow });
+            var parsed = Layout.Builder.Markdown(text, ReportStyle(older) with { OnLink = url => OnOpen?.Invoke(url) });
             // The legs first, then the long words cut: the walk reads whole words.
             _reports[key] = document = SelectableTree.Of(book is null ? parsed : new LegText(book, code).Walk(parsed), breakLongWords: true);
         }
         return document;
-    }
-
-    // Links open through the page's own opener, and only web pages, as the transcript's do.
-    private void Follow(string url)
-    {
-        if (TranscriptEntryView.WebLink(url) is { } web)
-        {
-            OnOpen?.Invoke(web);
-        }
     }
 
     /// <summary>

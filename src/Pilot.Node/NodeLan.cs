@@ -179,6 +179,13 @@ public sealed partial class NodeLan(NodeState state, NodeOptions options, TimePr
     /// </summary>
     public async Task<LanGrant?> VerifyAsync(HttpContext context)
     {
+        var grant = await FindAsync(context);
+        context.Features.Get<LanPlaces.Place>()?.LetIn(grant is not null);
+        return grant;
+    }
+
+    private async Task<LanGrant?> FindAsync(HttpContext context)
+    {
         await EnsureLoadedAsync(context.RequestAborted);
         if (context.Features.Get<SealedPeer>() is { } peer)
         {

@@ -105,7 +105,8 @@ internal sealed class NodeHarness : IAsyncDisposable
     /// <param name="time">The node's clock in place of <c>TimeProvider.System</c>: a test pinning an instant so no minute or midnight edge splits its windows (#2003).</param>
     /// <param name="onTheNetwork">Has the node of <paramref name="lanPort"/> rule on grants as one on the network does, which gives and takes no tokens; it still listens on loopback only.</param>
     /// <param name="services">Registrations made after every other, so they win: a test's own restarter or updater.</param>
-    public static async Task<NodeHarness> StartAsync(CancellationToken cancellationToken, int retainedDeltas = NodeState.DefaultRetainedDeltas, bool holdFirstListing = false, bool watchtower = false, int? lanPort = null, bool localOnly = false, string? folder = null, NodeTraffic? traffic = null, string? machine = null, INodeJournal? journal = null, Pilot.Node.Flights.IJobLauncher? jobLauncher = null, Pilot.Node.Flights.IGit? git = null, Pilot.Node.Flights.JobPriority? jobPriority = null, int? olderWire = null, IReadOnlyList<string>? repoRoots = null, NodeSettings? saved = null, JobLimit? maxJobs = null, ITunnelLauncher? tunnelLauncher = null, TunnelProbe? tunnelProbe = null, bool lanAnnounce = false, TimeProvider? time = null, bool onTheNetwork = false, Action<IServiceCollection>? services = null)
+    /// <param name="sessionPorts">The loopback ports it serves its MCP server and the hooks on, as a node does that sessions talk to; none by default.</param>
+    public static async Task<NodeHarness> StartAsync(CancellationToken cancellationToken, int retainedDeltas = NodeState.DefaultRetainedDeltas, bool holdFirstListing = false, bool watchtower = false, int? lanPort = null, bool localOnly = false, string? folder = null, NodeTraffic? traffic = null, string? machine = null, INodeJournal? journal = null, Pilot.Node.Flights.IJobLauncher? jobLauncher = null, Pilot.Node.Flights.IGit? git = null, Pilot.Node.Flights.JobPriority? jobPriority = null, int? olderWire = null, IReadOnlyList<string>? repoRoots = null, NodeSettings? saved = null, JobLimit? maxJobs = null, ITunnelLauncher? tunnelLauncher = null, TunnelProbe? tunnelProbe = null, bool lanAnnounce = false, TimeProvider? time = null, bool onTheNetwork = false, Action<IServiceCollection>? services = null, (int Mcp, int Hooks) sessionPorts = default)
     {
         // Short: a socket path must fit in 107 bytes, and the temp folder on Windows is already long.
         // An existing folder is a restart: the node starts on the data an earlier one left (see StopKeepingFolderAsync).
@@ -119,7 +120,7 @@ internal sealed class NodeHarness : IAsyncDisposable
         var owner = TestEnvironment.CurrentTest();
         var options = new NodeOptions(Path.Combine(folder, NodeSocket.DefaultFileName), Path.Combine(folder, "data"), retainedDeltas, MachinePrefix: machine, Watchtower: watchtower,
             Lan: lanPort is not null, LanPort: lanPort ?? NodeWire.DefaultLanPort, LanAnnounce: lanAnnounce, LocalOnly: localOnly, LanLoopbackOnly: lanPort is not null, MachineSampling: false, JobPriority: jobPriority ?? Pilot.Node.Flights.JobPriority.BelowNormal,
-            RepoRootsGiven: repoRoots, Saved: saved, MaxJobs: maxJobs);
+            RepoRootsGiven: repoRoots, Saved: saved, MaxJobs: maxJobs, McpPort: sessionPorts.Mcp, HooksPort: sessionPorts.Hooks);
         if (!NodeSocket.TryValidate(options.SocketPath, out var tooLong))
         {
             throw new InvalidOperationException(tooLong);

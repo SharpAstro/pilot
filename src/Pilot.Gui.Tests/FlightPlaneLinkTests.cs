@@ -66,7 +66,7 @@ public sealed class FlightPlaneLinkTests
                     using var renderer = new RgbaImageRenderer((uint)width, 700);
                     var chrome = new PilotChrome<RgbaImage>(renderer, new SessionsView<RgbaImage>(renderer)) { FontPath = SessionsCapture.FontPath };
                     chrome.Night.On = night;
-                    chrome.Flights.OnOpen = _ => { };
+                    chrome.Flights.OnOpenPath = _ => { };
                     chrome.Flights.CopyText = _ => { };
                     var screen = Screen(Flight());
                     chrome.Show(PilotPage.Flights);
@@ -115,7 +115,7 @@ public sealed class FlightPlaneLinkTests
         var renderer = new RgbaImageRenderer((uint)width, 800);
         var opened = new List<string>();
         var chrome = new PilotChrome<RgbaImage>(renderer, new SessionsView<RgbaImage>(renderer)) { FontPath = SessionsCapture.FontPath };
-        chrome.Flights.OnOpen = opened.Add;
+        chrome.Flights.OnOpenPath = path => opened.Add(path.Path);
         chrome.Flights.CopyText = _ => { };
         // A landed flight is outside In play, so the list shows everything for the panel of one.
         var play = new PlayFilter();
@@ -180,20 +180,22 @@ public sealed class FlightPlaneLinkTests
         page.Opened.ShouldBeEmpty();
     }
 
-    [Fact]
-    public void TheMenusPlaneEntryIsOfferedHereAndDisabledWithItsWhyForAnotherNode()
+    [Theory]
+    [InlineData("Open its plane's folder", ShortPath)]
+    [InlineData("Open its repo's folder", "/r/tianwen")]
+    public void TheMenusFolderEntriesAreOfferedHereAndDisabledWithTheirWhyForAnotherNode(string label, string path)
     {
         using var here = Open(Flight(Short));
         var line = here.Screen.Lines.Single();
         here.Chrome.Flights.OpenMenu(line, 0, new PointerPress(40f, 40f, MouseButton.Right, InputModifier.None, 1));
-        var entry = here.Chrome.Flights.MenuItems.Single(i => i.Label == "Open its plane's folder");
+        var entry = here.Chrome.Flights.MenuItems.Single(i => i.Label == label);
         entry.IsEnabled.ShouldBeTrue();
         entry.OnChoose.ShouldNotBeNull()();
-        here.Opened.ShouldBe([ShortPath]);
+        here.Opened.ShouldBe([path]);
 
         using var away = Open(Flight(Short), Other);
         away.Chrome.Flights.OpenMenu(away.Screen.Lines.Single(), 0, new PointerPress(40f, 40f, MouseButton.Right, InputModifier.None, 1));
-        var dead = away.Chrome.Flights.MenuItems.Single(i => i.Label == "Open its plane's folder");
+        var dead = away.Chrome.Flights.MenuItems.Single(i => i.Label == label);
         dead.IsEnabled.ShouldBeFalse();
         dead.Tooltip.ShouldNotBeNull().ShouldContain("DE1's machine");
     }

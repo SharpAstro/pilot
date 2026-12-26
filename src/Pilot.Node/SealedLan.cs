@@ -1,5 +1,6 @@
 using System.Buffers;
 using System.IO.Pipelines;
+using System.Net;
 using LAN.Lib;
 using Microsoft.AspNetCore.Connections;
 using Microsoft.AspNetCore.Connections.Features;
@@ -17,10 +18,11 @@ public sealed record SealedPeer(LanPeerKey Key);
 /// <see cref="NodeLan.VerifyAsync"/> knows by <see cref="SealedPeer"/> which machine it is from.
 /// <para>A machine whose key this node does not know gets a connection all the same, on which it may ask to be paired and sees nothing else, as anyone on the LAN
 /// may without one. So the connection itself tells nobody who is paired.</para>
+/// <para>Every connection, encrypted or not, takes one of the <see cref="LanPlaces"/> until a request over it is let in (<see cref="NodeLan.VerifyAsync"/>).</para>
 /// </summary>
-public sealed class SealedLan(NodeOptions options, TimeProvider time, ILogger<SealedLan> logger)
+internal sealed class SealedLan(NodeOptions options, LanPlaces places, TimeProvider time, ILogger<SealedLan> logger)
 {
-    /// <summary>How often a refused connection is worth a line in the log: whoever sends them decides how many there are.</summary>
+    /// <summary>How often a closed connection is worth a line in the log: whoever opens them decides how many there are.</summary>
     private static readonly TimeSpan SayEvery = TimeSpan.FromMinutes(1);
 
     private long _saidAt;
@@ -33,27 +35,43 @@ public sealed class SealedLan(NodeOptions options, TimeProvider time, ILogger<Se
     {
         if (options.Lan && listen.IPEndPoint?.Port == options.LanPort)
         {
-            listen.Use(next => connection => kestrel.ApplicationServices.GetRequiredService<SealedLan>().RunAsync(connection, next, kestrel.Limits.KeepAliveTimeout));
+            listen.Use(next => connection => kestrel.ApplicationServices.GetRequiredService<SealedLan>().RunAsync(connection, next, kestrel.Limits.RequestHeadersTimeout));
         }
     });
 
-    private async Task RunAsync(ConnectionContext connection, ConnectionDelegate next, TimeSpan idle)
+    /// <summary>Serves one connection: finds out what it is, starts it when it is an encrypted one, and hands it on to HTTP.</summary>
+    /// <param name="silent">How long it may be there and say nothing: as long as Kestrel waits for the headers of a request.</param>
+    internal async Task RunAsync(ConnectionContext connection, ConnectionDelegate next, TimeSpan silent)
     {
+        using var place = places.Take((connection.RemoteEndPoint as IPEndPoint)?.Address, from =>
+        {
+            Say(LogLevel.Warning, $"a connection from {from}, from where most of those come that this node has not let in: it takes {LanPlaces.Places} of them");
+            connection.Abort(new ConnectionAbortedException("Another connection has its place now"));
+        });
+        connection.Features.Set(place);
         var closing = connection.Features.Get<IConnectionLifetimeNotificationFeature>()?.ConnectionClosedRequested ?? CancellationToken.None;
-        using var ends = CancellationTokenSource.CreateLinkedTokenSource(connection.ConnectionClosed, closing);
-        // As long as Kestrel itself waits for a request: a client may open a connection before it has one to send. A node that stops does not wait.
-        ends.CancelAfter(idle);
-        switch (await FirstByteAsync(connection.Transport.Input, ends.Token))
+        SealedStream? stream = null;
+        // A client that opened a connection before it had a request for it opens another when it has one. A node that stops does not wait.
+        using (var limit = new CancellationTokenSource(silent, time))
+        using (var ends = CancellationTokenSource.CreateLinkedTokenSource(connection.ConnectionClosed, closing, limit.Token))
         {
-            case null:
+            if (await FirstByteAsync(connection.Transport.Input, ends.Token) is not { } first)
+            {
                 return;
-            case not SealedConnection.FirstByte:
-                await next(connection);
-                return;
+            }
+            if (first == SealedConnection.FirstByte)
+            {
+                limit.CancelAfter(SealedConnection.StartLimit);
+                stream = await AnswerAsync(connection.Transport, ends.Token);
+                if (stream is null)
+                {
+                    return;
+                }
+            }
         }
-        ends.CancelAfter(SealedConnection.StartLimit);
-        if (await AnswerAsync(connection.Transport, ends.Token) is not { } stream)
+        if (stream is null)
         {
+            await next(connection);
             return;
         }
         await using (stream)
@@ -100,19 +118,19 @@ public sealed class SealedLan(NodeOptions options, TimeProvider time, ILogger<Se
         {
             if (DeviceKeys.For(options.DataFolder).Read() is not { } own)
             {
-                Say(LogLevel.Information, "it was never paired, so it has no key to answer with");
+                Say(LogLevel.Information, "an encrypted connection: this node was never paired, so it has no key to answer with");
                 return null;
             }
             var stream = await SealedConnection.AnswerAsync(transport.Input.AsStream(leaveOpen: true), transport.Output.AsStream(leaveOpen: true), own, cancellationToken);
             if (stream is null)
             {
-                Say(LogLevel.Information, "it was meant for another key than this node's, or was none");
+                Say(LogLevel.Information, "an encrypted connection: it was meant for another key than this node's, or was none");
             }
             return stream;
         }
         catch (DeviceKeyException ex)
         {
-            Say(LogLevel.Warning, ex.Message);
+            Say(LogLevel.Warning, $"an encrypted connection: {ex.Message}");
             return null;
         }
         catch (Exception ex) when (ex is OperationCanceledException or IOException)
@@ -122,13 +140,13 @@ public sealed class SealedLan(NodeOptions options, TimeProvider time, ILogger<Se
         }
     }
 
-    private void Say(LogLevel level, string why)
+    private void Say(LogLevel level, string what)
     {
         var now = time.GetTimestamp();
         var last = Interlocked.Read(ref _saidAt);
         if ((last == 0 || time.GetElapsedTime(last, now) >= SayEvery) && Interlocked.CompareExchange(ref _saidAt, now, last) == last)
         {
-            logger.Log(level, "lan: closed an encrypted connection: {Why} (said once a minute at most)", why);
+            logger.Log(level, "lan: closed {What} (said once a minute at most)", what);
         }
     }
 

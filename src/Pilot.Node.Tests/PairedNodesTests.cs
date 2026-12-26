@@ -86,6 +86,13 @@ public sealed partial class PairedNodesTests : IAsyncLifetime
 
     private async Task<GrantInfo[]> GrantsOnAsync(string machine) => (await _nodes[machine].Client.GrantsAsync(Ct)).Response.ShouldNotBeNull();
 
+    /// <summary>The machines whose reads and word the node of <paramref name="on"/> takes, of those that it reaches.</summary>
+    private string[] InFleetOf(string on) => [.. _nodes[on].App.Services.GetRequiredService<PresenceFleet>().Peers().Where(p => p.InFleet).Select(p => p.Name).Order(StringComparer.Ordinal)];
+
+    /// <summary>What <paramref name="to"/> answers when <paramref name="from"/> tells it, as the keeper of the shared count, which sessions it has. That the sender calls itself one of the fleet does not go over the wire.</summary>
+    private Task<CommandResult> SyncAsync(string from, string to) => _nodes[from].App.Services.GetRequiredService<PresenceFleet>().Peers().Single(p => p.Name == to)
+        .SendAsync(new CommandRequest { Verb = Verbs.AdmissionSync, Target = Verbs.NodeTarget, Who = from, Args = [from], OfFleet = true }, Ct);
+
     private async Task ShouldCommandAsync(string from, string to)
     {
         var (exit, said) = await CliAsync(from, "note", $"from {from}", "--node", to);
@@ -153,6 +160,8 @@ public sealed partial class PairedNodesTests : IAsyncLifetime
         await UntilAsync(() => Task.FromResult(HeldOn("DE1").Length == 2 && HeldOn("LE1").Length == 2), "DE1 and LE1 hear of each other");
         await ShouldCommandAsync("DE1", "LE1");
         await ShouldCommandAsync("LE1", "DE1");
+        await UntilAsync(() => Task.FromResult(InFleetOf("DE1") is ["LE1", "SE1"]), "DE1 has both in its fleet");
+        (await SyncAsync("SE1", "DE1")).Ok.ShouldBeTrue("the two keep one count");
         var (_, list) = await CliAsync("DE1", "grants");
         // LE1 is in through SE1 alone, so it would go with it, which the list says before anybody takes SE1 out.
         list.Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries).Select(line => line[(line.IndexOf("  ", StringComparison.Ordinal) + 2)..]).Select(line => (line[..3], line[(line.IndexOf(':') + 5)..]))
@@ -164,6 +173,7 @@ public sealed partial class PairedNodesTests : IAsyncLifetime
             .ShouldBe((true, "LE1 is out of the fleet: it may no longer command this machine, nor this one it. SE1 knows"));
 
         HeldOn("DE1").ShouldBe(["SE1"]);
+        InFleetOf("DE1").ShouldBe(["SE1"]);
         await UntilAsync(async () => HeldOn("SE1") is ["DE1"] && (await GrantsOnAsync("SE1")).Length == 1, "SE1 hears that LE1 is out");
         // It asks every minute, as it does when its network is back.
         _nodes["LE1"].App.Services.GetRequiredService<NodeLan>().TellFleetSoon();
@@ -184,6 +194,7 @@ public sealed partial class PairedNodesTests : IAsyncLifetime
         pairing.Said.ShouldContain("One way only: this machine's own node is not on the network (pilot settings set lan on)");
         pairing.There.Title.ShouldBe("DE1 wants to pair with this machine");
         await ShouldCommandAsync("DE1", "SE1");
+        (await SyncAsync("DE1", "SE1")).Error.ShouldNotBeNull().ShouldStartWith("only the machines of a fleet share the count");
         HeldOn("SE1").ShouldBeEmpty();
         (await GrantsOnAsync("SE1")).ShouldHaveSingleItem().Fleet.ShouldBeNull();
         Environment.SetEnvironmentVariable("PILOT_CLIENT_GRANTS", HeldFileOf("DE1"));

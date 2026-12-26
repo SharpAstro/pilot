@@ -61,7 +61,7 @@ public sealed partial class RepoWatch(NodeState state, RepoCatalog repos, Planes
 
     /// <summary>
     /// The fleet, to ask the chosen reader of a repo for its last whole GitHub read instead of reading the repo here (#1503, <see cref="RepoReadShare"/>);
-    /// null: no peer, every repo is read here. A function, as the commander that holds the fleet is built after this watch.
+    /// null: no peer, every repo is read here. Only its machines are asked (<see cref="IFleetPeer.InFleet"/>), never one that is only commanded from here. A function, as the commander that holds the fleet is built after this watch.
     /// </summary>
     public Func<IFleet?>? Fleet { get; init; }
 
@@ -411,8 +411,8 @@ public sealed partial class RepoWatch(NodeState state, RepoCatalog repos, Planes
         var due = catalog.Where(r => r.GitHub is not null && tracked.Contains(r.Path) && KeptHalfOf(r, [.. flights.Where(f => SamePath(f.RepoPath, r.Path))], true, now) is null)
             .GroupBy(r => r.GitHub ?? throw new InvalidOperationException("a due repo has no GitHub name"), StringComparer.OrdinalIgnoreCase)
             .ToDictionary(g => g.Key, g => g.ToArray(), StringComparer.OrdinalIgnoreCase);
-        var granted = fleet.Peers().Where(p => p.HasGrant).ToList();
-        var rows = granted.Select(p => Held.RowOf(p.Name) is { } row ? new PrReadPeer(p.Name, row, [.. row.RepoReads.Where(s => s.Flying).Select(s => s.Repo)]) : null).OfType<PrReadPeer>().ToList();
+        var machines = fleet.Peers().Where(p => p.InFleet).ToList();
+        var rows = machines.Select(p => Held.RowOf(p.Name) is { } row ? new PrReadPeer(p.Name, row, [.. row.RepoReads.Where(s => s.Flying).Select(s => s.Repo)]) : null).OfType<PrReadPeer>().ToList();
         if (rows.Count == 0)
         {
             return taken;
@@ -424,7 +424,7 @@ public sealed partial class RepoWatch(NodeState state, RepoCatalog repos, Planes
         var asks = RepoReadShare.Plan(Machine, due.Keys, _flyingRepos, rows).OfType<RepoReadPlan.Ask>().GroupBy(a => a.Peer, StringComparer.OrdinalIgnoreCase).ToList();
         await Task.WhenAll(asks.Select(async group =>
         {
-            if (granted.FirstOrDefault(p => string.Equals(p.Name, group.Key, StringComparison.OrdinalIgnoreCase)) is not { } peer)
+            if (machines.FirstOrDefault(p => string.Equals(p.Name, group.Key, StringComparison.OrdinalIgnoreCase)) is not { } peer)
             {
                 return;
             }
@@ -676,13 +676,18 @@ public sealed partial class RepoWatch(NodeState state, RepoCatalog repos, Planes
                 {
                     await Ref("node label sweep", async () =>
                     {
-                        await github.RemoveIssueLabelAsync(repo.Path, issue.Number, own, cancellationToken);
+                        // The list may be another node's read, so the one issue is read before its label is touched.
+                        if ((await github.IssueLabelsOrThrowAsync(repo.Path, issue.Number, cancellationToken)).Contains(own, StringComparer.OrdinalIgnoreCase))
+                        {
+                            await github.RemoveIssueLabelAsync(repo.Path, issue.Number, own, cancellationToken);
+                        }
                         return Array.Empty<int>();
                     });
                 }
                 // And put on where a flight of this node lacks it, its issue or its PR: flights made, or PRs opened, before the label
                 // existed (#322) never got it, and only the other node's PRs showed whose they were (DE1's #373 and #374, 2026-10-28).
-                var missing = flights.Where(f => f.State != FlightState.Landed && f.Tracker == TrackerKind.GitHub)
+                // A held flight's issue is not read (#1293), so it gets the label once it flies.
+                var missing = flights.Where(f => f.State is not (FlightState.Landed or FlightState.Held) && f.Tracker == TrackerKind.GitHub)
                     .SelectMany(f => (issues ?? []).Where(i => i.Number == f.Issue).Select(i => (i.Number, i.Labels))
                         .Concat(prs.Where(p => p.Flight == f.Code).Select(p => (p.Number, p.Labels))))
                     .Where(item => !item.Labels.Contains(own, StringComparer.OrdinalIgnoreCase)
@@ -691,7 +696,11 @@ public sealed partial class RepoWatch(NodeState state, RepoCatalog repos, Planes
                 {
                     await Ref("node label", async () =>
                     {
-                        await github.AddIssueLabelAsync(repo.Path, number, own, cancellationToken);
+                        var now = await github.IssueLabelsOrThrowAsync(repo.Path, number, cancellationToken);
+                        if (!now.Contains(own, StringComparer.OrdinalIgnoreCase) && !now.Any(l => l.StartsWith(PilotMarks.NodeLabelPrefix, StringComparison.Ordinal)))
+                        {
+                            await github.AddIssueLabelAsync(repo.Path, number, own, cancellationToken);
+                        }
                         return Array.Empty<int>();
                     });
                 }

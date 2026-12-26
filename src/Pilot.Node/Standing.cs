@@ -8,7 +8,7 @@ namespace Pilot.Node;
 /// <summary>Who a command is from, as the node sorts them (#208).</summary>
 public enum StandingKind
 {
-    /// <summary>The person: a GUI click, or the <c>pilot</c> CLI run by a human (no <c>CLAUDECODE</c> in its environment). May do everything.</summary>
+    /// <summary>The person: a GUI click, or the <c>pilot</c> CLI run by a human, which the node sees by the process where it matters (<see cref="CallerChain"/>). May do everything.</summary>
     Person,
 
     /// <summary>
@@ -30,15 +30,16 @@ public enum StandingKind
     Investigator,
 
     /// <summary>
-    /// Another node, under a grant: as before the standings, and never the settings, setup or grants of this machine. It may send
-    /// <see cref="Verbs.FlightChanges"/>, which only reads the files of this node's own flight's plane (the overlap check of its planners).
+    /// The person at another machine, or that one's node, under a grant: as before the standings, and never the settings, setup or grants of this machine
+    /// (<see cref="Standing.IsForThisMachineOnly"/>). It may send <see cref="Verbs.FlightChanges"/>, which only reads the files of this node's own flight's plane (the overlap check of
+    /// its planners). An assistant there is an <see cref="Assistant"/> here.
     /// </summary>
     Grant,
 }
 
 /// <summary>
 /// Who sends a command: the one place the node classifies a sender, from <see cref="CommandRequest.Who"/>, the
-/// <see cref="CommandRequest.Agent"/> flag, the session rows and the flights' own workers, validators and reviewers. A
+/// <see cref="CommandRequest.Agent"/> flag (as the command says it, or as <see cref="CallerChain"/> saw it), the session rows and the flights' own workers, validators and reviewers. A
 /// command of the node's own (<see cref="IsNodesOwn"/>: <c>Who = "node"</c>, no agent mark, no grant) is the person's,
 /// since the node acts for the person, and is recognised before any leg, review or session row is read, whatever a row
 /// says. A command from no known session that an agent ran is an assistant's; any other is the person's.
@@ -58,6 +59,39 @@ public sealed record Standing(StandingKind Kind, string? Flight = null, string? 
     {
         Verbs.Merge, Verbs.RerunChecks, Verbs.Ground, Verbs.Unground, Verbs.MoveFlight, Verbs.AdoptFlight, Verbs.Land, Verbs.Set, Verbs.Setup, Verbs.SetupRepo, Verbs.AnswerGrant, Verbs.RevokeGrant, Verbs.RunAnyway, Verbs.Update, Verbs.RestartNode, Verbs.Reboot, Verbs.Maintenance, Verbs.LabelNode, Verbs.TaintNode, Verbs.LiftLimit, Verbs.AllowInvestigations, Verbs.RestartWatchtower, Verbs.ChatNow, Verbs.WatchtowerModel, Verbs.SessionInterrupt, Verbs.EndStray, Verbs.EndPoller, Verbs.DoneChecked,
     };
+
+    /// <summary>
+    /// What only reads what the node holds, and is answered alike to everybody. With every other verb it makes a difference who sends it: it is kept from somebody, is taken otherwise from the person, or says who did it.
+    /// </summary>
+    private static readonly IReadOnlySet<string> AnybodysReads = new HashSet<string>(StringComparer.Ordinal)
+    {
+        Verbs.CardShow, Verbs.Records, Verbs.Orders, Verbs.Schedules, Verbs.ReviewCost, Verbs.ArchivedFlights, Verbs.Designs, Verbs.DesignShow, Verbs.DesignFiles, Verbs.DesignRenders, Verbs.DesignChat,
+    };
+
+    /// <summary>
+    /// Whether the node looks at who sends <paramref name="command"/> (<see cref="CallerChain"/>) before it takes them for the person. It does for every verb but <see cref="AnybodysReads"/> and <c>update --check</c>, and so for a new one
+    /// until somebody puts it there; and for those too where they are about a flight or a PR, as a flight's session is kept to its own.
+    /// </summary>
+    public static bool AsksWhoSpeaks(CommandRequest command) =>
+        !AnybodysReads.Contains(command.Verb) && !OnlyReads(command)
+        || command.Target.StartsWith(Verbs.FlightTargetPrefix, StringComparison.Ordinal) || command.Target.StartsWith(Verbs.PrTargetPrefix, StringComparison.Ordinal);
+
+    /// <summary>
+    /// What this machine's person alone gives, whatever another machine was granted: who else may command it, its settings and its setup.
+    /// </summary>
+    private static readonly IReadOnlySet<string> ThisMachinesVerbs = new HashSet<string>(StringComparer.Ordinal)
+    {
+        Verbs.AnswerGrant, Verbs.Pair, Verbs.RevokeGrant, Verbs.Set, Verbs.Setup, Verbs.SetupRepo,
+    };
+
+    /// <summary>
+    /// Whether <paramref name="command"/> is taken from this machine only. Maintenance is not, which the Fleet row menu puts a node in or out of from anywhere; nor are label-node and taint-node (#255),
+    /// so a person labels a peer from any machine under its grant.
+    /// </summary>
+    public static bool IsForThisMachineOnly(CommandRequest command) => ThisMachinesVerbs.Contains(command.Verb) && !NodeApp.MaintenanceSwitch(command);
+
+    /// <summary>What another machine is told of such a command, sent by hand or pressed on a card in a window there: where its person gives it.</summary>
+    public static string OnlyAt(string machine, string verb) => $"{verb} is for the person at {machine}: press it there, in pilot's window, or type it in a terminal there";
 
     /// <summary>
     /// What the lookout does as the person's assistant (see NodeCommands.RunAsync): a flight's merge,
@@ -133,7 +167,8 @@ public sealed record Standing(StandingKind Kind, string? Flight = null, string? 
     {
         if (command.Grant is not null)
         {
-            return new Standing(StandingKind.Grant);
+            // An assistant on another machine is one here too, no session of this node's whatever its name says; its person at their window answers and decides as they do here.
+            return new Standing(command.Agent ? StandingKind.Assistant : StandingKind.Grant);
         }
         if (IsNodesOwn(command))
         {
@@ -248,11 +283,10 @@ public sealed record Standing(StandingKind Kind, string? Flight = null, string? 
 
     /// <summary>
     /// Whether <paramref name="command"/> answers what the watchtower waits on: <see cref="Verbs.AnswerAsk"/> itself, or the
-    /// <c>answer</c> of the ask's open card (<see cref="CardKinds.WatchtowerAsk"/>), whose button runs it. The LAN route asks
-    /// this of an agent's command before the grant takes its agent mark away, so another node's session cannot answer for the person.
+    /// <c>answer</c> of the ask's open card (<see cref="CardKinds.WatchtowerAsk"/>), whose button runs it.
     /// </summary>
-    public static bool AnswersWatchtowerAsk(CommandRequest command, NodeState state) =>
-        command.Verb == Verbs.AnswerAsk || command.Verb == Verbs.RevokeAllow || command.Verb == Verbs.Answer && CardOf(command, state) is { State: CardState.Open, Kind: CardKinds.WatchtowerAsk };
+    private static bool AnswersWatchtowerAsk(CommandRequest command, NodeState state) =>
+        command.Verb == Verbs.AnswerAsk || command.Verb == Verbs.Answer && CardOf(command, state) is { State: CardState.Open, Kind: CardKinds.WatchtowerAsk };
 
     private static CardRow? CardOf(CommandRequest command, NodeState state) =>
         command.Target.StartsWith(Verbs.CardTargetPrefix, StringComparison.Ordinal)
@@ -279,9 +313,8 @@ public sealed record Standing(StandingKind Kind, string? Flight = null, string? 
         {
             // What the watchtower asks leave for is the person's to give: a session that could answer its own prompt would have none.
             // The person at another node's GUI is still the person: their click comes in under that node's grant, and was refused as
-            // if a session had sent it (DE1's question answered from SE1's chat, 2026-11-12). A session's under a grant is refused
-            // at the route (NodeApp, AnswersWatchtowerAsk), where the wire still says an agent sent it.
-            case not (StandingKind.Person or StandingKind.Grant) when command.Verb == Verbs.AnswerAsk:
+            // if a session had sent it (DE1's question answered from SE1's chat, 2026-11-12). A session there says that it is one.
+            case not (StandingKind.Person or StandingKind.Grant) when AnswersWatchtowerAsk(command, state):
                 return AskIsThePersons;
             case not (StandingKind.Person or StandingKind.Grant) when command.Verb == Verbs.RevokeAllow:
                 return AllowListIsThePersons;

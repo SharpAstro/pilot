@@ -89,6 +89,32 @@ public sealed class FleetCopyTests : IDisposable
     }
 
     [Fact]
+    public async Task AMachineThatComesAndGoesWakesTheWatchtowerWhenItIsOfTheFleet()
+    {
+        var peer = new FakePeer("VM1") { InFleet = false };
+        _fleet.Peers.Add(peer);
+        var state = new NodeState(new InMemoryJournal(), _clock);
+        var wakes = new AutopilotWakes(state, new RepeatDetector(state, new FailureLedger(), _clock), _clock) { On = () => true };
+        var commander = Commander(new FleetCopy(null, _clock));
+        commander.Wakes = wakes;
+        async Task ComeAndGoAsync()
+        {
+            foreach (var away in new[] { false, true })
+            {
+                peer.Unreachable = away;
+                await commander.CopyPeersAsync(Ct);
+            }
+        }
+
+        await ComeAndGoAsync();
+        wakes.Pending.ShouldBeEmpty();
+
+        peer.InFleet = true;
+        await ComeAndGoAsync();
+        wakes.Pending.ShouldHaveSingleItem().Text.ShouldContain("VM1 stopped answering");
+    }
+
+    [Fact]
     public void TheCopySurvivesARestart()
     {
         var copy = new FleetCopy(File, _clock);
@@ -162,6 +188,8 @@ public sealed class FleetCopyTests : IDisposable
         public string Endpoint => $"{name.ToLowerInvariant()}.local:47731";
 
         public bool HasGrant => true;
+
+        public bool InFleet { get; set; } = true;
 
         public bool Unreachable { get; set; }
 

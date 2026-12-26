@@ -4,7 +4,6 @@ using System.Text.Json;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
-using Node.Lib.Hosting;
 using Pilot.Commands;
 using Pilot.Contracts;
 using Pilot.Node.Designs;
@@ -221,25 +220,6 @@ public sealed class HookPortTests : IDisposable
         // The gate lets a second stop of the turn through, so the socket's own answer is read from a gate of its own.
         var gate = new StopGate(_state, _repos.Planes(), TimeProvider.System);
         (await gate.DecideAsync(JsonDocument.Parse(hook).RootElement, Ct)).ShouldBe(body);
-    }
-
-    [Fact]
-    public void TheGateOpensOnlyTheHooksRouteOnTheHooksPort()
-    {
-        NodeApp.Classify(NodeWire.HooksRoute, "POST", Port, IPAddress.Loopback, 0, Port).ShouldBe(NodeRouteAccess.Open);
-        foreach (var path in new[] { NodeWire.NodeRoute, NodeWire.SessionsRoute, NodeWire.EventsRoute, NodeWire.CommandsRoute, NodeWire.McpRoute })
-        {
-            NodeApp.Classify(path, "GET", Port, IPAddress.Loopback, 0, Port).ShouldBe(NodeRouteAccess.ThisMachineOnly, path);
-            NodeApp.Classify(path, "POST", Port, IPAddress.Loopback, 0, Port).ShouldBe(NodeRouteAccess.ThisMachineOnly, path);
-        }
-        NodeApp.Classify(NodeWire.HooksRoute, "GET", Port, IPAddress.Loopback, 0, Port).ShouldBe(NodeRouteAccess.ThisMachineOnly);
-        NodeApp.Classify(NodeWire.HooksRoute, "POST", Port, IPAddress.Parse("192.168.1.20"), 0, Port).ShouldBe(NodeRouteAccess.ThisMachineOnly);
-        // Off the hooks port the route is this machine's only, as before, and socket requests keep their access.
-        NodeApp.Classify(NodeWire.HooksRoute, "POST", 47731, IPAddress.Loopback, 0, Port).ShouldBe(NodeRouteAccess.ThisMachineOnly);
-        NodeApp.Classify(NodeWire.HooksRoute, "POST", Port, IPAddress.Loopback, 0, 0).ShouldBe(NodeRouteAccess.ThisMachineOnly);
-        // The LAN port keeps its own rules.
-        NodeApp.Classify(NodeWire.NodeRoute, "GET", 47731, IPAddress.Parse("192.168.1.20"), 0, Port).ShouldBe(NodeRouteAccess.Open);
-        NodeApp.Classify(NodeWire.SessionsRoute, "GET", 47731, IPAddress.Parse("192.168.1.20"), 0, Port).ShouldBe(NodeRouteAccess.Command);
     }
 
     [Fact]

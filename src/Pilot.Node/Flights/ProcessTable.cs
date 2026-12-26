@@ -46,6 +46,15 @@ public interface IProcessTable
     /// last <see cref="Snapshot"/> needs. Null when it is gone, cannot be read, or the table cannot read one process alone.
     /// </summary>
     ProcessEntry? EntryOf(int pid) => null;
+
+    /// <summary>Whether the process <paramref name="pid"/> has a terminal, one that somebody can type in; null where the OS has no such thing (Windows) or it cannot be read.</summary>
+    bool? HasTerminal(int pid) => null;
+
+    /// <summary>
+    /// The process that opened the console the process <paramref name="pid"/> sits in, which all that is started from there has in common. It leads on where a parent has ended: Git Bash ends one for each program that it puts in
+    /// another's place (<c>env</c>, <c>nohup</c>, a script). Null for a process without a console, one that cannot be read, and anywhere but on Windows.
+    /// </summary>
+    int? ConsoleOpenerOf(int pid) => null;
 }
 
 /// <summary>A process's command line and working folder; either is null where the OS would not say.</summary>
@@ -190,6 +199,10 @@ public sealed class OsProcessTable : IProcessTable
 
     public ProcessEntry? EntryOf(int pid) =>
         ProcessDetails.EntryOf(pid) is var (parent, name) ? new ProcessEntry(pid, parent, name) : null;
+
+    public bool? HasTerminal(int pid) => ProcessDetails.HasTerminal(pid);
+
+    public int? ConsoleOpenerOf(int pid) => ProcessDetails.ConsoleOpenerOf(pid);
 
     public void Kill(int pid)
     {

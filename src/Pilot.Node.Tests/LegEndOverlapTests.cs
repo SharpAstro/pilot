@@ -464,7 +464,13 @@ public sealed class LegEndOverlapTests : LegCommanderTestsBase
         _state.Flights().Single(f => f.Code == "TIA1").Overlaps.Single().Answer.ShouldBe(OverlapAnswer.Pending);
         _state.Cards(openOnly: true).ShouldContain(c => c.Kind == LegCommander.OverlapKind);
 
+        // The word of a machine outside the fleet answers nothing, and GitHub has no merged PR of that flight's.
         peer.Flights = [theirs with { State = FlightState.Landed }];
+        peer.InFleet = false;
+        await _legs.AnswerLandedPendingAsync(Ct);
+        _state.Flights().Single(f => f.Code == "TIA1").Overlaps.Single().Answer.ShouldBe(OverlapAnswer.Pending);
+
+        peer.InFleet = true;
         await _legs.AnswerLandedPendingAsync(Ct);
 
         _state.Cards(openOnly: true).ShouldNotContain(c => c.Kind == LegCommander.OverlapKind);
@@ -908,6 +914,8 @@ public sealed class LegEndOverlapTests : LegCommanderTestsBase
         public string Endpoint => $"{name.ToLowerInvariant()}.local:47731";
 
         public bool HasGrant => true;
+
+        public bool InFleet { get; set; } = true;
 
         public FlightRow[] Flights { get; set; } = [];
 

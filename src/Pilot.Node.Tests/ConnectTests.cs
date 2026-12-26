@@ -97,15 +97,66 @@ public sealed class ConnectTests : OverlapTestsBase
         F("TIA2").PeerConnections.ShouldBeEmpty();
     }
 
-    private async Task<(FlightCommander Flights, FakeGitHub GitHub, FakePeer Peer)> WaitingOnPeerWithGitHub(FlightRow theirs, PullRequest? pr)
+    private async Task<(FlightCommander Flights, FakeGitHub GitHub, FakePeer Peer)> WaitingOnPeerWithGitHub(FlightRow theirs, PullRequest? pr, bool inFleet = true)
     {
         await TwoFlights();
         var github = new FakeGitHub { Pr = pr };
         var flights = new FlightCommander(_state, new Planes(_git), TimeProvider.System, null, github) { Machine = "DU1", Fleet = _fleet };
         var peer = Peer("DE1", theirs);
+        peer.InFleet = inFleet;
         (await flights.RunAsync(new CommandRequest { Verb = Verbs.Connect, Target = "flight/TIA2", Args = [theirs.Code], Who = "tests" }, Ct)).Ok.ShouldBeTrue();
         F("TIA2").State.ShouldBe(FlightState.Held);
         return (flights, github, peer);
+    }
+
+    [Fact]
+    [Trait("Category", "Slow")]
+    public async Task AMachineOutsideTheFleetEndsNoWaitByItsWordAndGitHubsRecordOfTheFlightsBranchDoes()
+    {
+        var open = GhAnswers.PullRequestByBranch(number: 77, head: "head", url: "https://github.com/x/tianwen/pull/77");
+        var (flights, github, peer) = await WaitingOnPeerWithGitHub(Theirs("PIL294", 294) with { PullRequest = 77 }, open, inFleet: false);
+        // An issue and a PR that are done, but not this flight's: what the machine names beside the flight is not asked about.
+        github.CloseOnGitHub(F("TIA2").RepoPath, 5);
+        github.PrOf["feature/other"] = GhAnswers.PullRequestByBranch(state: "merged", number: 70, head: "other", url: "https://github.com/x/tianwen/pull/70");
+
+        peer.Flights = [Theirs("PIL294", 5, FlightState.Landed) with { PullRequest = 70, Branch = "feature/other" }];
+        (await flights.LookAtPeerConnectionsAsync(Ct)).ShouldBe(0);
+
+        F("TIA2").State.ShouldBe(FlightState.Held);
+        F("TIA2").PeerConnections.ShouldHaveSingleItem().Note.ShouldBe("DE1 says it landed, but is outside this fleet: the wait ends once its PR is merged on GitHub (its PR #77 is open)");
+        // Nor when it stops answering, or folds the flight into another that is done.
+        peer.Unreachable = true;
+        (await flights.LookAtPeerConnectionsAsync(Ct)).ShouldBe(0);
+        peer.Unreachable = false;
+        peer.Flights = [Theirs("PIL294", 5, FlightState.Landed) with { FoldedInto = "PIL70" }, Theirs("PIL70", 5, FlightState.Landed) with { PullRequest = 70, Branch = "feature/other" }];
+        (await flights.LookAtPeerConnectionsAsync(Ct)).ShouldBe(0);
+        F("TIA2").State.ShouldBe(FlightState.Held);
+        F("TIA2").PeerConnections.ShouldHaveSingleItem().Note.ShouldBe("DE1 says it was folded into PIL70, but is outside this fleet, so the wait does not follow it: mcp__pilot__flight_disconnect ends it (its PR #77 is open)");
+
+        github.PrOf["flight/pil294"] = GhAnswers.PullRequestByBranch(state: "merged", number: 77, head: "head", url: "https://github.com/x/tianwen/pull/77");
+        (await flights.LookAtPeerConnectionsAsync(Ct)).ShouldBe(1);
+
+        F("TIA2").State.ShouldBe(FlightState.Flying);
+        F("TIA2").PeerConnections.ShouldBeEmpty();
+    }
+
+    [Fact]
+    [Trait("Category", "Slow")]
+    public async Task AFlightThatAMachineOutsideTheFleetCallsLandedIsStillWaitedFor()
+    {
+        await TwoFlights();
+        Peer("VM1", Theirs("PIL100", 100, FlightState.Landed)).InFleet = false;
+
+        var connected = await Connect("TIA2", "PIL100");
+
+        connected.Made.ShouldNotBeNull().ShouldContain("TIA2 waits for PIL100 on VM1");
+        F("TIA2").State.ShouldBe(FlightState.Held);
+
+        // A machine of the fleet that lists the flight too is the one whose word counts.
+        (await _flights.RunAsync(new CommandRequest { Verb = Verbs.Disconnect, Target = "flight/TIA2", Args = ["PIL100"], Who = "tests" }, Ct)).Error.ShouldBeNull();
+        Peer("DE1", Theirs("PIL100", 100, FlightState.Landed));
+        (await Connect("TIA2", "PIL100")).Made.ShouldNotBeNull().ShouldContain("has landed on DE1 already");
+        F("TIA2").State.ShouldBe(FlightState.Flying);
     }
 
     [Fact]
@@ -1093,6 +1144,8 @@ public sealed class ConnectTests : OverlapTestsBase
         public string Endpoint => $"{name.ToLowerInvariant()}.local:47731";
 
         public bool HasGrant => true;
+
+        public bool InFleet { get; set; } = true;
 
         public bool Unreachable { get; set; }
 
