@@ -250,7 +250,7 @@ public sealed class FixPrWatchTests : LegCommanderTestsBase
 
         await WaitAsync();
         up.SetResult();
-        await stopped.Task.WaitAsync(TimeSpan.FromMinutes(5), Ct);
+        await stopped.Task.WaitAsync(TimeSpan.FromSeconds(10), Ct);
 
         FlightWaiting.WaitsForFixPr(Read()).ShouldBeTrue();
         OpenCards().ShouldBeEmpty();
