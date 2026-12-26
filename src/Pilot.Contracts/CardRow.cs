@@ -339,6 +339,11 @@ public static class CardKinds
     public const string PairCode = "pair-code";
 
     /// <summary>
+    /// A machine that commanded this one, or was commanded from here, by a token of an older pilot, which no node takes any more: a Handled line for each, once, that says how the two are paired.
+    /// </summary>
+    public const string PairAgain = "pair-again";
+
+    /// <summary>
     /// The fleet changed by another machine's word: a Handled line for each machine that may command this one now, or may no longer, saying where a person did that.
     /// </summary>
     public const string FleetChanged = "fleet-changed";

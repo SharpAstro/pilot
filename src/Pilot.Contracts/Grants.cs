@@ -4,7 +4,7 @@ namespace Pilot.Contracts;
 
 /// <summary>
 /// A client on another machine asking this node to be let in (<c>POST /api/v1/grants</c>): to see what goes on here and to command it
-/// needs a grant, and a grant needs this node's person to say yes on its card.
+/// needs a grant, and that comes of a pairing only. So this asks for one, and nothing comes of it unless a person types a code on each of the two machines.
 /// </summary>
 public sealed record GrantRequest
 {
@@ -15,10 +15,7 @@ public sealed record GrantRequest
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Name { get; init; }
 
-    /// <summary>
-    /// Whether the asker wants the two machines paired, so that all they say to each other is encrypted, and not a token: the ticket then comes with a
-    /// <see cref="GrantTicket.Commitment"/>. A node from before the pairing does not read this, so its <see cref="NodeInfo.CanPair"/> is looked at first.
-    /// </summary>
+    /// <summary>Always true. This node does not look at it; one of wire 50, which gave tokens as well, takes an ask without it for one for a token.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? Pair { get; init; }
 
@@ -30,7 +27,7 @@ public sealed record GrantRequest
     public bool? BothWays { get; init; }
 
     /// <summary>
-    /// The asker's <see cref="NodeWire.Version"/>, with <see cref="Pair"/>: two machines pair in one way only, so an asker from before <see cref="NodeWire.PairsByTyping"/>, which says none, is told to update.
+    /// The asker's <see cref="NodeWire.Version"/>: two machines pair in one way only, so an asker from before <see cref="NodeWire.PairsByTyping"/>, which says none, is told to update, whatever it asked for.
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? Wire { get; init; }
@@ -119,7 +116,7 @@ public sealed record PairingKey
     public required byte[] Key { get; init; }
 }
 
-/// <summary>Where an ask stands (<c>GET /api/v1/grants/&lt;id&gt;</c>); the token comes back once, on the first read after the yes.</summary>
+/// <summary>Where an ask stands (<c>GET /api/v1/grants/&lt;id&gt;</c>).</summary>
 public sealed record GrantTicket
 {
     public required string Id { get; init; }
@@ -127,17 +124,7 @@ public sealed record GrantTicket
     /// <summary>pending, accepted, declined, withdrawn, or unknown (never asked, or answered long ago). A pairing is accepted once the asker's code was typed right there; it is let in later (<see cref="PairBack"/>).</summary>
     public required string Outcome { get; init; }
 
-    /// <summary>The bearer token, on the first read after an acceptance; null otherwise.</summary>
-    public string? Token { get; init; }
-
-    /// <summary>
-    /// The id of the card that an ask for a token rang (<c>c12</c>), in the answer to that ask, so that whoever asks over SSH can answer it over there. Null for a pairing, whose card is only for
-    /// the person at the node, and from an older node.
-    /// </summary>
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public string? Card { get; init; }
-
-    /// <summary>The first message of a pairing, in answer to an ask with <see cref="GrantRequest.Pair"/>: it holds the node to the key it will show.</summary>
+    /// <summary>The first message of the pairing, in answer to the ask: it holds the node to the key it will show.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public byte[]? Commitment { get; init; }
 
@@ -146,7 +133,7 @@ public sealed record GrantTicket
     public byte[]? Reveal { get; init; }
 }
 
-/// <summary>A grant this node has given (<c>GET /api/v1/grants</c>, from this machine only): who, and since when; never its token.</summary>
+/// <summary>A grant this node has given (<c>GET /api/v1/grants</c>, from this machine only): who was paired with it, and since when.</summary>
 public sealed record GrantInfo
 {
     public required string Id { get; init; }
@@ -157,11 +144,7 @@ public sealed record GrantInfo
 
     public required DateTimeOffset GrantedAt { get; init; }
 
-    /// <summary>Whether its machine was paired, so that all it sends is encrypted; false for one with a token, which comes over SSH. Null from a node from before the pairing.</summary>
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public bool? Paired { get; init; }
-
-    /// <summary>The key of a machine that was paired, by which what is held here for its node is known to be of the same one; null for a token.</summary>
+    /// <summary>The machine's key, by which what is held here for its node is known to be of the same one.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Key { get; init; }
 

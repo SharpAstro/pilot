@@ -33,7 +33,10 @@ public interface ITunnelLauncher
     ITunnelHandle Start(SshNode node);
 }
 
-/// <summary>Asks the node behind a forward whether it answers; null when it does, else why not. Never throws for a node that is silent.</summary>
+/// <summary>
+/// Asks the node behind a forward whether it answers; null when it does, else why not. Never throws for a node that is silent. One that this machine is paired with proves its key too, and
+/// <see cref="SealedRefusedException"/> says that something else answered in its place.
+/// </summary>
 public delegate Task<string?> TunnelProbe(SshNode node, CancellationToken cancellationToken);
 
 /// <summary>The real launcher: <c>ssh -N -L</c> from PATH, with an argument list and never a shell string. Keys, ports and host aliases are the person's own ssh config's.</summary>
@@ -76,7 +79,8 @@ public sealed class SshLauncher : ITunnelLauncher
             {
                 if (!string.IsNullOrWhiteSpace(e.Data))
                 {
-                    _last = e.Data.Trim();
+                    // The other machine's sshd has a say in some of it, and it is shown in lists and at terminals.
+                    _last = PlainText.Line(e.Data);
                 }
             };
             process.BeginErrorReadLine();
@@ -128,7 +132,7 @@ public sealed class SshLauncher : ITunnelLauncher
 /// Keeps an SSH port forward open to each node of <c>ssh-nodes.json</c> (PIL672): starts one per entry, brings it back after the back-off when it exits,
 /// ends and restarts every one when the network wakes (after sleep the old connection is dead even when ssh has not noticed), probes each running one
 /// every <see cref="ProbeEvery"/> and restarts one whose node failed two probes in a row, ends the tunnel of an entry that left the file, and ends all
-/// of them at stop. No tunnel outlives the node: each ssh's pid and start time is recorded, and a leftover is ended at start only when its start time matches.
+/// of them at stop. One at whose end something else answers than the node this machine is paired with is left as it is: the two may be paired anew through it. No tunnel outlives the node: each ssh's pid and start time is recorded, and a leftover is ended at start only when its start time matches.
 /// Every wait is on a channel of signals or a timer on the node's clock, with the stopping token: nothing polls.
 /// </summary>
 public sealed class SshTunnels(SshNodeFile file, ITunnelLauncher launcher, TunnelProbe probe, TimeProvider time, string pidFile, IWakeSignal? wake = null, Action<string>? log = null) : BackgroundService
@@ -430,13 +434,15 @@ public sealed class SshTunnels(SshNodeFile file, ITunnelLauncher launcher, Tunne
             return;
         }
         string? failure;
+        var another = false;
         try
         {
             failure = await probe(node, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not OutOfMemoryException && !cancellationToken.IsCancellationRequested)
         {
-            failure = FleetAdmission.FirstLine(ex.Message);
+            another = SealedRefusedException.In(ex) is not null;
+            failure = SealedRefusedException.In(ex)?.Message ?? FleetAdmission.FirstLine(ex.Message);
         }
         lock (_gate)
         {
@@ -456,9 +462,10 @@ public sealed class SshTunnels(SshNodeFile file, ITunnelLauncher launcher, Tunne
                 }
                 return;
             }
-            entry.Failures++;
+            // The forward works when something answers, and another ssh would lead to the same.
+            entry.Failures = another ? 0 : entry.Failures + 1;
             // A node that fails is shown at once; an ssh that said something on stderr is the better reason.
-            SetState(entry, TunnelStates.NoNode, Explain(handle.LastError ?? failure, node), now);
+            SetState(entry, TunnelStates.NoNode, another ? failure : Explain(handle.LastError ?? failure, node), now);
             if (entry.Failures >= FailuresAllowed)
             {
                 Restart(entry, $"its node failed {entry.Failures} probes in a row");
@@ -649,12 +656,15 @@ public sealed class SshTunnels(SshNodeFile file, ITunnelLauncher launcher, Tunne
         }
     }
 
-    /// <summary>The real probe: <c>GET /api/v1/node</c> through the forward, within 5 s.</summary>
-    public static async Task<string?> AskNodeAsync(SshNode node, CancellationToken cancellationToken)
+    /// <summary>
+    /// The real probe: <c>GET /api/v1/node</c> through the forward, within 5 s. When the node is held in <paramref name="held"/>, it is asked over an encrypted connection as ever: whatever has its port over there
+    /// meanwhile is not taken for it.
+    /// </summary>
+    public static async Task<string?> AskNodeAsync(SshNode node, HeldGrantFile held, CancellationToken cancellationToken)
     {
         using var budget = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         budget.CancelAfter(TimeSpan.FromSeconds(5));
-        using var client = NodeClient.Remote(node.Local);
+        using var client = held.Connect(node.Local, held.Read().FirstOrDefault(e => string.Equals(e.Name, node.Name, StringComparison.OrdinalIgnoreCase))?.Token, node.Name);
         try
         {
             await client.GetNodeAsync(budget.Token).ConfigureAwait(false);
@@ -664,7 +674,7 @@ public sealed class SshTunnels(SshNodeFile file, ITunnelLauncher launcher, Tunne
         {
             return $"{node.Name} did not answer through {node.Local} within 5 s";
         }
-        catch (Exception ex) when (ex is HttpRequestException or IOException or JsonException)
+        catch (Exception ex) when (ex is HttpRequestException or IOException or JsonException && SealedRefusedException.In(ex) is null)
         {
             return $"{node.Name} did not answer through {node.Local}: {FleetAdmission.FirstLine(ex.Message)}";
         }

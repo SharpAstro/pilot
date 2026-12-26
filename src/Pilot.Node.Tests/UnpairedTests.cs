@@ -14,7 +14,7 @@ namespace Pilot.Node.Tests;
 
 /// <summary>
 /// What a machine on the network learns of a node that it is not paired with: which node it is and how the two are paired, and nothing of what goes on there. The nodes are on the network as
-/// people run them, and give no tokens; a client on loopback stands in for another machine, as in <see cref="LanTests"/>.
+/// people run them; a client on loopback stands in for another machine, as in <see cref="LanTests"/>.
 /// </summary>
 [Collection(ClientGrantsCollection.Name)]
 public sealed class UnpairedTests : IDisposable
@@ -185,7 +185,7 @@ public sealed class UnpairedTests : IDisposable
         lines[3].ShouldBe("  no watchtower kept");
         lines[4..].ShouldNotContain(l => l.Contains("not paired", StringComparison.Ordinal));
 
-        NodeTargets.Held().SaveNamed("SE1", At(other), await _laptop.PairWithAsync(other, "DE1"));
+        NodeTargets.Held().SavePaired("SE1", At(other), await _laptop.PairWithAsync(other, "DE1"));
         (await NodesAsync())[1].ShouldBe("  no watchtower kept", "paired, it says what it has");
     }
 

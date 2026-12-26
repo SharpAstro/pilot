@@ -20,13 +20,13 @@ public interface IFleet
 /// <summary>One peer node: what is read of it to judge it, and the create-flight sent to it.</summary>
 public interface IFleetPeer
 {
-    /// <summary>The node's name as held: its machine name (<c>SE1</c>), or its address for a grant held from the old file that has no name yet.</summary>
+    /// <summary>The node's name as held: its machine name (<c>SE1</c>).</summary>
     string Name { get; }
 
     /// <summary>The <c>host:port</c> it is reached at now: where it announces itself, else the last address it answered at.</summary>
     string Endpoint { get; }
 
-    /// <summary>Whether this node holds a grant (a token) for it.</summary>
+    /// <summary>Whether this node holds a grant for it: the two are paired.</summary>
     bool HasGrant { get; }
 
     /// <summary>
@@ -346,7 +346,7 @@ public static class FleetChoice
 /// The fleet as a node reaches it: one peer per grant held in <c>client-grants.json</c>, which keeps each under the node's machine name.
 /// A peer is reached at the address its node announces now (<paramref name="heard"/>, the LAN peers this node hears, by their
 /// <c>machine</c> property), else at the last address it answered at (the entry's hint); a peer that answers at another address than its
-/// hint has the hint updated, so a node that changed network keeps its grant. One held by a token is reached through its SSH forward only.
+/// hint has the hint updated, so a node that changed network keeps its grant. One that was paired through its SSH forward is reached there only.
 /// </summary>
 /// <param name="tokenFile">The held grants.</param>
 /// <param name="heard">The nodes heard announcing themselves on the LAN now; null when this node does not run discovery.</param>
@@ -354,12 +354,12 @@ public static class FleetChoice
 /// <param name="ssh">The nodes reached through an SSH forward: a grant named like an entry is reached at the entry's forward when it announces nothing on the LAN.</param>
 public sealed class HeldTokenFleet(string tokenFile, Func<IReadOnlyList<LanPeer>>? heard = null, TimeProvider? time = null, SshNodeFile? ssh = null) : IFleet
 {
-    // Each peer's load, from a stream kept open (#1445): by name, address and token, so a peer heard at a new address or under a new grant
+    // Each peer's load, from a stream kept open (#1445): by name, address and pairing, so a peer heard at a new address or paired anew
     // gets a stream of its own and the old one closes when nobody asks of it.
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, PeerLoadStream> _loads = new(StringComparer.OrdinalIgnoreCase);
 
     private PeerLoadStream LoadsOf(HeldGrant grant, string endpoint) =>
-        _loads.GetOrAdd($"{grant.Key}|{endpoint}|{grant.Token}", _ => new PeerLoadStream(async (since, stream, ct) =>
+        _loads.GetOrAdd($"{grant.Name}|{endpoint}|{grant.Token}", _ => new PeerLoadStream(async (since, stream, ct) =>
         {
             var client = new HeldGrantFile(tokenFile).Connect(endpoint, grant.Token, grant.Name);
             try
@@ -410,12 +410,13 @@ public sealed class HeldTokenFleet(string tokenFile, Func<IReadOnlyList<LanPeer>
         // Read with the grants, each call: a node added to ssh-nodes.json is reached at once.
         var forwards = ssh?.Read() ?? [];
         var peers = new List<IFleetPeer>();
-        foreach (var grant in file.Read().OrderBy(g => g.Key, StringComparer.OrdinalIgnoreCase))
+        foreach (var grant in file.Read().OrderBy(g => g.Name, StringComparer.OrdinalIgnoreCase))
         {
-            var now = grant.Name is null || !grant.Paired ? null
+            // One that was paired through its forward is looked for nowhere else, whatever is announced under its name.
+            var now = forwards.Any(f => string.Equals(f.Local, grant.Address, StringComparison.OrdinalIgnoreCase)) ? null
                 : announced.FirstOrDefault(p => string.Equals(p.Properties.GetValueOrDefault("machine"), grant.Name, StringComparison.OrdinalIgnoreCase))?.EndPoint.ToString().ToLowerInvariant();
             // The LAN address it announces now, else its SSH forward, else the hint: a laptop away from home reaches its VM through the tunnel.
-            var forward = now is null && grant.Name is not null
+            var forward = now is null
                 ? forwards.FirstOrDefault(f => string.Equals(f.Name, grant.Name, StringComparison.OrdinalIgnoreCase))?.Local
                 : null;
             var endpoint = now ?? forward ?? grant.Address;
@@ -431,15 +432,15 @@ public sealed class HeldTokenFleet(string tokenFile, Func<IReadOnlyList<LanPeer>
     {
         public string Endpoint { get; } = endpoint;
 
-        public string Name { get; } = grant.Key;
+        public string Name { get; } = grant.Name;
 
         public bool HasGrant => grant.Token is { Length: > 0 };
 
         public string? HeldAs => grant.Token;
 
         // Whether something else is held for the node than what this peer was made with (it was paired, connected again or forgotten). A stream then ends and
-        // opens no more: it was opened the old way, which after a pairing is in the clear, and what it says is not taken.
-        private bool Superseded => !file.Read().Any(e => string.Equals(e.Key, grant.Key, StringComparison.OrdinalIgnoreCase) && e.Token == grant.Token);
+        // opens no more: it was opened to the machine that was held then, and what that one says is not taken.
+        private bool Superseded => !file.Read().Any(e => string.Equals(e.Name, grant.Name, StringComparison.OrdinalIgnoreCase) && e.Token == grant.Token);
 
         // The next event of a stream, or null where it ends. The node ends it too once it has taken back what it was opened with, which after a pairing is no failure of it.
         private async Task<NodeEvent?> NextAsync(NodeEventStream events, CancellationToken cancellationToken)
@@ -617,7 +618,7 @@ public sealed class HeldTokenFleet(string tokenFile, Func<IReadOnlyList<LanPeer>
             KeepHint();
             if (envelope.StatusCode is 401 or 403)
             {
-                // Only this node's own held token was sent: its refusal is the answer, and no other entry's is tried.
+                // It is the node that proved its key that refuses, and nothing else is tried.
                 return new CommandResult { Verb = command.Verb, Target = command.Target, Who = command.Who, Seq = 0, Ok = false, Error = NodeClient.RefusedHeldGrant(Name) };
             }
             return envelope.Response ?? throw new PeerRefusedException($"{Name} refused {command.Verb}: {envelope.Error}");
@@ -645,8 +646,8 @@ public sealed class HeldTokenFleet(string tokenFile, Func<IReadOnlyList<LanPeer>
         /// <summary>The peer answered at <see cref="Endpoint"/>: that is its hint from now on, when the entry was not already there.</summary>
         private void KeepHint()
         {
-            // An SSH forward is a loopback address on this machine only: it is never the hint, which stays the node's own address.
-            if (viaForward || grant.Name is null || string.Equals(grant.Address, Endpoint, StringComparison.OrdinalIgnoreCase))
+            // An SSH forward is a loopback address on this machine only: a node that was paired at an address of its own keeps that one as the hint.
+            if (viaForward || string.Equals(grant.Address, Endpoint, StringComparison.OrdinalIgnoreCase))
             {
                 return;
             }

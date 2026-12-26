@@ -88,8 +88,7 @@ public sealed class PairedFleetTests : IDisposable
         }
 
         Know();
-        Know(new HeldGrant("SE1", There, "a-token"));
-        made.ShouldBeEmpty("nothing is held for it, and a token from the network is out of use");
+        made.ShouldBeEmpty("nothing is held for it");
         Rows().ShouldBe([(There, true)]);
         (raised, watch.Feeds("node.sock", new NodeFeed(node.Open, "node.sock"), Live.At).Count).ShouldBe((1, 1), "its row is drawn once it is known, and it is on no other page");
 
@@ -256,10 +255,10 @@ public sealed class PairedFleetTests : IDisposable
 
     private static readonly SshNode Vm1 = new("VM1", "me@vm1", 47731, 50123);
 
-    /// <summary>The Fleet page of a window on DE1: a paired node, one held by a token over SSH, and two that it is not paired with.</summary>
+    /// <summary>The Fleet page of a window on DE1: a paired node, one that was paired over SSH, and two that it is not paired with.</summary>
     private static async Task<(FleetWatch Watch, FleetScreen Screen)> FleetAsync()
     {
-        HeldGrant[] held = [new("SE1", "10.0.0.1:47731", Pairing), new("VM1", Vm1.Local, "tok")];
+        HeldGrant[] held = [new("SE1", "10.0.0.1:47731", Pairing), new("VM1", Vm1.Local, PairingWithSomebody())];
         var infos = new Dictionary<string, NodeInfo> { ["10.0.0.1:47731"] = Info("SE1"), [Vm1.Local] = Info("VM1") };
         var nodes = infos.Keys.ToDictionary(e => e, _ => new FakeNode());
         var watch = new FleetWatch((e, grant) => grant is null ? null : new NodeFeed(nodes[e].Open, e, TimeSpan.FromMilliseconds(20), nodeInfo: _ => Task.FromResult(infos[e])));
@@ -277,7 +276,7 @@ public sealed class PairedFleetTests : IDisposable
     }
 
     [Fact]
-    public async Task ARowSaysThatItsNodeIsEncryptedAndOffersToPairOneThatIsNot()
+    public async Task ARowSaysThatItsNodeIsEncryptedOverSshTooAndOffersToPairOneThatIsNot()
     {
         var (watch, screen) = await FleetAsync();
         await using var _ = watch;
@@ -286,20 +285,20 @@ public sealed class PairedFleetTests : IDisposable
         [
             ("DE1", null, null),
             ("SE1", "encrypted", null),
-            ("VM1", null, null),
+            ("VM1", "encrypted", null),
             ("LE1", null, "Pair"),
             ("NA1", null, "Pair"),
         ]);
         screen.Summary.ShouldBe("3 nodes · 3 live · 2 more not paired");
         screen.Lines[1].ToDumpLine().ShouldContain("can command (encrypted)");
-        screen.Lines[2].ToDumpLine().ShouldNotContain("encrypted");
+        screen.Lines[2].ToDumpLine().ShouldContain("can command (encrypted)");
 
         var asked = new List<string>();
         using var vessel = new RgbaImageRenderer(1, 1);
         var fleet = new PilotChrome<RgbaImage>(vessel, new SessionsView<RgbaImage>(vessel)).Fleet;
         fleet.OnConnect = line => { asked.Add(line.HeldName ?? ""); return Task.FromResult<string?>("not now"); };
         var arranged = Layout.Engine.Arrange(fleet.Tree(screen), new Rect<int>(0, 0, 240, 80), CellMeasureContext.PixelAuthored);
-        CellLayout.Describe(arranged).ShouldContain("10.0.0.1:47731 · encrypted");
+        CellLayout.Describe(arranged).ShouldSatisfyAllConditions(s => s.ShouldContain("10.0.0.1:47731 · encrypted"), s => s.ShouldContain("ssh me@vm1 · encrypted"));
         string[] connects = [.. arranged.Select(a => a.Node.Hit).OfType<HitResult.ButtonHit>().Select(b => b.Action).Where(a => a.EndsWith(":connect", StringComparison.Ordinal))];
         connects.ShouldBe(["fleet:10.0.0.3:47731:connect", "fleet:10.0.0.4:47731:connect"]);
         var pair = arranged.First(a => a.Node.Hit is HitResult.ButtonHit { Action: "fleet:10.0.0.4:47731:connect" });
@@ -308,18 +307,18 @@ public sealed class PairedFleetTests : IDisposable
     }
 
     [Fact]
-    public void ATokenThatWasRefusedOverSshStaysRefusedUntilAnotherIsHeld()
+    public void APairingThatWasRefusedStaysRefusedUntilAnotherIsHeld()
     {
-        Store.SaveNamed("VM1", Vm1.Local, "a-token");
+        Store.SavePaired("VM1", Vm1.Local, Pairing);
         using var here = NodeClient.Remote("127.0.0.1:1");
         using var clients = new FleetClients(here, _ => true, store: Store);
         var node = new NodeMark(Vm1.Local, Vm1.Local, "VM1", Here: false) { HeldName = "VM1" };
 
         clients.NoteRefusal(node, ResponseEnvelope<int>.Fail("unauthorized", 401)).ShouldBeTrue();
         clients.Refresh();
-        clients.CanSteer(node).ShouldBeFalse("the token held is the one that was refused");
+        clients.CanSteer(node).ShouldBeFalse("the pairing held is the one that was refused");
 
-        Store.SaveNamed("VM1", Vm1.Local, "another-token");
+        Store.SavePaired("VM1", Vm1.Local, PairingWithSomebody());
         clients.Refresh();
         clients.CanSteer(node).ShouldBeTrue();
     }

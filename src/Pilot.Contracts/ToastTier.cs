@@ -39,7 +39,7 @@ public sealed class ToastTier
         "overlap", "pilot-md-too-long", "package-late", "go-around-cap", "conflict-decision", "holding-timeout", "pr-ready-restore-failed",
         "review-notes-cap", "notes-unmade", "review-loop", "stray-session", "review-changes", "drop-unexplained", "pr-ready",
         "pr-checks-failed", "not-landed", "failure-alert", "autopilot-merge-refused", "pr-review-design", "pr-review-no-fixer",
-        "pr-fix-capped", "watchtower-refused", "investigator-ring", "investigator-bound", "grant-asked", "pair-asked", "pair-reply", "pair-code", "update",
+        "pr-fix-capped", "watchtower-refused", "investigator-ring", "investigator-bound", "pair-asked", "pair-reply", "pair-code", "update",
         "job-told-unanswered", "job-long", "job-untold", "script-unreviewed", "restart-failed",
     ];
 

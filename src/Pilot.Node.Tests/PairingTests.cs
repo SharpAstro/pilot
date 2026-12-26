@@ -44,6 +44,7 @@ public sealed partial class PairingTests : IAsyncLifetime
     public async ValueTask DisposeAsync()
     {
         Environment.SetEnvironmentVariable("PILOT_CLIENT_GRANTS", null);
+        Environment.SetEnvironmentVariable(SshNodeFile.EnvironmentVariable, null);
         HeldGrants.ForgetNames();
         foreach (var node in new[] { _here, _there }.OfType<NodeHarness>())
         {
@@ -105,14 +106,6 @@ public sealed partial class PairingTests : IAsyncLifetime
         (await EndAsync(connecting)).ShouldBe(0, connecting.Said);
     }
 
-    /// <summary>Has DE1 hold a token of SE1's, as <c>pilot nodes add</c> gets one for a node over SSH; the token.</summary>
-    private async Task<string> HoldTokenAsync(string? at = null)
-    {
-        var token = await PairedTestMachine.TokenAsync(Se1, "DE1");
-        NodeTargets.Held().SaveNamed("SE1", at ?? There, token);
-        return token;
-    }
-
     /// <summary>Any other command of the CLI, on the test's clock: one that waited for a node would never end.</summary>
     private async Task<(int Exit, string Said)> CliAsync(params string[] args)
     {
@@ -154,10 +147,10 @@ public sealed partial class PairingTests : IAsyncLifetime
         connecting.Said.ShouldContain("paired: commands go to SE1");
         connecting.Said.ShouldContain("One way only: SE1 is reached over SSH only");
         var held = NodeTargets.Held().Entries.ShouldHaveSingleItem();
-        (held.Name, held.Address, held.Paired).ShouldBe(("SE1", There, true));
+        (held.Name, held.Address).ShouldBe(("SE1", There));
         (await NoteThereAsync("over the pairing")).Ok.ShouldBeTrue();
         Se1.State.Snapshot().Notes.ShouldHaveSingleItem().Who.ShouldBe("DE1/tests");
-        (await GrantsThereAsync()).ShouldHaveSingleItem().Paired.ShouldBe(true);
+        (await GrantsThereAsync()).ShouldHaveSingleItem();
         Se1.State.Cards().Concat(De1.State.Cards()).Where(c => c.Pairing is not null).Select(c => (c.Kind, c.State, c.Outcome.ShouldNotBeNull().Split(':')[0])).ShouldBe(
             [(CardKinds.PairAsked, CardState.Closed, "the code was right"), (CardKinds.PairReply, CardState.Closed, "DE1 is paired with this machine"), (CardKinds.PairCode, CardState.Closed, "paired")], ignoreOrder: true);
     }
@@ -192,7 +185,7 @@ public sealed partial class PairingTests : IAsyncLifetime
         (await EndAsync(connecting)).ShouldBe(0, connecting.Said);
 
         connecting.Said.ShouldContain("paired: commands go to SE1");
-        NodeTargets.Held().Entries.ShouldHaveSingleItem().Paired.ShouldBeTrue();
+        NodeTargets.Held().Entries.ShouldHaveSingleItem().Name.ShouldBe("SE1");
     }
 
     [Fact]
@@ -374,51 +367,45 @@ public sealed partial class PairingTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task ThePairingTakesTheTokensPlaceAndTheTokenEndsOnBothMachines()
+    public async Task APairingThatComesToNothingLeavesTheOneBeforeWorking()
     {
-        var token = await HoldTokenAsync();
-        (await NoteThereAsync("with the token")).Ok.ShouldBeTrue();
-
-        // Until both codes were typed the token goes on working.
-        var connecting = await ConnectAsync();
-        (await NoteThereAsync("while they are asked")).Ok.ShouldBeTrue();
-        await PairedTestMachine.TypeBothAsync(De1, Se1);
-        (await EndAsync(connecting)).ShouldBe(0, connecting.Said);
-
-        NodeTargets.Held().Entries.ShouldHaveSingleItem().Paired.ShouldBeTrue();
-        (await GrantsThereAsync()).ShouldHaveSingleItem().Paired.ShouldBe(true);
-        using var old = NodeClient.Remote(There, token);
-        (await old.SendAsync(Note("whoever has read the token"), Ct)).Success.ShouldBeFalse();
-        (await NoteThereAsync("over the pairing")).Ok.ShouldBeTrue();
-    }
-
-    [Fact]
-    public async Task ATokenThatIsOutOfUseHereEndsAtTheOtherMachineWhenTheTwoPair()
-    {
-        // SE1 stands for a machine whose pilot still takes tokens, and what DE1 holds for it went over the network.
-        var token = await HoldTokenAsync("192.168.1.20:47731");
-        NodeTargets.Held().Entries.ShouldBeEmpty();
-
         await PairAsync();
-
-        (await GrantsThereAsync()).ShouldHaveSingleItem().Paired.ShouldBe(true);
-        using var old = NodeClient.Remote(There, token);
-        (await old.SendAsync(Note("whoever has read the token"), Ct)).Success.ShouldBeFalse();
-    }
-
-    [Fact]
-    public async Task APairingThatComesToNothingLeavesTheTokenWorking()
-    {
-        await HoldTokenAsync();
         var before = NodeTargets.Held().Entries.ShouldHaveSingleItem();
 
         var connecting = await ConnectAsync();
         await PairedTestMachine.TypeAsync(Se1, CardKinds.PairAsked, PairedTestMachine.ShownBy(De1, CardKinds.PairCode));
+        (await NoteThereAsync("while they are asked")).Ok.ShouldBeTrue();
         (await PairedTestMachine.AnswerAsync(De1, CardKinds.PairCode, 1)).Response.ShouldNotBeNull().Ok.ShouldBeTrue();
         (await EndAsync(connecting)).ShouldBe(1);
 
         NodeTargets.Held().Entries.ShouldHaveSingleItem().ShouldBe(before);
-        (await NoteThereAsync("still with the token")).Ok.ShouldBeTrue();
+        (await NoteThereAsync("still over the first")).Ok.ShouldBeTrue();
+    }
+
+    /// <summary>
+    /// A node over SSH is asked at its forward: nobody may be in front of its machine, so the command and the window say how to type the code there from here, and it is the node of the name that it was added by.
+    /// </summary>
+    [Fact]
+    public async Task ANodeOverSshIsAskedAtItsForwardAndItsCodeCanBeTypedFromHere()
+    {
+        var entries = new SshNodeFile(Path.Combine(De1.Options.DataFolder, "ssh-nodes.json"));
+        Environment.SetEnvironmentVariable(SshNodeFile.EnvironmentVariable, entries.Path);
+        void Added(string name) => entries.Update(e => { e.Clear(); e.Add(new SshNode(name, "me@far", Se1.Options.LanPort)); return true; });
+
+        Added("VM9");
+        var other = await ConnectAsync();
+        (await EndAsync(other)).ShouldBe(1, other.Said);
+        other.Said.ShouldContain("refused: the node behind ssh me@far is called SE1, and was added as VM9");
+        (Asks(De1, CardKinds.PairCode), Asks(Se1, CardKinds.PairAsked)).ShouldBe((false, false));
+
+        Added("SE1");
+        var connecting = await ConnectAsync();
+        var typed = $"ssh me@far pilot connect --code {PairedTestMachine.ShownBy(De1, CardKinds.PairCode).Replace(" ", "", StringComparison.Ordinal)}";
+        connecting.Said.ShouldContain($"to type it from here: {typed}{Environment.NewLine}");
+        Card(De1, CardKinds.PairCode).Detail.ShouldNotBeNull().ShouldContain($"To type it from here: {typed}. ");
+        await PairedTestMachine.TypeBothAsync(De1, Se1);
+        (await EndAsync(connecting)).ShouldBe(0, connecting.Said);
+        connecting.Said.ShouldContain("One way only: SE1 is reached over SSH, which does not lead back here");
     }
 
     [Fact]
@@ -479,7 +466,7 @@ public sealed partial class PairingTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task AnOlderPilotIsNotPairedWithAndIsAskedForNoTokenInstead()
+    public async Task AnOlderPilotIsNotPairedWithAndIsNotAsked()
     {
         await using var older = await OlderPilot.StartAsync("SE0");
 
@@ -570,7 +557,7 @@ public sealed partial class PairingTests : IAsyncLifetime
     [Theory]
     [InlineData("""{"label":"DE1) asks to pair with this node: code 111 222","pair":true,"node":"DE1","wire":50}""")]
     [InlineData("""{"name":"DE1 code 111 222","pair":true,"bothWays":true,"wire":50}""")]
-    [InlineData("""{"name":"DE111222"}""")]
+    [InlineData("""{"name":"DE111222","wire":51}""")]
     [InlineData("""{"pair":true,"wire":50}""")]
     public async Task AnAskThatSaysMoreThanAMachinesNameRingsNoCard(string body)
     {
@@ -761,18 +748,21 @@ public sealed partial class PairingTests : IAsyncLifetime
         NodeTargets.Held().Entries.ShouldHaveSingleItem().Address.ShouldBe(There, "an address that proves nothing is no hint");
     }
 
+    /// <summary>A stream is of the pairing it was opened under: what follows the node opens it again under the one that is held then.</summary>
     [Fact]
-    public async Task PairingWhileBothStreamsAreUpEndsThemAndTheyOpenEncrypted()
+    public async Task PairingAnewWhileBothStreamsAreUpEndsThem()
     {
-        await HoldTokenAsync();
+        await PairAsync();
         var fleet = new HeldTokenFleet(NodeTargets.TokenFile);
         var before = fleet.Peers().ShouldHaveSingleItem();
         await using var prs = before.PullRequestsAsync(Ct).GetAsyncEnumerator(Ct);
         await using var jobs = before.JobsAsync(Ct).GetAsyncEnumerator(Ct);
-        // The job stream says its snapshot at once: it is up, in the clear. The PR stream says nothing before SE1 has read.
+        // The job stream says its snapshot at once: it is up. The PR stream says nothing before SE1 has read.
         (await jobs.MoveNextAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(20), Ct)).ShouldBeTrue();
         var (nextRow, nextJobs) = (prs.MoveNextAsync().AsTask(), jobs.MoveNextAsync().AsTask());
 
+        // What is held names the second it was paired in, by the node's own clock.
+        await Task.Delay(TimeSpan.FromSeconds(1.1), Ct);
         await PairAsync();
         Se1.State.PutJob(new JobRow { Id = "j1", Command = "dotnet test", Cwd = "/w", Kind = JobKind.Run, State = JobState.Running, LogPath = "", Timeout = TimeSpan.FromMinutes(5), QueuedAt = _time.GetUtcNow(), StartedAt = _time.GetUtcNow() });
         Se1.State.PutPullRequests(new PullRequestsRow { ReadAt = _time.GetUtcNow(), PullRequests = [], RepoReads = [] });
@@ -899,7 +889,7 @@ public sealed partial class PairingTests : IAsyncLifetime
         }
         else
         {
-            read.ShouldHaveSingleItem().Paired.ShouldBeTrue();
+            read.ShouldHaveSingleItem().Name.ShouldBe("SE1");
         }
     }
 
@@ -908,7 +898,7 @@ public sealed partial class PairingTests : IAsyncLifetime
     {
         await PairAsync();
         await using var relay = new RecordingRelay(Se1.Options.LanPort);
-        NodeTargets.Held().SaveNamed("SE1", relay.Endpoint, NodeTargets.Held().Entries.ShouldHaveSingleItem().Token);
+        NodeTargets.Held().SavePaired("SE1", relay.Endpoint, NodeTargets.Held().Entries.ShouldHaveSingleItem().Token);
 
         (await NodeTargets.InfoAsync(relay.Endpoint, TimeSpan.FromSeconds(20), Ct)).ShouldNotBeNull().MachinePrefix.ShouldBe("SE1");
 
@@ -920,23 +910,16 @@ public sealed partial class PairingTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task TheListOfGrantsSaysWhichAreEncrypted()
+    public async Task TheListOfGrantsSaysWhoIsPairedWithTheNodeAndHow()
     {
         await PairAsync();
-        using (var older = NodeClient.Remote(There))
-        {
-            (await older.AskGrantAsync("DE1", Ct)).Success.ShouldBeTrue();
-            await PairedTestMachine.AllowAsync(Se1, NodeLan.AskedKind);
-        }
 
         var (exit, said) = await CliAsync("grants", "--node-socket", Se1.SocketPath);
 
         exit.ShouldBe(0, said);
-        var lines = said.Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries);
-        lines.Length.ShouldBe(2, said);
-        lines.ShouldAllBe(l => l.Contains("  DE1  ", StringComparison.Ordinal));
-        lines.Count(l => l.EndsWith("  paired one way, encrypted", StringComparison.Ordinal)).ShouldBe(1, said);
-        lines.Count(l => l.EndsWith("  a token, for SSH only", StringComparison.Ordinal)).ShouldBe(1, said);
+        var line = said.Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries).ShouldHaveSingleItem();
+        line.ShouldContain("  DE1  since ");
+        line.ShouldEndWith("  paired one way, encrypted");
     }
 
     [Fact]
@@ -990,7 +973,6 @@ public sealed class PairingAskedTests : IDisposable
     public PairingAskedTests()
     {
         _state = new NodeState(new InMemoryJournal(), _time);
-        // One that gives tokens as well, so that both kinds of ask can wait.
         _lan = new NodeLan(_state, new NodeOptions("/s", _data, LanLoopbackOnly: true), _time);
     }
 
@@ -1020,7 +1002,6 @@ public sealed class PairingAskedTests : IDisposable
 
         Open.ShouldBeEmpty();
         (await _lan.TypeAsync(ticket.Id, "123456", byPerson: true, Ct)).Error.ShouldNotBeNull().ShouldContain("not waiting any more");
-        (await _lan.AnswerAsync(ticket.Id, allow: true, Ct)).ShouldBe("two machines are paired by their codes: type the one that the other machine shows");
         (await _lan.GrantsAsync(Ct)).ShouldBeEmpty();
     }
 
@@ -1057,6 +1038,21 @@ public sealed class PairingAskedTests : IDisposable
         (await _lan.TypeAsync(id, code, byPerson: true, Ct)).Error.ShouldNotBeNull().ShouldContain("not waiting any more");
     }
 
+    /// <summary>The earlier ask's card is that ask's: what is typed on it would go to an ask that is gone.</summary>
+    [Fact]
+    public async Task ANewerAskHasACardOfItsOwnAlsoBeforeTheEarlierOnesWasSwept()
+    {
+        await AskAsync();
+        _time.Advance(NodeLan.PresenceLapse + TimeSpan.FromSeconds(1));
+
+        var (id, _) = await AskAsync();
+
+        Open.ShouldHaveSingleItem().Choices.ShouldAllBe(c => c.Args[0] == id);
+        _state.Cards().Count(c => c.Kind == CardKinds.PairAsked).ShouldBe(2);
+        _lan.Refuse(id).ShouldBeNull();
+        _lan.Refuse(id).ShouldBe("that ask is not waiting any more: its asker went away, or it was answered");
+    }
+
     [Fact]
     public async Task ASecondKeyForAnAskChangesNothingAndOneAskWaitsAtATime()
     {
@@ -1068,13 +1064,12 @@ public sealed class PairingAskedTests : IDisposable
         asker.TryShowKey(new LanPairingAnswerer(_asker, new LanPairingLimit(_time)).Commitment, out var key, out _).ShouldBeTrue();
         _lan.ShowKey(id, key.ShouldNotBeNull()).StatusCode.ShouldBe(400);
         (await _lan.AskPairingAsync("SO2", bothWays: false, Ct)).StatusCode.ShouldBe(409);
-        _lan.Ask("SO2").StatusCode.ShouldBe(409);
 
         Open.ShouldHaveSingleItem().Title.ShouldBe("LE2 wants to pair with this machine");
         (await _lan.TypeAsync(id, code, byPerson: true, Ct)).Error.ShouldBeNull();
-        _lan.Ticket(id).ShouldSatisfyAllConditions(t => t.Outcome.ShouldBe("accepted"), t => t.Token.ShouldBeNull());
+        _lan.Ticket(id).Outcome.ShouldBe("accepted");
         (await _lan.FinishAsync(_asker.Public, IPAddress.Loopback, new PairBack { Id = id, Name = "LE2", Host = "H" }, Ct)).Success.ShouldBeTrue();
-        (await _lan.GrantsAsync(Ct)).ShouldHaveSingleItem().ShouldSatisfyAllConditions(g => g.Name.ShouldBe("LE2"), g => g.Paired.ShouldBe(true));
+        (await _lan.GrantsAsync(Ct)).ShouldHaveSingleItem().ShouldSatisfyAllConditions(g => g.Name.ShouldBe("LE2"), g => g.Key.ShouldBe(_asker.Public.ToString()));
     }
 
     [Fact]
@@ -1083,7 +1078,7 @@ public sealed class PairingAskedTests : IDisposable
         for (var i = 0; i < 5; i++)
         {
             var (id, _) = await AskAsync();
-            (await _lan.AnswerAsync(id, allow: false, Ct)).ShouldBeNull();
+            _lan.Refuse(id).ShouldBeNull();
         }
         var ticket = (await _lan.AskPairingAsync("LE2", bothWays: false, Ct)).Response.ShouldNotBeNull();
         var asker = new LanPairingAsker(_asker, new LanPairingLimit(_time));
@@ -1150,7 +1145,7 @@ public sealed class PairingAskedTests : IDisposable
         var (id, code) = await AskAsync();
         (await _lan.TypeAsync(id, code, byPerson: true, Ct)).Error.ShouldBeNull();
 
-        (await _lan.AnswerAsync(id, allow: false, Ct)).ShouldBeNull();
+        _lan.Refuse(id).ShouldBeNull();
 
         Open.ShouldBeEmpty();
         (await _lan.FinishAsync(_asker.Public, IPAddress.Loopback, new PairBack { Id = id, Name = "LE2", Host = "H" }, Ct)).StatusCode.ShouldBe(409);

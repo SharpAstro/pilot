@@ -97,7 +97,7 @@ public sealed class OneFleetTests : IDisposable
 
     private sealed class Peer(Machine from, HeldGrant held, Machine? to) : IFleetPeer
     {
-        public string Name => held.Key;
+        public string Name => held.Name;
 
         public string Endpoint => held.Address;
 
@@ -202,7 +202,7 @@ public sealed class OneFleetTests : IDisposable
         {
             names[(await machine.KeyAsync()).Public.ToString()] = _all.Count(m => m.Name == machine.Name) == 1 ? machine.Name : $"{machine.Name}@{machine.Ip}";
         }
-        return (string.Join(" ", of.Held.Entries.Select(e => PairedNode.TryRead(e.Token, out var key) ? names[key.ToString()] : e.Key).Order(StringComparer.Ordinal)),
+        return (string.Join(" ", of.Held.Entries.Select(e => PairedNode.TryRead(e.Token, out var key) ? names[key.ToString()] : e.Name).Order(StringComparer.Ordinal)),
             string.Join(" ", (await of.Lan.GrantsAsync(Ct)).Select(g => names[g.Key.ShouldNotBeNull()]).Order(StringComparer.Ordinal)));
     }
 

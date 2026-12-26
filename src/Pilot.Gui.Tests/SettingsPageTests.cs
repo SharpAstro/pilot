@@ -292,11 +292,11 @@ public sealed class SettingsPageTests
     [Fact]
     public async Task TheGrantsSectionListsWhatThisNodeGaveWithRevokeAndWhatYouHoldWithForget()
     {
-        var tokens = Path.Combine(Path.GetTempPath(), $"pilot-held-{Guid.NewGuid():N}.json");
+        var file = Path.Combine(Path.GetTempPath(), $"pilot-held-{Guid.NewGuid():N}.json");
         try
         {
-            Pilot.Commands.NodeTargets.Save("127.0.0.1:50123", "tok-a", tokens);
-            Pilot.Commands.NodeTargets.Save("127.0.0.1:50124", "tok-b", tokens);
+            Pilot.Commands.NodeTargets.Held(file).SavePaired("LE1", "10.0.0.5:47731", PairedFleetTests.Pairing);
+            Pilot.Commands.NodeTargets.Held(file).SavePaired("SE2", "10.0.0.6:47731", PairedFleetTests.PairingWithSomebody());
             var given = new List<GrantInfo> { new() { Id = "g1", Name = "SE2", GrantedAt = new DateTimeOffset(2026, 10, 1, 9, 0, 0, TimeSpan.Zero) } };
             var forgotten = new List<string>();
             using var renderer = new RgbaImageRenderer(1280, 2000);
@@ -310,12 +310,12 @@ public sealed class SettingsPageTests
                     return Task.FromResult(given.ToArray());
                 }
             };
-            chrome.Settings.LoadHeld = () => Pilot.Commands.NodeTargets.Held(tokens).Entries;
-            chrome.Settings.Forget = endpoint =>
+            chrome.Settings.LoadHeld = () => Pilot.Commands.NodeTargets.Held(file).Entries;
+            chrome.Settings.Forget = name =>
             {
-                forgotten.Add(endpoint);
-                Pilot.Commands.NodeTargets.Forget(endpoint, tokens);
-                return Task.FromResult($"forgot {endpoint}");
+                forgotten.Add(name);
+                Pilot.Commands.NodeTargets.Forget(name, file);
+                return Task.FromResult($"forgot {name}");
             };
             chrome.Settings.Send = (verb, args, _) =>
             {
@@ -342,39 +342,38 @@ public sealed class SettingsPageTests
             chrome.Settings.CollectPaintedRegions(regions);
             var buttons = regions.Select(r => r.Result).OfType<HitResult.ButtonHit>().Select(b => b.Action).ToList();
             buttons.ShouldContain("settings:revoke:g1");
-            buttons.ShouldContain("settings:forget:127.0.0.1:50123");
-            buttons.ShouldContain("settings:forget:127.0.0.1:50124");
+            buttons.ShouldContain("settings:forget:LE1");
+            buttons.ShouldContain("settings:forget:SE2");
 
             // Revoke is the node's revoke-grant for that id, and the list reads again without it.
             Click(regions, "settings:revoke:g1");
             await WaitAsync(() => { lock (sent) { return sent.Any(s => s.Verb == Verbs.RevokeGrant && s.Args.SequenceEqual(new[] { "g1" })); } });
             await WaitAsync(() => chrome.Settings.Given.Length == 0);
 
-            // Forget drops the token from the file; the page lists one node fewer. The file is written off the render thread,
+            // Forget drops the pairing from the file; the page lists one node fewer. The file is written off the render thread,
             // so it is waited for.
-            Click(regions, "settings:forget:127.0.0.1:50123");
-            await WaitAsync(() => Pilot.Commands.NodeTargets.TokenFor("127.0.0.1:50123", tokens) is null);
-            forgotten.ShouldBe(["127.0.0.1:50123"]);
-            Pilot.Commands.NodeTargets.Granted(tokens).ShouldBe(["127.0.0.1:50124"]);
-            Pilot.Commands.NodeTargets.TokenFor("127.0.0.1:50123", tokens).ShouldBeNull();
-            Pilot.Commands.NodeTargets.Forget("127.0.0.1:50123", tokens).ShouldBeFalse();
+            Click(regions, "settings:forget:LE1");
+            await WaitAsync(() => Pilot.Commands.NodeTargets.Held(file).ByName("LE1") is null);
+            forgotten.ShouldBe(["LE1"]);
+            Pilot.Commands.NodeTargets.Held(file).Entries.ShouldHaveSingleItem().Name.ShouldBe("SE2");
+            Pilot.Commands.NodeTargets.Forget("LE1", file).ShouldBeFalse();
 
             // The steerable set, read again from the file as the fleet tick does, turns that node's rows watch-only.
-            var held = new HashSet<string>(Pilot.Commands.NodeTargets.Granted(tokens), StringComparer.OrdinalIgnoreCase);
+            var held = new HeldView(Pilot.Commands.NodeTargets.Held(file).Entries);
             using var here = NodeClient.Remote("127.0.0.1:1");
-            using var clients = new FleetClients(here, held.Contains);
-            clients.CanSteer(new NodeMark("127.0.0.1:50123", "127.0.0.1:50123", "LE1", Here: false)).ShouldBeFalse();
-            clients.CanSteer(new NodeMark("127.0.0.1:50124", "127.0.0.1:50124", "SE2", Here: false)).ShouldBeTrue();
+            using var clients = new FleetClients(here, _ => false, grantedByName: held.Holds);
+            clients.CanSteer(new NodeMark("10.0.0.5:47731", "10.0.0.5:47731", "LE1", Here: false) { HeldName = "LE1" }).ShouldBeFalse();
+            clients.CanSteer(new NodeMark("10.0.0.6:47731", "10.0.0.6:47731", "SE2", Here: false) { HeldName = "SE2" }).ShouldBeTrue();
         }
         finally
         {
-            // A background read of the token file can still hold it for a moment when the whole suite loads the machine (Windows
+            // A background read of the file can still hold it for a moment when the whole suite loads the machine (Windows
             // refuses the delete then); the file is a temp one, so a stubborn lock is left to the temp folder rather than failing the test.
             for (var attempt = 0; attempt < 20; attempt++)
             {
                 try
                 {
-                    File.Delete(tokens);
+                    File.Delete(file);
                     break;
                 }
                 catch (IOException)
@@ -385,30 +384,23 @@ public sealed class SettingsPageTests
         }
     }
 
-    /// <summary>A pairing encrypts, and a token is for what SSH encrypts: the page says which it is of whoever may command here and of the nodes held here.</summary>
+    /// <summary>Whoever may command here, and each node held here, is one that this machine was paired with, over SSH too: the page says that all of it is encrypted.</summary>
     [Fact]
-    public async Task EachGrantAndEachNodeHeldSaysWhetherItIsEncrypted()
+    public async Task EachGrantAndEachNodeHeldSaysThatItIsEncrypted()
     {
         using var renderer = new RgbaImageRenderer(1280, 2000);
         var chrome = Chrome(renderer);
-        static GrantInfo Given(string id, string name, bool? paired) => new() { Id = id, Name = name, GrantedAt = Live.At, Paired = paired };
         chrome.Settings.Load = _ => Task.FromResult(Sample);
-        chrome.Settings.LoadGrants = _ => Task.FromResult<GrantInfo[]>([Given("g1", "SE2", true), Given("g2", "LE1", false), Given("g3", "NA1", null)]);
-        chrome.Settings.LoadHeld = () => [new HeldGrant("SE1", "10.0.0.1:47731", PairedFleetTests.Pairing), new HeldGrant("VM1", "127.0.0.1:50123", "tok")];
+        chrome.Settings.LoadGrants = _ => Task.FromResult<GrantInfo[]>([new() { Id = "g1", Name = "SE2", GrantedAt = Live.At }]);
+        chrome.Settings.LoadHeld = () => [new HeldGrant("SE1", "10.0.0.1:47731", PairedFleetTests.Pairing), new HeldGrant("VM1", "127.0.0.1:50123", PairedFleetTests.PairingWithSomebody())];
         chrome.Show(PilotPage.Settings);
         Draw(chrome);
-        await WaitAsync(() => chrome.Settings.Page is not null && chrome.Settings.Given.Length == 3 && chrome.Settings.Held.Length == 2);
+        await WaitAsync(() => chrome.Settings.Page is not null && chrome.Settings.Given.Length == 1 && chrome.Settings.Held.Length == 2);
 
         var words = Joined(Look(chrome, renderer, DateTimeOffset.UtcNow).Texts);
 
-        foreach (var said in new[]
-        {
-            "may command this node, encrypted; Revoke", "may command this node, over SSH; Revoke", "may command this node; Revoke",
-            "you may command it, encrypted Forget drops the pairing", "you may command it, over SSH Forget drops the token",
-        })
-        {
-            words.ShouldContain(said);
-        }
+        words.ShouldContain("may command this node, encrypted; Revoke");
+        words.Split("you may command it, encrypted Forget drops the pairing").Length.ShouldBe(3, words);
     }
 
     /// <summary>A machine of the fleet is out on every machine once it is out on one, so its two rows say that before either is pressed.</summary>
@@ -419,7 +411,7 @@ public sealed class SettingsPageTests
         var chrome = Chrome(renderer);
         PairedNode.TryRead(PairedFleetTests.Pairing, out var peer).ShouldBeTrue();
         chrome.Settings.Load = _ => Task.FromResult(Sample);
-        chrome.Settings.LoadGrants = _ => Task.FromResult<GrantInfo[]>([new() { Id = "g1", Name = "SE1", GrantedAt = Live.At, Paired = true, Key = peer.ShouldNotBeNull().ToString(), Fleet = "LE1" }]);
+        chrome.Settings.LoadGrants = _ => Task.FromResult<GrantInfo[]>([new() { Id = "g1", Name = "SE1", GrantedAt = Live.At, Key = peer.ShouldNotBeNull().ToString(), Fleet = "LE1" }]);
         chrome.Settings.LoadHeld = () => [new HeldGrant("SE1", "10.0.0.1:47731", PairedFleetTests.Pairing), new HeldGrant("NA1", "10.0.0.2:47731", PairedFleetTests.PairingWithSomebody())];
         chrome.Show(PilotPage.Settings);
         Draw(chrome);
@@ -435,21 +427,21 @@ public sealed class SettingsPageTests
     [Fact]
     public async Task TheHeldListShowsEachNameWithItsLastAddressAndForgetDropsByName()
     {
-        var tokens = Path.Combine(Path.GetTempPath(), $"pilot-held-{Guid.NewGuid():N}.json");
+        var file = Path.Combine(Path.GetTempPath(), $"pilot-held-{Guid.NewGuid():N}.json");
         try
         {
-            Pilot.Commands.NodeTargets.Held(tokens).SavePaired("SE1", "10.0.0.5:47731", PairedFleetTests.Pairing);
-            Pilot.Commands.NodeTargets.Held(tokens).SavePaired("LE1", "10.0.0.6:47731", PairedFleetTests.PairingWithSomebody());
+            Pilot.Commands.NodeTargets.Held(file).SavePaired("SE1", "10.0.0.5:47731", PairedFleetTests.Pairing);
+            Pilot.Commands.NodeTargets.Held(file).SavePaired("LE1", "10.0.0.6:47731", PairedFleetTests.PairingWithSomebody());
             var forgotten = new List<string>();
             using var renderer = new RgbaImageRenderer(1280, 2000);
             var chrome = new PilotChrome<RgbaImage>(renderer, new SessionsView<RgbaImage>(renderer)) { FontPath = SessionsCapture.FontPath };
             chrome.Settings.Load = _ => Task.FromResult(Sample);
             chrome.Settings.LoadGrants = _ => Task.FromResult(Array.Empty<GrantInfo>());
-            chrome.Settings.LoadHeld = () => Pilot.Commands.NodeTargets.Held(tokens).Entries;
+            chrome.Settings.LoadHeld = () => Pilot.Commands.NodeTargets.Held(file).Entries;
             chrome.Settings.Forget = key =>
             {
                 forgotten.Add(key);
-                Pilot.Commands.NodeTargets.Forget(key, tokens);
+                Pilot.Commands.NodeTargets.Forget(key, file);
                 return Task.FromResult($"forgot {key}");
             };
             chrome.Show(PilotPage.Settings);
@@ -465,9 +457,9 @@ public sealed class SettingsPageTests
             chrome.Settings.Held.Select(h => $"{h.Name} {h.Address}").Order().ShouldBe(["LE1 10.0.0.6:47731", "SE1 10.0.0.5:47731"]);
 
             Click(regions, "settings:forget:SE1");
-            await WaitAsync(() => Pilot.Commands.NodeTargets.Held(tokens).ByName("SE1") is null);
+            await WaitAsync(() => Pilot.Commands.NodeTargets.Held(file).ByName("SE1") is null);
             forgotten.ShouldBe(["SE1"]);
-            Pilot.Commands.NodeTargets.Held(tokens).ByName("LE1").ShouldNotBeNull();
+            Pilot.Commands.NodeTargets.Held(file).ByName("LE1").ShouldNotBeNull();
             // The page says what came of it, which for a machine of the fleet is more than that.
             await WaitAsync(() => chrome.Settings.Said == "forgot SE1");
         }
@@ -475,7 +467,7 @@ public sealed class SettingsPageTests
         {
             try
             {
-                File.Delete(tokens);
+                File.Delete(file);
             }
             catch (IOException)
             {

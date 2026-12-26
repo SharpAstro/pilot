@@ -10,7 +10,7 @@ namespace Pilot.Node;
 /// <summary>
 /// Pairing (LAN.Lib's): another machine and this one show each other their keys, and each works out the same two codes from them. Each machine shows one, a person types it on the other, and that one compares it with its
 /// own. From then on the two talk encrypted (<see cref="SealedLan"/>), each knowing the other by its key, over any network.
-/// <para><b>This node is asked</b> (<see cref="AskPairingAsync"/>, <see cref="ShowKey"/>): the ask is one of <see cref="_asks"/> like one for a token. Its card says that a machine wants to pair, and opens the pairing's
+/// <para><b>This node is asked</b> (<see cref="AskPairingAsync"/>, <see cref="ShowKey"/>): the ask is one of <see cref="_asks"/>. Its card says that a machine wants to pair, and opens the pairing's
 /// window, where the code of that machine's screen is typed (<see cref="TypeAsync"/>). Only when it is right does this machine show its own, to be typed over there.</para>
 /// <para><b>This node asks</b> another: see <see cref="PairAsync"/> (NodeLan.Asking.cs).</para>
 /// <para><b>Nothing is granted before both codes were typed.</b> The asker says that they were, over the encrypted connection (<see cref="FinishAsync"/>). A pairing that ends before that leaves nothing behind.</para>
@@ -121,8 +121,8 @@ public sealed partial class NodeLan
         }
         var answerer = new LanPairingAnswerer(own, _codesGiven);
         // This node does not reach out to one that asks it over SSH, which is the only way to it.
-        Volatile.Write(ref _pairing, new Pairing(invite.Id, answerer, name, bothWays && !GivesTokens, time.GetUtcNow()));
-        state.CloseCardsAbout(Verbs.NodeTarget, "a newer ask came", AskedKind, CardKinds.PairAsked);
+        Volatile.Write(ref _pairing, new Pairing(invite.Id, answerer, name, bothWays && !OverSshAlone, time.GetUtcNow()));
+        state.CloseCardsAbout(Verbs.NodeTarget, "a newer ask came", CardKinds.PairAsked);
         StartSweeping();
         return ResponseEnvelope<GrantTicket>.Ok(new GrantTicket { Id = invite.Id, Outcome = "pending", Commitment = answerer.Commitment });
     }
@@ -317,14 +317,13 @@ public sealed partial class NodeLan
         return ResponseEnvelope<PairedBack>.Ok(said);
     }
 
-    // Both halves of a pairing both ways on this machine: the other one may command this node, and this node keeps where that one's is. The token that was held for it until now, if any.
-    internal async Task<string?> LetInBothWaysAsync(HeldGrants held, string name, string at, string pairing, string? host, LanPeerKey peer, CancellationToken cancellationToken)
+    // Both halves of a pairing both ways on this machine: the other one may command this node, and this node keeps where that one's is.
+    internal async Task LetInBothWaysAsync(HeldGrants held, string name, string at, string pairing, string? host, LanPeerKey peer, CancellationToken cancellationToken)
     {
         _pairedNow[peer.ToString()] = true;
         await _grants.GrantAsync(name, peer, cancellationToken);
-        var token = held.SavePaired(name, at, pairing, host is not null && NodeTargets.IsHostName(host) ? host : null);
+        held.SavePaired(name, at, pairing, host is not null && NodeTargets.IsHostName(host) ? host : null);
         await PairedNowAsync(cancellationToken);
-        return token;
     }
 
     // Whether the node just paired answers at the address its machine comes from: why not, and whether something else does.

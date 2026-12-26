@@ -345,7 +345,7 @@ internal sealed partial class SettingsView<TSurface>(Renderer<TSurface> renderer
     private void ForgetNode(string endpoint)
     {
         // At once in the list; the files and the node (Forget, and the lists read back) on the pool.
-        System.Collections.Immutable.ImmutableInterlocked.Update(ref _read, read => read with { Held = [.. read.Held.Where(h => !string.Equals(HeldKey(h), endpoint, StringComparison.OrdinalIgnoreCase))] });
+        System.Collections.Immutable.ImmutableInterlocked.Update(ref _read, read => read with { Held = [.. read.Held.Where(h => !string.Equals(h.Name, endpoint, StringComparison.OrdinalIgnoreCase))] });
         Said = $"forgetting {endpoint}…";
         Changed?.Invoke();
         _ = Task.Run(async () =>
@@ -916,7 +916,7 @@ internal sealed partial class SettingsView<TSurface>(Renderer<TSurface> renderer
             }
             for (var i = 0; i < held.Length; i++)
             {
-                Add(Part.Row, HeldRow(held[i], i, given), HeldKey(held[i]), held[i].Address, "you may command it");
+                Add(Part.Row, HeldRow(held[i], i, given), held[i].Name, held[i].Address, "you may command it");
             }
         }
         var query = Search.Text.Trim();
@@ -999,9 +999,7 @@ internal sealed partial class SettingsView<TSurface>(Renderer<TSurface> renderer
                 Whole(grant switch
                 {
                     { Fleet: { } by } => $"in your fleet, paired on {by}: may command this node, encrypted; Revoke takes it out of the fleet, on every machine",
-                    { Paired: true } => "may command this node, encrypted; Revoke cuts it back to watching at once",
-                    { Paired: false } => "may command this node, over SSH; Revoke cuts it back to watching at once",
-                    _ => "may command this node; Revoke cuts it back to watching at once",
+                    _ => "may command this node, encrypted; Revoke cuts it back to watching at once",
                 }),
                 Layout.Builder.HStack(
                         Send is null ? Layout.Builder.Spacer().WStar() : NodePill("Revoke", $"settings:revoke:{grant.Id}", () => Act(Verbs.RevokeGrant, [grant.Id], $"revoking {grant.Name}…", $"settings:revoke:{grant.Id}")),
@@ -1014,23 +1012,19 @@ internal sealed partial class SettingsView<TSurface>(Renderer<TSurface> renderer
     // A row's sentence: a narrow page ends it in an ellipsis, and the whole is on hover.
     private static Layout.Node Whole(string text) => Layout.Builder.Text(text, 12f, Body).Whole(text).WStar();
 
-    /// <summary>What Forget drops an entry by: its machine name, or its address for an old entry that has none.</summary>
-    internal static string HeldKey(Pilot.Contracts.HeldGrant held) => held.Name ?? held.Address;
-
     private Layout.Node HeldRow(Pilot.Contracts.HeldGrant grant, int index, IEnumerable<GrantInfo> given)
     {
-        var endpoint = HeldKey(grant);
         var inFleet = PairedNode.TryRead(grant.Token, out var peer) && given.Any(g => g.Fleet is not null && g.Key == peer.ToString());
-        var title = grant.Name is { } name && grant.Address.Length > 0 ? $"{name} · {grant.Address}" : endpoint;
+        var title = grant.Address.Length > 0 ? $"{grant.Name} · {grant.Address}" : grant.Name;
         var row = Layout.Builder.HStack(
                 Layout.Builder.Spacer().Bg(Ok).WFixed(StripeWidth).HStar(),
                 Layout.Builder.VStack(
                         Layout.Builder.Text(title, 14f, Bright).RowH(22f),
-                        Layout.Builder.Text(grant.Name is null ? "you may command it (held by address)" : grant.Paired ? "you may command it, encrypted" : "you may command it, over SSH", 11f, Dim).RowH(18f))
+                        Layout.Builder.Text("you may command it, encrypted", 11f, Dim).RowH(18f))
                     .WFixed(TitleWidth),
-                Whole(inFleet ? "in your fleet; Forget takes it out, on every machine" : $"Forget drops the {(grant.Paired ? "pairing" : "token")}: the Fleet page then offers to pair with it, and nothing else shows it"),
+                Whole(inFleet ? "in your fleet; Forget takes it out, on every machine" : "Forget drops the pairing: the Fleet page then offers to pair with it, and nothing else shows it"),
                 Layout.Builder.HStack(
-                        Forget is null ? Layout.Builder.Spacer().WStar() : Pill("Forget", $"settings:forget:{endpoint}", () => ForgetNode(endpoint)),
+                        Forget is null ? Layout.Builder.Spacer().WStar() : Pill("Forget", $"settings:forget:{grant.Name}", () => ForgetNode(grant.Name)),
                         Layout.Builder.Spacer().WStar())
                     .WFixed(FixWidth))
             .WithGap(14f).Pad(8f, 6f).RowH(RowHeight);

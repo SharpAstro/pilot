@@ -81,7 +81,7 @@ public sealed partial class PairedNodesTests : IAsyncLifetime
 
     private CardRow Card(string on, string kind) => _nodes[on].State.Cards(openOnly: true).Single(c => c.Kind == kind);
 
-    private string[] HeldOn(string machine) => [.. new HeldGrants(HeldFileOf(machine)).Entries.Select(e => e.Key).Order(StringComparer.Ordinal)];
+    private string[] HeldOn(string machine) => [.. new HeldGrants(HeldFileOf(machine)).Entries.Select(e => e.Name).Order(StringComparer.Ordinal)];
 
     private async Task<GrantInfo[]> GrantsOnAsync(string machine) => (await _nodes[machine].Client.GrantsAsync(Ct)).Response.ShouldNotBeNull();
 
@@ -120,7 +120,7 @@ public sealed partial class PairedNodesTests : IAsyncLifetime
         pairing.Said.ShouldContain($"paired both ways: commands go to SE1 ({At("SE1")}) with --node SE1");
         pairing.Said.ShouldContain("SE1 commands this machine with --node DE1");
         pairing.Said.ShouldNotContain("did not reach it");
-        new HeldGrants(HeldFileOf("SE1")).Entries.ShouldHaveSingleItem().ShouldSatisfyAllConditions(h => h.Name.ShouldBe("DE1"), h => h.Address.ShouldBe(At("DE1")), h => h.Paired.ShouldBeTrue());
+        new HeldGrants(HeldFileOf("SE1")).Entries.ShouldHaveSingleItem().ShouldSatisfyAllConditions(h => h.Name.ShouldBe("DE1"), h => h.Address.ShouldBe(At("DE1")));
         (await GrantsOnAsync("SE1")).ShouldHaveSingleItem().Name.ShouldBe("DE1");
         (await GrantsOnAsync("DE1")).ShouldHaveSingleItem().Name.ShouldBe("SE1");
         await ShouldCommandAsync("DE1", "SE1");

@@ -107,7 +107,7 @@ public sealed partial class NodeLan
     public async Task TellFleetAsync(IFleet fleet, CancellationToken cancellationToken)
     {
         // A node that is reached over SSH alone could not be told anything by the others.
-        if (GivesTokens || OwnKey() is not { } own)
+        if (OverSshAlone || OwnKey() is not { } own)
         {
             return;
         }
@@ -167,7 +167,7 @@ public sealed partial class NodeLan
     /// <param name="read">Reads what it says, which is not looked at before it is known who says it.</param>
     public async Task<ResponseEnvelope<FleetWord>> AnswerFleetAsync(LanPeerKey? peer, bool near, Func<Task<FleetWord?>> read, CancellationToken cancellationToken)
     {
-        if (peer is null || GivesTokens || OwnKey() is not { } own)
+        if (peer is null || OverSshAlone || OwnKey() is not { } own)
         {
             return ResponseEnvelope<FleetWord>.Fail("the machines of a fleet are paired, and say this over that connection", 409);
         }
@@ -239,8 +239,7 @@ public sealed partial class NodeLan
             ? told with { Name = name, By = by } : null;
 
     /// <summary>
-    /// Whether <paramref name="name"/> is what another machine is called here than the one with the key <paramref name="key"/>: this one, one of the fleet, or one that something is held for or that was paired. Not one that
-    /// has a token, of which nobody knows whose it is.
+    /// Whether <paramref name="name"/> is what another machine is called here than the one with the key <paramref name="key"/>: this one, one of the fleet, or one that something is held for or that was paired.
     /// </summary>
     private bool IsAnothers(string name, LanPeerKey key)
     {
@@ -430,7 +429,7 @@ public sealed partial class NodeLan
     {
         try
         {
-            return peer is null || GivesTokens ? null : _fleet.Of(peer.ToString()) is { Out: not true } member ? member.By : HeldFor(peer, held) is not null ? options.Machine : null;
+            return peer is null || OverSshAlone ? null : _fleet.Of(peer.ToString()) is { Out: not true } member ? member.By : HeldFor(peer, held) is not null ? options.Machine : null;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

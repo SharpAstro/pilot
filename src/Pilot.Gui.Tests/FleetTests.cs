@@ -367,9 +367,9 @@ public sealed class FleetTests
         Screen().Lines.Select(l => l.Where).ShouldBe(["node.sock", "10.0.0.5:47731"]);
     }
 
-    /// <summary>A node held by its machine name and heard at a new address keeps its Held mark; a node of a name with no grant, while an old address entry no longer answers, says to pair again.</summary>
+    /// <summary>A node held by its machine name and heard at a new address keeps its Held mark, and one of a name that nothing is held for may not be commanded.</summary>
     [Fact]
-    public async Task ANodeHeldByNameHeardAtANewAddressStaysHeldAndAnUnheldNameIsToldToPairAgain()
+    public async Task ANodeHeldByNameHeardAtANewAddressStaysHeldAndOneOfAnotherNameIsNot()
     {
         var nodes = new Dictionary<string, FakeNode>(StringComparer.OrdinalIgnoreCase)
         {
@@ -377,7 +377,7 @@ public sealed class FleetTests
             ["10.0.0.5:47731"] = new(),
         };
         await using var watch = new FleetWatch(endpoint => new NodeFeed(nodes[endpoint].Open, endpoint, TimeSpan.FromMilliseconds(20)));
-        // SE2 is held under its name at a hint that no longer answers; it is heard now at 10.0.0.9. LE1 has no grant by name, only an old entry at a forward's address.
+        // SE2 is held under its name at a hint that no longer answers; it is heard now at 10.0.0.9. Nothing is held for LE1.
         watch.Know([("10.0.0.9:47731", "SE2 DESKTOP-7", "SE2"), ("10.0.0.5:47731", "LE1 LAPTOP", "LE1")]);
         for (var i = 0; i < 500 && nodes.Values.Any(n => n.OpenCount == 0); i++)
         {
@@ -385,11 +385,7 @@ public sealed class FleetTests
         }
         nodes["10.0.0.9:47731"].Send(Live.Snapshot(1, "s2"));
         nodes["10.0.0.5:47731"].Send(Live.Snapshot(1, "le1"));
-        var held = new Pilot.Contracts.HeldGrant[]
-        {
-            new("SE2", "10.0.0.1:47731", PairedFleetTests.Pairing),
-            new(null, "127.0.0.1:50124", "tok-old"),
-        };
+        var held = new Pilot.Contracts.HeldGrant[] { new("SE2", "10.0.0.1:47731", PairedFleetTests.Pairing) };
         var view = new HeldView(held);
         FleetScreen Screen() => watch.Screen("node.sock", Summary("laptop", "ada@example.org"), view.Holds, held, Live.At);
         for (var i = 0; i < 500 && Screen().Lines.Count(l => l.Connected) < 2; i++)
@@ -401,24 +397,23 @@ public sealed class FleetTests
         var se2 = lines.Single(l => l.Where == "10.0.0.9:47731");
         se2.Held.ShouldBeTrue();
         se2.CanCommand.ShouldBeTrue();
-        se2.ConnectAgain.ShouldBeNull();
         var le1 = lines.Single(l => l.Where == "10.0.0.5:47731");
-        le1.CanCommand.ShouldBeFalse();
-        le1.ConnectAgain.ShouldBe("Pair again (held for 127.0.0.1:50124)");
-        le1.ToDumpLine().ShouldContain("Pair again (held for 127.0.0.1:50124)");
+        (le1.Held, le1.CanCommand).ShouldBe((false, false));
+        le1.ToDumpLine().ShouldContain("not paired");
     }
 
     /// <summary>The held view finds what is held by the node's name first and its address after, and the LAN's moved node is not watched at its old hint.</summary>
     [Fact]
     public void TheHeldViewFindsAGrantByNameAndSkipsAHintTheLanMovedFrom()
     {
-        var view = new HeldView([new("SE2", "10.0.0.1:47731", PairedFleetTests.Pairing), new(null, "127.0.0.1:50124", "tok-old")]);
+        var other = PairedFleetTests.PairingWithSomebody();
+        var view = new HeldView([new("SE2", "10.0.0.1:47731", PairedFleetTests.Pairing), new("NA1", "10.0.0.2:47731", other)]);
 
         view.TokenFor("10.0.0.9:47731", "se2").ShouldBe(PairedFleetTests.Pairing);
-        view.TokenFor("127.0.0.1:50124", null).ShouldBe("tok-old");
+        view.TokenFor("10.0.0.2:47731", null).ShouldBe(other);
         view.Holds("10.0.0.9:47731", "LE1").ShouldBeFalse();
         HeldView.Known(view.Entries, [new LanNode("10.0.0.9:47731", "SE2 DESKTOP-7", "SE2")])
-            .Select(k => k.Endpoint).ShouldBe(["127.0.0.1:50124", "10.0.0.9:47731"]);
+            .Select(k => k.Endpoint).ShouldBe(["10.0.0.2:47731", "10.0.0.9:47731"]);
     }
 
     private static NodeSummary InMaintenance(string stream, bool connected = true) =>

@@ -9,9 +9,8 @@ using LAN.Lib;
 namespace Pilot.Contracts;
 
 /// <summary>
-/// A typed client of one node: over its socket on this machine, or over TCP to a node on the LAN (<see cref="Remote(string, string?)"/>),
-/// with a grant's bearer token for commands, or encrypted to a node this machine was paired with (<see cref="PairedNode"/>). The HTTP routes,
-/// and the event stream as a WebSocket over the same connection. What the GUI, the TUI and the CLI talk to the node through.
+/// A typed client of one node: over its socket on this machine, or over TCP to one on another machine, encrypted when the two were paired (<see cref="PairedNode"/>); to any other goes only what two
+/// machines say to be paired (<see cref="Remote(string)"/>). The HTTP routes, and the event stream as a WebSocket over the same connection. What the GUI, the TUI and the CLI talk to the node through.
 /// </summary>
 public sealed class NodeClient : IDisposable
 {
@@ -20,7 +19,6 @@ public sealed class NodeClient : IDisposable
     private readonly HttpMessageHandler _sends;
     private readonly HttpClient _http;
     private readonly Uri _events;
-    private readonly string? _token;
     private readonly bool _held;
     private readonly string? _heldName;
 
@@ -37,47 +35,31 @@ public sealed class NodeClient : IDisposable
         _events = new Uri("ws://localhost" + NodeWire.EventsRoute);
     }
 
-    private NodeClient(string endpoint, Uri baseAddress, string? token, string? heldName = null, DeviceKeys? keys = null)
+    private NodeClient(string endpoint, Uri baseAddress, string? pairing, string? heldName = null, DeviceKeys? keys = null)
     {
         SocketPath = endpoint;
         _heldName = heldName;
-        if (PairedNode.Is(token))
-        {
-            _held = true;
-            _handler = PairedHandler(token, heldName ?? endpoint, keys ?? DeviceKeys.OfUser);
-        }
-        else
-        {
-            // Never over the network, whatever a caller holds: a token goes along with every request, and there anybody could read it.
-            _token = IsLoopback(endpoint) ? token : null;
-            _held = _token is not null;
-            _handler = new SocketsHttpHandler { ConnectTimeout = ConnectLimit };
-        }
+        _held = PairedNode.Is(pairing);
+        _handler = PairedNode.Is(pairing) ? PairedHandler(pairing, heldName ?? endpoint, keys ?? DeviceKeys.OfUser)
+            // To the node itself: a proxy that the environment names has no part in a pairing, and leads to no forward on this machine.
+            : new SocketsHttpHandler { UseProxy = false, ConnectTimeout = ConnectLimit };
         _sends = _held ? _handler : new PairingOnly(_handler, NothingSent(endpoint));
         _http = new HttpClient(_sends, disposeHandler: false) { BaseAddress = baseAddress, Timeout = Timeout.InfiniteTimeSpan };
-        if (_token is not null)
-        {
-            _http.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", _token);
-        }
         _events = new Uri($"ws://{baseAddress.Authority}{NodeWire.EventsRoute}");
         IsRemote = true;
     }
 
-    /// <summary>
-    /// A node at <c>host:port</c>, which without a grant says only who it is and how it is paired with. <paramref name="token"/> is the grant of one reached over SSH, and is sent to
-    /// this machine's loopback only (<see cref="IsLoopback"/>).
-    /// </summary>
-    public static NodeClient Remote(string endpoint, string? token = null) =>
-        new(endpoint, new Uri(Address(endpoint)), token);
+    /// <summary>A node at <c>host:port</c> that nothing is held for: it says only who it is and how the two are paired.</summary>
+    public static NodeClient Remote(string endpoint) => new(endpoint, new Uri(Address(endpoint)), null);
 
     /// <summary>
-    /// A node reached under the machine name <paramref name="heldName"/> (<c>SE1</c>) with what is held for it: a 401 or 403 in answer is reported as that name
-    /// refusing its held grant, to be connected again. For a paired node, what is held in a <paramref name="token"/>'s place (<see cref="PairedNode"/>) is not sent:
-    /// every connection is encrypted to the machine it names, or there is none. A token is sent to this machine's loopback only (<see cref="IsLoopback"/>).
+    /// A node reached under the machine name <paramref name="heldName"/> (<c>SE1</c>) with what is held for it, its <paramref name="pairing"/> (<see cref="PairedNode"/>). That is not sent: every connection is
+    /// encrypted to the machine it names, or there is none. A 401 or 403 in answer is reported as that name letting this machine in no more, to be paired again. With anything that is no pairing it is
+    /// a node that nothing is held for.
     /// </summary>
     /// <param name="keys">This machine's key for a paired node: the user's own when null.</param>
-    public static NodeClient Remote(string endpoint, string? token, string? heldName, DeviceKeys? keys = null) =>
-        new(endpoint, new Uri(Address(endpoint)), token, heldName, keys);
+    public static NodeClient Remote(string endpoint, string? pairing, string? heldName, DeviceKeys? keys = null) =>
+        new(endpoint, new Uri(Address(endpoint)), pairing, heldName, keys);
 
     /// <summary>
     /// What connects to the paired node <paramref name="held"/> is of: each connection starts with <see cref="SealedConnection.AskAsync"/>, and HTTP runs inside
@@ -128,8 +110,7 @@ public sealed class NodeClient : IDisposable
     }
 
     // What is said in the place of a node that nothing is held for, of anything but the pairing with it.
-    private static string NothingSent(string endpoint) => $"this machine is not paired with the node at {endpoint}, so nothing was sent to it: "
-        + (IsLoopback(endpoint) ? "pilot nodes add <name> --ssh <user@host> asks a node over SSH to let this machine in" : $"pilot connect {endpoint} pairs the two");
+    private static string NothingSent(string endpoint) => $"this machine is not paired with the node at {endpoint}, so nothing was sent to it: pilot connect {endpoint} pairs the two";
 
     /// <summary>
     /// What goes to a node that nothing is held for: the question who it is, and the pairing, which are said in the clear as neither knows the other yet. The rest is refused here, in the way that node would
@@ -176,7 +157,7 @@ public sealed class NodeClient : IDisposable
 
     /// <summary>
     /// Whether <paramref name="endpoint"/> (<c>host:port</c>) is this machine's own loopback, where the forward to a node reached over SSH starts (<see cref="SshNode"/>):
-    /// what is sent there goes over no network but inside SSH. The only place a token is sent to. Read as the address that the requests go to is read.
+    /// what is sent there goes over no network but inside SSH. Read as the address that the requests go to is read.
     /// </summary>
     public static bool IsLoopback(string endpoint) => Uri.TryCreate(Address(endpoint), UriKind.Absolute, out var at)
         && (at.IdnHost.Equals("localhost", StringComparison.OrdinalIgnoreCase) || (System.Net.IPAddress.TryParse(at.IdnHost, out var ip) && System.Net.IPAddress.IsLoopback(ip)));
@@ -192,17 +173,7 @@ public sealed class NodeClient : IDisposable
     /// <summary>Whether this client talks to a node on another machine, over TCP.</summary>
     public bool IsRemote { get; }
 
-    /// <summary>Whether a token goes along with every request.</summary>
-    internal bool SendsToken => _token is not null;
-
-    /// <summary><c>POST /api/v1/grants</c>: asks a node over SSH for control, for this machine, called <paramref name="name"/>; its ticket, pending.</summary>
-    public async Task<ResponseEnvelope<GrantTicket>> AskGrantAsync(string name, CancellationToken cancellationToken)
-    {
-        using var response = await _http.PostAsJsonAsync(NodeWire.GrantsRoute, new GrantRequest { Name = name }, PilotJsonContext.Default.GrantRequest, cancellationToken).ConfigureAwait(false);
-        return await ReadEnvelopeAsync(response, PilotJsonContext.Default.ResponseEnvelopeGrantTicket, cancellationToken).ConfigureAwait(false);
-    }
-
-    /// <summary><c>POST /api/v1/grants</c>: asks a node on the LAN to be paired with this machine, called <paramref name="name"/>; its ticket has the node's first message.</summary>
+    /// <summary><c>POST /api/v1/grants</c>: asks a node to be paired with this machine, called <paramref name="name"/>; its ticket has the node's first message.</summary>
     /// <param name="bothWays">Whether that node is to be let in here as well (<see cref="GrantRequest.BothWays"/>).</param>
     public async Task<ResponseEnvelope<GrantTicket>> AskPairingAsync(string name, bool bothWays, CancellationToken cancellationToken)
     {
@@ -232,22 +203,7 @@ public sealed class NodeClient : IDisposable
         return await ReadEnvelopeAsync(response, PilotJsonContext.Default.ResponseEnvelopeGrantTicket, cancellationToken).ConfigureAwait(false);
     }
 
-    /// <summary>
-    /// Ends a pairing, on a client of the node just paired: the ticket <paramref name="id"/> read once more, encrypted, and with it <paramref name="formerToken"/>, the token this
-    /// machine had there until now, if any. The node ends that one. It is handed back here and not with the ask, as only here the other end has proved who it is.
-    /// </summary>
-    public async Task<ResponseEnvelope<GrantTicket>> CompletePairingAsync(string id, string? formerToken, CancellationToken cancellationToken)
-    {
-        using var request = new HttpRequestMessage(HttpMethod.Get, $"{NodeWire.GrantsRoute}/{Uri.EscapeDataString(id)}");
-        if (formerToken is not null)
-        {
-            request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", formerToken);
-        }
-        using var response = await _http.SendAsync(request, cancellationToken).ConfigureAwait(false);
-        return await ReadEnvelopeAsync(response, PilotJsonContext.Default.ResponseEnvelopeGrantTicket, cancellationToken).ConfigureAwait(false);
-    }
-
-    /// <summary><c>GET /api/v1/grants/&lt;id&gt;</c>: where an ask stands, and the token once accepted. Each read also says the asker is still there.</summary>
+    /// <summary><c>GET /api/v1/grants/&lt;id&gt;</c>: where an ask stands. Each read also says the asker is still there.</summary>
     public Task<ResponseEnvelope<GrantTicket>> GrantTicketAsync(string id, CancellationToken cancellationToken) =>
         GetEnvelopeAsync($"{NodeWire.GrantsRoute}/{Uri.EscapeDataString(id)}", PilotJsonContext.Default.ResponseEnvelopeGrantTicket, cancellationToken);
 
@@ -518,10 +474,6 @@ public sealed class NodeClient : IDisposable
         var socket = new ClientWebSocket();
         // Without this a refusal's status is only in the words of the exception.
         socket.Options.CollectHttpResponseDetails = true;
-        if (_token is not null)
-        {
-            socket.Options.SetRequestHeader("Authorization", "Bearer " + _token);
-        }
         if (keepAlive is { } every)
         {
             socket.Options.KeepAliveInterval = every;

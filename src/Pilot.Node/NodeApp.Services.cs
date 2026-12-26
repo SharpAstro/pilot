@@ -296,8 +296,9 @@ public static partial class NodeApp
         // The SSH forwards to the nodes of ssh-nodes.json (PIL672): none in a local-only node, and a test node only when its test gives a launcher.
         if (!options.LocalOnly)
         {
+            var held = new HeldGrantFile(HeldGrantFile.In(options.DataFolder));
             builder.Services.AddSingleton(services => new SshTunnels(SshNodeFile.In(options.DataFolder),
-                services.GetService<ITunnelLauncher>() ?? new SshLauncher(), services.GetService<TunnelProbe>() ?? SshTunnels.AskNodeAsync,
+                services.GetService<ITunnelLauncher>() ?? new SshLauncher(), services.GetService<TunnelProbe>() ?? ((node, cancellationToken) => SshTunnels.AskNodeAsync(node, held, cancellationToken)),
                 services.GetRequiredService<TimeProvider>(), Path.Combine(options.DataFolder, "ssh-tunnels.pids.json"), services.GetService<IWakeSignal>() ?? new NetworkWake(),
                 line => services.GetRequiredService<RollingLog>().Write(line))
             {

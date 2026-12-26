@@ -704,8 +704,8 @@ public static class Verbs
     public static string JobTarget(string id) => JobTargetPrefix + id;
 
     /// <summary>
-    /// <c>answer-grant node &lt;ask id&gt; allow|deny</c>: answers a LAN client's ask for control. For a pairing it is <c>code &lt;six digits&gt;</c>, the code that the other machine shows, on either of the two, or
-    /// <c>deny</c>. This machine only, and the code is the person's alone to type.
+    /// <c>answer-grant node &lt;ask id&gt; code &lt;six digits&gt;</c>: types the code that the other machine shows into a pairing, on either of the two; <c>deny</c> in its place refuses or stops the pairing.
+    /// This machine only, and the code is the person's alone to type.
     /// </summary>
     public const string AnswerGrant = "answer-grant";
 

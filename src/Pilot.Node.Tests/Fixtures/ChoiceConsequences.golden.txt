@@ -168,11 +168,6 @@ github-unreachable [ForYou]
 go-around-cap [Ring]
   go-around: Stops the worker and flies the leg again with a fresh one, from the leg's brief and your committed work. You see it flying.
 
-grant-asked [Ring]
-  answer-grant: Answers the other node's request for access. It gets what you allowed and you see it on the nodes list.
-  "Allow SE2 to run commands" (answer-grant id-1 allow): Lets the other node run commands here until you take that back. You see it on the nodes list.
-  "Refuse SE2" (answer-grant id-1 deny): Ends it here: the other machine can run nothing on this one. You see the card close.
-
 grounded-sessions-ended [Handled]
   (no choice names a verb in its raising call)
 
@@ -397,16 +392,21 @@ owner-decision [ForYou]
 package-late [Ring]
   fly-anyway: Stops waiting for the package and flies the flight now. It may fail to build if the package is still missing.
 
+pair-again [Handled]
+  (no choice names a verb in its raising call)
+
 pair-asked [Ring]
-  answer-grant: Answers the other node's request for access. It gets what you allowed and you see it on the nodes list.
+  answer-grant: Answers the other machine, which asks to be paired with this one. You see what came of it on the card.
+  "Pair with SE2" (answer-grant id-1 code): Pairs the two machines once the code of each was typed on the other. You see it on the nodes list.
+  "Refuse SE2" (answer-grant id-1 deny): Ends it here: the other machine can run nothing on this one. You see the card close.
 
 pair-code [Ring]
-  answer-grant: Answers the other node's request for access. It gets what you allowed and you see it on the nodes list.
+  answer-grant: Answers the other machine, which asks to be paired with this one. You see what came of it on the card.
   "Pair with SE1" (answer-grant id-1 code): Pairs the two machines once the code of each was typed on the other. You see it on the nodes list.
   "Stop the pairing" (answer-grant id-1 deny): Ends it here: the other machine can run nothing on this one. You see the card close.
 
 pair-reply [Ring]
-  answer-grant: Answers the other node's request for access. It gets what you allowed and you see it on the nodes list.
+  answer-grant: Answers the other machine, which asks to be paired with this one. You see what came of it on the card.
 
 pair-turned-away [Handled]
   (no choice names a verb in its raising call)
