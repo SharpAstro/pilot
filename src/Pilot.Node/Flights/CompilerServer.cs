@@ -1,0 +1,77 @@
+namespace Pilot.Node.Flights;
+
+/// <summary>
+/// The shared C# compiler server (VBCSCompiler), and whether a build that can be its client is alive (pilot #2164). The server outlives the
+/// build that started it and computes for whichever build connects next, so its own parent and job say nothing about who it works for.
+/// </summary>
+internal static class CompilerServer
+{
+    /// <summary>
+    /// Whether the process is the compiler server: the image VBCSCompiler, or dotnet running VBCSCompiler.dll (Linux, older SDKs). The command
+    /// line is asked for only of a dotnet.
+    /// </summary>
+    public static bool Is(string name, Func<string?> commandLine) =>
+        Image(name, "VBCSCompiler") || (Image(name, "dotnet") && commandLine() is { } line && Runs(Words(line), "VBCSCompiler.dll"));
+
+    /// <summary>
+    /// Whether some process of the table is a building dotnet or MSBuild (MSBuild's <c>/nodemode</c> workers, which outlive a build, are not).
+    /// A dotnet run or dotnet test past its build is none either: it stays as the parent of its program, for days for a server (DE1, 2026-12-26),
+    /// so it counts only while it has no child but the build's own tools. Command lines are asked for only of processes named dotnet or MSBuild,
+    /// and an unreadable one is no evidence of a build.
+    /// </summary>
+    public static bool BuildAlive(IReadOnlyList<ProcessEntry> entries, Func<int, string?> commandLineOf, Func<int, DateTimeOffset?> startOf) =>
+        entries.Any(e => (Image(e.Name, "dotnet") || Image(e.Name, "msbuild"))
+            && commandLineOf(e.Pid) is { } line
+            && Builds(line, out var runsAfter)
+            && !(runsAfter && PastBuild(e.Pid, entries, commandLineOf, startOf)));
+
+    // Whether the command line is a build, and whether its process goes on once the build is done (dotnet run and test).
+    private static bool Builds(string line, out bool runsAfter)
+    {
+        var words = Words(line);
+        var verb = words.Length > 1 && Image(words[0], "dotnet") ? words.Skip(1).FirstOrDefault(w => !w.StartsWith('-')) ?? "" : "";
+        runsAfter = verb.Equals("run", StringComparison.OrdinalIgnoreCase) || verb.Equals("test", StringComparison.OrdinalIgnoreCase);
+        // SiblingSet's reading leaves out dotnet msbuild, which the sibling holds do not count.
+        return SiblingSet.IsBuilding(line)
+            || (verb.Equals("msbuild", StringComparison.OrdinalIgnoreCase) && !words.Any(w => w.StartsWith("-nodemode", StringComparison.OrdinalIgnoreCase) || w.StartsWith("/nodemode", StringComparison.OrdinalIgnoreCase)));
+    }
+
+    // A child that is no build tool means the program or the test host is up. A process that started before the parent is not its child: its
+    // parent's pid was reused.
+    private static bool PastBuild(int pid, IReadOnlyList<ProcessEntry> entries, Func<int, string?> commandLineOf, Func<int, DateTimeOffset?> startOf)
+    {
+        var started = startOf(pid);
+        return entries.Any(c => c.ParentPid == pid && c.Pid != pid
+            && !(startOf(c.Pid) is { } at && started is { } parent && at < parent)
+            && !IsBuildTool(c, commandLineOf));
+    }
+
+    private static readonly string[] Tools = ["conhost", "msbuild", "csc", "vbc", "VBCSCompiler"];
+
+    private static bool IsBuildTool(ProcessEntry child, Func<int, string?> commandLineOf)
+    {
+        if (Tools.Any(t => Image(child.Name, t)))
+        {
+            return true;
+        }
+        if (!Image(child.Name, "dotnet") || commandLineOf(child.Pid) is not { } line)
+        {
+            return false;
+        }
+        var words = Words(line);
+        return Runs(words, "MSBuild.dll") || Runs(words, "csc.dll") || Runs(words, "vbc.dll") || Runs(words, "VBCSCompiler.dll");
+    }
+
+    private static string[] Words(string line) => [.. JobKey.Segments(line).SelectMany(s => s)];
+
+    private static string FileName(string path) => path.Replace('\\', '/').Split('/')[^1];
+
+    private static bool Runs(string[] words, string dll) => words.Skip(1).Any(w => FileName(w).Equals(dll, StringComparison.OrdinalIgnoreCase));
+
+    // A process's image name, or a command line's first word, without folder or .exe (not Path's: VBCSCompiler.dll is no VBCSCompiler).
+    private static bool Image(string name, string image)
+    {
+        var file = FileName(name);
+        return (file.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? file[..^4] : file).Equals(image, StringComparison.OrdinalIgnoreCase);
+    }
+}

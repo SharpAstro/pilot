@@ -3782,7 +3782,12 @@ one that used 0.8 of a core or more in every interval between sweeps for 30 minu
 those), rings a `busy-process` card with its pid, command line, owner (a node session, found by pid or by its session id and name, or none)
 and kill command, and an End press for the person (`end-stray`); with the investigator on, its action or issue outcome on the card holds that process's card for a day as a person's dismissal does (PIL1709); that settling or a person's dismissal also holds, for the same day, the next busy process of the same chain (PIL1884): the same image name, and a shared ancestor that names the work (a script runner such as `pwsh -File chain.ps1`) still running with the same start, found by walking up from the process and stopping at a terminal, an interactive shell, a Claude session or the node (`ProcessChain`; the card stores it as `CardRow.Process`, optional, so `NodeWire.Version` stays). No card or investigator run starts for it, it stays in `pilot strays` and can be ended there, and the hold survives a restart; the node never presses it, and offers no End for itself or the shell's,
 browser's or Windows' own processes. A break in the computing starts the half hour again, and the card closes once the process stops
-computing or is gone. The strays also ride on the machine row (`MachineRow.Strays`, optional, so `NodeWire.Version`
+computing or is gone. One process is left out while it has work: the shared C# compiler server (VBCSCompiler, or dotnet running
+VBCSCompiler.dll) computes for whichever build connects, so its half hour restarts at every sweep that finds a building dotnet or MSBuild
+alive, in a job's tree or outside any job (#2164). A dotnet run or dotnet test with a child other than a build tool is past its build, and
+an idle MSBuild `/nodemode` worker is none. An open card of the server then closes saying a build is running that it may be compiling for,
+and its next card is no repeat. Known limits: builds are seen at each 5 minute sweep, not between two, and a build Visual Studio runs in
+itself is not seen. The strays also ride on the machine row (`MachineRow.Strays`, optional, so `NodeWire.Version`
 stays), which `pilot strays` lists with each one's why, command line and kill command, and the Machine part of `pilot status` shows
 as a `strays` line with one line under it for each. The sweep remembers a session's last process (pid and start, the first start seen for
 that pid) in memory only, so that a leftover of a session that ended can be tied to it by the lost parent's pid; a pid whose start
