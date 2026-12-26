@@ -534,48 +534,6 @@ public sealed partial class LegCommander
         }
     }
 
-    private async Task<string?> SendBackAsync(string code, Func<int, string> changesFor, string closing, CancellationToken cancellationToken, SendBackReason reason = SendBackReason.Findings)
-    {
-        // The flight is this send-back's while GitHub is asked, as a rebase's: one under way on it is waited for, without the lock.
-        var call = await EnterAsync(code, "being sent back for changes", cancellationToken);
-        try
-        {
-            // Failed checks send a flight back whatever its review says but reading (PIL270); findings and the rest only a passed one.
-            var checksFailed = reason == SendBackReason.ChecksFailed;
-            if (state.Flights().FirstOrDefault(f => f.Code == code) is not { State: FlightState.Flying, PullRequest: { } number } flight
-                || (checksFailed ? flight.Review?.State == ReviewState.Reviewing : flight.Review?.State != ReviewState.Passed))
-            {
-                return checksFailed ? $"{code} is not a flying flight with a PR whose review is not reading" : $"{code} is not a flying flight with a passed review";
-            }
-            RefuseIfOnHold(code);
-            // A round or a review being started, or a leg no longer done: sends nothing and raises nothing (pilot #1897).
-            if (checksFailed && RoundBeingStarted(code))
-            {
-                return ChecksNotSent;
-            }
-            var changes = changesFor(number);
-            await TurnToChangesAsync(flight, changes, cancellationToken);
-            state.CloseCardsAbout(Verbs.FlightTarget(code), closing, PrReady, MergeFailed, PrChecks.NodeMergeRefused);
-            if (checksFailed)
-            {
-                call.Dispose();
-                await SendChecksFailedRoundAsync(code, changes, cancellationToken);
-                return null;
-            }
-            RaiseReviewChanges(FlightOf(Verbs.FlightTarget(code)), changes, reason);
-            return null;
-        }
-        catch (FlightException ex)
-        {
-            return ex.Message;
-        }
-        finally
-        {
-            call.Dispose();
-            _one.Release();
-        }
-    }
-
     /// <summary>Every leg done, reviewed, the PR open: the merge is the controller's, a gate before an irreversible step.</summary>
     private async Task RaisePrReadyAsync(FlightRow flight, string review, string reviewed, CancellationToken cancellationToken)
     {
