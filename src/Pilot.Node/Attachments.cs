@@ -10,20 +10,11 @@ namespace Pilot.Node;
 /// </summary>
 public sealed class Attachments(string dataFolder)
 {
-    private static readonly HashSet<string> ImageExtensions = new(["png", "jpg", "jpeg", "gif", "webp", "bmp"], StringComparer.OrdinalIgnoreCase);
-
     private string Root => Path.Combine(Path.GetFullPath(dataFolder), "attachments");
 
     /// <summary>The extension (no dot, lower case) of a path that names an image, else null; a URL names none.</summary>
-    public static string? ImageExtensionOf(string location)
-    {
-        if (location.Contains("://", StringComparison.Ordinal))
-        {
-            return null;
-        }
-        var ext = Path.GetExtension(location).TrimStart('.').ToLowerInvariant();
-        return ImageExtensions.Contains(ext) ? ext : null;
-    }
+    public static string? ImageExtensionOf(string location) =>
+        location.Contains("://", StringComparison.Ordinal) ? null : KeptImages.Extension(Path.GetExtension(location));
 
     /// <summary>The content type a copy is served with.</summary>
     public static string ContentType(string ext) => ext switch
@@ -78,12 +69,6 @@ public sealed class Attachments(string dataFolder)
     /// <summary>The folder holding the idea images, which Claude is given to read.</summary>
     public string IdeaFolder => PathFolder.Of(PathOf(IdeaOwner, "x", "png"));
 
-    /// <summary><paramref name="ext"/> (no dot, lower case) when it names an image the node keeps, else null.</summary>
-    public static string? IdeaImageExtension(string? ext) =>
-        ext?.TrimStart('.').ToLowerInvariant() is { } e && ImageExtensions.Contains(e) ? e : null;
-
-    private static bool IsId(string id) => id.Length is > 0 and <= 64 && id.All(char.IsAsciiLetterOrDigit);
-
     /// <summary>Keeps <paramref name="bytes"/> as an idea's image under a new id, and answers the id.</summary>
     public string AddIdeaImage(byte[] bytes, string ext)
     {
@@ -129,11 +114,11 @@ public sealed class Attachments(string dataFolder)
     /// <summary>The file and extension of idea image <paramref name="id"/>, when the node holds it.</summary>
     public (string Path, string Ext)? FindIdeaImage(string id)
     {
-        if (!IsId(id))
+        if (!KeptImages.IsId(id))
         {
             return null;
         }
-        foreach (var ext in ImageExtensions)
+        foreach (var ext in KeptImages.Extensions)
         {
             var path = PathOf(IdeaOwner, id, ext);
             if (File.Exists(path))

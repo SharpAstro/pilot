@@ -136,10 +136,14 @@ internal static class DesignPages
             // A design that names targets has a PNG per target and none at the design size: the first target's stands for the screen.
             var file = DesignPaths.ScreenRender(folder, s.Id, DesignPaths.FirstTargetName(document.Targets.Select(t => t.Name)));
             // Each target's own PNG, where the node rendered one: the strip follows the target the page is shown at.
-            var byTarget = document.Targets
-                .Select(t => (t.Name, File: DesignPaths.TargetRender(folder, s.Id, t.Name)))
-                .Where(t => File.Exists(t.File))
-                .ToDictionary(t => t.Name, t => t.File, StringComparer.OrdinalIgnoreCase);
+            var byTarget = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var target in document.Targets)
+            {
+                if (DesignPaths.TargetRender(folder, s.Id, target.Name) is { } render && File.Exists(render))
+                {
+                    byTarget[target.Name] = render;
+                }
+            }
             return new DesignRender(s.Id, string.IsNullOrEmpty(s.Title) ? s.Id : s.Title, File.Exists(file) ? file : null, byTarget.Count > 0 ? byTarget : null);
         }).ToList();
         return new DesignPage(detail, n, document, notes, renders) { Doc = doc, Draft = DraftOf(detail, n), Folder = folder };

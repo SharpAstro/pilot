@@ -13,7 +13,7 @@ public static class TellPicture
     public const int MinWire = 32;
 
     /// <summary>The image extensions the node keeps.</summary>
-    public static readonly string[] Extensions = ["png", "jpg", "jpeg", "gif", "webp", "bmp"];
+    public static string[] Extensions => KeptImages.Extensions;
 
     /// <summary>Why <paramref name="node"/> cannot take a tell's picture, or null when it can.</summary>
     public static string? WireProblem(NodeInfo node) =>

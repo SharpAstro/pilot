@@ -1209,14 +1209,15 @@ designer that is working is never ended, and a designer never stops itself (the 
   `<screen>.<cols>x<rows>.txt` (the cells' rows as text, trailing spaces trimmed, trailing blank rows dropped) and
   `<screen>.<cols>x<rows>.png` (the same cells drawn as a grid, every cell 8 by 16 pixels, in DejaVu Sans Mono). A render clears
   the earlier `.png` and `.txt` files first and rewrites `render.json`, the stamp publish compares with the draft; publish still
-  copies the `<screen>.png` of each screen into the version.
+  copies the `<screen>.png` of each screen into the version. A screen's id is part of those names, so one that is no plain file name
+  (it has a path separator, `..` or a character that a file name cannot have) does not load, and a page shows no render for it.
 - **Renders as bytes (PIL1186).** The `design-renders` verb (`pilot design renders <design> [--version N] [--draft] [--screen id]
   [--size s]`) answers with the render PNGs themselves, not paths, so a session on another machine sees them: one picture per
   screen and size asked for, each with a line naming design, version (or draft), screen, size and the prototype hash it was drawn
   from. No screen gives the entry screen and names the others. `DesignRenderCaps` limits a call to 4 pictures, 3 MB and 1600 px on
   the longest side; a larger picture is scaled down with SharpAstro.Png and says "scaled from WxH". A draft whose renders are older
   than its `prototype.json` is answered as stale, not refused. `--output-format rich` draws the pictures in the terminal;
-  `markdown` writes the bytes under the temp folder (`pilot-renders/<design>/`, names made path-safe) and emits `![line](path)` per picture.
+  `markdown` writes the bytes into a scratch folder (`pilot-renders/<design>/`, names made path-safe; see Output formats) and emits `![line](path)` per picture.
 - **Looking at a design from another machine (PIL1186).** A session on another machine, claude.ai or a phone cannot open the
   node's paths, so over MCP it calls `design_renders` (`design`, optional `version`, `draft`, `screen`, `size`). The answer is
   image content (`type: image`, base64 PNG, `mimeType: image/png`), one per picture, each beside its text line (the text part then holds only
@@ -1607,7 +1608,16 @@ and the source for rich.
 
 Whatever a command prints goes through one writer (`PlainWriter`): a line may hold what another machine wrote, an issue's title or a job's log, and
 what a terminal would act on in place of showing it (control characters, colours, the ones that turn the writing direction) is left out. The links on card ids and
-what `rich` draws are pilot's own and go past it.
+what `rich` draws are pilot's own and go past it. The terminal window draws the texts and the fields of its pages in the same way (`TerminalFrame`), each on its row, and tells the
+terminal, which opens a link by itself, only of those to a web page or to a page of pilot's.
+
+For the same reason `rich` reads only the pictures that pilot itself put into the text (`RichOutput`'s `files`: a copy the node keeps, what a leg made on this machine, a
+design's renders), and a link leads to a web page, to a page of pilot's window (`pilot://`) or to one of those files (`NamedByPilot`). Anything else that the text names stays
+words. A path that another node gives is one on its machine, so it is words too, with that node's name. Only a copy which that node keeps is fetched and drawn, and only under a copy's name: an
+id of letters and digits, and the extension of an image (`KeptImages`).
+
+What a command writes down for itself (those copies, a design's renders, a break-up or a tidy until it is saved) is in a scratch folder that only this user can write to (`ScratchFolder`):
+under the temp folder on Windows, and under `~/.cache/pilot2` elsewhere, where the temp folder is everybody's.
 
 ### Say to all
 

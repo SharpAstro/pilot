@@ -15,7 +15,7 @@ internal static class IdeaImageRoutes
             IResult Refuse(string why, int status) =>
                 Results.Json(ResponseEnvelope<string>.Fail(why, status), PilotJsonContext.Default.ResponseEnvelopeString, statusCode: status);
 
-            if (Attachments.IdeaImageExtension(ext) is not { } kind)
+            if (KeptImages.Extension(ext) is not { } kind)
             {
                 return Refuse("ext is the image's extension: png, jpg, jpeg, gif, webp or bmp", 400);
             }
@@ -66,7 +66,7 @@ internal static class IdeaImageRoutes
                 }
                 try
                 {
-                    if (await github.IssuePictureAsync(repo.Path, idea.Number, id, cancellationToken) is { } picture && Attachments.IdeaImageExtension(picture.Ext) is { } ext)
+                    if (await github.IssuePictureAsync(repo.Path, idea.Number, id, cancellationToken) is { } picture && KeptImages.Extension(picture.Ext) is { } ext)
                     {
                         attachments.SaveIdeaImage(id, ext, picture.Bytes);
                         return Results.File(attachments.PathOf(Attachments.IdeaOwner, id, ext), Attachments.ContentType(ext));

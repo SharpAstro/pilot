@@ -87,10 +87,10 @@ public sealed class TerminalCardLinksTests : IAsyncLifetime
     private async Task<(string Said, List<(string Format, string Markdown)> Rendered)> Cards(string format)
     {
         var rendered = new List<(string, string)>();
-        RichOutput rich = (f, markdown, output, error) =>
+        RichOutput rich = async (f, markdown, _, output, error) =>
         {
-            rendered.Add((f, markdown));
-            return Task.FromResult(f is "rich");
+            rendered.Add((f, await markdown()));
+            return f is "rich";
         };
         var output = new StringWriter();
         var exit = await PilotCommand.RunAsync(["--node-socket", _node.SocketPath, "cards", "--output-format", format], _node.Folder, output, new StringWriter(), Ct, rich: rich);

@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using DIR.Lib;
+using Pilot.Contracts;
 
 namespace Pilot.Ui;
 
@@ -66,8 +67,44 @@ internal static class TerminalFrame
         {
             frame = frame.AddRange(Layout.Engine.Arrange(viewer, window, measure));
         }
-        return tooltip is { } due ? frame.AddRange(Layout.Engine.Arrange(TooltipLayer<RgbaImage>.Tree(due), window, measure)) : frame;
+        return Plain(tooltip is { } due ? frame.AddRange(Layout.Engine.Arrange(TooltipLayer<RgbaImage>.Tree(due), window, measure)) : frame);
     }
+
+    // The frame as a terminal may have it. Most of its texts were written elsewhere, on GitHub, by a session or on another machine, and there are characters that a terminal acts on in place of showing them: they are left out
+    // (PlainText.Row). A link is told to the terminal, which opens it by itself: only one to a web page or to a page of pilot's is (Told). Any other is a button here, and its click is answered by pilot as before.
+    private static ImmutableArray<Layout.ArrangedNode<int>> Plain(ImmutableArray<Layout.ArrangedNode<int>> frame)
+    {
+        ImmutableArray<Layout.ArrangedNode<int>>.Builder? plain = null;
+        for (var i = 0; i < frame.Length; i++)
+        {
+            var node = frame[i].Node;
+            if (node is Layout.Node.Leaf { Content: Layout.Content.Text text } leaf && PlainText.Row(text.Value) is var words && !ReferenceEquals(words, text.Value))
+            {
+                node = leaf with { Content = text with { Value = words } };
+            }
+            // A field is what the keyboard and the caret know it by, so what it was filled with is made plain in it. It has one row, and nobody types a line end into it here: Enter sends it.
+            if (node is Layout.Node.Leaf { Content: Layout.Content.TextInput { State: var field } })
+            {
+                var (value, placeholder) = (field.Text, field.Placeholder);
+                if (PlainText.Field(value) is var typed && !ReferenceEquals(typed, value))
+                {
+                    field.Text = typed;
+                }
+                field.Placeholder = PlainText.Row(placeholder);
+            }
+            if (node.Hit is HitResult.LinkHit { Url: var url } && Told(url) is var told && told != url)
+            {
+                node = node with { Hit = told is null ? new HitResult.ButtonHit("link:" + PlainText.Row(url)) : new HitResult.LinkHit(told) };
+            }
+            if (!ReferenceEquals(node, frame[i].Node))
+            {
+                (plain ??= frame.ToBuilder())[i] = frame[i] with { Node = node };
+            }
+        }
+        return plain?.ToImmutable() ?? frame;
+    }
+
+    private static string? Told(string url) => url.StartsWith($"{ToastLink.Scheme}://", StringComparison.Ordinal) ? PlainText.Row(url) : WebLink.Of(url);
 
     /// <summary>
     /// Paints the arranged frame. The terminal's caret is sticky state (a parked caret stays at its cell until withdrawn), and

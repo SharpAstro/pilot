@@ -271,6 +271,67 @@ public sealed class TerminalFrameTests
         surface.HitTest(cut.Bounds.X + 3.5f, viewportBottom - 1 + 0.5f).ShouldBeOfType<HitResult.ButtonHit>().Action.ShouldBe("card");
     }
 
+    /// <summary>A Markdown text's link is told to the terminal, which opens it past pilot's own rule, only when it leads to a web page or to pilot. Any other keeps its click.</summary>
+    [Fact]
+    public void TheTerminalIsToldOfWebLinksAndPilotsOwn()
+    {
+        const int columns = 60, rows = 8;
+        const char escape = '\u001b';
+        var clicked = new List<string>();
+        string[] links = ["https://example.org/a", $"https://example.org/{escape}]52;c;eA==\u0007", "pilot://card/c3", "pilot://card/c4\u0007", "file:///C:/x.exe", "file:src/a.cs#L3", "C:/x.exe"];
+        var page = Layout.Builder.VStack([.. links.Select((link, i) => Layout.Builder.Markdown($"[l{i}]({link})", TranscriptEntryView.Prose with { OnLink = clicked.Add }).RowH(16f))])
+            .Bg(Palette.Current.Ground).WStar().HStar();
+
+        var arranged = TerminalFrame.Build(Layout.Builder.Text("Home", 14f, Palette.Current.Bright).WStar().RowH(16f), page, null, columns, rows, CellMeasureContext.PixelAuthored);
+
+        var buffer = new CellBuffer { ColorMode = ColorMode.TrueColor };
+        buffer.Resize(columns, rows);
+        CellLayout.Paint(new BufferedViewport(buffer, columns, rows), arranged);
+        var cells = Enumerable.Range(0, rows).SelectMany(y => Enumerable.Range(0, columns).Select(x => buffer.BackAt(x, y))).ToArray();
+        foreach (var (i, told) in new[] { "https://example.org/a", "https://example.org/%1B]52;c;eA==%07", "pilot://card/c3", "pilot://card/c4 ", null, null, null }.Index())
+        {
+            cells.Where(c => c.Glyph == (char)('0' + i)).Select(c => c.Link).ShouldBe([told], links[i]);
+        }
+        foreach (var node in arranged.Select(a => a.Node).Where(n => n.OnClick is not null))
+        {
+            node.OnClick.ShouldNotBeNull()(InputModifier.None);
+        }
+        clicked.ShouldBe(links);
+    }
+
+    /// <summary>
+    /// What a page's texts say is drawn and never acted on: a link that somebody's words would open, here one left open, a colour, a new line and a turned direction. A link of the page's own is one still.
+    /// </summary>
+    [Fact]
+    public void ATextOfAPageIsOnlyWordsInTheTerminal()
+    {
+        const int columns = 60, rows = 8;
+        const char escape = '\u001b';
+        // A field is filled in from elsewhere too: a design's, or one that names a session.
+        var words = $"eight {escape}]8;;file:///C:/x\u0007ni\nne";
+        var (empty, filled) = (new TextInputState { Placeholder = words }, new TextInputState { Text = words, CursorPos = words.Length });
+        var page = Layout.Builder.VStack(
+                Layout.Builder.TextInput(empty, 14f).WStar().RowH(16f),
+                Layout.Builder.TextInput(filled, 14f).WStar().RowH(16f),
+                Layout.Builder.Text($"one {escape}]8;;file:///C:/x\u0007two {escape}[31mthree", 14f, Palette.Current.Bright).WStar().RowH(16f),
+                Layout.Builder.Text("four\nfive \u202esix", 14f, Palette.Current.Bright).WStar().RowH(16f),
+                Layout.Builder.Text("seven", 14f, Palette.Current.Bright).WStar().RowH(16f).Clickable(new HitResult.LinkHit("https://example.org/"), _ => { }))
+            .Bg(Palette.Current.Ground).WStar().HStar();
+
+        var arranged = TerminalFrame.Build(Layout.Builder.Text("Home", 14f, Palette.Current.Bright).WStar().RowH(16f), page, null, columns, rows, CellMeasureContext.PixelAuthored);
+
+        var buffer = new CellBuffer { ColorMode = ColorMode.TrueColor };
+        buffer.Resize(columns, rows);
+        CellLayout.Paint(new BufferedViewport(buffer, columns, rows), arranged);
+        var cells = Enumerable.Range(0, rows).Select(y => Enumerable.Range(0, columns).Select(x => buffer.BackAt(x, y)).ToArray()).ToArray();
+        cells.Select(row => string.Concat(row.Select(c => c.Glyph)).Trim()).Where(row => row.Length > 0).ShouldBe(["Home", "eight  ]8;;file:///C:/x ni ne", "eight  ]8;;file:///C:/x ni ne", "one  ]8;;file:///C:/x two three", "four five  six", "seven"]);
+        (filled.Text.Length, filled.CursorPos).ShouldBe((words.Length, words.Length));
+        cells.Select(row => string.Join(' ', row.Select(c => c.Link).OfType<string>().Distinct())).Where(link => link.Length > 0).ShouldBe(["https://example.org/"]);
+        cells.SelectMany(row => row).Select(c => c.Glyph).ShouldNotContain('\u202e');
+        // The colour of the words is the page's.
+        cells.Single(row => string.Concat(row.Select(c => c.Glyph)).Contains("three", StringComparison.Ordinal)).Where(c => c.Glyph != ' ').Select(c => c.Style).Distinct().ShouldHaveSingleItem();
+    }
+
     // PIL1043: the composer (the editor's placeholder and the 'Enter sends' hint) is always on the page, whatever the transcript.
     [Theory]
     [InlineData(120, false, 160, 44)]

@@ -226,6 +226,22 @@ public sealed class LinkMenuTests
         copied.ShouldBe([FlightPrUrl]);
     }
 
+    /// <summary>An address or a path is one line on the clipboard, whatever the row that names it holds.</summary>
+    [Fact]
+    public void ANameIsCopiedAsOneLine()
+    {
+        using var renderer = new RgbaImageRenderer(1280, 800);
+        var copied = new List<string>();
+        var press = new PointerPress(10f, 10f, MouseButton.Right, InputModifier.None, 1);
+        var chrome = NewChrome(renderer);
+        chrome.Flights.CopyText = copied.Add;
+
+        chrome.Flights.Links.Open("C:/w/one\ntwo", press, PlaneLink.CopyPathLabel);
+        chrome.Flights.Links.MenuItems.Single().OnChoose.ShouldNotBeNull()();
+
+        copied.ShouldBe(["C:/w/one two"]);
+    }
+
     [Fact]
     public void EveryLinkOnTheFlightPageCopiesItsOwnLocation()
     {

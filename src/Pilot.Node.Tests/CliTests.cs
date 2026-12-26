@@ -1280,12 +1280,12 @@ public sealed partial class CliTests : IAsyncLifetime
         async Task<string> Run(bool renders, params string[] args)
         {
             var output = new StringWriter();
-            await PilotCommand.RunAsync(["--node-socket", _node.SocketPath, .. args], _root, output, new StringWriter(), Ct, rich: async (format, markdown, writer, _) =>
+            await PilotCommand.RunAsync(["--node-socket", _node.SocketPath, .. args], _root, output, new StringWriter(), Ct, rich: async (format, markdown, _, writer, _) =>
             {
                 asked.Add(format);
                 if (renders)
                 {
-                    await writer.WriteAsync("RENDERED " + markdown.Split('\n')[0].TrimEnd('\r'));
+                    await writer.WriteAsync("RENDERED " + (await markdown()).Split('\n')[0].TrimEnd('\r'));
                 }
                 return renders;
             });

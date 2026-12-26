@@ -117,13 +117,21 @@ public sealed partial class FlightCommander
     private const string PairOrPlanAnew = "pair the two both ways (pilot connect), or plan the flight anew here (mcp__pilot__flight_create)";
 
     /// <summary>
-    /// Whether this node is reached over SSH alone (<c>lan-loopback</c>). It is in no fleet then, and whoever commands it was let in with a token by its own person, to run any command here: a flight that one
+    /// Whether this node is reached over SSH alone (<c>lan-loopback</c>). It is in no fleet then, and whoever commands it was let in by its own person, to run any command here: a flight that one
     /// hands over is taken.
     /// </summary>
     public bool OverSshAlone { get; set; }
 
-    /// <summary>The leg with the node its artifacts were made on, given what each says of that itself: a path among them is one on that machine, and is not looked for on this one.</summary>
-    private static LegRow Made(LegRow leg, Func<string?, string?> on) => leg with { Artifacts = [.. leg.Artifacts.Select(a => a with { MadeOn = on(a.MadeOn) })] };
+    /// <summary>
+    /// The leg with the node its artifacts were made on, given what each says of that itself: a path among them is one on that machine, and is not looked for on this one. A copy it names is one only
+    /// under a copy's name.
+    /// </summary>
+    private static LegRow Made(LegRow leg, Func<string?, string?> on) => leg with
+    {
+        Artifacts = [.. leg.Artifacts.Select(a => KeptImages.IsId(a.Attachment) && KeptImages.Extension(a.AttachmentExt) is { } ext
+            ? a with { MadeOn = on(a.MadeOn), AttachmentExt = ext }
+            : a with { MadeOn = on(a.MadeOn), Attachment = null, AttachmentExt = null })],
+    };
 
     /// <summary>
     /// Whether <paramref name="here"/> is this very hand-over already taken: the flight flies here, it came from the same sender on the same

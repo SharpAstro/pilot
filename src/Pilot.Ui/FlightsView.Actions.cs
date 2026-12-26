@@ -306,7 +306,7 @@ internal sealed partial class FlightsView<TSurface>
         if (CopyText is { } copy)
         {
             items.Add(new DropdownItem<string>($"Copy {flight.Code}", "copy-code") { OnChoose = () => copy(flight.Code) });
-            items.Add(new DropdownItem<string>("Copy its branch", "copy-branch") { OnChoose = () => copy(flight.Branch) });
+            items.Add(new DropdownItem<string>("Copy its branch", "copy-branch") { OnChoose = () => copy(PlainText.Row(flight.Branch)) });
         }
         if (items.Count == 0)
         {

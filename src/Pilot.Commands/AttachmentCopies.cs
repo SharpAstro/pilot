@@ -4,13 +4,16 @@ namespace Pilot.Commands;
 
 /// <summary>
 /// The copies the node keeps of the images artifacts name: which there are, and where to look at each from here. On this
-/// machine that is the file under the node's data folder; from another node it is fetched with the grant into a temp folder.
+/// machine that is the file under the node's data folder; from another node it is fetched with the grant into a folder of this user's own (<see cref="ScratchFolder"/>).
 /// </summary>
 internal static class AttachmentCopies
 {
     internal sealed record Copy(string Owner, string? Leg, string Title, DateTimeOffset At, string Id, string Ext);
 
-    /// <summary>Every artifact of the snapshot that has a copy, oldest first; <paramref name="owner"/> narrows it to a flight's code or a session's id or name.</summary>
+    /// <summary>
+    /// Every artifact of the snapshot that has a copy, oldest first; <paramref name="owner"/> narrows it to a flight's code or a session's id or name. A name that no node gives a copy (<see cref="KeptImages"/>) is
+    /// none: another node's word becomes a file's name here.
+    /// </summary>
     internal static List<Copy> Of(SnapshotEvent snapshot, string? owner = null)
     {
         var copies = new List<Copy>();
@@ -28,7 +31,7 @@ internal static class AttachmentCopies
             .OrderBy(c => c.At)];
 
         static IEnumerable<Copy> Of(string owner, string? leg, Artifact[] artifacts) =>
-            artifacts.Select(a => a.Attachment is { } attachment && a.AttachmentExt is { } ext ? new Copy(owner, leg, a.Title, a.At, attachment, ext) : null)
+            artifacts.Select(a => a.Attachment is { } attachment && KeptImages.IsId(attachment) && KeptImages.Extension(a.AttachmentExt) is { } ext ? new Copy(owner, leg, a.Title, a.At, attachment, ext) : null)
                 .OfType<Copy>();
     }
 
@@ -37,7 +40,9 @@ internal static class AttachmentCopies
         Path.Combine(Path.GetFullPath(dataFolder), "attachments",
             string.Concat(copy.Owner.Select(c => Path.GetInvalidFileNameChars().Contains(c) ? '_' : c)), $"{copy.Id}.{copy.Ext}");
 
-    /// <summary>Where a copy can be looked at from here, by id: the file in the data folder, or on another node a temp file fetched with the grant. A copy that cannot be reached is left out.</summary>
+    /// <summary>
+    /// Where a copy can be looked at from here, by id: the file in the data folder, or on another node one fetched with the grant into a folder for that node alone. A copy that cannot be reached is left out.
+    /// </summary>
     internal static async Task<Dictionary<string, string>> ResolveAsync(IEnumerable<Copy> copies, NodeClient client, string? dataFolder, CancellationToken cancellationToken)
     {
         var paths = new Dictionary<string, string>();
@@ -51,20 +56,20 @@ internal static class AttachmentCopies
                 }
                 continue;
             }
-            var temp = Path.Combine(Path.GetTempPath(), "pilot-attachments", $"{copy.Id}.{copy.Ext}");
+            var fetched = Path.Combine(ScratchFolder.Of("pilot-attachments"), PilotCommand.SafeName(client.SocketPath), $"{PilotCommand.SafeName(copy.Id)}.{copy.Ext}");
             try
             {
-                if (!File.Exists(temp))
+                if (!File.Exists(fetched))
                 {
                     var (status, _, bytes) = await client.GetAttachmentAsync(copy.Id, cancellationToken);
                     if (status != System.Net.HttpStatusCode.OK)
                     {
                         continue;
                     }
-                    Directory.CreateDirectory(PathFolder.Of(temp));
-                    await File.WriteAllBytesAsync(temp, bytes, cancellationToken);
+                    Directory.CreateDirectory(PathFolder.Of(fetched));
+                    await File.WriteAllBytesAsync(fetched, bytes, cancellationToken);
                 }
-                paths[copy.Id] = temp;
+                paths[copy.Id] = fetched;
             }
             catch (Exception ex) when (ex is HttpRequestException or IOException or UnauthorizedAccessException)
             {
@@ -74,7 +79,7 @@ internal static class AttachmentCopies
         return paths;
     }
 
-    /// <summary>The text of <c>pilot attachments</c>: one line per copy, with its path, or its URL on another node.</summary>
+    /// <summary>The text of <c>pilot attachments</c>: one line per copy, with its path here.</summary>
     internal static string List(IReadOnlyList<Copy> copies, IReadOnlyDictionary<string, string> where, NodeClient client, string? dataFolder, string? owner)
     {
         if (copies.Count == 0)
@@ -84,9 +89,7 @@ internal static class AttachmentCopies
         var text = new System.Text.StringBuilder();
         foreach (var copy in copies)
         {
-            var path = client.IsRemote
-                ? $"http://{client.SocketPath}{NodeWire.AttachmentRoute(copy.Id)}"
-                : where.TryGetValue(copy.Id, out var found) ? found : dataFolder is null ? "(missing)" : LocalPath(dataFolder, copy);
+            var path = where.TryGetValue(copy.Id, out var found) ? found : client.IsRemote || dataFolder is null ? "(missing)" : LocalPath(dataFolder, copy);
             text.AppendLine($"{copy.Owner}{(copy.Leg is null ? "" : "/" + copy.Leg)}  {copy.At.ToLocalTime():yyyy-MM-dd HH:mm}  {copy.Title}  {path}");
         }
         return text.ToString();
