@@ -57,7 +57,7 @@ public sealed class RepeatDetector(NodeState state, FailureLedger failures, Time
         "pr-fix-pushed-unreviewed", "pr-fixer-work-held", "pr-review-lost", "pr-review-queue-refused", "pr-review-wait", "pr-review-queue-dropped",
         "pr-fix-failed", "pr-fix-capped", "pr-fix-ended", "pr-fix-follow-up-failed", "pr-fix-follow-up-conflict", "pr-recheck-failed", "open-pr-review-failed",
         // The node, its watchtower, designer or jobs, or the machine it runs on.
-        "watchtower-down", "watchtower-refused", "push-unsent", "watchtower-churning", "watchtower-still-full", "store", "designer-say-failed",
+        "watchtower-down", "watchtower-refused", "push-unsent", "watchtower-churning", "watchtower-still-full", Compactor.RefusedKind, "store", "designer-say-failed",
         "node-down", "node-in-job", "node-restart-loop", "busy-process", "stray-process", "poller-caller", "toasts-broken",
         "job-idle", "job-long", "job-told-unanswered", "job-untold",
         // A create cut off by a restart or a crash, or a successor node that did not start: neither is scheduled, so twice on one subject is a cause that came back (#2126).
