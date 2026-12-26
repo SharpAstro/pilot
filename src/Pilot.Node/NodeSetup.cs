@@ -783,8 +783,8 @@ public sealed class NodeSetup(NodeOptions options, string nodePath, string profi
     /// <summary>Whether the node bound its hooks port, as <see cref="HookHttp.Serving"/> says; a test's seam, true by default.</summary>
     public Func<bool> HooksServing { get; init; } = () => true;
 
-    /// <summary>The hooks port the settings are written for: the node's, or 0 (the <c>pilot-node hook</c> command) when the node serves none, so no hook is left pointing at a port nobody answers.</summary>
-    private int HttpPort => options.HooksPort > 0 && HooksServing() ? options.HooksPort : 0;
+    /// <summary>The hooks port the settings are written for: the node's, or 0 (the <c>pilot-node hook</c> command) when the node serves none, so no hook is left pointing at a port nobody answers, or somebody else.</summary>
+    private int HttpPort => options.HooksPort > 0 && !options.Shared && HooksServing() ? options.HooksPort : 0;
 
     /// <summary>
     /// The hooks token the settings carry: the running node's own (<see cref="HookHttp.Token"/>, made once), so setup writes the token
@@ -806,7 +806,11 @@ public sealed class NodeSetup(NodeOptions options, string nodePath, string profi
         try
         {
             var text = File.Exists(SettingsFile) ? File.ReadAllText(SettingsFile) : "";
-            if (options.HooksPort > 0 && !HooksServing())
+            if (options.Shared && text.Length > 0 && HasHttpHooks(text))
+            {
+                return new SetupCheck { Key = HooksKey, Title = Title, Ok = false, Line = $"others have an account on this computer, so the hooks go by the node's socket, not by a port as in {SettingsFile}: any of them can hold it while the node is down", Fix = "Replace hooks" };
+            }
+            if (options.HooksPort > 0 && !options.Shared && !HooksServing())
             {
                 var stuck = text.Length > 0 && HasHttpHooks(text);
                 return stuck
@@ -842,6 +846,59 @@ public sealed class NodeSetup(NodeOptions options, string nodePath, string profi
     private static bool HasHttpHooks(string text) =>
         HookCommands.Parse(text)["hooks"] is JsonObject hooks && hooks.Any(p => p.Value is JsonArray entries
             && entries.OfType<JsonObject>().Select(e => e["hooks"]).OfType<JsonArray>().SelectMany(a => a).Any(h => HookCommands.IsLoopbackHttp(h, NodeWire.HooksRoute)));
+
+    private static bool HasHttpGuard(string text) =>
+        HookCommands.Parse(text)["hooks"] is JsonObject hooks && hooks.Any(p => p.Value is JsonArray entries
+            && entries.OfType<JsonObject>().Select(e => e["hooks"]).OfType<JsonArray>().SelectMany(a => a).Any(h => HookCommands.IsLoopbackHttp(h, NodeWire.HooksGuardRoute)));
+
+    /// <summary>
+    /// Where others have an account on this computer: what of the person's Claude Code settings names the node's loopback ports from before (its hooks, the
+    /// merge guard, pilot's MCP server) is written again to go by the node's socket, each as its own fix does. What is not there is not added, and a node off
+    /// the default socket leaves them, as they are not its own. A line for each, done or why not.
+    /// </summary>
+    public async Task<IReadOnlyList<string>> LeavePortsAsync(CancellationToken cancellationToken)
+    {
+        var said = new List<string>();
+        foreach (var (key, what) in options.Shared && HookSocket() is null ? NamingPorts() : [])
+        {
+            said.Add(await FixAsync(key, cancellationToken) is { } problem ? $"{what} still name a loopback port: {problem}" : $"{what} go by the node's socket now");
+        }
+        return said;
+    }
+
+    private List<(string Key, string What)> NamingPorts()
+    {
+        var naming = new List<(string Key, string What)>();
+        try
+        {
+            var text = File.Exists(SettingsFile) ? File.ReadAllText(SettingsFile) : "";
+            if (text.Length > 0 && HasHttpHooks(text))
+            {
+                naming.Add((HooksKey, "pilot's hooks in Claude Code's settings"));
+            }
+            if (text.Length > 0 && HasHttpGuard(text))
+            {
+                naming.Add((MergeGuardKey, "the merge guard's hooks"));
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        {
+            // The setup check says why the file cannot be read.
+        }
+        try
+        {
+            var file = ClaudeAccount.FileFor(profileRoot);
+            if (File.Exists(file) && JsonNode.Parse(File.ReadAllText(file)) is JsonObject root && root["mcpServers"] is JsonObject servers
+                && HookCommands.IsLoopbackHttp(servers[SessionMcpConfig.ServerName], NodeWire.McpRoute))
+            {
+                naming.Add((McpKey, "the calls to pilot's MCP server from a person's session"));
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        {
+        }
+        return naming;
+    }
 
     /// <summary>Whether Claude Code's settings hold pilot's hook on every event, for this node's binary.</summary>
     public bool HooksInstalled()

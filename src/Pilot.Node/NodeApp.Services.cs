@@ -506,6 +506,8 @@ public static partial class NodeApp
                 Ready = services.GetRequiredService<JobRunner>().Recovered,
                 StartedPlanner = legs.StartedPlanner, PlannerStarting = legs.PlannerStarting, LegsStarting = legs.LegsStarting, PlannerGateHeld = legs.PlannerGateHeld, CallingAnything = legs.IsCallingAnything,
                 RestartPlanner = legs.RestartPlannerAsync,
+                ReadFixPr = legs.ReadFixPrAsync, FixPrMerged = legs.FixPrMergedAsync,
+                RaiseNothingToPlanAgain = legs.RaiseNothingToPlanAgainAsync,
                 StopPlanner = legs.StopPlannerAsync,
                 RestartWorker = legs.RestartWorkerAsync,
                 RestartValidator = legs.RestartValidatorAsync,
@@ -764,6 +766,10 @@ public static partial class NodeApp
                     OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal)),
         });
         builder.Services.AddSingleton<NodeSettingsCommands>();
+        if (options.Shared)
+        {
+            builder.Services.AddHostedService<OffThePorts>();
+        }
     }
 
     /// <summary>The session tracker, and what delivers a message to a session.</summary>

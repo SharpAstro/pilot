@@ -77,8 +77,14 @@ public sealed class McpHttp(NodeOptions options, NodeState state, ILogger<McpHtt
     /// <summary>The URL the watchtower's config names for the cat's tools.</summary>
     public string BuddyUrl => $"http://127.0.0.1:{options.McpPort.ToString(System.Globalization.CultureInfo.InvariantCulture)}{NodeWire.McpBuddyRoute}";
 
-    /// <summary>Whether this node serves the endpoint: a port to serve it on was given and could be bound.</summary>
+    /// <summary>
+    /// Whether sessions are pointed at the endpoint: a port to serve it on was given and could be bound, and nobody else has an account on this computer
+    /// (<see cref="NodeOptions.Shared"/>), where it only answers the sessions that began with it.
+    /// </summary>
     public bool Serving { get; internal set; }
+
+    /// <summary>Whether the node answers on the endpoint: its port is bound, for the sessions pointed at it or, with <see cref="Serving"/> off, for those that began with it.</summary>
+    public bool Answers { get; internal set; }
 
     /// <summary>The token of the session named <paramref name="name"/>: its name, a dot, and the HMAC of the name.</summary>
     public string TokenFor(string name) => $"{Convert.ToBase64String(Encoding.UTF8.GetBytes(name)).TrimEnd('=').Replace('+', '-').Replace('/', '_')}.{Mac(name)}";

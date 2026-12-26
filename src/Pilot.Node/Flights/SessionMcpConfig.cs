@@ -100,11 +100,7 @@ public static partial class SessionMcpConfig
                     ["url"] = endpoint.Url,
                     ["headers"] = new JsonObject { ["Authorization"] = $"Bearer {endpoint.Token}" },
                 }
-                : new JsonObject
-                {
-                    ["command"] = pilotExe,
-                    ["args"] = new JsonArray([.. (socket is null ? [] : new[] { "--node-socket", socket }).Append("mcp").Select(a => (JsonNode)JsonValue.Create(a))]),
-                },
+                : Stdio(pilotExe, socket),
         };
         if (buddyExe is { Length: > 0 })
         {
@@ -112,7 +108,7 @@ public static partial class SessionMcpConfig
             // entry with no buddy route, it is still pilot-buddy mcp.
             servers[BuddyServerName] = http is { BuddyUrl: { Length: > 0 } buddyUrl } buddyEntry
                 ? new JsonObject { ["type"] = "http", ["url"] = buddyUrl, ["headers"] = new JsonObject { ["Authorization"] = $"Bearer {buddyEntry.Token}" } }
-                : new JsonObject { ["command"] = buddyExe, ["args"] = new JsonArray("mcp") };
+                : BuddyStdio(buddyExe);
         }
         var declared = Declared(repoPath);
         if (declared.Count > 0)
@@ -173,6 +169,59 @@ public static partial class SessionMcpConfig
         }
         Write(path, Build(pilotExe, socket, repoPath, buddyExe, http), http is not null);
         return File.Exists(path);
+    }
+
+    private static JsonObject Stdio(string pilotExe, string? socket) => new()
+    {
+        ["command"] = pilotExe,
+        ["args"] = new JsonArray([.. (socket is null ? [] : new[] { "--node-socket", socket }).Append("mcp").Select(a => (JsonNode)JsonValue.Create(a))]),
+    };
+
+    private static JsonObject BuddyStdio(string buddyExe) => new() { ["command"] = buddyExe, ["args"] = new JsonArray("mcp") };
+
+    /// <summary>
+    /// Writes each session's config under <paramref name="folder"/> that names the node's loopback endpoint again with pilot's server over stdio, and the
+    /// cat's too (left out with no <paramref name="buddyExe"/>): a resume names the file its session was started with. The repo's servers stay as they are.
+    /// Returns how many were written, and the files that could not be.
+    /// </summary>
+    public static (int Written, IReadOnlyList<string> Left) OffThePort(string folder, string pilotExe, string? socket, string? buddyExe)
+    {
+        var sessions = Path.Combine(folder, SessionsFolder);
+        var (written, left) = (0, new List<string>());
+        foreach (var file in Directory.Exists(sessions) ? Directory.GetFiles(sessions, "*.json") : [])
+        {
+            try
+            {
+                if (JsonNode.Parse(File.ReadAllText(file)) is not JsonObject root || root["mcpServers"] is not JsonObject servers)
+                {
+                    continue;
+                }
+                var (pilot, buddy) = (HookCommands.IsLoopbackHttp(servers[ServerName], NodeWire.McpRoute), HookCommands.IsLoopbackHttp(servers[BuddyServerName], NodeWire.McpBuddyRoute));
+                if (!pilot && !buddy)
+                {
+                    continue;
+                }
+                if (pilot)
+                {
+                    servers[ServerName] = Stdio(pilotExe, socket);
+                }
+                if (buddy)
+                {
+                    servers.Remove(BuddyServerName);
+                    if (buddyExe is { Length: > 0 })
+                    {
+                        servers[BuddyServerName] = BuddyStdio(buddyExe);
+                    }
+                }
+                OwnerOnlyFile.WriteAllText(file, root.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+                written++;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+            {
+                left.Add(file);
+            }
+        }
+        return (written, left);
     }
 
     private static void Write(string path, string text, bool ownerOnly)

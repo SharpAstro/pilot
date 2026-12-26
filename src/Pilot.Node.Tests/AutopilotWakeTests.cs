@@ -109,6 +109,20 @@ public sealed class AutopilotWakeTests : IDisposable
     }
 
     [Fact]
+    public void AFlightWaitingForThePrThatHoldsItsFixIsNoStall()
+    {
+        _state.RemoveLeg("TIA9", "parser");
+        var flight = _state.Flights().Single(f => f.Code == "TIA9");
+        _state.PutFlight(flight with
+        {
+            PlannerAsks = new PlannerQuestion { Session = "s", Question = "PR #12", At = _time.GetUtcNow(), NothingToPlan = true, FixPr = new FixPrWait { Number = 12, Since = _time.GetUtcNow() } },
+        });
+        _time.Advance(TimeSpan.FromMinutes(300));
+        _wakes.Look();
+        _wakes.Pending.Where(p => p.Key.Contains("TIA9")).ShouldBeEmpty();
+    }
+
+    [Fact]
     public void AFlightHeldOnAConnectedFlightStillFlyingWakesNothing()
     {
         var held = _state.Flights().Single(f => f.Code == "TIA9");

@@ -24,12 +24,13 @@ public static class NodeSetupCommand
     /// <summary>
     /// Runs setup, or with <paramref name="checkOnly"/> only prints the checklist. <paramref name="setupFor"/> (given the options and the endpoint the running node serves) makes the
     /// <see cref="NodeSetup"/> over the settings' options; null makes the real one, whose checks run netsh, pwsh, gh and dotnet.
-    /// A test gives its own, on fakes, so it starts no process.
+    /// A test gives its own, on fakes, so it starts no process, and says itself whether others have an account on the computer (<paramref name="shared"/>).
     /// </summary>
     public static async Task<int> RunAsync(string socketPath, string dataFolder, string? machine, string[]? repoRoots, string? channel, bool firewall,
         string nodePath, TextWriter output, TextWriter error, CancellationToken cancellationToken, bool checkOnly = false, Func<NodeOptions, Func<(string Url, string Token)?>, NodeSetup>? setupFor = null,
-        Func<string, string, CancellationToken, Task<bool>>? servesEndpoint = null)
+        Func<string, string, CancellationToken, Task<bool>>? servesEndpoint = null, bool? shared = null)
     {
+        var others = shared ?? SharedComputer.HasOthers;
         // The node's endpoint as the user-level entry names it: asked of the running node once (below), so the checklist and the fix agree with the node's own check.
         (string Url, string Token)? endpoint = null;
         setupFor ??= (options, mcpEndpoint) => new NodeSetup(options, nodePath, SessionTrackerOptions.FromEnvironment().Profile.Root) { McpEndpoint = mcpEndpoint };
@@ -37,8 +38,8 @@ public static class NodeSetupCommand
         if (checkOnly)
         {
             var saved = NodeSettings.Read(NodeSettings.PathIn(dataFolder));
-            endpoint = await EndpointAsync(saved, dataFolder, servesEndpoint, cancellationToken);
-            return await CheckAsync(socketPath, dataFolder, setupFor, () => endpoint, output);
+            endpoint = others ? null : await EndpointAsync(saved, dataFolder, servesEndpoint, cancellationToken);
+            return await CheckAsync(socketPath, dataFolder, others, setupFor, () => endpoint, output);
         }
         var file = NodeSettings.PathIn(dataFolder);
         var settings = NodeSettings.Read(file) with { Lan = true };
@@ -64,7 +65,7 @@ public static class NodeSetupCommand
         settings.Write(file);
         await output.WriteLineAsync($"setup: saved {file}: {string.Join(", ", NodeSettings.Keys.Select(k => settings.Get(k) is { } value ? $"{k} {string.Join(' ', value)}" : null).OfType<string>())}");
 
-        var options = settings.Over(new NodeOptions(socketPath, dataFolder, UpdatePolicy: UpdatePolicy.Auto, HooksPort: NodeWire.DefaultHooksPort), new HashSet<string>());
+        var options = settings.Over(new NodeOptions(socketPath, dataFolder, UpdatePolicy: UpdatePolicy.Auto, HooksPort: NodeWire.DefaultHooksPort, Shared: others), new HashSet<string>());
         var setup = setupFor(options, () => endpoint);
 
         await Step(NodeSetup.HooksKey, "hooks installed");
@@ -86,7 +87,7 @@ public static class NodeSetupCommand
         }
         // After the node is up: the user-level Claude Code entry goes to http while it serves the endpoint (stdio otherwise), and a session the person
         // starts then has no pilot mcp process of its own.
-        endpoint = await EndpointAsync(settings, dataFolder, servesEndpoint, cancellationToken);
+        endpoint = others ? null : await EndpointAsync(settings, dataFolder, servesEndpoint, cancellationToken);
         await Step(NodeSetup.McpKey, endpoint is null ? "Claude Code's pilot entry is the stdio one (the node serves no endpoint, or mcp-transport is stdio)" : "Claude Code's pilot entry reaches the node over http");
         if (firewall && OperatingSystem.IsWindows())
         {
@@ -168,10 +169,10 @@ public static class NodeSetupCommand
     }
 
     /// <summary><c>setup --check</c>: the checklist over the saved settings, changing nothing and asking for no elevation.</summary>
-    private static async Task<int> CheckAsync(string socketPath, string dataFolder, Func<NodeOptions, Func<(string Url, string Token)?>, NodeSetup> setupFor, Func<(string Url, string Token)?> endpoint, TextWriter output)
+    private static async Task<int> CheckAsync(string socketPath, string dataFolder, bool shared, Func<NodeOptions, Func<(string Url, string Token)?>, NodeSetup> setupFor, Func<(string Url, string Token)?> endpoint, TextWriter output)
     {
         var settings = NodeSettings.Read(NodeSettings.PathIn(dataFolder));
-        var options = settings.Over(new NodeOptions(socketPath, dataFolder, UpdatePolicy: UpdatePolicy.Auto, HooksPort: NodeWire.DefaultHooksPort), new HashSet<string>());
+        var options = settings.Over(new NodeOptions(socketPath, dataFolder, UpdatePolicy: UpdatePolicy.Auto, HooksPort: NodeWire.DefaultHooksPort, Shared: shared), new HashSet<string>());
         var setup = setupFor(options, endpoint);
         await output.WriteLineAsync($"setup --check: the checklist as it stands, nothing changed ({NodeSettings.PathIn(dataFolder)})");
         await PrintChecklistAsync(setup, output);

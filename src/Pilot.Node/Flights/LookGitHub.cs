@@ -170,6 +170,10 @@ internal sealed class LookGitHub(IGitHub inner, PrPollSchedule? schedule = null)
     public Task<OpenPullRequest[]?> OpenPullRequestsByHeadAsync(string repoPath, CancellationToken cancellationToken) =>
         inner.OpenPullRequestsByHeadAsync(repoPath, cancellationToken);
 
+    // The look holds no commits: asked of the inner gh.
+    public Task<PullRequestCommits> PullRequestWithCommitsAsync(string repoPath, int number, CancellationToken cancellationToken) =>
+        inner.PullRequestWithCommitsAsync(repoPath, number, cancellationToken);
+
     // A read of the repo's git, not of a PR: the look holds nothing of it.
     public Task<bool> BaseMergesByRebaseAsync(string repoPath, string branch, CancellationToken cancellationToken) =>
         inner.BaseMergesByRebaseAsync(repoPath, branch, cancellationToken);

@@ -461,9 +461,9 @@ public static class CommandCallersMiddleware
                 }
                 else if (NodeAccessGate.CameOverTheSocket(context))
                 {
-                    // While the node serves MCP, its own pid is an MCP session's call made back through the node's socket, counted already as the session's.
+                    // While the node answers MCP on its port, its own pid is an MCP session's call made back through the node's socket, counted already as the session's.
                     var pid = CallerPeer.SocketOf(context) is { } socket ? CallerPeer.PidOf(socket) : null;
-                    if (pid != Environment.ProcessId || context.RequestServices.GetService<McpHttp>() is not { Serving: true })
+                    if (pid != Environment.ProcessId || context.RequestServices.GetService<McpHttp>() is not { Answers: true })
                     {
                         callers.CountPeer(pid);
                     }

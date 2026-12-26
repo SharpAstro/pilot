@@ -39,6 +39,21 @@ public sealed class CommandCallersNodeTests
         traffic.Callers.Rows().ShouldNotContain(r => r.Kind == CallerKind.Unknown);
     }
 
+    // A session's tool call on the MCP port comes back through the socket from the node's own process and is counted as the session's, also where the port only
+    // answers what began with it (others have an account on the computer). This test process is the node, so its own request stands in for such a call.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task WhereTheNodeAnswersMcpOnItsPortItsOwnProcessIsNoCaller(bool shared)
+    {
+        var traffic = new NodeTraffic();
+        await using var node = await NodeHarness.StartAsync(Ct, traffic: traffic, sessionPorts: (FreePort(), 0), shared: shared);
+
+        await node.Client.GetNodeAsync(Ct);
+
+        traffic.Callers.Rows().ShouldNotContain(r => r.Kind == CallerKind.Process && r.Pid == Environment.ProcessId);
+    }
+
     [Fact]
     public async Task ARequestFromTheLanWithNoGrantIsCountedByItsAddressAndNeverFails()
     {
