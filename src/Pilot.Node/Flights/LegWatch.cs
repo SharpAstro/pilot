@@ -790,12 +790,12 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
             {
                 continue;
             }
-            var checks = state.Jobs().Where(j => j.Kind == JobKind.Check
-                && string.Equals(j.Flight, leg.Flight, StringComparison.OrdinalIgnoreCase) && string.Equals(j.Leg, leg.Name, StringComparison.OrdinalIgnoreCase)).ToArray();
-            if (StaleLegs.Why(leg, checks, now, state.Slept()) is not { } why)
+            if (StaleLegs.Why(leg, now, state.Slept()) is not { } why)
             {
                 continue;
             }
+            var checks = state.Jobs().Where(j => j.Kind == JobKind.Check
+                && string.Equals(j.Flight, leg.Flight, StringComparison.OrdinalIgnoreCase) && string.Equals(j.Leg, leg.Name, StringComparison.OrdinalIgnoreCase)).ToArray();
             var flight = state.Flights().FirstOrDefault(f => f.Code == leg.Flight);
             IReadOnlyList<string>? changed = null;
             try

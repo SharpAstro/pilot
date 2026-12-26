@@ -507,6 +507,7 @@ house rules (work in the plane, commit, never push). A leg is done only with eve
 by the node in the plane, passing. A go-around stops the worker and starts a fresh one told why and what the plane
 holds (its commits and diff), never the last worker's conversation. A worker's row is measured against its leg's
 budget.
+
 **Go-around cap.** A leg's go-arounds are capped whatever their reason (a failed check, a conflict, red CI, a review): 5 by
 default, set with `pilot set node max-go-arounds <n>` (1 to 50, in force at once). Each round's reason and sender is kept on the
 leg (`GoAroundReasons`). Past the cap the watchtower and the node's own sends (the lookout of legs, the open-conflict send) are
@@ -515,6 +516,12 @@ and **Accept** (the leg as it stands: a failed leg is marked done anyway, a flyi
 that only the person may press. A person's own go-around passes the cap. The review's own cap (`MaxReviewGoArounds`, 8 rounds
 on its findings) is the runaway guard; a review that makes progress goes on past three rounds, and one that stops making
 progress is held earlier (`ReviewConvergence`). A leg's go-arounds are still capped by `max-go-arounds` (default 5, whatever the reason), so at the default settings a converging review ends at the sixth round with a `go-around-cap` card (the person's) before the runaway guard can fire.
+
+**A stale leg** is one with more than 2 go-arounds, or more than 6 h flown. The time flown is the sum of its rounds: each
+one from a worker's start to the moment the leg left flying (or started afresh), and the current one up to now. Time the
+leg was done, in review, held or planned does not count, nor does time the machine slept within a round. The rounds are
+kept on the leg (`Rounds`); a leg planned again starts with none. The `leg-stale` card, the digest and the stale lines
+all read the same sum.
 
 **A go-around that touches none of the files its findings name is not pushed** (a file counts as named by its path or by its name, by a type the Blocking section names in backticks, or by the test file `<Name>Tests` of either). A review round with changes counts towards the loop's 8-round runaway guard; the loop is otherwise held only when it stops making progress (`ReviewConvergence`). When the last leg finishes a go-around on that round's findings, the node lists the files the leg's own commits changed since the round's head (first-parent, no merges, so a base merge does not count). If the Blocking findings name files and none was changed (nor a type or test file as above), the finish is refused before any base merge, check rerun or push: the leg stays flying, no reviewer starts and the round count is unchanged. The refusal names the files and quotes the Blocking items. Finishing again at the same head with a report saying why no named file needs a change goes through, and a Handled card quotes that report. A round whose findings name no file, a first review and a leg that is not a review go-around are never gated, and a failed leg's self-finish applies the same rule.
 
