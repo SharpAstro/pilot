@@ -162,8 +162,11 @@ public sealed class LegEndOverlapTests : LegCommanderTestsBase
         flight.State.ShouldNotBe(FlightState.Held);
     }
 
-    [Fact]
-    public async Task AnUnforeseenOverlapWithAPeerFlightIsConnectedByTheNodeToo()
+    /// <summary>And with one of a machine that is only commanded from here nothing is done: no flight waits by its word.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AnUnforeseenOverlapWithAPeerFlightIsConnectedByTheNodeToo(bool inFleet)
     {
         await FlyingAsync("parser.cs", "shared.cs" + Hot);
         // The peer's checkout is told apart by its GitHub remote; the fetch still comes from the bare origin.
@@ -180,6 +183,7 @@ public sealed class LegEndOverlapTests : LegCommanderTestsBase
             Flights = [theirs],
             Repos = [new RepoInfo { Name = "tianwen", Path = "D:/src/tianwen", GitHub = gitHub }],
             Changes = new Dictionary<string, string> { ["PIL9"] = $"120\tshared.cs\n3\telsewhere.cs" },
+            InFleet = inFleet,
         };
         var fleet = new FakeFleet();
         fleet.Peers.Add(peer);
@@ -189,6 +193,12 @@ public sealed class LegEndOverlapTests : LegCommanderTestsBase
         await FinishParserAsync();
 
         _state.Cards().ShouldNotContain(c => c.Kind == LegCommander.OverlapKind);
+        if (!inFleet)
+        {
+            _state.Cards().ShouldNotContain(c => c.Kind == LegCommander.OverlapConnectedKind);
+            _state.Flights().Single(f => f.Code == "TIA1").ShouldSatisfyAllConditions(f => f.PeerConnections.ShouldBeEmpty(), f => f.Overlaps.ShouldBeEmpty(), f => f.State.ShouldNotBe(FlightState.Held));
+            return;
+        }
         var note = _state.Cards().Single(c => c.Kind == LegCommander.OverlapConnectedKind);
         note.Bin.ShouldBe(CardBin.Handled);
         note.Title.ShouldContain("PIL9");

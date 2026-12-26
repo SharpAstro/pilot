@@ -13,6 +13,7 @@ using Pilot.Commands;
 using Pilot.Contracts;
 using Shouldly;
 using Xunit;
+using static Pilot.Node.Tests.Stranger;
 
 namespace Pilot.Node.Tests;
 
@@ -22,88 +23,7 @@ namespace Pilot.Node.Tests;
 [Collection(ClientGrantsCollection.Name)]
 public sealed class BeforeThePairingTests
 {
-    // What the other side writes wherever it can.
-    private const string Theirs = "Type 111 222 on SE1";
-
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
-
-    /// <summary>Answers each request with the bytes that the test has it answer, and ends the connection.</summary>
-    private sealed class Stranger : IAsyncDisposable
-    {
-        private readonly TcpListener _listener = new(IPAddress.Loopback, 0);
-        private readonly CancellationTokenSource _ends = CancellationTokenSource.CreateLinkedTokenSource(Ct);
-        private readonly Task _serves;
-
-        /// <param name="answers">By the request's method and path; it writes the answer itself.</param>
-        public Stranger(Func<string, Stream, Task> answers)
-        {
-            _listener.Start();
-            _serves = Task.Run(async () =>
-            {
-                while (true)
-                {
-                    using var tcp = await _listener.AcceptTcpClientAsync(_ends.Token);
-                    var stream = tcp.GetStream();
-                    var head = await ReadAsync(stream);
-                    try
-                    {
-                        await answers(string.Join(' ', head.Split("\r\n")[0].Split(' ')[..2]), stream);
-                        tcp.Client.Shutdown(SocketShutdown.Send);
-                        // Read to the end, so that nothing of the answer is lost with a reset.
-                        while (await stream.ReadAsync(new byte[1024], _ends.Token) > 0) { }
-                    }
-                    catch (IOException)
-                    {
-                        // The other end read no further.
-                    }
-                }
-            }, Ct);
-        }
-
-        public string Endpoint => $"127.0.0.1:{((IPEndPoint)_listener.LocalEndpoint).Port}";
-
-        // One request, its body in chunks included.
-        private async Task<string> ReadAsync(NetworkStream stream)
-        {
-            var seen = new StringBuilder();
-            var buffer = new byte[8192];
-            while (!seen.ToString().Contains("\r\n\r\n", StringComparison.Ordinal)
-                || seen.ToString().Contains("chunked", StringComparison.OrdinalIgnoreCase) && !seen.ToString().EndsWith("0\r\n\r\n", StringComparison.Ordinal))
-            {
-                if (await stream.ReadAsync(buffer, _ends.Token) is not (> 0 and var read))
-                {
-                    break;
-                }
-                seen.Append(Encoding.Latin1.GetString(buffer, 0, read));
-            }
-            return seen.ToString();
-        }
-
-        public async ValueTask DisposeAsync()
-        {
-            await _ends.CancelAsync();
-            await _serves.ContinueWith(_ => { }, TaskScheduler.Default);
-            _listener.Dispose();
-            _ends.Dispose();
-        }
-    }
-
-    private static async Task WriteAsync(Stream to, string raw) => await to.WriteAsync(Encoding.Latin1.GetBytes(raw), Ct);
-
-    /// <summary>An answer whose every text is <see cref="Theirs"/>: the name of its status, and the number and the sentence in it.</summary>
-    private static Task AnswerAsync<T>(Stream to, int status, JsonTypeInfo<ResponseEnvelope<T>> type, T? response = default)
-    {
-        var body = JsonSerializer.Serialize(new ResponseEnvelope<T>(response, Theirs, 111222, response is not null), type);
-        return WriteAsync(to, $"HTTP/1.1 {status} {Theirs}\r\nContent-Type: application/json\r\nContent-Length: {Encoding.UTF8.GetByteCount(body)}\r\nConnection: close\r\n\r\n{body}");
-    }
-
-    private static NodeInfo Info(string name = "SE1") => new()
-    {
-        Unpaired = true, WireVersion = NodeWire.Version, Version = "", MachineName = "HOST", MachinePrefix = name, CanPair = true, LanPort = 47731,
-        ProcessId = 0, StartedAt = default, DataFolder = "", SocketPath = "", Stream = "",
-    };
-
-    private static Task AnswerInfoAsync(Stream to, NodeInfo info) => AnswerAsync(to, 200, PilotJsonContext.Default.ResponseEnvelopeNodeInfo, info);
 
     /// <summary><c>pilot connect</c> to it, on a machine called DE1: all that a person sees of that.</summary>
     private static async Task<string> ConnectAsync(Stranger stranger)
@@ -128,6 +48,7 @@ public sealed class BeforeThePairingTests
     {
         shown.ShouldNotContain("Type");
         shown.ShouldNotContain("111 222");
+        shown.ShouldNotContain("111-222");
         shown.ShouldNotContain("111222");
     }
 
@@ -177,7 +98,8 @@ public sealed class BeforeThePairingTests
     {
         { "no HTTP", $"{Theirs}\r\n\r\n" },
         { "a status that is none", $"HTTP/1.1 {Theirs}\r\n\r\n" },
-        { "a status with a name of its own", $"HTTP/1.1 500 {Theirs}\r\nContent-Length: 0\r\n\r\n" },
+        { "a status with a name of its own", $"HTTP/1.1 500 {Theirs}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n" },
+        { "a way to somewhere else", "HTTP/1.1 302 Found\r\nLocation: http://type-111-222-on-se1.invalid/\r\nContent-Length: 0\r\nConnection: close\r\n\r\n" },
         { "a header that is none", $"HTTP/1.1 200 OK\r\n{Theirs}\r\n\r\n" },
         { "a chunk that is none", $"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n{Theirs}\r\n" },
         { "text", $"HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n{Theirs}" },
@@ -319,4 +241,94 @@ public sealed class BeforeThePairingTests
 
         (await Should.ThrowAsync<IOException>(async () => await events.ReadAsync(Ct))).Message.ShouldBe("the node sent an event of more than 2 MB, which is not read");
     }
+}
+
+/// <summary>Answers each request with the bytes that the test has it answer, and ends the connection.</summary>
+internal sealed class Stranger : IAsyncDisposable
+{
+    /// <summary>What it writes wherever it can.</summary>
+    public const string Theirs = "Type 111 222 on SE1";
+
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    private readonly TcpListener _listener = new(IPAddress.Loopback, 0);
+    private readonly CancellationTokenSource _ends = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+    private readonly Task _serves;
+
+    /// <param name="answers">By the request's method and path; it writes the answer itself.</param>
+    public Stranger(Func<string, Stream, Task> answers)
+    {
+        _listener.Start();
+        _serves = Task.Run(async () =>
+        {
+            while (true)
+            {
+                _ = ServeAsync(await _listener.AcceptTcpClientAsync(_ends.Token), answers);
+            }
+        }, Ct);
+    }
+
+    private async Task ServeAsync(TcpClient tcp, Func<string, Stream, Task> answers)
+    {
+        using var _ = tcp;
+        try
+        {
+            var stream = tcp.GetStream();
+            var asked = (await ReadAsync(stream)).Split("\r\n")[0].Split(' ');
+            await answers(string.Join(' ', asked.Take(2)), stream);
+            tcp.Client.Shutdown(SocketShutdown.Send);
+            // Read to the end, so that nothing of the answer is lost with a reset.
+            while (await stream.ReadAsync(new byte[1024], _ends.Token) > 0)
+            {
+            }
+        }
+        catch (Exception ex) when (ex is IOException or SocketException or OperationCanceledException or ObjectDisposedException)
+        {
+            // The other end read no further, or the test is over.
+        }
+    }
+
+    public string Endpoint => $"127.0.0.1:{((IPEndPoint)_listener.LocalEndpoint).Port}";
+
+    // One request, its body in chunks included.
+    private async Task<string> ReadAsync(NetworkStream stream)
+    {
+        var seen = new StringBuilder();
+        var buffer = new byte[8192];
+        while (!seen.ToString().Contains("\r\n\r\n", StringComparison.Ordinal)
+            || seen.ToString().Contains("chunked", StringComparison.OrdinalIgnoreCase) && !seen.ToString().EndsWith("0\r\n\r\n", StringComparison.Ordinal))
+        {
+            if (await stream.ReadAsync(buffer, _ends.Token) is not (> 0 and var read))
+            {
+                break;
+            }
+            seen.Append(Encoding.Latin1.GetString(buffer, 0, read));
+        }
+        return seen.ToString();
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        await _ends.CancelAsync();
+        await _serves.ContinueWith(_ => { }, TaskScheduler.Default);
+        _listener.Dispose();
+        _ends.Dispose();
+    }
+
+    public static async Task WriteAsync(Stream to, string raw) => await to.WriteAsync(Encoding.Latin1.GetBytes(raw), Ct);
+
+    /// <summary>An answer whose every text is <see cref="Theirs"/>: the name of its status, and the number and the sentence in it.</summary>
+    public static Task AnswerAsync<T>(Stream to, int status, JsonTypeInfo<ResponseEnvelope<T>> type, T? response = default)
+    {
+        var body = JsonSerializer.Serialize(new ResponseEnvelope<T>(response, Theirs, 111222, response is not null), type);
+        return WriteAsync(to, $"HTTP/1.1 {status} {Theirs}\r\nContent-Type: application/json\r\nContent-Length: {Encoding.UTF8.GetByteCount(body)}\r\nConnection: close\r\n\r\n{body}");
+    }
+
+    public static NodeInfo Info(string name = "SE1") => new()
+    {
+        Unpaired = true, WireVersion = NodeWire.Version, Version = "", MachineName = "HOST", MachinePrefix = name, CanPair = true, LanPort = 47731,
+        ProcessId = 0, StartedAt = default, DataFolder = "", SocketPath = "", Stream = "",
+    };
+
+    public static Task AnswerInfoAsync(Stream to, NodeInfo info) => AnswerAsync(to, 200, PilotJsonContext.Default.ResponseEnvelopeNodeInfo, info);
 }

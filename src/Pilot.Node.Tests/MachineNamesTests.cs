@@ -42,7 +42,11 @@ public sealed class MachineNamesTests
         PlainText.Of("\u001b]0;title\u0007 \u001bc").ShouldBe(" ]0;title   c");
         PlainText.Line(" one\r\ntwo\u2028three ").ShouldBe("one two three");
         PlainText.Line(new string('x', 50), 10).ShouldBe("xxxxxxxxxx...");
-        PlainText.Of("Grüße, 日本 😀").ShouldBe("Grüße, 日本 😀");
+        // A line end is one that ends a line: by itself it has what follows written over what stands there.
+        PlainText.Of("ok: 3 files\rno\r\n\r\r\n").ShouldBe("ok: 3 files no\r\n \r\n");
+        // What is not seen itself and does nothing to the rest stays, such as what makes one emoji of two.
+        PlainText.Of("Grüße, 日本 😀 👩\u200d💻 \ufeffa\u00adb").ShouldBe("Grüße, 日本 😀 👩\u200d💻 \ufeffa\u00adb");
+        PlainText.Of("a\u200eb\u200fc\u061cd\u2067e\u2069").ShouldBe("a b c d e ");
     }
 
     /// <summary>A node that this machine knows nothing of: it says of itself what the test has it say, refuses every ask with the test's words, and keeps what it was asked.</summary>

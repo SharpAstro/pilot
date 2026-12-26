@@ -306,7 +306,7 @@ public sealed partial class LegCommander
     /// <summary>
     /// The not-landed flights each reachable peer flies on this repo (matched by its GitHub remote, as paths are each machine's own), each
     /// with what it changes as that peer says it (<see cref="ChangedByPeerAsync"/>), and a note for each peer whose flights could not be
-    /// read: no grant held, grant refused, or it did not answer within <see cref="FlightCommander.PeerBudget"/>. A peer that does not hold
+    /// read: no grant held, no machine of the fleet (<see cref="IFleetPeer.InFleet"/>), grant refused, or it did not answer within <see cref="FlightCommander.PeerBudget"/>. A peer that does not hold
     /// the repo has nothing to say and no note. The peers, and the flights of a peer, are asked in parallel under the one budget.
     /// </summary>
     private async Task<(List<(FlightRow Flight, Touched Touched)> Flights, List<(string Label, string Why)> Notes)> PeerFlightsAsync(FlightRow mine, CancellationToken cancellationToken)
@@ -340,6 +340,11 @@ public sealed partial class LegCommander
         if (!peer.HasGrant)
         {
             return ([], (peer.Name, "no grant is held for this node, so its flights are not known"));
+        }
+        if (!peer.InFleet)
+        {
+            // An overlap makes a flight here wait for the other one, and no flight waits by the word of such a machine.
+            return ([], (peer.Name, "it is not in this machine's fleet, so what it says of its flights is not taken"));
         }
         try
         {

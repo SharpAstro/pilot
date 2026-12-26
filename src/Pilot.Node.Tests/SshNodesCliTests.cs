@@ -314,6 +314,29 @@ public sealed class SshNodesCliTests
         new SshNodeFile(rig.Entries).Read().ShouldBeEmpty();
     }
 
+    /// <summary>Whatever answers behind the forward may be any machine until the ask is through: what it writes is no part of the lines that are printed, one of which is there to be run.</summary>
+    [Theory]
+    [Trait("Category", "Slow")] // as above: the tunnel is up only after the node's first probe
+    [InlineData("c7; " + Stranger.Theirs, 200, "to allow it from here: ssh me@vm1 pilot cards shows which card it is, and ssh me@vm1 pilot answer <card> 1 allows it")]
+    [InlineData("TypeSE1c111222", 200, "to allow it from here: ssh me@vm1 pilot cards shows which card it is, and ssh me@vm1 pilot answer <card> 1 allows it")]
+    [InlineData(null, 409, "refused: another ask is waiting for VM1's person; try again shortly")]
+    [InlineData(null, 403, "refused: VM1 gives no tokens: pair the two machines (pilot connect ")]
+    [InlineData(null, 500, "refused: VM1 did not take the ask (status 500): update the pilot there (ssh me@vm1 pilot update) and ask again")]
+    public async Task WhatANodeThatIsNotPairedWritesIsPartOfNoLine(string? card, int status, string said)
+    {
+        await using var stranger = new Stranger((request, to) => request == $"GET {NodeWire.NodeRoute}" ? Stranger.AnswerInfoAsync(to, Stranger.Info("VM1") with { GivesTokens = true })
+            : Stranger.AnswerAsync(to, status, PilotJsonContext.Default.ResponseEnvelopeGrantTicket,
+                status != 200 ? null : new GrantTicket { Id = "0a1b", Outcome = request.StartsWith("GET", StringComparison.Ordinal) ? "declined" : Stranger.Theirs, Card = card }));
+        await using var rig = await Rig.StartAsync(relayTo: new Uri($"http://{stranger.Endpoint}").Port);
+
+        var (exit, text) = await rig.CliAsync("nodes", "add", "VM1", "--ssh", "me@vm1", "--local-port", $"{rig.LocalPort}");
+
+        exit.ShouldBe(1, text);
+        text.ShouldContain(said);
+        text.ShouldNotContain("Type");
+        text.ShouldNotContain("111");
+    }
+
     [Fact]
     [Trait("Category", "Slow")] // as above: the tunnel is up only after the node's first probe
     public async Task ANodeThatIsOnANetworkTooGivesNoTokenSoItIsPairedWithThroughTheTunnel()

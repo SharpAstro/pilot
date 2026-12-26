@@ -4,7 +4,10 @@ using System.Text.RegularExpressions;
 
 namespace Pilot.Contracts;
 
-/// <summary>What another machine wrote, as it may be shown: without the characters that a terminal or a window acts on in place of showing them (control characters, and those that turn the writing direction).</summary>
+/// <summary>
+/// What another machine wrote, as it may be shown: without the characters that a terminal or a window acts on in place of showing them. Those are the control characters, a carriage return that ends no line among them (what follows it is
+/// written over what stands there), and the ones that turn the writing direction. Others that are not seen themselves, such as what joins two emoji to one, stay.
+/// </summary>
 public static partial class PlainText
 {
     /// <summary><paramref name="text"/> with its line ends and tabs, without the colours of a terminal, and a blank for every other character that would be acted on.</summary>
@@ -17,8 +20,8 @@ public static partial class PlainText
         return line.Length > most ? line[..most].TrimEnd() + "..." : line;
     }
 
-    /// <summary>Whether <paramref name="c"/> by itself is shown, or is a line end or a tab, and not acted on.</summary>
-    public static bool Shows(char c) => c is '\r' or '\n' or '\t' || !Acts(char.GetUnicodeCategory(c));
+    /// <summary>Whether <paramref name="c"/> by itself is shown, or is a new line or a tab, and not acted on.</summary>
+    public static bool Shows(char c) => c is '\n' or '\t' || !Rune.TryCreate(c, out var rune) || !Acts(rune);
 
     private const char Escape = '\u001b';
 
@@ -26,8 +29,9 @@ public static partial class PlainText
     [GeneratedRegex(@"\u001b\[[0-?]*[ -/]*[@-~]")]
     private static partial Regex Colours();
 
-    private static bool Acts(UnicodeCategory category) =>
-        category is UnicodeCategory.Control or UnicodeCategory.Format or UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator;
+    private static bool Acts(Rune rune) => Rune.GetUnicodeCategory(rune) is UnicodeCategory.Control or UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator
+        // The marks and embeddings of a direction, and its isolates.
+        || rune.Value is 0x061C or 0x200E or 0x200F or >= 0x202A and <= 0x202E or >= 0x2066 and <= 0x2069;
 
     private static string Without(string text, string keep)
     {
@@ -43,9 +47,12 @@ public static partial class PlainText
         }
         var plain = new StringBuilder(text.Length).Append(text, 0, from);
         Span<char> units = stackalloc char[2];
-        foreach (var rune in text.AsSpan(from).EnumerateRunes())
+        for (var at = from; at < text.Length;)
         {
-            if (Acts(Rune.GetUnicodeCategory(rune)) && !(rune.IsBmp && keep.Contains((char)rune.Value)))
+            Rune.DecodeFromUtf16(text.AsSpan(at), out var rune, out var length);
+            at += length;
+            var kept = rune.IsBmp && keep.Contains((char)rune.Value) && (rune.Value != '\r' || at < text.Length && text[at] == '\n');
+            if (Acts(rune) && !kept)
             {
                 plain.Append(' ');
             }

@@ -699,6 +699,21 @@ public sealed class FollowUpCountTests : ReviewTestsBase
         OpenRings().ShouldHaveSingleItem().Subject.ShouldBe($"follow-up:{Repo_}#{number}");
     }
 
+    /// <summary>One that is only commanded from here says that it flies the issue. That keeps no ring back, closes none, and is no flight in the count.</summary>
+    [Fact]
+    public async Task AMachineOutsideTheFleetKeepsNoRingBackByAFlightItLists()
+    {
+        var number = FollowUp(TimeSpan.FromDays(2));
+        FlightOn(900, "SWP1");
+        FlightRow[] theirs = [new() { Code = "SWP9", Repo = "tianwen", RepoPath = "/vm1/tianwen", Issue = number, Branch = "flight/swp9", Worktree = "/vm1/swp9", Base = "main", State = FlightState.Flying, CreatedAt = Start }];
+
+        var row = (await SweepOn("SE1", new OnePeerFleet(theirs, inFleet: false)).SweepAsync(Ct)).ShouldNotBeNull();
+        await SweepOn("SE1", new OnePeerFleet(theirs, inFleet: false)).SweepAsync(Ct);
+
+        row.Repos.ShouldHaveSingleItem().NoFlight.ShouldBe([number]);
+        OpenRings().ShouldHaveSingleItem().Subject.ShouldBe($"follow-up:{Repo_}#{number}");
+    }
+
     /// <summary>
     /// The hold has a bound (#1248 N2.1): a granted peer that stays away (a laptop shut for the week) holds an issue's ring only until the issue is past
     /// RingAfter and PeerGrace; then it rings all the same, and a younger issue is still held.

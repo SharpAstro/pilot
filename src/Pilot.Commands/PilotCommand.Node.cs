@@ -202,10 +202,16 @@ public static partial class PilotCommand
                     var asked = await remote.AskGrantAsync(ownName, token);
                     if (asked is not { Success: true, Response: { } ticket })
                     {
-                        return new LanAskOffer(null, asked.Error);
+                        // In this machine's words, as nothing says yet which machine that is.
+                        return new LanAskOffer(null, asked.StatusCode switch
+                        {
+                            409 => $"another ask is waiting for {name}'s person; try again shortly",
+                            403 => $"{name} gives no tokens: pair the two machines (pilot connect {target})",
+                            _ => $"{name} did not take the ask (status {asked.StatusCode}): update the pilot there (ssh {sshTarget} pilot update) and ask again",
+                        });
                     }
-                    // The first choice of the card is its Allow. An older node does not say which card it is.
-                    answerLine = "to allow it from here: " + (ticket.Card is { } card
+                    // The first choice of the card is its Allow. An older node does not say which card it is, and what is no card of a node's goes into no line that is to be run.
+                    answerLine = "to allow it from here: " + (ticket.Card is { } card && CardIds.TryParse(card, out var flight, out _) && flight is null
                         ? $"ssh {sshTarget} pilot answer {card} 1"
                         : $"ssh {sshTarget} pilot cards shows which card it is, and ssh {sshTarget} pilot answer <card> 1 allows it");
                     return new LanAskOffer(ticket.Id);

@@ -91,7 +91,8 @@ public sealed class NodeClient : IDisposable
             // Never over the network, whatever a caller holds: a token goes along with every request, and there anybody could read it.
             _token = IsLoopback(endpoint) ? token : null;
             _held = _token is not null;
-            _handler = new SocketsHttpHandler { ConnectTimeout = ConnectLimit, UseProxy = false };
+            // A node sends nobody elsewhere. Whatever answers in its place could, and would have this machine ask there and name that place in what it says of it.
+            _handler = new SocketsHttpHandler { ConnectTimeout = ConnectLimit, UseProxy = false, AllowAutoRedirect = false };
         }
         _sends = _held ? _handler : new PairingOnly(_handler, NothingSent(endpoint));
         // Before the two are paired nothing is asked that takes long, and whatever answers there may let this machine wait.

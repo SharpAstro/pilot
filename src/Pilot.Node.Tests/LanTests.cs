@@ -94,7 +94,8 @@ public sealed class LanTests
         // The ask rings here; a second waits its turn.
         var ticket = (await remote.AskGrantAsync("SE2", Ct)).Response.ShouldNotBeNull();
         ticket.Outcome.ShouldBe("pending");
-        (await remote.AskGrantAsync("SE3", Ct)).Error.ShouldNotBeNull().ShouldContain("Another ask is waiting");
+        (await remote.AskGrantAsync("SE3", Ct)).StatusCode.ShouldBe(409);
+        (await RefusalAsync(http.PostAsJsonAsync(NodeWire.GrantsRoute, new GrantRequest { Name = "SE3" }, PilotJsonContext.Default.GrantRequest, Ct))).ShouldContain("Another ask is waiting");
         var card = node.State.Cards(openOnly: true).ShouldHaveSingleItem();
         (card.Bin, card.Kind, card.Title).ShouldBe((CardBin.Ring, NodeLan.AskedKind, "SE2 asks to fly flights on this node"));
         card.Choices.Select(c => c.Label).ShouldBe(["Allow SE2 to run commands", "Refuse SE2"]);
