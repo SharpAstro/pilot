@@ -427,6 +427,12 @@ shared files and a choice. A real overlap is the same files or the same area of 
   nothing; another PR replaces the wait, and a nothing-to-plan card of the flight is closed by it. A PR that closed without
   merging, one without the commit and one GitHub cannot read are refused, changing nothing. A PR already merged with the
   fix goes on as the plain command, the merge added to the evidence.
+  The node ends the wait by itself. It reads the PR at most once in 5 minutes (at once after a restart) and concludes
+  nothing when GitHub does not answer; a flight on hold is not looked at. Merged with the fix, the nothing-to-plan card
+  rings with the PR, its merge commit and the time as evidence; the close choice is left out when the issue is closed
+  already. The node withdraws no flight and closes no issue. Closed unmerged, or merged without the named commit, a fresh
+  planner is started and told why; a plan asked for by hand during the wait tells it that the person asked. An issue the
+  awaited PR closed holds no flight (the card says it); any other closer holds the flight as it does without a wait.
 - **parallel**, or no lines: it plans and says `planned` as always, and no overlap card appears.
 
 **Nothing is left behind.** A flight's work reaches main or is said, never kept where nobody looks: a leg finishes as

@@ -53,21 +53,36 @@ public sealed partial class LegCommander
         {
             PlannerAsks = new PlannerQuestion { Session = PlannerSessionOf(flight, rows), Question = evidence, At = at, NothingToPlan = true },
         });
-        var line = OneLine(evidence);
-        var title = $"{flight.Code} has nothing to plan: {(line.Length > NothingToPlanTitleCut ? line[..(NothingToPlanTitleCut - 3)] + "..." : line)}";
-        var card = state.RaiseCard(CardBin.Ring, NothingToPlanKind, subject, title,
-            $"{flight.Code}'s planner found nothing to plan and says: {evidence}",
-            [
-                new CardChoice { Label = $"Withdraw {flight.Code}", Verb = Verbs.WithdrawFlight, Target = subject, Args = [evidence] },
-                new CardChoice { Label = $"Withdraw {flight.Code} and close {flight.Item.Display}", Verb = Verbs.WithdrawFlight, Target = subject, Args = [Verbs.CloseIssueArg, evidence] },
-                new CardChoice { Label = $"Plan {flight.Code} again", Verb = Verbs.PlanFlight, Target = subject },
-            ],
-            cause: $"{NothingToPlanKind} {at:O}",
-            summary: $"The planner of {flight.Code} says its issue needs no plan: {evidence} Withdraw removes the flight, Withdraw and close also closes the issue, Plan again starts a new planner.");
+        var card = RaiseNothingToPlanCard(flight, evidence, at, issueClosed: false);
 
         // After the card: the session ends by the node's own word, so the report is never lost with it.
         await EndPlannersAsync(flight, rows, cancellationToken);
         return $"card {card.Id} asks the person what to do with {flight.Code}: plan no leg, say no planned, and end your turn now; your session ends";
+    }
+
+    // The one card of a nothing-to-plan report, from the planner's word or from the merge of the PR the flight waited for (#2167). An issue closed
+    // already is not offered to be closed again.
+    private CardRow RaiseNothingToPlanCard(FlightRow flight, string evidence, DateTimeOffset at, bool issueClosed)
+    {
+        var subject = Verbs.FlightTarget(flight.Code);
+        var line = OneLine(evidence);
+        var title = $"{flight.Code} has nothing to plan: {(line.Length > NothingToPlanTitleCut ? line[..(NothingToPlanTitleCut - 3)] + "..." : line)}";
+        List<CardChoice> choices =
+        [
+            new CardChoice { Label = $"Withdraw {flight.Code}", Verb = Verbs.WithdrawFlight, Target = subject, Args = [evidence] },
+        ];
+        if (!issueClosed)
+        {
+            choices.Add(new CardChoice { Label = $"Withdraw {flight.Code} and close {flight.Item.Display}", Verb = Verbs.WithdrawFlight, Target = subject, Args = [Verbs.CloseIssueArg, evidence] });
+        }
+        choices.Add(new CardChoice { Label = $"Plan {flight.Code} again", Verb = Verbs.PlanFlight, Target = subject });
+        var closed = issueClosed ? $" {flight.Item.Display} is closed already." : "";
+        var closeToo = issueClosed ? "" : " Withdraw and close also closes the issue,";
+        return state.RaiseCard(CardBin.Ring, NothingToPlanKind, subject, title,
+            $"{flight.Code}'s planner found nothing to plan and says: {evidence}{closed}",
+            choices,
+            cause: $"{NothingToPlanKind} {at:O}",
+            summary: $"The planner of {flight.Code} says its issue needs no plan: {evidence}{closed} Withdraw removes the flight,{closeToo} Plan again starts a new planner.");
     }
 
     // The refusals that hold for every nothing-to-plan: a flight with no work left to plan is the only one.

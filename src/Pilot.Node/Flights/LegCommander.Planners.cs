@@ -99,6 +99,11 @@ public sealed partial class LegCommander
         if (flight.PlannerAsks is { } asks && flight.State != FlightState.Landed && flight.OnHold is null)
         {
             var answer = string.Join(' ', args.Where(a => !a.StartsWith(Verbs.CorrectArg, StringComparison.OrdinalIgnoreCase))).Trim();
+            // #2167: a plan asked for while the flight waits for a fix PR ends the wait, and the next planner is told who asked; the node's own has its reason.
+            if (FlightWaiting.WaitsForFixPr(flight) && command.Who != LegWatch.Who)
+            {
+                answer = answer.Length > 0 ? $"the person asked for the plan to be made again: {answer}" : "the person asked for the plan to be made again";
+            }
             if (answer.Length > 0 && asks.Answer != answer)
             {
                 state.UpdateFlight(flight.Code, f => f.PlannerAsks is { } kept ? f with { PlannerAsks = kept with { Answer = answer } } : f);

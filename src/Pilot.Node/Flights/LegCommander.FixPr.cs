@@ -3,6 +3,22 @@ using Pilot.Contracts;
 
 namespace Pilot.Node.Flights;
 
+/// <summary>What became of the PR a flight waits for (#2167).</summary>
+internal enum FixPrFate
+{
+    Open,
+    Merged,
+    MergedWithoutFix,
+    Closed,
+    NotKnown,
+}
+
+/// <summary>
+/// The verdict on a fix PR: its fate, the commit named (<see cref="Sha"/>, null when none), whether it is known that the PR holds it, and how many of the
+/// PR's commits the name matches (0 only when the whole list has none).
+/// </summary>
+internal sealed record FixPrVerdict(FixPrFate Fate, PullRequest? Pull = null, string? Sha = null, bool ShaKnown = true, int Matches = 1);
+
 /// <summary>
 /// <c>nothing-to-plan --pr</c> (#2167): the planner found the whole fix in an open PR that is no flight's. The flight waits for that PR
 /// (<see cref="PlannerQuestion.FixPr"/>): no card, no ring, no fresh planner, and the repo is free for others.
@@ -46,24 +62,77 @@ public sealed partial class LegCommander
     }
 
     /// <summary>
-    /// The commit as the PR has it: the full SHA it starts, or <paramref name="commit"/> as given when GitHub's list is cut short, so that whether
-    /// the PR holds it is not known (<c>Known</c> false). Refused when the whole list has no such commit, or more than one.
+    /// What a PR says about the wait for it, for the command and for the watch alike. A commit that a full list of <see cref="PullRequestCommits.ListedAtMost"/>
+    /// does not hold is not known (<see cref="FixPrVerdict.ShaKnown"/> false), never absent.
     /// </summary>
-    private static (string? Sha, bool Known) FixCommitOf(PullRequestCommits read, string? commit)
+    internal static FixPrVerdict JudgeFixPr(PullRequestCommits read, string? commit)
     {
-        if (commit is null)
-        {
-            return (null, true);
-        }
-        var found = read.Commits.Append(read.Pull.Head).Where(s => s.StartsWith(commit, StringComparison.OrdinalIgnoreCase))
+        var pull = read.Pull;
+        var found = commit is null ? [] : read.Commits.Append(pull.Head).Where(s => s.StartsWith(commit, StringComparison.OrdinalIgnoreCase))
             .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
-        return found switch
+        var (sha, known, matches) = (commit, found) switch
         {
-            [var one] => (one, true),
-            { Length: > 1 } => throw new FlightException($"more than one commit of PR #{read.Pull.Number} starts with {commit}: give more of its SHA"),
-            _ when !read.Complete => (commit, false),
-            _ => throw new FlightException($"PR #{read.Pull.Number} has no commit {commit}: it does not hold that fix, so the flight has work to plan"),
+            (null, _) => ((string?)null, true, 1),
+            (_, [var one]) => (one, true, 1),
+            (_, { Length: > 1 }) => (commit, true, found.Length),
+            _ => (commit, read.Complete, read.Complete ? 0 : 1),
         };
+        var fate = pull.State switch
+        {
+            "MERGED" => matches == 0 ? FixPrFate.MergedWithoutFix : FixPrFate.Merged,
+            "OPEN" => FixPrFate.Open,
+            _ => FixPrFate.Closed,
+        };
+        return new FixPrVerdict(fate, pull, sha, known, matches);
+    }
+
+    /// <summary>Reads the PR a flight waits for and judges it; a read GitHub would not answer is <see cref="FixPrFate.NotKnown"/>.</summary>
+    internal async Task<FixPrVerdict> ReadFixPrAsync(string repoPath, int number, string? commit, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return JudgeFixPr(await github.PullRequestWithCommitsAsync(repoPath, number, cancellationToken), commit);
+        }
+        catch (FlightException)
+        {
+            return new FixPrVerdict(FixPrFate.NotKnown);
+        }
+    }
+
+    private static string ShortSha(string sha) => sha.Length > 7 ? sha[..7] : sha;
+
+    /// <summary>
+    /// The PR a flight waited for merged with its fix in it: the nothing-to-plan card, with the merge as its evidence, then the report, which ends the wait.
+    /// The row is read afresh, and nothing is written unless it waits for the same PR still. The node withdraws nothing and closes nothing itself.
+    /// </summary>
+    internal async Task FixPrMergedAsync(string code, FixPrVerdict verdict, CancellationToken cancellationToken)
+    {
+        if (verdict.Pull is not { } pull)
+        {
+            return;
+        }
+        var flight = FlightOf(Verbs.FlightTarget(code));
+        var closedAlready = flight.Tracker == TrackerKind.GitHub && flight.Issue > 0
+            && await github.IssueClosedAsync(flight.RepoPath, flight.Issue, cancellationToken) == true;
+        flight = FlightOf(Verbs.FlightTarget(code));
+        if (!FlightWaiting.WaitsForFixPr(flight) || flight.PlannerAsks is not { FixPr: { } wait } asks || wait.Number != pull.Number)
+        {
+            return;
+        }
+        var merge = pull.MergeCommit is { Length: > 0 } made ? $" as {ShortSha(made)}" : "";
+        var when = pull.MergedAt is { } at ? $" at {at.UtcDateTime.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture)} UTC" : "";
+        var holds = verdict.Sha is not { } sha ? ""
+            : verdict.ShaKnown ? $", with {ShortSha(sha)} in it"
+            : $"; whether it holds commit {ShortSha(sha)} could not be checked, GitHub lists at most {PullRequestCommits.ListedAtMost} commits";
+        var evidence = $"PR #{pull.Number} merged{merge}{when}{holds}. {asks.Question}";
+        var subject = Verbs.FlightTarget(flight.Code);
+        if (!state.Cards(openOnly: true).Any(c => c.Kind == NothingToPlanKind && c.Subject == subject))
+        {
+            RaiseNothingToPlanCard(flight, evidence, time.GetUtcNow(), closedAlready);
+        }
+        state.UpdateFlight(flight.Code, f => f.PlannerAsks is { Answer: null, FixPr: { MergedAs: null } kept } now && kept.Number == pull.Number
+            ? f with { PlannerAsks = now with { Question = evidence, FixPr = kept with { MergedAs = pull.MergeCommit } } }
+            : null);
     }
 
     /// <summary>
@@ -78,15 +147,24 @@ public sealed partial class LegCommander
         // The lock was let go for the read: the flight may have changed meanwhile.
         var flight = FlightOf(command.Target);
         RefuseNothingToPlan(flight);
+        var verdict = JudgeFixPr(read, commit);
         var pull = read.Pull;
-        if (pull.State is not ("OPEN" or "MERGED"))
+        var (sha, known) = (verdict.Sha, verdict.ShaKnown);
+        if (verdict.Fate == FixPrFate.Closed)
         {
             throw new FlightException($"PR #{number} closed without merging: its fix is not coming, so {flight.Code} has work to plan");
         }
-        var (sha, known) = FixCommitOf(read, commit);
-        if (pull.State == "MERGED")
+        if (verdict.Matches > 1)
         {
-            var merge = pull.MergeCommit is { Length: > 7 } full ? full[..7] : pull.MergeCommit;
+            throw new FlightException($"more than one commit of PR #{number} starts with {commit}: give more of its SHA");
+        }
+        if (verdict.Matches == 0)
+        {
+            throw new FlightException($"PR #{number} has no commit {commit}: it does not hold that fix, so the flight has work to plan");
+        }
+        if (verdict.Fate == FixPrFate.Merged)
+        {
+            var merge = ShortSha(pull.MergeCommit);
             var holds = sha is null ? "" : known ? $" with commit {sha}" : $"; whether it holds commit {sha} is not known, GitHub lists at most {PullRequestCommits.ListedAtMost}";
             return (null, $"{evidence} (PR #{number} merged{(merge.Length > 0 ? $" as {merge}" : "")}{holds})");
         }

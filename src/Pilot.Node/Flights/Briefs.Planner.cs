@@ -70,7 +70,18 @@ public static partial class Briefs
             text.AppendLine("A planned leg that needs correcting is planned again under its own name (it is rewritten in place) or replaced with `--replaces <old>`;");
             text.AppendLine("never removed and then planned: in that gap the node lays the flight, merges main and opens its PR (#1839).");
         }
-        if (asked is { NothingToPlan: true })
+        if (asked is { NothingToPlan: true, FixPr: { } fix })
+        {
+            // #2167: the flight waited for a PR that held its whole fix, and the wait ended with work still to plan (or a person asked for the plan).
+            text.AppendLine();
+            text.AppendLine("## The flight waited for a PR that was to hold its whole fix");
+            text.AppendLine($"The planner before you named {fix.Text()}{(fix.Url is { } url ? $" ({url})" : "")} as holding the whole fix, and said: {asked.Question}");
+            text.AppendLine(asked.Answer is { Length: > 0 } why
+                ? $"Why the wait ended: {why}."
+                : "The wait ended and the plan was asked for again.");
+            text.AppendLine("Check main yourself and plan what is left of the issue. Plan nothing only if main holds it all, and then say so again with the same command.");
+        }
+        else if (asked is { NothingToPlan: true })
         {
             // #1929: the planner before this one found nothing to plan; the person asked for the plan again, so the evidence is checked, not trusted.
             text.AppendLine();
