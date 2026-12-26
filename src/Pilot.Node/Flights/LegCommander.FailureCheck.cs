@@ -4,7 +4,7 @@ namespace Pilot.Node.Flights;
 
 /// <summary>
 /// What a leg's failed check hands to the failure investigations and alerts (PIL716): the leg's own changed files tell a failing
-/// test it touches from one it does not, and a flight held for an investigation has its check run again when that lands.
+/// test it touches from one it does not, and a flight held for an investigation has its check run again when that is over.
 /// </summary>
 public sealed partial class LegCommander
 {
@@ -15,7 +15,7 @@ public sealed partial class LegCommander
     public FailureAlerts? Alerts { get; set; }
 
     /// <summary>
-    /// A flight held for an investigation (<see cref="FailureAlerts"/>) has its failed leg check run again once the investigation lands: the
+    /// A flight held for an investigation (<see cref="FailureAlerts"/>) has its failed leg check run again once the investigation is over: the
     /// leg's verify, as the node would give it. Returns what to say of it, for the Handled line of the release.
     /// </summary>
     public async Task<string> RerunHeldCheckAsync(string code, CancellationToken cancellationToken)
@@ -24,7 +24,7 @@ public sealed partial class LegCommander
         {
             return "no failed leg of it needs its check run again";
         }
-        var result = await RunAsync(new CommandRequest { Verb = Verbs.FinishLeg, Target = Verbs.LegTarget(code, leg.Name), Args = ["verified", "its check run again once the investigation it was held for landed"], Who = "node" }, cancellationToken).ToEndAsync(cancellationToken);
+        var result = await RunAsync(new CommandRequest { Verb = Verbs.FinishLeg, Target = Verbs.LegTarget(code, leg.Name), Args = ["verified", "its check run again once the investigation it was held for was over"], Who = "node" }, cancellationToken).ToEndAsync(cancellationToken);
         return result.Ok ? $"{leg.Name}'s check passed and the leg is done" : $"{leg.Name}'s check was run again and the leg stays failed: {LegCommander.OneLine(result.Error ?? "no reason given")}";
     }
 

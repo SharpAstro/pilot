@@ -59,6 +59,12 @@ public sealed partial class FlightCommander(NodeState state, Planes planes, Time
     /// <summary>Where the images its legs' artifacts name are kept; a landed flight's copies go. Null keeps none.</summary>
     public Attachments? Attachments { get; set; }
 
+    /// <summary>
+    /// Told the repo, code and issue of a flight just withdrawn, and of each flight folded into it (through a chain of folds), so what was
+    /// kept for them can end (the failure ledger's investigation). Run under the commander's lock: it must not ask GitHub or wait.
+    /// </summary>
+    public Action<string, string, int>? Withdrawn { get; set; }
+
     /// <summary>The trackers a work item's title is read from; null reads GitHub issues only, through <c>github</c>, and refuses any other tracker's item given without a title.</summary>
     public Trackers? Trackers
     {

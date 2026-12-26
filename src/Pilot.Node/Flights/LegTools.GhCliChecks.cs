@@ -658,7 +658,7 @@ public sealed partial class GhCli
     private async Task<FailedRun?> ReadFailedRunAsync(string repoPath, long id, CancellationToken cancellationToken)
     {
         var run = id.ToString(System.Globalization.CultureInfo.InvariantCulture);
-        var (jobsExit, jobsOutput, _) = await GhAsync(["run", "view", run, "--json", "url,jobs,workflowName"], repoPath, cancellationToken);
+        var (jobsExit, jobsOutput, _) = await GhAsync(["run", "view", run, "--json", "url,jobs,workflowName,createdAt"], repoPath, cancellationToken);
         var (logExit, log, _) = await GhAsync(["run", "view", run, "--log-failed"], repoPath, cancellationToken);
         var forced = jobsExit == 0 ? ParseForceCancelled(jobsOutput) : [];
         if ((logExit != 0 || log.Trim().Length == 0) && forced.Count == 0)
@@ -671,18 +671,20 @@ public sealed partial class GhCli
         }
         var (url, jobs) = jobsExit == 0 ? ParseRunJobs(jobsOutput) : ("", []);
         string? workflow = null;
+        DateTimeOffset? created = null;
         if (jobsExit == 0)
         {
             try
             {
                 using var doc = JsonDocument.Parse(jobsOutput);
                 workflow = TextOf(doc.RootElement, "workflowName");
+                created = DateTimeOffset.TryParse(TextOf(doc.RootElement, "createdAt"), System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var at) ? at : null;
             }
             catch (JsonException)
             {
             }
         }
-        return new FailedRun(id, url, jobs, FailureSignature.Keep(log, FailedLogLimit), workflow) { ForceCancelled = forced };
+        return new FailedRun(id, url, jobs, FailureSignature.Keep(log, FailedLogLimit), workflow) { ForceCancelled = forced, CreatedAt = created };
     }
 
     public async Task<BaseRun?> BaseRunAsync(string repoPath, string baseBranch, string? workflow, CancellationToken cancellationToken)

@@ -27,7 +27,14 @@ public sealed record FailureSite(string Repo, string RepoPath, int? Pr, string? 
 /// <param name="Issue">The issue that carries the investigation.</param>
 /// <param name="RunId">The run it was read from; 0 for a leg check.</param>
 /// <param name="Others">Whether a PR or flight other than this site's has hit the same signature before this look.</param>
-public sealed record FailureFinding(string Test, string Message, string Signature, string Investigation, int Issue, long RunId, bool Others);
+public sealed record FailureFinding(string Test, string Message, string Signature, string Investigation, int Issue, long RunId, bool Others)
+{
+    /// <summary>
+    /// The investigation is over, but this failure may lack its fix (an older run, a leg check): it joined as a comment, with no new flight,
+    /// and no alert is to open on it (not a stored record).
+    /// </summary>
+    public bool Over { get; init; }
+}
 
 /// <summary>
 /// What one look into a failure found. <see cref="Read"/> is false when no failure could be read (no failed run, a build the PR broke,
@@ -42,7 +49,29 @@ public sealed record FailureLook(bool Read, IReadOnlyList<FailureFinding> Untouc
 
     /// <summary>A look that read nothing.</summary>
     public static FailureLook Nothing { get; } = new(false, []);
+
+    /// <summary>Whether it read failures it could not file (GitHub would not answer), so a later look is to try again (not a stored record).</summary>
+    public bool Unfiled { get; init; }
 }
+
+/// <summary>How an investigation stands (<see cref="FailureInvestigations.StandingOfAsync"/>).</summary>
+public enum InvestigationStanding
+{
+    /// <summary>Its flight is here and has not landed.</summary>
+    Flying,
+
+    /// <summary>Not flown here and its issue is open, or GitHub would not say: it counts as still investigating.</summary>
+    Elsewhere,
+
+    /// <summary>Its flight landed, or a PR closed its issue.</summary>
+    Landed,
+
+    /// <summary>Its issue was closed with no PR: nobody looks for the cause any more.</summary>
+    Dropped,
+}
+
+/// <summary>An investigation's standing, and for <see cref="InvestigationStanding.Landed"/> when, null when that is not known.</summary>
+public sealed record InvestigationState(InvestigationStanding Standing, DateTimeOffset? LandedAt = null);
 
 /// <summary>
 /// A failure in a test the PR does not touch is a bug with a cause to find, never chance: filed at once, from its first occurrence,
@@ -69,6 +98,63 @@ public sealed class FailureInvestigations(NodeState state, IGitHub github, Failu
     public FailureLedger Ledger => ledger;
 
     /// <summary>
+    /// How the investigation flown as <paramref name="code"/> for <paramref name="issue"/> stands. A flight here says it itself, followed
+    /// through the flights it was folded into. With no live row here (never here, moved, or no code) its issue's closing says it, from
+    /// GitHub. A missing row alone is never read as withdrawn.
+    /// </summary>
+    public async Task<InvestigationState> StandingOfAsync(string repoPath, string code, int issue, CancellationToken cancellationToken)
+    {
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var at = code;
+        while (at.Length > 0 && seen.Add(at))
+        {
+            if (state.Flights().FirstOrDefault(f => string.Equals(f.Code, at, StringComparison.OrdinalIgnoreCase)) is { } row)
+            {
+                if (row.State != FlightState.Landed)
+                {
+                    return new InvestigationState(InvestigationStanding.Flying);
+                }
+                if (row.FoldedInto is { Length: > 0 } into)
+                {
+                    at = into;
+                    continue;
+                }
+                if (row.MovedTo is null)
+                {
+                    return new InvestigationState(InvestigationStanding.Landed, row.LandedAt);
+                }
+            }
+            else if (state.ArchivedRow(at) is { } archived)
+            {
+                if (archived.FoldedInto is { Length: > 0 } into)
+                {
+                    at = into;
+                    continue;
+                }
+                if (archived.MovedTo is null)
+                {
+                    return new InvestigationState(InvestigationStanding.Landed, archived.LandedAt);
+                }
+            }
+            break;
+        }
+        try
+        {
+            if (await github.IssueClosureAsync(repoPath, issue, cancellationToken) is { Closed: true } closure)
+            {
+                return closure.ClosedBy.Count > 0
+                    ? new InvestigationState(InvestigationStanding.Landed, closure.ClosedAt)
+                    : new InvestigationState(InvestigationStanding.Dropped);
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            await Error.WriteLineAsync($"failures: the closing of #{issue} could not be read, so its investigation counts as still looking: {ex.Message}");
+        }
+        return new InvestigationState(InvestigationStanding.Elsewhere);
+    }
+
+    /// <summary>
     /// A PR's failed run, read now (a PR's own checks, or with <paramref name="mergeGroup"/> its merge queue run) and looked into. Called
     /// before the failed jobs are run again, which replaces their logs.
     /// </summary>
@@ -81,7 +167,7 @@ public sealed class FailureInvestigations(NodeState state, IGitHub github, Failu
             {
                 return FailureLook.Nothing;
             }
-            return await LookAsync(site, run.Id, run.Url, run.FailedJobs, run.Log, run.Workflow, () => github.PullRequestFilesAsync(site.RepoPath, number, cancellationToken), cancellationToken, run.ForceCancelled);
+            return await LookAsync(site, run.Id, run.Url, run.FailedJobs, run.Log, run.Workflow, () => github.PullRequestFilesAsync(site.RepoPath, number, cancellationToken), cancellationToken, run.ForceCancelled, run.CreatedAt);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -121,14 +207,15 @@ public sealed class FailureInvestigations(NodeState state, IGitHub github, Failu
             var full = read?.Test ?? test;
             var message = read?.Message is { Length: > 0 } said ? said : "its output named no assertion message";
             var failure = new Found(full, message, FailureSignature.Of(new FailureSignature.TestFailure(full, message)), read is null ? [] : [.. read.Jobs]);
+            var over = await EndOverAsync(site, failure.Signature, null, cancellationToken);
             var others = ledger.OnAnother(site.Name, failure.Signature, site.Flight, site.Pr);
             if (ledger.Has(site.Name, site.Pr, site.Flight, site.Head, site.Where, failure.Signature))
             {
                 return ledger.InvestigationOf(site.Name, failure.Signature) is { } known
-                    ? new FailureFinding(failure.Test, failure.Message, failure.Signature, known.Investigation, known.Issue, 0, others) : null;
+                    ? new FailureFinding(failure.Test, failure.Message, failure.Signature, known.Investigation, known.Issue, 0, others) { Over = over == known.Issue } : null;
             }
             return await FileAsync(site, 0, null, [failure], cancellationToken, open) is { } filed
-                ? new FailureFinding(failure.Test, failure.Message, failure.Signature, filed.Code, filed.Issue, 0, others) : null;
+                ? new FailureFinding(failure.Test, failure.Message, failure.Signature, filed.Code, filed.Issue, 0, others) { Over = over == filed.Issue } : null;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -155,9 +242,9 @@ public sealed class FailureInvestigations(NodeState state, IGitHub github, Failu
     }
 
     private async Task<FailureLook> LookAsync(FailureSite site, long runId, string? runUrl, string[] jobs, string log, string? workflow, Func<Task<string[]>> changedFiles, CancellationToken cancellationToken,
-        IReadOnlyList<ForceCancelledJob>? forceCancelled = null)
+        IReadOnlyList<ForceCancelledJob>? forceCancelled = null, DateTimeOffset? runMade = null)
     {
-        var look = await LookAtTestsAsync(site, runId, runUrl, jobs, log, workflow, changedFiles, cancellationToken, forceCancelled is { Count: > 0 });
+        var look = await LookAtTestsAsync(site, runId, runUrl, jobs, log, workflow, changedFiles, cancellationToken, forceCancelled is { Count: > 0 }, runMade);
         if (forceCancelled is not { Count: > 0 })
         {
             return look;
@@ -165,23 +252,33 @@ public sealed class FailureInvestigations(NodeState state, IGitHub github, Failu
         // A force-cancelled job is a fault of CI, not of any test: filed at its first occurrence with no base-run evidence, since it claims
         // nothing about whose the failure is. Test failures read from the same run are decided as ever.
         var faults = new List<FailureFinding>();
+        var unfiled = false;
         foreach (var job in forceCancelled.Take(MostPerRun))
         {
             var signature = $"{CiFaultMark}{workflow ?? "workflow"} / {job.Name} force-cancelled";
             var failure = new Found("", CiFaultMessage(runId, runUrl, job), signature, [job.Name]);
+            var over = await EndOverAsync(site, signature, runMade, cancellationToken);
             var others = ledger.OnAnother(site.Name, signature, site.Flight, site.Pr);
             if (ledger.Has(site.Name, site.Pr, site.Flight, site.Head, site.Where, signature))
             {
                 if (ledger.InvestigationOf(site.Name, signature) is { } known)
                 {
-                    faults.Add(new FailureFinding("", failure.Message, signature, known.Investigation, known.Issue, runId, others));
+                    faults.Add(new FailureFinding("", failure.Message, signature, known.Investigation, known.Issue, runId, others) { Over = over == known.Issue });
                 }
                 continue;
             }
-            if (await FileAsync(site, runId, runUrl, [failure], cancellationToken) is { } filed)
+            if (await FileAsync(site, runId, runUrl, [failure], cancellationToken, runMade: runMade) is { } filed)
             {
-                faults.Add(new FailureFinding("", failure.Message, signature, filed.Code, filed.Issue, runId, others));
+                faults.Add(new FailureFinding("", failure.Message, signature, filed.Code, filed.Issue, runId, others) { Over = over == filed.Issue });
             }
+            else
+            {
+                unfiled = true;
+            }
+        }
+        if (unfiled && faults.Count == 0 && !look.Read)
+        {
+            return new FailureLook(false, []) { Unfiled = true };
         }
         return faults.Count == 0 ? look : new FailureLook(true, [.. faults, .. look.Untouched]) { Own = look.Own };
     }
@@ -197,7 +294,7 @@ public sealed class FailureInvestigations(NodeState state, IGitHub github, Failu
         return $"Run {runId}{(runUrl is { Length: > 0 } ? $" ({runUrl})" : "")}: the job {job.Name} was cancelled while its step \"{job.Step}\" was still running, started {started}, cancelled {ended}{after}. Its step and job timeouts did not act and GitHub kept no log.";
     }
 
-    private async Task<FailureLook> LookAtTestsAsync(FailureSite site, long runId, string? runUrl, string[] jobs, string log, string? workflow, Func<Task<string[]>> changedFiles, CancellationToken cancellationToken, bool ciFault = false)
+    private async Task<FailureLook> LookAtTestsAsync(FailureSite site, long runId, string? runUrl, string[] jobs, string log, string? workflow, Func<Task<string[]>> changedFiles, CancellationToken cancellationToken, bool ciFault = false, DateTimeOffset? runMade = null)
     {
         var tests = FailureSignature.Tests(log);
         var found = new List<Found>();
@@ -251,10 +348,21 @@ public sealed class FailureInvestigations(NodeState state, IGitHub github, Failu
         }
         var untouched = found.Where(f => !Owns(f) && !classless.Contains(f))
             .GroupBy(f => f.Signature, StringComparer.Ordinal).Select(g => g.First()).ToList();
+        // Ended first, so the evidence below does not count an investigation whose fix this run already has.
+        var over = new Dictionary<string, int>(StringComparer.Ordinal);
+        foreach (var f in untouched)
+        {
+            if (await EndOverAsync(site, f.Signature, runMade, cancellationToken) is { } issue)
+            {
+                over[f.Signature] = issue;
+            }
+        }
         if (site.Pr is not null && site.Where is FailureWhere.Ci or FailureWhere.Queue && untouched.Count > 0)
         {
             // A PR's failure is filed as another's only with evidence: the ledger holds it from elsewhere, or the base's latest run failed it too.
-            var unproven = untouched.Where(f => ledger.InvestigationOf(site.Name, f.Signature) is null && !ledger.OnAnother(site.Name, f.Signature, site.Flight, site.Pr)).ToList();
+            // A withdrawn investigation's records count too: nothing was fixed. What was seen before a landing does not count for a run made since.
+            var unproven = untouched.Where(f => !ledger.EvidenceFor(site.Name, f.Signature, runMade)
+                .Any(r => r.Issue > 0 || FailureLedger.IdentityOf(r.Flight, r.Pr) != FailureLedger.IdentityOf(site.Flight, site.Pr))).ToList();
             if (unproven.Count > 0)
             {
                 var baseRun = await github.BaseRunAsync(site.RepoPath, await BaseBranchAsync(site, cancellationToken), workflow, cancellationToken);
@@ -275,9 +383,11 @@ public sealed class FailureInvestigations(NodeState state, IGitHub github, Failu
         var groups = untouched.GroupBy(f => f.Test.Length > 0 && FailureSignature.ClassOf(f.Test) is { Length: > 0 } cls ? "class:" + cls : "sig:" + f.Signature, StringComparer.Ordinal)
             .Take(MostPerRun).Select(g => g.ToList()).ToList();
         var findings = new List<FailureFinding>();
+        var unfiled = false;
         foreach (var group in groups)
         {
             var first = group[0];
+            var overIssues = group.Where(f => over.ContainsKey(f.Signature)).Select(f => over[f.Signature]).ToHashSet();
             var others = group.Any(f => ledger.OnAnother(site.Name, f.Signature, site.Flight, site.Pr));
             // The tests of the group not yet on record at this place.
             var fresh = group.Where(f => !ledger.Has(site.Name, site.Pr, site.Flight, site.Head, site.Where, f.Signature)).ToList();
@@ -286,16 +396,44 @@ public sealed class FailureInvestigations(NodeState state, IGitHub github, Failu
                 // Seen at this place already: nothing more to file, but the look still says what it found.
                 if (group.Select(f => ledger.InvestigationOf(site.Name, f.Signature)).FirstOrDefault(r => r is not null) is { } known)
                 {
-                    findings.Add(new FailureFinding(first.Test, first.Message, first.Signature, known.Investigation, known.Issue, runId, others));
+                    findings.Add(new FailureFinding(first.Test, first.Message, first.Signature, known.Investigation, known.Issue, runId, others) { Over = overIssues.Contains(known.Issue) });
                 }
                 continue;
             }
-            if (await FileAsync(site, runId, runUrl, fresh, cancellationToken) is { } filed)
+            if (await FileAsync(site, runId, runUrl, fresh, cancellationToken, runMade: runMade) is { } filed)
             {
-                findings.Add(new FailureFinding(first.Test, first.Message, first.Signature, filed.Code, filed.Issue, runId, others));
+                findings.Add(new FailureFinding(first.Test, first.Message, first.Signature, filed.Code, filed.Issue, runId, others) { Over = overIssues.Contains(filed.Issue) });
+            }
+            else
+            {
+                unfiled = true;
             }
         }
-        return new FailureLook(true, findings) { Own = own.Distinct(StringComparer.Ordinal).ToList() };
+        // Nothing to decide on but failures that could not be filed: not the PR's own, so the look says it read nothing.
+        return unfiled && findings.Count == 0 && own.Count == 0 ? new FailureLook(false, []) { Unfiled = true }
+            : new FailureLook(true, findings) { Own = own.Distinct(StringComparer.Ordinal).ToList() };
+    }
+
+    // Ends the signature's investigation when it is over, so this failure is filed anew: any failure for a dropped one; for a landed one only
+    // a run made after it landed, or a leg check the finish passed (it just saw the test fail on the base). One that may lack the fix is kept,
+    // and its issue is returned: the failure joins it, and nothing alerts on it.
+    private async Task<int?> EndOverAsync(FailureSite site, string signature, DateTimeOffset? runMade, CancellationToken cancellationToken)
+    {
+        while (ledger.InvestigationOf(site.Name, signature) is { } known)
+        {
+            var standing = await StandingOfAsync(site.RepoPath, known.Investigation, known.Issue, cancellationToken);
+            var ends = standing.Standing == InvestigationStanding.Dropped
+                || standing.Standing == InvestigationStanding.Landed && (site.Where == FailureWhere.PassedLegCheck
+                    || site.Where != FailureWhere.LegCheck && runMade is { } made && standing.LandedAt is { } landed && made > landed);
+            if (!ends)
+            {
+                return standing.Standing == InvestigationStanding.Landed ? known.Issue : null;
+            }
+            // A leg check the finish passed saw the test fail on the base, so the landing did not fix it.
+            var fixedAt = standing.Standing == InvestigationStanding.Landed && site.Where != FailureWhere.PassedLegCheck ? standing.LandedAt : null;
+            ledger.End(site.Name, known.Investigation, known.Issue, time.GetUtcNow(), fixedAt);
+        }
+        return null;
     }
 
     // The branch the PR merges into: its PR's base when the flight's PR can be read, else main.
@@ -315,7 +453,22 @@ public sealed class FailureInvestigations(NodeState state, IGitHub github, Failu
         return "main";
     }
 
-    private async Task<(string Code, int Issue)?> FileAsync(FailureSite site, long runId, string? runUrl, IReadOnlyList<Found> group, CancellationToken cancellationToken, IssueInfo? open = null)
+    // What GitHub says of the issue's closing; null when it would not say.
+    private async Task<IssueClosure?> ClosureOfAsync(string repoPath, int issue, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await github.IssueClosureAsync(repoPath, issue, cancellationToken);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            await Error.WriteLineAsync($"failures: the closing of #{issue} could not be read: {ex.Message}");
+            return null;
+        }
+    }
+
+    private async Task<(string Code, int Issue)?> FileAsync(FailureSite site, long runId, string? runUrl, IReadOnlyList<Found> group, CancellationToken cancellationToken, IssueInfo? open = null,
+        DateTimeOffset? runMade = null)
     {
         var failure = group[0];
         var cls = failure.Test.Length > 0 ? FailureSignature.ClassOf(failure.Test) : "";
@@ -337,7 +490,7 @@ public sealed class FailureInvestigations(NodeState state, IGitHub github, Failu
             }
             foreach (var f in group)
             {
-                Keep(site, runId, f, existing.Investigation, existing.Issue);
+                Keep(site, runId, f, existing.Investigation, existing.Issue, runMade);
             }
             return (existing.Investigation, existing.Issue);
         }
@@ -348,29 +501,60 @@ public sealed class FailureInvestigations(NodeState state, IGitHub github, Failu
             : failure.Test.Length > 0
             ? $"{FailureSignature.ShortOf(FailureSignature.NameOf(failure.Test))} failed {WhereWords(site.Where)}, cause unknown"
             : $"{LegCommander.OneLine(failure.Message)}: failed {WhereWords(site.Where)}, cause unknown";
-        if (open is null && failure.Test.Length > 0)
+        // An investigation that is over, with none live: it comes again after that one, which is named.
+        var ended = group.Select(f => ledger.LastEndedOf(site.Name, f.Signature)).Where(r => r is not null).OrderByDescending(r => r?.Ended).FirstOrDefault();
+        var again = "";
+        if (ended is not null)
         {
-            // An issue the finish (#752) filed for the test before: the failure is filed already, so that issue is the investigation.
+            var standing = (await StandingOfAsync(site.RepoPath, ended.Investigation, ended.Issue, cancellationToken)).Standing;
+            var how = standing switch { InvestigationStanding.Landed => "landed", InvestigationStanding.Dropped => "was withdrawn", _ => "is over" };
+            again = $"It came again after {site.Name}#{ended.Issue}{(ended.Investigation.Length > 0 ? $" ({ended.Investigation})" : "")}, whose investigation {how}.";
+        }
+        if (open is null && (ended is not null || failure.Test.Length > 0))
+        {
+            IssueInfo[]? issues = null;
             try
             {
-                open = FiledByFinish(await github.IssuesAsync(site.RepoPath, cancellationToken), failure.Test);
+                issues = await github.IssuesAsync(site.RepoPath, cancellationToken);
             }
             catch (FlightException ex)
             {
-                await Error.WriteLineAsync($"failures: {site.Name}: the open issues could not be read, so a new one is filed: {ex.Message}");
+                await Error.WriteLineAsync($"failures: {site.Name}: the open issues could not be read: {ex.Message}");
+            }
+            if (ended is not null)
+            {
+                open = issues?.FirstOrDefault(i => i.Number == ended.Issue);
+                if (open is null)
+                {
+                    // The list holds only the newest open issues, so the old one is read by itself.
+                    var closure = await ClosureOfAsync(site.RepoPath, ended.Issue, cancellationToken);
+                    if (closure is null)
+                    {
+                        // Whether the old issue is open is not known, and a second issue beside an open one is worse than filing on a later look.
+                        await Error.WriteLineAsync($"failures: {site.Name}: #{ended.Issue} could not be read, so {title} was not filed again");
+                        return null;
+                    }
+                    open = closure.Closed ? null : new IssueInfo { Number = ended.Issue, Title = title };
+                }
+            }
+            // An issue the finish (#752) filed for the test before: the failure is filed already, so that issue is the investigation.
+            if (open is null && issues is not null && failure.Test.Length > 0)
+            {
+                open = FiledByFinish(issues, failure.Test);
             }
         }
+        var body = again.Length > 0 ? $"{Body(site, run, group)}\n\n{again}" : Body(site, run, group);
         IssueInfo issue;
         try
         {
             if (open is { } adopted)
             {
                 issue = adopted;
-                await github.CommentIssueAsync(site.RepoPath, issue.Number, $"{Body(site, run, group)}\n\nThis issue is now the investigation of this failure, with priority high.", cancellationToken);
+                await github.CommentIssueAsync(site.RepoPath, issue.Number, $"{body}\n\nThis issue is now the investigation of this failure, with priority high.", cancellationToken);
             }
             else
             {
-                issue = await github.CreateIssueAsync(site.RepoPath, title, Body(site, run, group), cancellationToken);
+                issue = await github.CreateIssueAsync(site.RepoPath, title, body, cancellationToken);
             }
         }
         catch (FlightException ex)
@@ -423,7 +607,7 @@ public sealed class FailureInvestigations(NodeState state, IGitHub github, Failu
         }
         foreach (var f in group)
         {
-            Keep(site, runId, f, code, issue.Number);
+            Keep(site, runId, f, code, issue.Number, runMade);
         }
         var test = group.Count > 1 ? $"{cls}: {group.Count} tests" : failure.Test.Length > 0 ? FailureSignature.ShortOf(FailureSignature.NameOf(failure.Test)) : LegCommander.OneLine(failure.Message);
         var subject = code.Length > 0 ? Verbs.FlightTarget(code) : $"{Verbs.RepoTargetPrefix}{site.RepoPath}";
@@ -447,9 +631,9 @@ public sealed class FailureInvestigations(NodeState state, IGitHub github, Failu
         state.RaiseCard(CardBin.ForYou, CardKind, subject,
             $"{head}{test}{tail}",
             failure.CiFault ? $"{Place(site)}: {failure.Message}\n\nIt is a CI fault with a cause to find, not a test: a rerun that passes does not settle it. Filed as {site.Name}#{issue.Number} with priority high."
-            + (notes.Count > 0 ? $"\n\nNot done: {string.Join("; ", notes)}." : "") :
+            + (again.Length > 0 ? $"\n\n{again}" : "") + (notes.Count > 0 ? $"\n\nNot done: {string.Join("; ", notes)}." : "") :
             $"{Place(site)}: {run}, {WhereWords(site.Where)}.\n\n{(group.Count > 1 ? $"{group.Count} tests of {FailureSignature.ClassOf(failure.Test)} failed:\n{TestLines(group)}" : $"Test: {(failure.Test.Length > 0 ? failure.Test : "none, an error line")}\nAssertion message: {failure.Message}")}\n\nIt is a bug with a cause to find, filed as {site.Name}#{issue.Number} with priority high."
-            + (notes.Count > 0 ? $"\n\nNot done: {string.Join("; ", notes)}." : ""),
+            + (again.Length > 0 ? $"\n\n{again}" : "") + (notes.Count > 0 ? $"\n\nNot done: {string.Join("; ", notes)}." : ""),
             link: IssueLink(site, issue.Number));
         return (code, issue.Number);
     }
@@ -509,6 +693,6 @@ public sealed class FailureInvestigations(NodeState state, IGitHub github, Failu
         site.PrUrl is { } url && url.LastIndexOf("/pull/", StringComparison.Ordinal) is var at and > 0
             ? $"{url[..at]}/issues/{number.ToString(CultureInfo.InvariantCulture)}" : null;
 
-    private void Keep(FailureSite site, long runId, Found failure, string investigation, int issue) =>
-        ledger.Add(new FailureRecord(site.Name, site.Pr, site.Flight, site.Head, site.Where, runId, failure.Test, failure.Message, failure.Signature, investigation, issue, time.GetUtcNow()));
+    private void Keep(FailureSite site, long runId, Found failure, string investigation, int issue, DateTimeOffset? runMade) =>
+        ledger.Add(new FailureRecord(site.Name, site.Pr, site.Flight, site.Head, site.Where, runId, failure.Test, failure.Message, failure.Signature, investigation, issue, time.GetUtcNow(), Made: runMade));
 }
