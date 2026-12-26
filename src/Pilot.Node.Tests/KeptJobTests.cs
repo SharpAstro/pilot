@@ -187,6 +187,33 @@ public sealed class KeptJobTests : JobTestsBase
     }
 
     [Fact]
+    public async Task WhatAnotherMachineAskedForEndsWithItAKeptJobTooAndNothingElseDoes()
+    {
+        var (jobs, _, _) = Quiet();
+        jobs.MaxRunning = 1;
+        string From(string? machine, string command, params string[] flags)
+        {
+            var id = jobs.Run(new CommandRequest { Verb = Verbs.Run, Target = Verbs.NodeTarget, Args = [.. flags, _root, "0", command], Who = "SE1/gui", Machine = machine }).Made.ShouldNotBeNull();
+            jobs.Dispatch(new JobRunner.HandedOver(_state.Jobs().Single(j => j.Id == id)));
+            return id;
+        }
+        var (kept, runs, waits) = (From("its key", Sleep(60), Verbs.KeepArg), From("its key", Sleep(61)), From("its key", Sleep(62)));
+        var (own, others) = (From(null, Sleep(63)), From("another key", Sleep(64)));
+        await Until(kept, j => j.State == JobState.Running);
+        await Until(runs, j => j.State == JobState.Running);
+        Row(waits).State.ShouldBe(JobState.Queued);
+
+        jobs.CancelFrom("its key", "the end of SE1's grant").ShouldBe([kept, runs, waits], ignoreOrder: true);
+
+        jobs.Dispatch(new JobRunner.Withdrawn(waits, "the end of SE1's grant"));
+        foreach (var id in new[] { kept, runs, waits })
+        {
+            await Until(id, j => j.State == JobState.Cancelled);
+        }
+        new[] { own, others }.Select(id => Row(id).State).ShouldAllBe(s => s == JobState.Running || s == JobState.Queued);
+    }
+
+    [Fact]
     public async Task ASessionStopALandingAndAQueueDropLeaveAKeptJobAloneAndCancelEndsIt()
     {
         PutAdHoc("ad000001");
