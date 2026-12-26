@@ -154,7 +154,7 @@ public sealed class FollowUpSweep(NodeState state, IGitHub? github, TimeProvider
                 CloseSettled(repo, new HashSet<int>());
                 continue;
             }
-            List<(int Number, string Title, DateTimeOffset? CreatedAt)> issues;
+            List<(int Number, string Title, DateTimeOffset? CreatedAt, string[] Labels)> issues;
             try
             {
                 issues = await OpenFollowUpsAsync(path, cancellationToken);
@@ -188,7 +188,8 @@ public sealed class FollowUpSweep(NodeState state, IGitHub? github, TimeProvider
             // A granted peer that did not answer may hold the flight: ring nothing new, and keep the rings already open, until it answers. Not for ever:
             // an issue past RingAfter and PeerGrace rings all the same, as a peer away that long (a laptop shut for the week) holds no flight it will fly
             // soon (#1248 N2.1).
-            foreach (var issue in peersComplete ? due : due.Where(i => i.CreatedAt is { } at && now - at > RingAfter + PeerGrace))
+            // So does one whose label says that a machine flies it which was not asked, as it is in no fleet with this one: GitHub's word for that, and the machine may be gone.
+            foreach (var issue in due.Where(i => peersComplete && !FliesOutside(i.Labels) || i.CreatedAt is { } at && now - at > RingAfter + PeerGrace))
             {
                 Ring(repo, path, issue.Number, issue.Title);
             }
@@ -288,6 +289,10 @@ public sealed class FollowUpSweep(NodeState state, IGitHub? github, TimeProvider
         }
     }
 
+    // Whether an issue's label names a node that is neither this one nor of its fleet, whose flights are read.
+    private bool FliesOutside(string[] labels) => labels.Select(PilotMarks.NodeOf).OfType<string>().Any(node => !string.Equals(node, Machine, StringComparison.OrdinalIgnoreCase)
+        && !(Fleet?.Invoke()?.Peers() ?? []).Any(p => p.InFleet && string.Equals(p.Name, node, StringComparison.OrdinalIgnoreCase)));
+
     /// <summary>
     /// The (repo, issue) of every flight a reachable machine of the fleet last published, and whether every one of them answered. One that is only commanded from here is not asked (<see cref="IFleetPeer.InFleet"/>): neither what it
     /// says it flies nor its silence keeps a ring back.
@@ -320,23 +325,23 @@ public sealed class FollowUpSweep(NodeState state, IGitHub? github, TimeProvider
 
     private readonly System.Collections.Concurrent.ConcurrentDictionary<(string Path, int Number), DateTimeOffset?> _createdAt = new();
 
-    private async Task<List<(int Number, string Title, DateTimeOffset? CreatedAt)>> OpenFollowUpsAsync(string path, CancellationToken cancellationToken)
+    private async Task<List<(int Number, string Title, DateTimeOffset? CreatedAt, string[] Labels)>> OpenFollowUpsAsync(string path, CancellationToken cancellationToken)
     {
         if (OpenIssues?.Invoke(path) is { } watched && time.GetUtcNow() - watched.At < Interval)
         {
             // The watch's read is every open issue: the follow-ups are those labelled or titled so, with the creation time it read.
             return [.. watched.Issues
                 .Where(i => i.Open && ((i.Labels ?? []).Contains(DeferredRoutes.FollowUpLabel, StringComparer.OrdinalIgnoreCase) || i.Title.StartsWith(TitlePrefix, StringComparison.Ordinal)))
-                .Select(i => (i.Number, i.Title, (DateTimeOffset?)i.CreatedAt))];
+                .Select(i => (i.Number, i.Title, (DateTimeOffset?)i.CreatedAt, i.Labels ?? []))];
         }
         if (github is null)
         {
             return [];
         }
-        var found = new Dictionary<int, (int, string, DateTimeOffset?)>();
+        var found = new Dictionary<int, (int, string, DateTimeOffset?, string[])>();
         foreach (var issue in await github.LabelledIssuesAsync(path, DeferredRoutes.FollowUpLabel, cancellationToken))
         {
-            found[issue.Number] = (issue.Number, issue.Title, issue.CreatedAt);
+            found[issue.Number] = (issue.Number, issue.Title, issue.CreatedAt, issue.Labels ?? []);
         }
         foreach (var issue in await github.IssuesAsync(path, cancellationToken))
         {
@@ -351,7 +356,7 @@ public sealed class FollowUpSweep(NodeState state, IGitHub? github, TimeProvider
                         _createdAt[(path, issue.Number)] = created;
                     }
                 }
-                found[issue.Number] = (issue.Number, issue.Title, created);
+                found[issue.Number] = (issue.Number, issue.Title, created, issue.Labels);
             }
         }
         return [.. found.Values];

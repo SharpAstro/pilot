@@ -2760,7 +2760,8 @@ four machines take three pairings (`NodeLan.Fleet.cs`).
 - **The machines of a fleet share what they read from GitHub** (the open PRs, the issues, the Ideas), so one of them reads a repo and the others take it.
   A shared list saves the reading and decides nothing: before a node starts, stops or merges anything because of a label or a state in one, it reads
   that one PR or issue itself. No list is taken from a machine outside the fleet, and what one that is only commanded from here says of its own flights
-  starts nothing here and holds nothing up: no flight, no review and no ring waits for it.
+  starts nothing here and holds nothing up: no flight, no review and no ring waits for it. What GitHub says does count: a follow-up whose issue has the label of
+  such a machine rings three days later than others.
 - **They keep one count** of the Opus sessions, with one cap and one flight per repo where that is set, and of the CI jobs, on the machine with the lowest name
   that answers. A machine outside the fleet keeps no count and is asked for no slot, what it says of a cap is not taken, and when it asks itself it is refused. A flight
   is taken over from a machine of the fleet too, and from no other (**Handing a flight to another node**).

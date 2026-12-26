@@ -714,6 +714,24 @@ public sealed class FollowUpCountTests : ReviewTestsBase
         OpenRings().ShouldHaveSingleItem().Subject.ShouldBe($"follow-up:{Repo_}#{number}");
     }
 
+    /// <summary>GitHub's word for it counts: an issue with the label of a machine that is only commanded from here may be flown there, so its ring waits as it does for a machine that is away, and not for good.</summary>
+    [Fact]
+    public async Task AnIssueWithTheLabelOfAMachineOutsideTheFleetRingsLaterOnly()
+    {
+        var sweep = SweepOn("SE1", new OnePeerFleet([]));
+        var (young, old, here) = (FollowUp(TimeSpan.FromDays(2)), FollowUp(sweep.RingAfter + sweep.PeerGrace + TimeSpan.FromHours(1)), FollowUp(TimeSpan.FromDays(2)));
+        foreach (var (number, node) in new[] { (young, "VM1"), (old, "VM1"), (here, "DE1") })
+        {
+            _github.IssueLabels.GetOrAdd(number, _ => [])[PilotMarks.NodeLabel(node)] = 0;
+        }
+        FlightOn(900, "SWP1");
+
+        await sweep.SweepAsync(Ct);
+
+        // DE1 is of the fleet and answered: it flies none of them.
+        OpenRings().Select(r => r.Subject).ShouldBe([$"follow-up:{Repo_}#{old}", $"follow-up:{Repo_}#{here}"], ignoreOrder: true);
+    }
+
     /// <summary>
     /// The hold has a bound (#1248 N2.1): a granted peer that stays away (a laptop shut for the week) holds an issue's ring only until the issue is past
     /// RingAfter and PeerGrace; then it rings all the same, and a younger issue is still held.
