@@ -20,9 +20,18 @@ public static class ChoiceListRule
     /// </summary>
     public const string ChooseLabel = "Choose an answer";
 
-    /// <summary>Whether <paramref name="card"/> draws its choices as a list with one action.</summary>
+    /// <summary>
+    /// What every surface shows of the card of a pairing (<see cref="CardRow.Pairing"/>) in place of its choices: the way into the pairing's own window, where the codes are typed. A stray click on it answers nothing.
+    /// </summary>
+    public const string OpenLabel = "Open";
+
+    /// <summary>Whether <paramref name="card"/> draws its choices as a list with one action. A pairing's card draws none of them (<see cref="OpenLabel"/>).</summary>
     public static bool IsList(CardRow card)
     {
+        if (card.Pairing is not null)
+        {
+            return false;
+        }
         if (card.Questions is { Length: > 0 } questions && questions.Any(q => q.Options.Length > 0))
         {
             return true;

@@ -13,7 +13,7 @@ namespace Pilot.Gui.Tests;
 [Trait("Category", "Invariant")]
 public sealed class TuiWiresThePullRequestsPageTests
 {
-    private static string Source(params string[] parts)
+    internal static string Source(params string[] parts)
     {
         var dir = new DirectoryInfo(AppContext.BaseDirectory);
         while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "Pilot.slnx")))
