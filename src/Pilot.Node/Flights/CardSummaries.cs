@@ -306,7 +306,7 @@ public static partial class CardSummaries
             NodeLifecycleLog.RestartLoopKind => "The node died three times within five minutes, and the watchdog waited before it started it again. The card says how often and with which exit code; the node's log and the crash dumps say why. Nothing to do unless it repeats.",
             CardKinds.FleetChanged => "A machine came into the fleet or was taken out of it, as a person said on one of its machines. Nothing to do.",
             CardKinds.MachineWorkEnded => "A machine that may not command this one any more had jobs or schedules here, and they ended with that. Start again what you still want.",
-            CardKinds.FleetUnheard => "You took a machine out of the fleet, and one of the others could not be told yet. It is told as soon as it answers.",
+            CardKinds.FleetUnheard => "You took a machine out of the fleet, and not all of the others could be told yet. Each is told as soon as it answers.",
             "restart" => "The node restarted at someone's word. Nothing to do.",
             NodeRestarter.FailedKind => "A restart waited for the commands that were running, and then the new node did not start, so this one runs on. The card's choice tries again.",
             "peer-away" => "A peer node has been silent for longer than stale-unreachable-hours, so every read, admission, the PR stream and a recheck skip it without asking. A probe asks it every 10 minutes. Nothing to do.",

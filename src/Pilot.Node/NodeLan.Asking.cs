@@ -140,13 +140,13 @@ public sealed partial class NodeLan
             }
             var code = PairedNode.ShowCode(who.Code);
             var takesPlace = IsAnothers(name, who.Peer);
+            var warning = takesPlace ? PlaceTakenBy(name, who.Peer, oneWay is null) : null;
             state.CloseCardsAbout(Verbs.NodeTarget, "a newer pairing came", CardKinds.PairCode);
             var card = state.RaiseCard(CardBin.Ring, CardKinds.PairCode, Verbs.NodeTarget, $"Pairing with {name}: type {code} there",
                 $"{name} says that {options.Machine} wants to pair with it, and takes this code there. It then shows one of its own, which is typed here. {(ssh is null ? "" : $"To type it from here, {ssh.TypeCode(who.Code)}. ")}"
                 + (oneWay is null ? $"That {OneFleet(name, who.Peer.ToString())}." : $"This machine may then run any command on {name}, and everything between the two is encrypted. It goes one way only: {oneWay}."),
                 CodeChoices(ticket.Id, name, "Stop the pairing", oneWay is null, takesPlace),
-                summary: takesPlace ? HeldGrants.TakesPlace(name, oneWay is null) : null, thisMachineOnly: true,
-                pairing: new PairingRow { Name = name, Show = code, Waits = true, Warning = takesPlace ? HeldGrants.TakesPlace(name, oneWay is null) : null });
+                summary: warning, thisMachineOnly: true, pairing: new PairingRow { Name = name, Show = code, Waits = true, Warning = warning });
             var asking = new Asking(ticket.Id, name, target, who, oneWay is null, oneWay, card.Id, time.GetUtcNow());
             Volatile.Write(ref _asking, asking);
             StartSweeping();

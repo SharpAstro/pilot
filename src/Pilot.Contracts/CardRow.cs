@@ -348,7 +348,7 @@ public static class CardKinds
     /// </summary>
     public const string FleetChanged = "fleet-changed";
 
-    /// <summary>A machine of the fleet does not know yet that another one was taken out of it on this machine: that one may go on commanding it until it has heard. The card closes itself then.</summary>
+    /// <summary>Some machines do not know yet that another one was taken out of the fleet on this machine: that one may go on commanding each until it has heard. The one card names them, and closes itself with the last.</summary>
     public const string FleetUnheard = "fleet-unheard";
 
     /// <summary>The jobs and schedules that another machine had asked for ended here, as it may not command this node any more: a Handled line that names them.</summary>

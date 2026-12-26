@@ -167,13 +167,13 @@ public sealed partial class NodeLan
             _asks.Withdraw(id);
             return ResponseEnvelope<GrantTicket>.Fail($"Another machine is called {called} here: give one of the two another name (pilot settings set machine), or take that one out first (pilot grants)", 409);
         }
+        var warning = takesPlace ? PlaceTakenBy(called, who.Peer, bothWays: true) : null;
         var card = state.RaiseCard(CardBin.Ring, CardKinds.PairAsked, Verbs.NodeTarget, $"{called} wants to pair with this machine",
             pairing.BothWays ? $"It {OneFleet(called, who.Peer.ToString())}."
                 : $"It may then run any command here as {called}/… until you revoke it (pilot grants), and everything between the two is encrypted.",
             CodeChoices(id, called, $"Refuse {called}", pairing.BothWays, takesPlace),
             // Each ask rings by itself: a card that was dismissed was that ask's.
-            summary: takesPlace ? HeldGrants.TakesPlace(called, bothWays: true) : null, cause: id, thisMachineOnly: true,
-            pairing: new PairingRow { Name = called, Waits = true, Warning = takesPlace ? HeldGrants.TakesPlace(called, bothWays: true) : null });
+            summary: warning, cause: id, thisMachineOnly: true, pairing: new PairingRow { Name = called, Waits = true, Warning = warning });
         pairing.Shown = new Shown(who, card.Id, time.GetUtcNow());
         return ResponseEnvelope<GrantTicket>.Ok(new GrantTicket { Id = id, Outcome = "pending", Reveal = reveal });
     }

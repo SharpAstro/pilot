@@ -2735,11 +2735,11 @@ four machines take three pairings (`NodeLan.Fleet.cs`).
 - **The others hear of it from the one it was paired with,** over the encrypted connection the two have (`POST /api/v1/fleet`), at once,
   and with the next round (one a minute) when they were off or away. A Handled line says it on each: `LE1 joined the fleet, paired on
   SE1`. In `pilot grants` such a machine is `in the fleet, paired on SE1`.
-- **Taken out on one, it is out on all.** `pilot grants revoke` or **Forget** on any machine of the fleet does it. The answer says which of the others know, and a
-  card stays for each that does not until it does (`DE2 has not heard yet that SE1 is out of the fleet`), as SE1 may command that one for so long. The
+- **Taken out on one, it is out on all.** `pilot grants revoke` or **Forget** on any machine of the fleet does it. The answer says which of the others know, and one
+  card names those that do not, until each of them does (`DE2 and LE1 have not heard yet that SE1 is out of the fleet`), as SE1 may command them for so long. The
   machine itself is told when it next asks, within a minute, and lets go of the whole fleet. To take *this* machine out, do it on another one.
-- **Whoever it brought in goes with it.** A machine that is in the fleet through SE1 alone is out when SE1 is, and does not come back with it. `pilot grants` and the
-  Settings page name them before, and the answer names them after. What is still yours is paired again.
+- **Whoever it brought in goes with it.** A machine that is in the fleet through SE1 alone is out when SE1 is, and does not come back with it. `pilot grants`, the
+  Settings page and the window of a pairing that takes SE1's place name them before, and the answer names them after. What is still yours is paired again.
 - **What it had this machine go on with ends too:** the jobs it had asked for, kept ones among them, and its schedules (`WorkOfMachines`). A Handled line names them.
 - **A machine that is paired one way,** or reached over SSH, is in no fleet: it is told nothing, and what it says is not read.
 - **The machines of a fleet share what they read from GitHub** (the open PRs, the issues, the Ideas), so one of them reads a repo and the others take it.
@@ -2761,7 +2761,8 @@ four machines take three pairings (`NodeLan.Fleet.cs`).
 
 - **Who was paired with whom, and when.** Of that each machine says its own, over the connection that proves which one it is, and nobody says another's.
 - **Who was taken out, and when.** That any machine of the fleet may say, and each passes it on with the machines it came by. A pairing from before it does not count any
-  more, of either of its two. What is dated later than now is dated back, and one that is out is kept as out for good, so nothing from before brings it back.
+  more, of either of its two. What is dated later than now is dated back, once: told again it is no news, and what was paired since stays. One
+  that is out is kept as out for good, so nothing from before brings it back.
 
 The fleet is whoever is reached from this machine over pairings that count. That settles the rest:
 

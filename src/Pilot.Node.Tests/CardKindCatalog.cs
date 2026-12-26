@@ -383,7 +383,7 @@ internal static class CardKindCatalog
         ["Flights/FailureAlerts.cs|title"] = "FailureAlerts.Compose: the failure and what investigates it with the flights held, or how many failures share the card; RetryAndHoldTests and AlertOverTests pin both",
         ["Flights/Watchtower.Tools.cs|title"] = "the parameter of Watchtower.RaiseToolsCard: 'The watchtower lacks its <tool> tool' or 'lacks N of its tools', or that the pilot server did not connect; WatchtowerToolsTests pins each",
         ["Flights/LegCommander.StartCause.cs|title"] = "LegCommander.CauseTitle: the cause and how many starts wait on it; StartCauseCardTests pins both",
-        ["NodeLan.Fleet.cs|title"] = "SayClash's parameter, that a machine is called as another one is, and SayUnheard's: which machine has not heard yet that which one is out; OneFleetTests pins each",
+        ["NodeLan.Fleet.cs|title"] = "SayClash's parameter, that a machine is called as another one is, and SayUnheard's: which machines have not heard yet that which one is out; OneFleetTests pins each",
         ["Flights/PeerPresence.cs|title"] = "PeerPresence.Line names the peer and since when it is away, or says that it answers again; PeerPresenceTests pins both",
         ["Flights/IdleMaintenance.cs|run.Line()"] = "MaintenanceRun.Line, whose text IdleMaintenanceTests.TheHandledLineIsPinnedExactly pins",
         ["Flights/Digest.cs|title"] = "Digest.Compose names what landed, what was handled and what is parked",
