@@ -509,6 +509,51 @@ public sealed partial class PairingTests : IAsyncLifetime
         NodeTargets.Held().Entries.ShouldHaveSingleItem().Token.ShouldBe(first);
     }
 
+    /// <summary>A name is one machine's here. One that only commands this machine under it gives it up to the one that this machine pairs with, also when that goes one way.</summary>
+    [Fact]
+    public async Task OneThatCommandsThisMachineGivesUpItsNameToTheOneThatThisMachinePairsWithOneWay()
+    {
+        using var before = LanDeviceKey.Create();
+        var lan = De1.App.Services.GetRequiredService<NodeLan>();
+        var ticket = (await lan.AskPairingAsync("SE1", bothWays: false, Ct)).Response.ShouldNotBeNull();
+        var asker = new LanPairingAsker(before, new LanPairingLimit(TimeProvider.System));
+        asker.TryShowKey(ticket.Commitment.ShouldNotBeNull(), out var key, out _).ShouldBeTrue();
+        asker.TryFinish(lan.ShowKey(ticket.Id, key.ShouldNotBeNull()).Response.ShouldNotBeNull().Reveal.ShouldNotBeNull(), out var who, out _).ShouldBeTrue();
+        (await lan.TypeAsync(ticket.Id, who.ShouldNotBeNull().Code, byPerson: true, Ct)).Error.ShouldBeNull();
+        (await lan.FinishAsync(before.Public, IPAddress.Loopback, new PairBack { Id = ticket.Id, Name = "SE1", Host = "HOST-1" }, Ct)).Success.ShouldBeTrue();
+        (await lan.GrantsAsync(Ct)).ShouldHaveSingleItem().Name.ShouldBe("SE1");
+
+        var connecting = await ConnectAsync();
+        var card = Card(De1, CardKinds.PairCode);
+        await PairedTestMachine.TypeBothAsync(De1, Se1);
+
+        (await EndAsync(connecting)).ShouldBe(0, connecting.Said);
+        connecting.Said.ShouldContain("One way only: ");
+        card.Pairing.ShouldNotBeNull().Warning.ShouldNotBeNull().ShouldStartWith("This one takes the place of the SE1 that is paired here now, which then commands this machine no more. ");
+        card.Choices[0].Consequence.ShouldBe("Puts this SE1 in the place of the one paired before, which then commands this machine no more.");
+        CardLint.Consequence(card.Choices[0].Label, card.Choices[0].Consequence).ShouldBeEmpty();
+        (await lan.GrantsAsync(Ct)).ShouldBeEmpty();
+        De1.State.Cards().ShouldContain(c => c.Title == "The SE1 that was paired before may command this machine no more");
+        NodeTargets.Held().Entries.ShouldHaveSingleItem().Name.ShouldBe("SE1");
+    }
+
+    /// <summary>One that is in the fleet keeps its name on all of its machines, so one that is paired one way, and in no fleet, cannot have it.</summary>
+    [Fact]
+    public async Task AOneWayPairingTakesNoMachineOfTheFleetsName()
+    {
+        using var member = LanDeviceKey.Create();
+        using var own = await DeviceKeys.For(De1.Options.DataFolder).ReadOrMakeAsync(Ct);
+        var pairing = PairedNode.Held(member.Public, _time.GetUtcNow());
+        await De1.App.Services.GetRequiredService<NodeLan>().LetInBothWaysAsync(NodeTargets.Held(), "SE1", "10.0.0.9:47731", pairing, "HOST-1", member.Public, Ct);
+
+        var connecting = await ConnectAsync();
+
+        (await EndAsync(connecting)).ShouldBe(1, connecting.Said);
+        connecting.Said.ShouldContain("refused: another machine of the fleet is called SE1: give one of the two another name (pilot settings set machine), or take that one out first (pilot grants)");
+        Asks(De1, CardKinds.PairCode).ShouldBeFalse();
+        NodeTargets.Held().Entries.ShouldHaveSingleItem().Token.ShouldBe(pairing);
+    }
+
     /// <summary>What a node is called is read in the clear before the two are paired, where anybody on the way can change it. A person who was asked about SE9 has not said that SE1 may go.</summary>
     [Fact]
     public async Task AMachineThatIsCalledOtherwiseOnceEncryptedIsNotKept()
