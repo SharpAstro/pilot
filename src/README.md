@@ -3516,8 +3516,9 @@ run. What is sent along (`ssh me@vm pilot answer <card> 1`) has neither, and who
 assistant's, which is enough to allow a node a token (Nodes over SSH, above) and not to say that two codes are the same. With `ssh -t` it has a
 terminal and is yours, but not on Windows, which does not say so.
 
-**A command to another machine** is looked at by the node of the machine it is sent from: the CLI asks it who is speaking (`GET /api/v1/caller`)
-and says that to the other one, which cannot see a process here. With no node here the mark is all there is.
+**A command to another machine** is looked at by the node of the machine it is sent from: the CLI and pilot's windows ask it who is speaking
+(`GET /api/v1/caller`) and say that to the other one, which cannot see a process here. So a window that a session opened is the session's there too.
+With no node here the mark is all there is.
 
 ### An assistant's your-only request
 
