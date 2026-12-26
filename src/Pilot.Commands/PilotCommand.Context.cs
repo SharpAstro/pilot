@@ -152,16 +152,7 @@ public static partial class PilotCommand
             {
                 return;
             }
-            using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            limit.CancelAfter(HeldGrants.AskTimeout);
-            try
-            {
-                using var own = new NodeClient(NodeSocket.Resolve(hereSocket));
-                byAgent = (await own.CallerAsync(limit.Token)).Response is { Agent: true };
-            }
-            catch (Exception ex) when (ex is HttpRequestException or System.Net.Sockets.SocketException or IOException or OperationCanceledException && !ct.IsCancellationRequested)
-            {
-            }
+            byAgent = await NodeClient.SaysAssistantAsync(NodeSocket.Resolve(hereSocket), ct);
         }
 
         // Who a command is from: the Claude session running this host when it may be one, else the host; a leg's worker
