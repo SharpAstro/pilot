@@ -18,6 +18,72 @@ public sealed partial class LegCommander
         ReviewNotStarted,
     }
 
+    // headThatFailed: for failed checks, the head whose checks failed; a branch that has moved past it sends nothing (pilot #2155).
+    private async Task<string?> SendBackAsync(string code, Func<int, string> changesFor, string closing, CancellationToken cancellationToken, SendBackReason reason = SendBackReason.Findings, string? headThatFailed = null)
+    {
+        // The flight is this send-back's while GitHub is asked, as a rebase's: one under way on it is waited for, without the lock.
+        var call = await EnterAsync(code, "being sent back for changes", cancellationToken);
+        try
+        {
+            // Failed checks send a flight back whatever its review says but reading (PIL270); findings and the rest only a passed one.
+            var checksFailed = reason == SendBackReason.ChecksFailed;
+            var (flight, refusal) = SendBackRefusal(code, checksFailed);
+            if (flight is not { PullRequest: { } number })
+            {
+                return refusal;
+            }
+            if (headThatFailed is not null)
+            {
+                // The finish's push, waited for above, may have replaced the head (DOT243). Origin is asked, not FlightRow.PushedHead: a head a
+                // person pushed is not in it. No flight is passed to OffLockAsync: a change meanwhile is re-read below, not refused and rung.
+                var (remote, _) = await OffLockAsync(null, () => RemoteHeadAsync(flight.RepoPath, $"refs/heads/{flight.Branch}", cancellationToken));
+                var (now, moved) = SendBackRefusal(code, checksFailed);
+                if (now is not { PullRequest: { } stillNumber })
+                {
+                    return moved;
+                }
+                (flight, number) = (now, stillNumber);
+                if (remote is not null && !string.Equals(remote, headThatFailed, StringComparison.OrdinalIgnoreCase))
+                {
+                    return ChecksHeadReplaced;
+                }
+            }
+            var changes = changesFor(number);
+            await TurnToChangesAsync(flight, changes, cancellationToken);
+            state.CloseCardsAbout(Verbs.FlightTarget(code), closing, PrReady, MergeFailed, PrChecks.NodeMergeRefused);
+            if (checksFailed)
+            {
+                call.Dispose();
+                await SendChecksFailedRoundAsync(code, changes, cancellationToken);
+                return null;
+            }
+            RaiseReviewChanges(FlightOf(Verbs.FlightTarget(code)), changes, reason);
+            return null;
+        }
+        catch (FlightException ex)
+        {
+            return ex.Message;
+        }
+        finally
+        {
+            call.Dispose();
+            _one.Release();
+        }
+    }
+
+    // The flight as it can be sent back, or why it cannot; called under the lock.
+    private (FlightRow? Flight, string? Refusal) SendBackRefusal(string code, bool checksFailed)
+    {
+        if (state.Flights().FirstOrDefault(f => f.Code == code) is not { State: FlightState.Flying, PullRequest: not null } flight
+            || (checksFailed ? flight.Review?.State == ReviewState.Reviewing : flight.Review?.State != ReviewState.Passed))
+        {
+            return (null, checksFailed ? $"{code} is not a flying flight with a PR whose review is not reading" : $"{code} is not a flying flight with a passed review");
+        }
+        RefuseIfOnHold(code);
+        // A round or a review being started, or a leg no longer done: sends nothing and raises nothing (pilot #1897).
+        return checksFailed && RoundBeingStarted(code) ? (null, ChecksNotSent) : (flight, null);
+    }
+
     /// <summary>The Handled card of a findings round the node sent itself, written once its worker starts.</summary>
     public const string NodeFixRoundKind = "review-fix-round";
 
