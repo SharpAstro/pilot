@@ -906,7 +906,7 @@ internal sealed partial class SettingsView<TSurface>(Renderer<TSurface> renderer
             }
             for (var i = 0; i < given.Length; i++)
             {
-                Add(Part.Row, GrantRow(given[i], i), given[i].Label, given[i].Id, "may command this node");
+                Add(Part.Row, GrantRow(given[i], i), given[i].Name, given[i].Id, "may command this node");
             }
             Add(Part.Subhead, Subhead("Held by you"));
             if (held.Length == 0)
@@ -993,7 +993,7 @@ internal sealed partial class SettingsView<TSurface>(Renderer<TSurface> renderer
         var row = Layout.Builder.HStack(
                 Layout.Builder.Spacer().Bg(Ok).WFixed(StripeWidth).HStar(),
                 Layout.Builder.VStack(
-                        Layout.Builder.Text(grant.Label, 14f, Bright).RowH(22f),
+                        Layout.Builder.Text(grant.Name, 14f, Bright).RowH(22f),
                         Layout.Builder.Text($"since {grant.GrantedAt.ToLocalTime():yyyy-MM-dd HH:mm}", 11f, Dim).RowH(18f))
                     .WFixed(TitleWidth),
                 Whole(grant switch
@@ -1004,7 +1004,7 @@ internal sealed partial class SettingsView<TSurface>(Renderer<TSurface> renderer
                     _ => "may command this node; Revoke cuts it back to watching at once",
                 }),
                 Layout.Builder.HStack(
-                        Send is null ? Layout.Builder.Spacer().WStar() : NodePill("Revoke", $"settings:revoke:{grant.Id}", () => Act(Verbs.RevokeGrant, [grant.Id], $"revoking {grant.Label}…", $"settings:revoke:{grant.Id}")),
+                        Send is null ? Layout.Builder.Spacer().WStar() : NodePill("Revoke", $"settings:revoke:{grant.Id}", () => Act(Verbs.RevokeGrant, [grant.Id], $"revoking {grant.Name}…", $"settings:revoke:{grant.Id}")),
                         Layout.Builder.Spacer().WStar())
                     .WFixed(FixWidth))
             .WithGap(14f).Pad(8f, 6f).RowH(RowHeight);

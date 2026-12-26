@@ -44,11 +44,11 @@ public sealed class NodeCardTests : IDisposable
         var state = new NodeState(new InMemoryJournal(), time);
         using var lan = new NodeLan(state, new NodeOptions("/s", _data, LanLoopbackOnly: true), time);
 
-        lan.Ask("laptop").Success.ShouldBeTrue();
+        lan.Ask("LE2").Success.ShouldBeTrue();
 
         var card = state.Cards(openOnly: true).Single(c => c.Kind == NodeLan.AskedKind);
-        (card.Bin, card.Title).ShouldBe((CardBin.Ring, "laptop asks to fly flights on this node"));
-        card.Choices.Select(c => c.Label).ShouldBe(["Allow laptop to run commands", "Refuse laptop"]);
+        (card.Bin, card.Title).ShouldBe((CardBin.Ring, "LE2 asks to fly flights on this node"));
+        card.Choices.Select(c => c.Label).ShouldBe(["Allow LE2 to run commands", "Refuse LE2"]);
         card.Detail.ShouldNotBeNull().ShouldContain("over SSH");
     }
 
@@ -61,14 +61,14 @@ public sealed class NodeCardTests : IDisposable
         using var laptop = LanDeviceKey.Create();
         var asker = new LanPairingAsker(laptop, new LanPairingLimit(time));
 
-        var ask = (await lan.AskPairingAsync("laptop", TestContext.Current.CancellationToken)).Response.ShouldNotBeNull();
+        var ask = (await lan.AskPairingAsync("LE2", bothWays: false, TestContext.Current.CancellationToken)).Response.ShouldNotBeNull();
         asker.TryShowKey(ask.Commitment.ShouldNotBeNull(), out var key, out _).ShouldBeTrue();
         asker.TryFinish(lan.ShowKey(ask.Id, key.ShouldNotBeNull()).Response.ShouldNotBeNull().Reveal.ShouldNotBeNull(), out var node, out _).ShouldBeTrue();
 
         var code = PairedNode.ShowCode(node.ShouldNotBeNull().Code);
         var card = state.Cards(openOnly: true).Single(c => c.Kind == CardKinds.PairAsked);
-        (card.Bin, card.Title).ShouldBe((CardBin.Ring, $"laptop asks to pair with this node: code {code}"));
-        card.Choices.Select(c => c.Label).ShouldBe(["Same code: allow laptop", "Refuse laptop"]);
+        (card.Bin, card.Title).ShouldBe((CardBin.Ring, $"Code {code}: LE2 asks to pair with this node"));
+        card.Choices.Select(c => c.Label).ShouldBe([$"{code}: allow LE2", "Refuse LE2"]);
         card.Detail.ShouldNotBeNull().ShouldContain("somebody is between the two machines");
     }
 

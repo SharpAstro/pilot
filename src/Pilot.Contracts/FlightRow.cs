@@ -1265,6 +1265,12 @@ public sealed record ReviewRow
     /// <summary>The reviewer's session name.</summary>
     public required string Reviewer { get; init; }
 
+    /// <summary>
+    /// Whether <paramref name="who"/> is this review's reviewer. Never for a row that reads <c>node</c>: the node once wrote its own
+    /// name there for a review it recorded itself, so rows stored then name no session (PIL2154).
+    /// </summary>
+    public bool IsReviewer(string who) => Reviewer != FollowUpWait.NodeWho && string.Equals(Reviewer, who, StringComparison.Ordinal);
+
     /// <summary>Its background job, the first eight of its session id.</summary>
     public string? ReviewerJob { get; init; }
 

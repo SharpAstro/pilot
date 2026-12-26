@@ -162,6 +162,20 @@ public sealed class NodeFixRoundTests : ReviewTestsBase
     }
 
     [Fact]
+    public async Task TheReviewTheNodeRecordsForFailedChecksCarriesTheFlightsReviewerName()
+    {
+        NodeAdvances();
+        var (flight, _) = await Passed("9");
+        _state.PutFlight(F(flight.Code) with { Review = null });
+        _github.Checks = ChoiceStatus.Failing;
+
+        await new PrChecks(_state, _github, TimeProvider.System, _flights, _legs).LookAsync(Ct);
+
+        F(flight.Code).Review.ShouldNotBeNull().Reviewer.ShouldBe(Reviewer(flight.Code));
+        await Started(_legs, flight.Code);
+    }
+
+    [Fact]
     public async Task AVerdictOnAFlightOnHoldIsRefusedNamingTheHoldAndSendsNoRound()
     {
         NodeAdvances();

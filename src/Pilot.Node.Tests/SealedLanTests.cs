@@ -31,7 +31,7 @@ public sealed class SealedLanTests : IDisposable
     public async Task NothingAPairedMachineSaysOrIsToldCanBeReadOnTheWay()
     {
         await using var node = await StartAsync();
-        var held = await _laptop.PairWithAsync(node, "laptop");
+        var held = await _laptop.PairWithAsync(node, "LE2");
         await using var relay = new RecordingRelay(node.Options.LanPort);
         using var paired = Connect(relay.Endpoint, held);
         const string Said = "a word that only the two of them know";
@@ -47,7 +47,7 @@ public sealed class SealedLanTests : IDisposable
             {
                 if (told is NoteAddedEvent note)
                 {
-                    (note.Note.Text, note.Note.Who).ShouldBe((Said, "laptop/tests"));
+                    (note.Note.Text, note.Note.Who).ShouldBe((Said, "LE2/tests"));
                     break;
                 }
             }
@@ -58,7 +58,7 @@ public sealed class SealedLanTests : IDisposable
 
         relay.Passed.Length.ShouldBeGreaterThan(2 * picture.Length);
         // Nothing shorter: among a million random bytes three given letters turn up by chance.
-        foreach (var plain in new[] { "HTTP/1.1", "/api/v1", "machinePrefix", "laptop", "snapshot", Said, "a picture of something" })
+        foreach (var plain in new[] { "HTTP/1.1", "/api/v1", "machinePrefix", "snapshot", Said, "a picture of something" })
         {
             relay.Passed.ShouldNotContain(plain, Case.Insensitive, "it passed in the clear");
         }
@@ -68,8 +68,8 @@ public sealed class SealedLanTests : IDisposable
     public async Task AMachineTheNodeDoesNotKnowSeesAndCommandsNothingNotEvenWithATokenThatIsGood()
     {
         await using var node = await StartAsync();
-        var held = await _laptop.PairWithAsync(node, "laptop");
-        var token = await PairedTestMachine.TokenAsync(node, "over-ssh");
+        var held = await _laptop.PairWithAsync(node, "LE2");
+        var token = await PairedTestMachine.TokenAsync(node, "VM2");
         using var stranger = new PairedTestMachine();
         await stranger.Keys.ReadOrMakeAsync(Ct);
         using var asking = NodeClient.Remote($"127.0.0.1:{node.Options.LanPort}", held, "SE1", stranger.Keys);
@@ -84,17 +84,17 @@ public sealed class SealedLanTests : IDisposable
         node.State.Snapshot().Notes.ShouldBeEmpty();
         using var overSsh = NodeClient.Remote($"127.0.0.1:{node.Options.LanPort}", token);
         (await overSsh.SendAsync(Note("over SSH"), Ct)).Success.ShouldBeTrue();
-        node.State.Snapshot().Notes.ShouldHaveSingleItem().Who.ShouldBe("over-ssh/tests");
+        node.State.Snapshot().Notes.ShouldHaveSingleItem().Who.ShouldBe("VM2/tests");
     }
 
     [Fact]
     public async Task ARevokedMachineIsRefusedAtOnceOnTheConnectionItHas()
     {
         await using var node = await StartAsync();
-        using var paired = Connect(node, await _laptop.PairWithAsync(node, "laptop"));
+        using var paired = Connect(node, await _laptop.PairWithAsync(node, "LE2"));
         (await paired.SendAsync(Note("before"), Ct)).Success.ShouldBeTrue();
         var grant = (await node.Client.GrantsAsync(Ct)).Response.ShouldNotBeNull().ShouldHaveSingleItem();
-        (grant.Label, grant.Paired).ShouldBe(("laptop", true));
+        (grant.Name, grant.Paired).ShouldBe(("LE2", true));
 
         (await node.Client.SendAsync(new CommandRequest { Verb = Verbs.RevokeGrant, Target = Verbs.NodeTarget, Args = [grant.Id], Who = "gui" }, Ct)).Success.ShouldBeTrue();
 
@@ -106,7 +106,7 @@ public sealed class SealedLanTests : IDisposable
     public async Task APairedNodeIsNeverTalkedToInTheClearWhateverAnswersAtItsAddress()
     {
         await using var node = await StartAsync();
-        var held = await _laptop.PairWithAsync(node, "laptop");
+        var held = await _laptop.PairWithAsync(node, "LE2");
         // What answers here is no paired node: an older pilot, or a machine that hopes to be told something in the clear.
         var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
@@ -156,7 +156,7 @@ public sealed class SealedLanTests : IDisposable
     public async Task AConnectionThatBeginsLikeAnEncryptedOneAndIsNoneIsClosed()
     {
         await using var node = await StartAsync();
-        await _laptop.PairWithAsync(node, "laptop");
+        await _laptop.PairWithAsync(node, "LE2");
         using var connection = new TcpClient();
         await connection.ConnectAsync(IPAddress.Loopback, node.Options.LanPort, Ct);
 
@@ -188,7 +188,7 @@ public sealed class SealedLanTests : IDisposable
         var node = await StartAsync();
         try
         {
-            using var paired = Connect(node, await _laptop.PairWithAsync(node, "laptop"));
+            using var paired = Connect(node, await _laptop.PairWithAsync(node, "LE2"));
             (await paired.GetNodeAsync(Ct)).MachinePrefix.ShouldBe("SE1");
             // One that has not said yet what it is, beside the paired client's, which is idle.
             using var silent = new TcpClient();

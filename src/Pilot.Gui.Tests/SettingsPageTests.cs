@@ -297,7 +297,7 @@ public sealed class SettingsPageTests
         {
             Pilot.Commands.NodeTargets.Save("127.0.0.1:50123", "tok-a", tokens);
             Pilot.Commands.NodeTargets.Save("127.0.0.1:50124", "tok-b", tokens);
-            var given = new List<GrantInfo> { new() { Id = "g1", Label = "se2-gui", GrantedAt = new DateTimeOffset(2026, 10, 1, 9, 0, 0, TimeSpan.Zero) } };
+            var given = new List<GrantInfo> { new() { Id = "g1", Name = "SE2", GrantedAt = new DateTimeOffset(2026, 10, 1, 9, 0, 0, TimeSpan.Zero) } };
             var forgotten = new List<string>();
             using var renderer = new RgbaImageRenderer(1280, 2000);
             var chrome = new PilotChrome<RgbaImage>(renderer, new SessionsView<RgbaImage>(renderer)) { FontPath = SessionsCapture.FontPath };
@@ -391,9 +391,9 @@ public sealed class SettingsPageTests
     {
         using var renderer = new RgbaImageRenderer(1280, 2000);
         var chrome = Chrome(renderer);
-        static GrantInfo Given(string id, string label, bool? paired) => new() { Id = id, Label = label, GrantedAt = Live.At, Paired = paired };
+        static GrantInfo Given(string id, string name, bool? paired) => new() { Id = id, Name = name, GrantedAt = Live.At, Paired = paired };
         chrome.Settings.Load = _ => Task.FromResult(Sample);
-        chrome.Settings.LoadGrants = _ => Task.FromResult<GrantInfo[]>([Given("g1", "se2-gui", true), Given("g2", "le1-gui", false), Given("g3", "na1-gui", null)]);
+        chrome.Settings.LoadGrants = _ => Task.FromResult<GrantInfo[]>([Given("g1", "SE2", true), Given("g2", "LE1", false), Given("g3", "NA1", null)]);
         chrome.Settings.LoadHeld = () => [new HeldGrant("SE1", "10.0.0.1:47731", PairedFleetTests.Pairing), new HeldGrant("VM1", "127.0.0.1:50123", "tok")];
         chrome.Show(PilotPage.Settings);
         Draw(chrome);
@@ -419,7 +419,7 @@ public sealed class SettingsPageTests
         var chrome = Chrome(renderer);
         PairedNode.TryRead(PairedFleetTests.Pairing, out var peer).ShouldBeTrue();
         chrome.Settings.Load = _ => Task.FromResult(Sample);
-        chrome.Settings.LoadGrants = _ => Task.FromResult<GrantInfo[]>([new() { Id = "g1", Label = "me@se1", GrantedAt = Live.At, Paired = true, Key = peer.ShouldNotBeNull().ToString(), Fleet = "LE1" }]);
+        chrome.Settings.LoadGrants = _ => Task.FromResult<GrantInfo[]>([new() { Id = "g1", Name = "SE1", GrantedAt = Live.At, Paired = true, Key = peer.ShouldNotBeNull().ToString(), Fleet = "LE1" }]);
         chrome.Settings.LoadHeld = () => [new HeldGrant("SE1", "10.0.0.1:47731", PairedFleetTests.Pairing), new HeldGrant("NA1", "10.0.0.2:47731", PairedFleetTests.PairingWithSomebody())];
         chrome.Show(PilotPage.Settings);
         Draw(chrome);

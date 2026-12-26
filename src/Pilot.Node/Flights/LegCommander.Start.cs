@@ -135,7 +135,7 @@ public sealed partial class LegCommander
         }
         return string.Equals(who, ReviewerName(flight), StringComparison.Ordinal) is false
             && string.Equals(who, PlannerName(flight), StringComparison.Ordinal) is false
-            && !string.Equals(who, flight.Review?.Reviewer, StringComparison.Ordinal)
+            && flight.Review?.IsReviewer(who) != true
             && !state.Legs(flight.Code).Any(l => string.Equals(who, WorkerName(flight, l), StringComparison.Ordinal)
                 || string.Equals(who, ValidatorName(flight, l), StringComparison.Ordinal)
                 || string.Equals(who, l.Worker, StringComparison.Ordinal)

@@ -531,7 +531,7 @@ public sealed partial class WatchtowerTests : IDisposable
     public async Task ACardThatIsShownOnThisMachineOnlyIsNeitherSaidToItNorInItsBriefNorSomethingToWatch()
     {
         Quiet();
-        _state.RaiseCard(CardBin.Ring, CardKinds.PairAsked, Verbs.NodeTarget, "SE1 asks to pair with this node: code 123 456", thisMachineOnly: true);
+        _state.RaiseCard(CardBin.Ring, CardKinds.PairAsked, Verbs.NodeTarget, "Code 123 456: SE1 asks to pair with this node", thisMachineOnly: true);
         _tower.Watching().ShouldBeNull();
         _tower.Untold().ShouldBeEmpty();
 
