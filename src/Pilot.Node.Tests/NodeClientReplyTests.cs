@@ -114,7 +114,7 @@ public sealed class NodeClientReplyTests
         listener.Start();
         try
         {
-            using var client = NodeClient.Remote($"127.0.0.1:{((IPEndPoint)listener.LocalEndpoint).Port}");
+            using var client = NodeClient.Remote($"127.0.0.1:{((IPEndPoint)listener.LocalEndpoint).Port}", "tok");
             var upload = client.UploadAttachmentAsync(new byte[10_000], "png", Ct);
             using var node = await listener.AcceptTcpClientAsync(Ct);
             using var said = new StreamReader(node.GetStream(), Encoding.ASCII);
