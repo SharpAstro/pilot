@@ -565,7 +565,9 @@ public static partial class PilotCommand
                 }
                 foreach (var artifact in job.Artifacts ?? [])
                 {
-                    await output.WriteLineAsync($"  artifact {artifact.Name} ({artifact.Bytes} bytes); pilot job {job.Id} artifact {artifact.Name} --out <path> fetches it");
+                    // The name is the job's, on whichever machine it ran: in a line to copy only as a shell reads it, one word.
+                    await output.WriteLineAsync($"  artifact {PlainText.Field(artifact.Name)} ({artifact.Bytes} bytes); "
+                        + (CopyWord.Of(artifact.Name) is { } word ? $"pilot job {job.Id} artifact {word} --out <path> fetches it" : $"pilot job {job.Id} artifact fetches it by that name, which has to be quoted as your shell needs it"));
                 }
                 // Through the node's job log route, as the GUI reads it: the node opens a running job's log alongside its
                 // writer, where a plain read of the file here was refused while the job ran, and it works from the LAN too.

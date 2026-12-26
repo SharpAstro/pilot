@@ -764,6 +764,10 @@ public static partial class NodeApp
                     OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal)),
         });
         builder.Services.AddSingleton<NodeSettingsCommands>();
+        if (options.Shared)
+        {
+            builder.Services.AddHostedService<OffThePorts>();
+        }
     }
 
     /// <summary>The session tracker, and what delivers a message to a session.</summary>

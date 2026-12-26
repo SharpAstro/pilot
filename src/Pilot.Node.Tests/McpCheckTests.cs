@@ -111,7 +111,7 @@ public sealed class McpCheckTests : IDisposable
         return data;
     }
 
-    private Task<int> SetupAsync(string data, FakeClaude claude, StringWriter output, bool serves, bool check = false, string? transport = null)
+    private Task<int> SetupAsync(string data, FakeClaude claude, StringWriter output, bool serves, bool check = false, string? transport = null, bool shared = false)
     {
         if (transport is not null)
         {
@@ -138,7 +138,7 @@ public sealed class McpCheckTests : IDisposable
                 OpenWindow = (_, _) => true,
                 McpEndpoint = endpoint,
             },
-            servesEndpoint: (_, _, _) => Task.FromResult(serves));
+            servesEndpoint: (_, _, _) => Task.FromResult(serves), shared: shared);
     }
 
     [Fact]
@@ -163,21 +163,75 @@ public sealed class McpCheckTests : IDisposable
     }
 
     [Fact]
-    public async Task PilotNodeSetupKeepsTheStdioEntryWhenTheNodeServesNoEndpointOrTheSettingSaysStdio()
+    public async Task PilotNodeSetupKeepsTheStdioEntryWhenTheNodeServesNoEndpointOrTheSettingSaysStdioOrOthersHaveAnAccount()
     {
         var data = DataWithSecret();
-        foreach (var (serves, transport) in new[] { (false, (string?)null), (true, "stdio") })
+        foreach (var (serves, transport, shared) in new[] { (false, (string?)null, false), (true, null, true), (true, "stdio", false) })
         {
             if (File.Exists(ClaudeJson))
             {
                 File.Delete(ClaudeJson);
             }
             var claude = new FakeClaude(ClaudeJson);
-            (await SetupAsync(data, claude, new StringWriter(), serves, transport: transport)).ShouldBe(0);
+            (await SetupAsync(data, claude, new StringWriter(), serves, transport: transport, shared: shared)).ShouldBe(0);
 
             claude.Calls.ShouldContain(c => c.StartsWith("claude mcp add --scope user pilot -- "));
             claude.Calls.ShouldNotContain(c => c.Contains("--transport http"));
         }
+    }
+
+    // What the person's settings pointed at the node's two ports before goes by its socket where others have an account, each part as its own fix writes it. The
+    // settings are the default node's: one on a socket of its own leaves them.
+    [Theory]
+    [InlineData(true, null, true)]
+    [InlineData(false, null, false)]
+    [InlineData(true, "own.sock", false)]
+    public async Task WhereOthersHaveAnAccountWhatNamesTheNodesPortsGoesByItsSocket(bool shared, string? socket, bool goes)
+    {
+        const string Token = "0123456789abcdef0123456789abcdef";
+        var claude = new FakeClaude(ClaudeJson);
+        var settings = Path.Combine(Directory.CreateDirectory(Path.Combine(_root, ".claude")).FullName, "settings.json");
+        File.WriteAllText(settings, MergeGuard.Install(HookCommands.Install("{}", NodePath, null, NodeWire.DefaultHooksPort, Token), NodePath, NodeWire.DefaultHooksPort, Token));
+        File.WriteAllText(ClaudeJson, $$"""{ "mcpServers": { "pilot": { "type": "http", "url": "{{McpHttp.UrlFor(NodeWire.DefaultMcpPort)}}", "headers": { "Authorization": "Bearer {{PersonToken}}" } } } }""");
+        var before = (File.ReadAllText(settings), File.ReadAllText(ClaudeJson));
+        var setup = new NodeSetup(new NodeOptions(socket is null ? NodeSocket.Resolve(null) : Path.Combine(_root, socket), _root, HooksPort: NodeWire.DefaultHooksPort, Shared: shared), NodePath, Path.Combine(_root, ".claude"))
+        {
+            SettingsFile = settings, ProgramExists = _ => true, Run = claude.Run, McpEndpoint = () => null, HooksServing = () => false,
+        };
+
+        var said = await setup.LeavePortsAsync(Ct);
+
+        if (!goes)
+        {
+            said.ShouldBeEmpty();
+            (File.ReadAllText(settings), File.ReadAllText(ClaudeJson)).ShouldBe(before);
+            claude.Calls.ShouldBeEmpty();
+            return;
+        }
+        said.Count.ShouldBe(3);
+        said.ShouldAllBe(line => line.EndsWith(" go by the node's socket now"));
+        File.ReadAllText(settings).ShouldNotContain("127.0.0.1");
+        File.ReadAllText(settings).ShouldNotContain(Token);
+        setup.HooksInstalled().ShouldBeTrue();
+        setup.Checks().Single(c => c.Key == NodeSetup.MergeGuardKey).Ok.ShouldBeTrue();
+        JsonNode.Parse(File.ReadAllText(ClaudeJson)).ShouldNotBeNull()["mcpServers"].ShouldNotBeNull()["pilot"].ShouldNotBeNull()["command"].ShouldNotBeNull().GetValue<string>().ShouldBe(Cli);
+        (await setup.LeavePortsAsync(Ct)).ShouldBeEmpty("a second start has nothing to do");
+    }
+
+    [Fact]
+    public async Task APartThatCannotGoByTheSocketIsSaid()
+    {
+        var claude = new FakeClaude(ClaudeJson) { OnPath = false };
+        File.WriteAllText(ClaudeJson, $$"""{ "mcpServers": { "pilot": { "type": "http", "url": "{{McpHttp.UrlFor(NodeWire.DefaultMcpPort)}}" } } }""");
+        var setup = new NodeSetup(new NodeOptions(NodeSocket.Resolve(null), _root, HooksPort: NodeWire.DefaultHooksPort, Shared: true), NodePath, Path.Combine(_root, ".claude"))
+        {
+            SettingsFile = Path.Combine(_root, ".claude", "settings.json"), ProgramExists = _ => true, Run = claude.Run, McpEndpoint = () => null,
+        };
+
+        var line = (await setup.LeavePortsAsync(Ct)).ShouldHaveSingleItem();
+
+        line.ShouldContain("still name a loopback port: claude is not on PATH");
+        File.Exists(setup.SettingsFile).ShouldBeFalse("hooks that were not there are not added");
     }
 
     [Fact]

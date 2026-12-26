@@ -85,6 +85,18 @@ public sealed class OwnUserOnlyTests
         node.App.Services.GetRequiredService<HookBook>().Of(SessionId).ShouldBeNull("the hook was not taken in");
     }
 
+    // Where others have an account nothing new is pointed at a port that the node holds only while it runs; what began with one is answered until it ends.
+    [Fact]
+    public async Task OnAComputerWhereOthersHaveAnAccountNothingIsPointedAtThePortsAndTheNodeHoldsThem()
+    {
+        await using var node = await NodeHarness.StartAsync(Ct, sessionPorts: FreePorts(), shared: true);
+        var mcp = node.App.Services.GetRequiredService<McpHttp>();
+        var hooks = node.App.Services.GetRequiredService<HookHttp>();
+
+        (mcp.Serving, hooks.Serving).ShouldBe((false, false));
+        (await InitializeAsync(node, mcp.TokenFor("du1-helper")), await HookAsync(node, hooks.Token)).ShouldBe((HttpStatusCode.OK, HttpStatusCode.NoContent));
+    }
+
     /// <summary>The system's own word, for a connection that this very process made: over an address of either kind, as clients differ in that.</summary>
     [Theory]
     [InlineData(false)]

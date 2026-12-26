@@ -101,8 +101,14 @@ public static partial class NodeApp
 
         var app = builder.Build();
         var mcp = app.Services.GetRequiredService<McpHttp>();
-        mcp.Serving = mcpBound;
-        app.Services.GetRequiredService<HookHttp>().Serving = hooksBound;
+        // Where others have an account on this computer nothing is pointed at the two ports: they are held for the sessions that began with them.
+        mcp.Answers = mcpBound;
+        mcp.Serving = mcpBound && !options.Shared;
+        app.Services.GetRequiredService<HookHttp>().Serving = hooksBound && !options.Shared;
+        if (options.Shared)
+        {
+            OffThePorts.Files(options, app.Services.GetRequiredService<HookHttp>(), app.Services.GetRequiredService<ILogger<OffThePorts>>());
+        }
         if (mcpWanted && !mcpBound)
         {
             app.Services.GetRequiredService<ILogger<McpHttp>>().LogWarning("{Message}", McpHttp.TakenMessage(options.McpPort, mcpTaken));
