@@ -302,6 +302,30 @@ public sealed class WhoSpeaksTests
         }
     }
 
+    /// <summary>A window sends no mark of its own: what it sends to another machine says there what this machine's node saw of it (<see cref="NodeClient.WindowSocket"/>).</summary>
+    [Fact]
+    public async Task AWindowsCommandToAnotherMachineSaysThereWhoThisMachinesNodeSaw()
+    {
+        await using var here = await Rig.StartAsync();
+        await using var there = await NodeHarness.StartAsync(Ct, lanPort: PairedTestMachine.FreePort(), machine: "SE1");
+        using var machine = new PairedTestMachine();
+        var held = await machine.PairWithAsync(there, "DU1");
+
+        async Task<CommandRequest> SentAsync(From from, string socket)
+        {
+            await here.RefusalAsync(from, Command(Verbs.Note, Verbs.NodeTarget, "from here on this is the caller"));
+            using var window = NodeClient.Remote($"127.0.0.1:{there.Options.LanPort}", held, "SE1", machine.Keys);
+            window.SpeakerSocket = socket;
+            (await window.SendAsync(Command(Verbs.Note, Verbs.NodeTarget, "hello"), Ct)).Response.ShouldNotBeNull().Error.ShouldBeNull();
+            return there.Sent.All.Last(c => c.Verb == Verbs.Note);
+        }
+
+        (await SentAsync(From.Session, here.Node.SocketPath)).Agent.ShouldBeTrue();
+        (await SentAsync(From.Terminal, here.Node.SocketPath)).Agent.ShouldBeFalse();
+        // With no node here there is nobody to look.
+        (await SentAsync(From.Session, Path.Combine(here.Node.Folder, "none.sock"))).Agent.ShouldBeFalse();
+    }
+
     [Fact]
     public async Task WhoSpeaksIsSaidOnThisMachineOnly()
     {
