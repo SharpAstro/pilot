@@ -348,6 +348,115 @@ public sealed class NodeSessionStrayTests
         _table.Killed.ShouldBeEmpty();
     }
 
+    private const string DotnetBuild = @"""C:\Program Files\dotnet\dotnet.exe"" build src\Pilot.slnx -c Release";
+
+    // The shared compiler server as a build leaves it behind: its parent is gone, and it computes for whichever build asks next.
+    private void AddCompilerServer() => _table.Add(7000, 4242, "VBCSCompiler.exe", Began, @"""C:\sdk\Roslyn\bincore\VBCSCompiler.exe"" -pipename:abc", TimeSpan.Zero);
+
+    private IReadOnlyList<CardRow> BusyCards() => [.. _state.Cards(openOnly: true).Where(c => c.Kind == StraySweep.BusyKind)];
+
+    private void AddRunningJob(string command)
+    {
+        _state.PutJob(new JobRow { Id = "j7", Command = command, Cwd = Plane, Pid = 6000, StartedAt = Began, Timeout = TimeSpan.FromHours(2), State = JobState.Running, LogPath = "C:/data/jobs/j7.log" });
+        _table.Add(6000, 29784, "pwsh.exe", Began, $"pwsh -c {command}", TimeSpan.Zero);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void The_compiler_server_is_left_alone_while_a_build_is_alive(bool underAJob)
+    {
+        AddCompilerServer();
+        if (underAJob)
+        {
+            AddRunningJob("dotnet build");
+        }
+        _table.Add(6001, underAJob ? 6000 : 29784, "dotnet.exe", Began, DotnetBuild, TimeSpan.Zero);
+        _sweep.SweepOnce();
+
+        SweepFor(TimeSpan.FromMinutes(40), 7000, 3.0);
+
+        BusyCards().ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void The_compiler_server_rings_half_an_hour_after_the_last_sweep_that_saw_a_build()
+    {
+        AddCompilerServer();
+        _table.Add(6001, 29784, "dotnet.exe", Began, DotnetBuild, TimeSpan.Zero);
+        _sweep.SweepOnce();
+        SweepFor(TimeSpan.FromMinutes(20), 7000, 3.0);
+        _table.Entries.RemoveAll(e => e.Pid == 6001);
+
+        SweepFor(TimeSpan.FromMinutes(25), 7000, 3.0);
+        BusyCards().ShouldBeEmpty();
+        SweepFor(TimeSpan.FromMinutes(5), 7000, 3.0);
+
+        var card = BusyCards().ShouldHaveSingleItem();
+        card.Summary.ShouldBe("Process 7000 (VBCSCompiler.exe), of no job or session of the node's: it has used 3.0 cores without a break for 30 min, and no build is running that it could be compiling for.");
+    }
+
+    [Theory]
+    [InlineData("a job that does not build")]
+    [InlineData("an idle MSBuild worker")]
+    [InlineData("a dotnet run whose program is up")]
+    public void The_compiler_server_rings_when_nothing_alive_is_a_build(string alive)
+    {
+        AddCompilerServer();
+        switch (alive)
+        {
+            case "a job that does not build":
+                AddRunningJob("python train.py");
+                _table.Add(6001, 6000, "python.exe", Began, "python train.py", TimeSpan.Zero);
+                break;
+            case "an idle MSBuild worker":
+                _table.Add(6001, 4242, "dotnet.exe", Began, @"""C:\Program Files\dotnet\dotnet.exe"" ""C:\sdk\MSBuild.dll"" /nologo /nodemode:1 /nodeReuse:true", TimeSpan.Zero);
+                break;
+            default:
+                _table.Add(6001, 29784, "dotnet.exe", Began, "dotnet run --project MCPs/ProjectsAdminMCP", TimeSpan.Zero);
+                _table.Add(6002, 6001, "ProjectsAdminMCP.exe", Began.AddSeconds(30), "ProjectsAdminMCP.exe", TimeSpan.Zero);
+                break;
+        }
+        _sweep.SweepOnce();
+
+        SweepFor(TimeSpan.FromMinutes(30), 7000, 3.0);
+
+        BusyCards().ShouldHaveSingleItem();
+    }
+
+    [Fact]
+    public void A_spinner_still_rings_while_a_build_is_alive()
+    {
+        _table.Add(5000, 29784, "spinner.exe", Began, "spinner.exe", TimeSpan.Zero);
+        _table.Add(6001, 29784, "dotnet.exe", Began, DotnetBuild, TimeSpan.Zero);
+        _sweep.SweepOnce();
+
+        SweepFor(TimeSpan.FromMinutes(30), 5000, 1.0);
+
+        BusyCards().ShouldHaveSingleItem().Title.ShouldBe("spinner.exe 5000 has computed without a break for 30 min");
+    }
+
+    [Fact]
+    public void The_servers_open_card_closes_for_a_build_without_claiming_it_stopped_computing()
+    {
+        AddCompilerServer();
+        _sweep.SweepOnce();
+        SweepFor(TimeSpan.FromMinutes(30), 7000, 3.0);
+        var card = BusyCards().ShouldHaveSingleItem();
+
+        _table.Add(6001, 29784, "dotnet.exe", _time.GetUtcNow(), DotnetBuild, TimeSpan.Zero);
+        SweepFor(TimeSpan.FromMinutes(5), 7000, 3.0);
+
+        BusyCards().ShouldBeEmpty();
+        _state.Cards().Single(c => c.Id == card.Id).Outcome.ShouldBe(StraySweep.BuildRunningOutcome);
+
+        // The same process computing on after the build is one event, not a repeat for an investigator.
+        _table.Entries.RemoveAll(e => e.Pid == 6001);
+        SweepFor(TimeSpan.FromMinutes(30), 7000, 3.0);
+        var again = BusyCards().ShouldHaveSingleItem();
+        new RepeatDetector(_state, new FailureLedger(), _time).IsSecondOccurrence(StraySweep.BusyKind, again.Subject, again).ShouldBeFalse();
+    }
+
     [Fact]
     public void A_break_in_the_computing_starts_the_half_hour_again_and_closes_the_card()
     {

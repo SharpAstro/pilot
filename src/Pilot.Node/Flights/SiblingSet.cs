@@ -96,6 +96,9 @@ public static class SiblingSet
 
     private static string Program(string[] words) => words.Length == 0 ? "" : Path.GetFileNameWithoutExtension(words[0].Replace('\\', '/').Split('/')[^1]);
 
+    /// <summary>Whether a process's command line is a building dotnet or MSBuild invocation.</summary>
+    internal static bool IsBuilding(string commandLine) => IsBuilding(Words(commandLine));
+
     private static bool IsBuilding(string[] words)
     {
         if (words.Any(w => w.StartsWith("-nodemode", StringComparison.OrdinalIgnoreCase) || w.StartsWith("/nodemode", StringComparison.OrdinalIgnoreCase)))

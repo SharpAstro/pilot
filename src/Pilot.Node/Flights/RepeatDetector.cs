@@ -19,7 +19,8 @@ public sealed record Repeat(string Key, CardRow Task, string Told, string? Secon
 /// card was closed as superseded by the second (<see cref="LegCommander.SupersededOutcome"/>: a leg-cap card closed by its leg's
 /// removal or by a further leg's card, or a PR's fix-cap card a newer review or a moved head overtook, #1761) is one decision and makes no task (#1493);
 /// so is a stray-process pair whose first card closed <see cref="StraySweep.StillRunningOutcome"/>: the same process, still running,
-/// is one event however often a live owner takes it over (#1759). A job-idle card closed <see cref="JobRunner.NothingWaitsOutcome"/>
+/// is one event however often a live owner takes it over (#1759). So is a busy-process pair whose first card closed
+/// <see cref="StraySweep.BuildRunningOutcome"/>: a compiler server computing on once the build ended (#2164). A job-idle card closed <see cref="JobRunner.NothingWaitsOutcome"/>
 /// is left out altogether, as either card of a pair: nobody was held up any more, and a node that restarted may raise it again for
 /// the same idle stretch (#2093). The second occurrence's card is told to the
 /// watchtower with the task, once (the node's wakes).
@@ -149,7 +150,8 @@ public sealed class RepeatDetector(NodeState state, FailureLedger failures, Time
     // further leg's card raised, a PR's cap card overtaken by a newer review or head) and the card for what replaced it are one decision.
     private static bool PairsWithTheNext(CardRow earlier) =>
         earlier.Outcome?.StartsWith(LegCommander.SupersededOutcome, StringComparison.Ordinal) != true
-        && earlier.Outcome?.StartsWith(StraySweep.StillRunningOutcome, StringComparison.Ordinal) != true;
+        && earlier.Outcome?.StartsWith(StraySweep.StillRunningOutcome, StringComparison.Ordinal) != true
+        && earlier.Outcome != StraySweep.BuildRunningOutcome;
 
     /// <summary>The words the watchtower is told for a task found earlier (a node that restarted before it said them).</summary>
     public static string TaskText(CardRow task) =>
