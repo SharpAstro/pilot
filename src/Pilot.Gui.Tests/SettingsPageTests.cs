@@ -448,8 +448,8 @@ public sealed class SettingsPageTests
 
         var words = Joined(Look(chrome, renderer, DateTimeOffset.UtcNow).Texts);
 
-        words.ShouldContain("in your fleet, paired on DE1; Revoke takes it out on every machine, and NA1, NB1 with it, which it brought in.");
-        words.ShouldContain("in your fleet; Forget takes it out on every machine, and NA1, NB1 with it, which it brought in");
+        words.ShouldContain("in your fleet; Revoke takes it and NA1, NB1, which it brought in, out on every machine. Paired on DE1: may command this node, encrypted");
+        words.ShouldContain("in your fleet; Forget takes it and NA1, NB1, which it brought in, out on every machine");
     }
 
     [Fact]

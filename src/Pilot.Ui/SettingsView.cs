@@ -998,8 +998,8 @@ internal sealed partial class SettingsView<TSurface>(Renderer<TSurface> renderer
                     .WFixed(TitleWidth),
                 Whole(grant switch
                 {
-                    // Who goes with it stands first after what it is: a narrow page ends the sentence early.
-                    { Fleet: { } by, Along: { Length: > 0 } along } => $"in your fleet, paired on {by}; Revoke takes it out on every machine, and {string.Join(", ", along)} with it, which it brought in. It may command this node, encrypted",
+                    // Who goes with it stands first: a narrow page ends the sentence early.
+                    { Fleet: { } by, Along: { Length: > 0 } along } => $"in your fleet; Revoke takes it and {string.Join(", ", along)}, which it brought in, out on every machine. Paired on {by}: may command this node, encrypted",
                     { Fleet: { } by } => $"in your fleet, paired on {by}: may command this node, encrypted; Revoke takes it out of the fleet, on every machine",
                     { Paired: true } => "may command this node, encrypted; Revoke cuts it back to watching at once",
                     { Paired: false } => "may command this node, over SSH; Revoke cuts it back to watching at once",
@@ -1030,7 +1030,7 @@ internal sealed partial class SettingsView<TSurface>(Renderer<TSurface> renderer
                         Layout.Builder.Text(title, 14f, Bright).RowH(22f),
                         Layout.Builder.Text(grant.Name is null ? "you may command it (held by address)" : grant.Paired ? "you may command it, encrypted" : "you may command it, over SSH", 11f, Dim).RowH(18f))
                     .WFixed(TitleWidth),
-                Whole(member is { Along: { Length: > 0 } along } ? $"in your fleet; Forget takes it out on every machine, and {string.Join(", ", along)} with it, which it brought in"
+                Whole(member is { Along: { Length: > 0 } along } ? $"in your fleet; Forget takes it and {string.Join(", ", along)}, which it brought in, out on every machine"
                     : member is not null ? "in your fleet; Forget takes it out, on every machine" : $"Forget drops the {(grant.Paired ? "pairing" : "token")}: the Fleet page then offers to pair with it, and nothing else shows it"),
                 Layout.Builder.HStack(
                         Forget is null ? Layout.Builder.Spacer().WStar() : Pill("Forget", $"settings:forget:{endpoint}", () => ForgetNode(endpoint)),
