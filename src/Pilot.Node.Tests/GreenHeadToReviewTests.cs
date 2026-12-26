@@ -114,6 +114,7 @@ public sealed class GreenHeadToReviewTests : ReviewTestsBase
         await Started(_legs, flight.Code);
 
         TheReviewStartedInsteadOfARound(flight, old, head);
+        _state.Cards().ShouldContain(c => c.Kind == LegCommander.ReplacedHeadKind);
     }
 
     [Fact]
@@ -221,9 +222,13 @@ public sealed class GreenHeadToReviewTests : ReviewTestsBase
         (await _legs.ChecksFailedAsync(flight.Code, _github.Pr.ShouldNotBeNull().Head, Ct)).ShouldBeNull();
         Push(flight);
         _github.Checks = ChoiceStatus.Passing;
+        var report = F(flight.Code).Review.ShouldNotBeNull().Report;
 
-        await NothingDropped(flight);
+        // This step alone: a reviewer's verdict has a read head, so the whole sweep would also start a review of the unread one.
+        await _legs.DropRoundsOfReplacedHeadsAsync(Ct);
 
+        F(flight.Code).Review.ShouldNotBeNull().Report.ShouldBe(report);
+        _state.Cards().ShouldNotContain(c => c.Kind == LegCommander.ReplacedHeadKind);
         FreeTheRepo();
         await _legs.AdvanceAllAsync(Ct);
         await Started(_legs, flight.Code);
