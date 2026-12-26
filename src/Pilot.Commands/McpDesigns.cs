@@ -200,7 +200,7 @@ internal static class McpDesigns
             {
                 throw NotFound($"size {size} is not a terminal size; it is <cols>x<rows>, e.g. {string.Join(", ", DesignTerminals.Standard)}");
             }
-            file = safe ? DesignPaths.TerminalRender(folder, screen, columns, rows) : "";
+            file = (safe ? DesignPaths.TerminalRender(folder, screen, columns, rows) : null) ?? "";
             if (!File.Exists(file))
             {
                 var sizes = names.Select(n => n.StartsWith(screen + ".", StringComparison.Ordinal) && n.Length > screen.Length + 5 ? n[(screen.Length + 1)..^4] : null).Where(s => s is not null && DesignTerminals.TryParse(s, out _, out _)).ToArray();
@@ -210,7 +210,7 @@ internal static class McpDesigns
             }
             return file;
         }
-        file = safe ? DesignPaths.ScreenRender(folder, screen, DesignPaths.FirstTarget(folder)) : "";
+        file = (safe ? DesignPaths.ScreenRender(folder, screen, DesignPaths.FirstTarget(folder)) : null) ?? "";
         return File.Exists(file)
             ? file
             : throw NotFound($"{label} of {id} has no screen {screen}; it has renders of {Screens(names)}");

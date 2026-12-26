@@ -118,6 +118,24 @@ public sealed class DesignTargetsTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task AScreenIdThatIsNotAPlainFileNameIsACheckLineAndRenderRefusesItKeepingTheEarlierRenders()
+    {
+        await DraftWith(DesktopOnly);
+        (await Pilot("design", "render", "DSN-1")).Exit.ShouldBe(0);
+        var before = Directory.EnumerateFiles(Draft("renders")).Select(Path.GetFileName).Order().ToArray();
+        File.WriteAllText(Draft("prototype.json"), File.ReadAllText(Draft("prototype.json")).Replace("\"settings\"", "\"../settings\"").Replace("goto:settings", "goto:../settings"));
+
+        foreach (var command in new[] { "check", "render" })
+        {
+            var (exit, said) = await Pilot("design", command, "DSN-1");
+            exit.ShouldNotBe(0, said);
+            said.ShouldContain("$.screens[1].id: '../settings' is not a plain file name");
+        }
+        Directory.EnumerateFiles(Draft("renders")).Select(Path.GetFileName).Order().ShouldBe(before);
+        Directory.EnumerateFiles(Draft("")).Select(Path.GetFileName).ShouldNotContain(f => f != null && f.StartsWith("settings", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public async Task ANameAloneBuiltInChecksAtItAndRendersItsFileAtTheBuiltInSize()
     {
         await DraftWith("\"targets\": [{ \"name\": \"phone\" }]");

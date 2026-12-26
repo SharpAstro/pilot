@@ -651,7 +651,7 @@ internal sealed class JobsView<TSurface>(Renderer<TSurface> renderer) : PilotWid
             items.Add(new DropdownItem<string>("Copy its command", "copy-command") { OnChoose = () => copy(job.Command) });
             if (!job.IsMirror)
             {
-                items.Add(new DropdownItem<string>("Copy its log's path", "copy-log") { OnChoose = () => copy(job.LogPath) });
+                items.Add(new DropdownItem<string>("Copy its log's path", "copy-log") { OnChoose = () => copy(PlainText.Row(job.LogPath)) });
             }
         }
         if (items.Count == 0)

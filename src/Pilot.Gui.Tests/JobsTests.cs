@@ -671,6 +671,10 @@ public sealed class JobsTests
         sessions.ShouldBe(["c3d4e5f6"]);
         jobs.MenuItems[^2].OnChoose.ShouldNotBeNull()();
         copied.ShouldBe(["dotnet test j14"]);
+        // A path is one line, whatever the row holds.
+        jobs.OpenMenu(screen.Lines[0] with { Row = screen.Lines[0].Row with { LogPath = "/data/j14.log\r\nmore" } }, 0, new PointerPress(10f, 10f, MouseButton.Right, InputModifier.None, 1));
+        jobs.MenuItems[^1].OnChoose.ShouldNotBeNull()();
+        copied[^1].ShouldBe("/data/j14.log  more");
 
         // The menu's Cancel… asks, as the button does: it cancelled at once before, so it is chosen here, not only read.
         jobs.OpenMenu(screen.Lines[0], 0, new PointerPress(10f, 10f, MouseButton.Right, InputModifier.None, 1));

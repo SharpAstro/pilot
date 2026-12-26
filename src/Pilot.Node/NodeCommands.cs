@@ -1582,7 +1582,7 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
         id = ext = null;
         var attachments = Get<Attachments>();
         var dot = named.LastIndexOf('.');
-        if (dot <= 0 || Attachments.IdeaImageExtension(named[(dot + 1)..]) is not { } kind)
+        if (dot <= 0 || KeptImages.Extension(named[(dot + 1)..]) is not { } kind)
         {
             return $"the attachment is <id>.<ext> of an image the node holds (png, jpg, jpeg, gif, webp or bmp), not {named}";
         }

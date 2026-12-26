@@ -113,20 +113,23 @@ public static partial class PilotCommand
     }
 
     /// <summary>
-    /// Markdown output: each picture's bytes are written under the temp folder (the node may be another machine's, so its path is no help here) and
+    /// Markdown output: each picture's bytes are written to a folder of this user's own (<see cref="ScratchFolder"/>; the node may be another machine's, so its path is no help here) and
     /// shown as <c>![line](path)</c>, then the tail.
     /// </summary>
-    internal static string DesignRendersMarkdown(DesignRenders renders)
+    /// <param name="files">Gets the path of each picture, as it stands in the text (<see cref="RichOutput"/>).</param>
+    internal static string DesignRendersMarkdown(DesignRenders renders, ISet<string>? files = null)
     {
-        var folder = Path.Combine(Path.GetTempPath(), "pilot-renders", SafeName(renders.Design), renders.Version is { } v ? "v" + v.ToString(CultureInfo.InvariantCulture) : "draft");
+        var folder = Path.Combine(ScratchFolder.Of("pilot-renders"), SafeName(renders.Design), renders.Version is { } v ? "v" + v.ToString(CultureInfo.InvariantCulture) : "draft");
         Directory.CreateDirectory(folder);
         var text = new StringBuilder();
         foreach (var picture in renders.Pictures)
         {
-            var file = Path.Combine(folder, $"{SafeName(picture.Screen)}.{SafeName(picture.Size)}.{(picture.PrototypeSha256 is { Length: >= 8 } h ? h[..8] : "nostamp")}.png");
+            var file = Path.Combine(folder, $"{SafeName(picture.Screen)}.{SafeName(picture.Size)}.{(picture.PrototypeSha256 is { Length: >= 8 } h && h.All(char.IsAsciiHexDigit) ? h[..8] : "nostamp")}.png");
             File.WriteAllBytes(file, picture.Png);
             var label = DesignRenderLine(renders, picture).Replace('[', '(').Replace(']', ')');
-            text.AppendLine($"![{label}](<{file.Replace('\\', '/')}>)").AppendLine();
+            var shown = file.Replace('\\', '/');
+            files?.Add(shown);
+            text.AppendLine($"![{label}](<{shown}>)").AppendLine();
         }
         return text.Append(DesignRendersTail(renders)).ToString();
     }
@@ -382,7 +385,8 @@ public static partial class PilotCommand
                                 await pictures("image/png", picture.Png, DesignRenderLine(renders, picture));
                             }
                         }
-                        await WriteAsync(p.GetValue(outputFormat), () => DesignRendersPlain(renders), () => DesignRendersMarkdown(renders));
+                        var files = new HashSet<string>();
+                        await WriteAsync(p.GetValue(outputFormat), () => DesignRendersPlain(renders), _ => DesignRendersMarkdown(renders, files), files);
                         return 0;
                     }
                     await output.WriteLineAsync($"refused: design renders {p.GetValue(rendersId)}: {answer.Response?.Error ?? answer.Error}");

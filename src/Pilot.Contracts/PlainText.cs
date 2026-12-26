@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -11,7 +12,10 @@ namespace Pilot.Contracts;
 public static partial class PlainText
 {
     /// <summary><paramref name="text"/> with its line ends and tabs, without the colours of a terminal, and a blank for every other character that would be acted on.</summary>
-    public static string Of(string text) => Without(text.Contains(Escape) ? Colours().Replace(text, "") : text, keep: "\r\n\t");
+    public static string Of(string text) => Without(Uncoloured(text), keep: "\r\n\t");
+
+    /// <summary><paramref name="text"/> as one row of a terminal shows it: as <see cref="Of"/> gives it, with a blank for a line end or a tab too. The text itself when nothing in it is acted on.</summary>
+    public static string Row(string text) => Without(Uncoloured(text), keep: "");
 
     /// <summary><paramref name="text"/> on one line, <paramref name="most"/> characters at most, with one blank between words.</summary>
     public static string Line(string text, int most = 300)
@@ -20,10 +24,15 @@ public static partial class PlainText
         return line.Length > most ? line[..most].TrimEnd() + "..." : line;
     }
 
+    /// <summary><paramref name="text"/> as a field of one row holds it, in which a caret counts: a blank for each character that <see cref="Row"/> leaves out, so it is as long as it was. The text itself when nothing in it is acted on.</summary>
+    public static string Field(string text) => Without(text, keep: "");
+
     /// <summary>Whether <paramref name="c"/> by itself is shown, or is a new line or a tab, and not acted on.</summary>
     public static bool Shows(char c) => c is '\n' or '\t' || !Rune.TryCreate(c, out var rune) || !Acts(rune);
 
     private const char Escape = '\u001b';
+
+    private static string Uncoloured(string text) => text.Contains(Escape) ? Colours().Replace(text, "") : text;
 
     // A whole one, such as a build writes into its log. What is left of a half one is a character like any other here.
     [GeneratedRegex(@"\u001b\[[0-?]*[ -/]*[@-~]")]
@@ -35,32 +44,24 @@ public static partial class PlainText
 
     private static string Without(string text, string keep)
     {
-        var from = 0;
-        while (from < text.Length && text[from] is >= ' ' and <= '~')
-        {
-            from++;
-        }
-        // Most of what goes through here is all of that kind.
-        if (from == text.Length)
-        {
-            return text;
-        }
-        var plain = new StringBuilder(text.Length).Append(text, 0, from);
+        // Made at the first character that does not stay: most of what goes through here has none.
+        StringBuilder? plain = null;
         Span<char> units = stackalloc char[2];
-        for (var at = from; at < text.Length;)
+        for (var at = text.AsSpan().IndexOfAnyExceptInRange(' ', '~') is >= 0 and var first ? first : text.Length; at < text.Length;)
         {
-            Rune.DecodeFromUtf16(text.AsSpan(at), out var rune, out var length);
-            at += length;
-            var kept = rune.IsBmp && keep.Contains((char)rune.Value) && (rune.Value != '\r' || at < text.Length && text[at] == '\n');
-            if (Acts(rune) && !kept)
+            var whole = Rune.DecodeFromUtf16(text.AsSpan(at), out var rune, out var length) == OperationStatus.Done;
+            var next = at + length;
+            var kept = rune.IsBmp && keep.Contains((char)rune.Value) && (rune.Value != '\r' || next < text.Length && text[next] == '\n');
+            if (!whole || Acts(rune) && !kept)
             {
-                plain.Append(' ');
+                (plain ??= new StringBuilder(text.Length).Append(text, 0, at)).Append(whole ? " " : rune.ToString());
             }
             else
             {
-                plain.Append(units[..rune.EncodeToUtf16(units)]);
+                plain?.Append(units[..rune.EncodeToUtf16(units)]);
             }
+            at = next;
         }
-        return plain.ToString();
+        return plain?.ToString() ?? text;
     }
 }

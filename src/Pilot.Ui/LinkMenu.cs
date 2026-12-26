@@ -1,4 +1,5 @@
 using DIR.Lib;
+using Pilot.Contracts;
 
 namespace Pilot.Ui;
 
@@ -110,7 +111,8 @@ internal sealed class LinkMenu
         var items = new List<DropdownItem<string>>();
         if (url is not null)
         {
-            items.Add(new DropdownItem<string>(copyLabel, "copy-url") { OnChoose = () => Copied(url, copy, x, y) });
+            // An address or a path is one line, so nothing after it is pasted as a line of its own.
+            items.Add(new DropdownItem<string>(copyLabel, "copy-url") { OnChoose = () => Copied(PlainText.Row(url), copy, x, y) });
         }
         if (SelectedText?.Invoke() is { Length: > 0 } selected)
         {

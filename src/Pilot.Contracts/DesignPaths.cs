@@ -43,21 +43,24 @@ public static class DesignPaths
 
     /// <summary>
     /// The PNG standing for screen <paramref name="screen"/> at its design size: <c>renders/&lt;screen&gt;.png</c>, else, for a design that names targets (it has a PNG per
-    /// target and none at the design size), the first target's. The path may not exist; the caller says so.
+    /// target and none at the design size), the first target's. The path may not exist; the caller says so. Null, as for the two below, when the screen's name is no plain file name
+    /// (<see cref="DesignTargets.IsPlainName"/>): whoever wrote the design chose it, and a render is always one of the design's own files.
     /// </summary>
-    public static string ScreenRender(string folder, string screen, string? firstTarget = null)
+    public static string? ScreenRender(string folder, string screen, string? firstTarget = null)
     {
-        var plain = Path.Combine(RendersOf(folder), screen + ".png");
-        return !File.Exists(plain) && firstTarget is { Length: > 0 } && DesignTargets.IsPlainName(firstTarget) ? TargetRender(folder, screen, firstTarget) : plain;
+        var plain = RenderOf(folder, screen, screen + ".png");
+        return !File.Exists(plain) && firstTarget is { Length: > 0 } ? TargetRender(folder, screen, firstTarget) ?? plain : plain;
     }
 
     /// <summary>The PNG of a screen at the target called <paramref name="target"/>: <c>renders/&lt;screen&gt;.&lt;target&gt;.png</c>.</summary>
-    public static string TargetRender(string folder, string screen, string target) =>
-        Path.Combine(RendersOf(folder), DesignTargets.RenderFile(screen, target));
+    public static string? TargetRender(string folder, string screen, string target) =>
+        DesignTargets.IsPlainName(target) ? RenderOf(folder, screen, DesignTargets.RenderFile(screen, target)) : null;
 
     /// <summary>The PNG of a screen drawn as terminal cells: <c>renders/&lt;screen&gt;.&lt;cols&gt;x&lt;rows&gt;.png</c>.</summary>
-    public static string TerminalRender(string folder, string screen, int columns, int rows) =>
-        Path.Combine(RendersOf(folder), string.Create(CultureInfo.InvariantCulture, $"{screen}.{columns}x{rows}.png"));
+    public static string? TerminalRender(string folder, string screen, int columns, int rows) =>
+        RenderOf(folder, screen, string.Create(CultureInfo.InvariantCulture, $"{screen}.{columns}x{rows}.png"));
+
+    private static string? RenderOf(string folder, string screen, string file) => DesignTargets.IsPlainName(screen) ? Path.Combine(RendersOf(folder), file) : null;
 
     /// <summary>
     /// The name of the first target of the <c>prototype.json</c> in <paramref name="folder"/>, exactly as written: the <c>name</c> of the first entry of <c>targets</c> when that

@@ -39,6 +39,11 @@ public sealed class MachineNamesTests
         PlainText.Of("one\u001b[2J\ttwo\r\nthree\u009b\u202e.").ShouldBe("one\ttwo\r\nthree  .");
         // The colours of a build's log go as a whole; half of a sequence is a character like any other, and none comes about by what was taken out.
         PlainText.Of("\u001b[1;31merror\u001b[0m: \u001b\u001b[31m[2J \u001b[31").ShouldBe("error:  [2J  [31");
+        PlainText.Row("one\u001b[2J\ttwo\r\nthree\u009b\u202e.").ShouldBe("one two  three  .");
+        foreach (var words in new[] { "one two", "Grüße 日本 😀 · …", "" })
+        {
+            PlainText.Row(words).ShouldBeSameAs(words);
+        }
         PlainText.Of($"{'\u001b'}]0;title\u0007 \u001bc").ShouldBe(" ]0;title   c");
         PlainText.Line(" one\r\ntwo\u2028three ").ShouldBe("one two three");
         PlainText.Line(new string('x', 50), 10).ShouldBe("xxxxxxxxxx...");
