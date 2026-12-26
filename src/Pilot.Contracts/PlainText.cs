@@ -24,8 +24,8 @@ public static partial class PlainText
         return line.Length > most ? line[..most].TrimEnd() + "..." : line;
     }
 
-    /// <summary><paramref name="text"/> as a field holds it, in which a caret counts: as <see cref="Of"/> gives it but as long as it was, so what is left of a colour stays. The text itself when nothing in it is acted on.</summary>
-    public static string Field(string text) => Without(text, keep: "\r\n\t");
+    /// <summary><paramref name="text"/> as a field of one row holds it, in which a caret counts: a blank for each character that <see cref="Row"/> leaves out, so it is as long as it was. The text itself when nothing in it is acted on.</summary>
+    public static string Field(string text) => Without(text, keep: "");
 
     /// <summary>Whether <paramref name="c"/> by itself is shown, or is a new line or a tab, and not acted on.</summary>
     public static bool Shows(char c) => c is '\n' or '\t' || !Rune.TryCreate(c, out var rune) || !Acts(rune);

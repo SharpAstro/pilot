@@ -308,7 +308,7 @@ public sealed class TerminalFrameTests
         const int columns = 60, rows = 8;
         const char escape = '\u001b';
         // A field is filled in from elsewhere too: a design's, or one that names a session.
-        var words = $"eight {escape}]8;;file:///C:/x\u0007nine";
+        var words = $"eight {escape}]8;;file:///C:/x\u0007ni\nne";
         var (empty, filled) = (new TextInputState { Placeholder = words }, new TextInputState { Text = words, CursorPos = words.Length });
         var page = Layout.Builder.VStack(
                 Layout.Builder.TextInput(empty, 14f).WStar().RowH(16f),
@@ -324,7 +324,7 @@ public sealed class TerminalFrameTests
         buffer.Resize(columns, rows);
         CellLayout.Paint(new BufferedViewport(buffer, columns, rows), arranged);
         var cells = Enumerable.Range(0, rows).Select(y => Enumerable.Range(0, columns).Select(x => buffer.BackAt(x, y)).ToArray()).ToArray();
-        cells.Select(row => string.Concat(row.Select(c => c.Glyph)).Trim()).Where(row => row.Length > 0).ShouldBe(["Home", "eight  ]8;;file:///C:/x nine", "eight  ]8;;file:///C:/x nine", "one  ]8;;file:///C:/x two three", "four five  six", "seven"]);
+        cells.Select(row => string.Concat(row.Select(c => c.Glyph)).Trim()).Where(row => row.Length > 0).ShouldBe(["Home", "eight  ]8;;file:///C:/x ni ne", "eight  ]8;;file:///C:/x ni ne", "one  ]8;;file:///C:/x two three", "four five  six", "seven"]);
         (filled.Text.Length, filled.CursorPos).ShouldBe((words.Length, words.Length));
         cells.Select(row => string.Join(' ', row.Select(c => c.Link).OfType<string>().Distinct())).Where(link => link.Length > 0).ShouldBe(["https://example.org/"]);
         cells.SelectMany(row => row).Select(c => c.Glyph).ShouldNotContain('\u202e');

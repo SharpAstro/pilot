@@ -82,7 +82,7 @@ internal static class TerminalFrame
             {
                 node = leaf with { Content = text with { Value = words } };
             }
-            // A field is what the keyboard and the caret know it by, so what it was filled with is made plain in it.
+            // A field is what the keyboard and the caret know it by, so what it was filled with is made plain in it. It has one row, and nobody types a line end into it here: Enter sends it.
             if (node is Layout.Node.Leaf { Content: Layout.Content.TextInput { State: var field } })
             {
                 var (value, placeholder) = (field.Text, field.Placeholder);
