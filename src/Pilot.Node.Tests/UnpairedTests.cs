@@ -157,7 +157,7 @@ public sealed partial class UnpairedTests : IDisposable
         return (connection, HearAsync(stream));
     }
 
-    private static async Task<string> HearAsync(NetworkStream stream)
+    private static async Task<string> HearAsync(Stream stream)
     {
         var heard = new MemoryStream();
         try
@@ -169,6 +169,75 @@ public sealed partial class UnpairedTests : IDisposable
             // Closed with some of what was sent not read: a reset.
         }
         return Encoding.UTF8.GetString(heard.ToArray());
+    }
+
+    /// <summary>One answer of the node's, to its end: they come in pieces, the last of which is empty.</summary>
+    private static async Task<string> AnswerAsync(Stream stream)
+    {
+        var (heard, buffer) = (new StringBuilder(), new byte[4096]);
+        while (!heard.ToString().EndsWith("\r\n0\r\n\r\n", StringComparison.Ordinal))
+        {
+            var read = await stream.ReadAsync(buffer, Ct);
+            read.ShouldBeGreaterThan(0, $"the connection ended after: {heard}");
+            heard.Append(Encoding.ASCII.GetString(buffer, 0, read));
+        }
+        return heard.ToString();
+    }
+
+    public enum Asker
+    {
+        WithoutAKey,
+        WithAKeyNobodyKnows,
+        Paired,
+        ThisMachine,
+    }
+
+    /// <summary>
+    /// A refusal goes out before anybody has looked at the body. After a short one the connection goes on, and the next request over it is answered. A long one is not read on, and the connection ends. For this
+    /// machine and for one that is let in it goes on all the same, so they get to read why they are refused, however much they are still sending.
+    /// </summary>
+    [Theory]
+    // With a slash, as the test's node reads what comes to the route without one before its gate does.
+    [InlineData(NodeWire.CommandsRoute + "/", Asker.WithoutAKey, false, 10_000, 403, false)]
+    [InlineData(NodeWire.CommandsRoute + "/", Asker.WithoutAKey, true, 10_000, 403, false)]
+    [InlineData(NodeWire.CommandsRoute + "/", Asker.WithoutAKey, false, 1_000, 403, true)]
+    [InlineData(NodeWire.CommandsRoute + "/", Asker.WithoutAKey, true, 1_000, 403, true)]
+    [InlineData(NodeWire.CodesRoute, Asker.WithAKeyNobodyKnows, false, 10_000, 403, false)]
+    [InlineData(NodeWire.FleetRoute, Asker.WithAKeyNobodyKnows, false, 10_000, 409, false)]
+    [InlineData(NodeWire.AttachmentsRoute + "?ext=txt", Asker.Paired, false, 10_000, 400, true)]
+    [InlineData(NodeWire.AttachmentsRoute + "?ext=txt", Asker.ThisMachine, false, 10_000, 400, true)]
+    public async Task AfterARefusalALongBodyIsReadOnOnlyFromWhoIsLetIn(string route, Asker asker, bool inPieces, int bytes, int status, bool goesOn)
+    {
+        await using var node = await StartAsync();
+        using var unknown = LanDeviceKey.Create();
+        PairedNode.TryRead(await _laptop.PairWithAsync(node, "LE2"), out var key).ShouldBeTrue();
+        var here = asker is Asker.ThisMachine;
+        using var socket = here ? new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified) : new Socket(SocketType.Stream, ProtocolType.Tcp);
+        await socket.ConnectAsync(here ? new UnixDomainSocketEndPoint(node.SocketPath) : new IPEndPoint(IPAddress.Loopback, node.Options.LanPort), Ct);
+        await using var plain = new NetworkStream(socket);
+        await using Stream stream = asker switch
+        {
+            Asker.WithAKeyNobodyKnows => await SealedConnection.AskAsync(plain, unknown, key.ShouldNotBeNull(), "SE1", Ct),
+            Asker.Paired => await SealedConnection.AskAsync(plain, await _laptop.Keys.ReadOrMakeAsync(Ct), key.ShouldNotBeNull(), "SE1", Ct),
+            _ => plain,
+        };
+        var (said, body) = inPieces ? ("Transfer-Encoding: chunked", $"{bytes:x}\r\n{new string('a', bytes)}\r\n0\r\n\r\n") : ($"Content-Length: {bytes}", new string('a', bytes));
+
+        // Where the connection is to end, the body is sent once the answer is there, which could go with it otherwise.
+        await stream.WriteAsync(Encoding.ASCII.GetBytes($"POST {route} HTTP/1.1\r\nHost: x\r\n{said}\r\n\r\n{(goesOn ? body : "")}"), Ct);
+        (await AnswerAsync(stream).WaitAsync(TimeSpan.FromSeconds(20), Ct)).ShouldStartWith($"HTTP/1.1 {status} ");
+        try
+        {
+            await stream.WriteAsync(Encoding.ASCII.GetBytes($"{(goesOn ? "" : body)}GET {NodeWire.NodeRoute} HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n"), Ct);
+        }
+        catch (IOException)
+        {
+            // It has ended.
+        }
+
+        var next = await HearAsync(stream).WaitAsync(TimeSpan.FromSeconds(20), Ct);
+        (next.Length > 0 ? next[..13] : next).ShouldBe(goesOn ? "HTTP/1.1 200 " : "");
+        OpenRoutesTests.LogOf(node).ShouldNotContain("An unhandled exception was thrown by the application");
     }
 
     /// <summary>Whether a body says how long it is or comes in pieces, whoever sends it is told at once and has nothing kept here: it is refused before the rest of it is sent, which here never is.</summary>

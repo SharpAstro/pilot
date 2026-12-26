@@ -81,18 +81,48 @@ public sealed class LanPlacesTests : IDisposable
     }
 
     [Fact]
-    public void AMachineStaysForAsLongAsItTakesWhileFewerAddressesThanPlacesOpenOneAfterTheOther()
+    public void InAnIPv6NetworkTheAddressWithTheMostGivesUpItsOldest()
+    {
+        var all = new LanPlaces(places: 4);
+        // Machines at home are all in one network, and the laptop is the first of them to come.
+        var (laptop, desktop) = (new Taken(all, IPAddress.Parse("fd00:1:2:3::10")), IPAddress.Parse("fd00:1:2:3::66"));
+        var (first, second, third) = (new Taken(all, desktop), new Taken(all, desktop), new Taken(all, desktop));
+
+        var (fourth, fifth) = (new Taken(all, desktop), new Taken(all, desktop));
+
+        (laptop.Closed, first.Closed, second.Closed, third.Closed, fourth.Closed, fifth.Closed).ShouldBe((false, true, true, false, false, false));
+    }
+
+    public enum Others
+    {
+        FewerAddressesThanPlaces,
+        OneAddressInItsNetwork,
+        AnotherOneEachTimeInAnotherNetwork,
+    }
+
+    [Theory]
+    [InlineData("10.0.0.2", Others.FewerAddressesThanPlaces)]
+    [InlineData("fd00:1:2:3::10", Others.FewerAddressesThanPlaces)]
+    [InlineData("fd00:1:2:3::10", Others.OneAddressInItsNetwork)]
+    [InlineData("fd00:1:2:3::10", Others.AnotherOneEachTimeInAnotherNetwork)]
+    [InlineData("10.0.0.2", Others.AnotherOneEachTimeInAnotherNetwork)]
+    public void AMachineStaysForAsLongAsItTakesWhileOthersOpenOneAfterTheOther(string its, Others others)
     {
         var all = new LanPlaces(places: 16);
         var order = new Random(16);
         var many = new List<Taken>();
-        void OpenAnother() => many.Add(new Taken(all, Address(100 + order.Next(15))));
+        void OpenAnother() => many.Add(new Taken(all, others switch
+        {
+            Others.FewerAddressesThanPlaces => Address(100 + order.Next(15)),
+            Others.OneAddressInItsNetwork => IPAddress.Parse("fd00:1:2:3::66"),
+            _ => IPAddress.Parse($"fd00:1:2:4::{many.Count + 1:x}"),
+        }));
         for (var i = 0; i < 100; i++)
         {
             OpenAnother();
         }
 
-        var laptop = new Taken(all, Address(2));
+        var laptop = new Taken(all, IPAddress.Parse(its));
         for (var i = 0; i < 10_000; i++)
         {
             OpenAnother();
@@ -251,8 +281,10 @@ public sealed class LanPlacesTests : IDisposable
         await ShouldBeOverAsync(connection, all);
     }
 
-    [Fact]
-    public async Task APairedMachineGetsInWhileOthersOpenOneConnectionAfterTheOtherAndFinishNone()
+    [Theory]
+    [InlineData("10.0.0.2", "10.0.0.101", "10.0.0.102", "10.0.0.103", "10.0.0.104", "10.0.0.105")]
+    [InlineData("fd00:1:2:3::10", "fd00:1:2:3::66")]
+    public async Task APairedMachineGetsInWhileOthersOpenOneConnectionAfterTheOtherAndFinishNone(string its, params string[] theirs)
     {
         var (node, laptop) = (await _node.Keys.ReadOrMakeAsync(Ct), await _laptop.Keys.ReadOrMakeAsync(Ct));
         var lan = Lan(new LanPlaces(places: 8));
@@ -261,7 +293,7 @@ public sealed class LanPlacesTests : IDisposable
         var others = new List<Connection>();
         async Task OpenAnotherAsync()
         {
-            others.Add(new Connection(lan, Address(100 + (others.Count % 5))));
+            others.Add(new Connection(lan, IPAddress.Parse(theirs[others.Count % theirs.Length])));
             await others[^1].Machine.WriteAsync(says[others.Count % says.Length], Ct);
         }
         for (var i = 0; i < 50; i++)
@@ -270,7 +302,7 @@ public sealed class LanPlacesTests : IDisposable
         }
 
         var peer = new TaskCompletionSource<LanPeerKey?>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var connection = new Connection(lan, Address(2), served =>
+        var connection = new Connection(lan, IPAddress.Parse(its), served =>
         {
             peer.TrySetResult(served.Features.Get<SealedPeer>()?.Key);
             return Task.Delay(Timeout.Infinite, served.ConnectionClosed);

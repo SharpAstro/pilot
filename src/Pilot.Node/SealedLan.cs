@@ -45,7 +45,7 @@ internal sealed class SealedLan(NodeOptions options, LanPlaces places, TimeProvi
     {
         using var place = places.Take((connection.RemoteEndPoint as IPEndPoint)?.Address, from =>
         {
-            Say(LogLevel.Warning, $"a connection from {from}, the address with the most connections that this node has not let in: it takes {LanPlaces.Places} of them");
+            Say(LogLevel.Warning, $"a connection from {from}, from where most of those come that this node has not let in: it takes {LanPlaces.Places} of them");
             connection.Abort(new ConnectionAbortedException("Another connection has its place now"));
         });
         connection.Features.Set(place);

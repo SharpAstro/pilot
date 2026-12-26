@@ -2617,11 +2617,13 @@ the same. Four are open to anybody: which node this is, an ask for a grant, its 
 but for the one the machines of a fleet talk over (below), which one that was taken out may ask too, once it has proved its key. The
 whole list is in `OpenRoutesTests`, and a route comes on it only by hand.
 
-**A machine that is not let in can use up little.** What it sends is 4 KB at most: a longer body is refused before it is read. The
+**A machine that is not let in can use up little.** No more than 4 KB of a body is read from it: a route that is open to it refuses a
+longer one before it is read, and when the request itself is refused, a longer one is not read on either, and the connection ends. The
 connections of all who are not let in yet share 256 places (`LanPlaces`). When these are taken, the newest gets one all the same, and
-the address that has the most gives up its oldest. So whoever opens one connection after another uses up its own, and a paired machine
-gets in meanwhile. Once it was let in, its connections take no place. A connection that says nothing is closed after half a minute, and
-an encrypted one has ten seconds to start.
+the address that has the most gives up its oldest. An IPv6 network (a /64) counts as one address here, and in the one that has the most
+it is again the address with the most. So whoever opens one connection after another, from one address or from a network of its own,
+uses up its own, and a paired machine gets in meanwhile. Once it was let in, its connections take no place. A connection that says
+nothing is closed after half a minute, and an encrypted one has ten seconds to start.
 
 ### Pairing two machines
 

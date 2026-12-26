@@ -120,6 +120,8 @@ public static partial class NodeApp
         }
         app.UseWebSockets();
         app.RestrictNodeSocketToItsOwner(held);
+        // Around the gate, as it is mostly a refusal of the gate that leaves a body unread.
+        app.UseNoReadingOn();
         app.UseNodeAccessGate(LanPolicy);
         // Every request that got past the gate, counted by its caller before any route runs (commands, GETs, hooks, the stream's connect).
         app.UseCommandCallers();
