@@ -82,7 +82,7 @@ public sealed class LongJobRingTests : JobTestsBase
         clock.Advance(TimeSpan.FromHours(2));
         jobs.Dispatch(JobRunner.LookAgain.Instance);
 
-        _state.Jobs().Single(j => j.Id == first).SleptFor.ShouldBeGreaterThan(TimeSpan.FromHours(1.9));
+        _state.Jobs().Single(j => j.Id == first).SleptFor.ShouldBeInRange(TimeSpan.FromHours(1.9), TimeSpan.FromHours(2), "the ten minutes before the sleep count as awake");
         _state.Jobs().Single(j => j.Id == second).State.ShouldBe(JobState.Queued);
         LongCards(openOnly: false).ShouldBeEmpty("a job awake ten minutes has not held its slot past the window");
         await gone(first);
