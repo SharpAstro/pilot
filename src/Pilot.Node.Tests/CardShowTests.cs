@@ -75,7 +75,7 @@ public sealed class CardShowTests : IAsyncLifetime
         // toast) answers the verb as NodeState.Execute answers any verb it does not know: a 400 envelope carrying an Ok: false result with no way. The
         // card may well be there, and its snapshot would hold it, so the link keeps waiting: NodeRefused stays false, and the panel says nothing.
         await using var older = await RawNodeAsync(StatusCodes.Status400BadRequest, _node.State.Execute);
-        using var client = NodeClient.Remote(older.Endpoint);
+        using var client = NodeClient.Remote(older.Endpoint, "tok");
         var found = await client.ShowCardAsync("c7", Ct);
         older.Answered.ShouldNotBeNull().Error.ShouldBe($"The node knows no verb {Verbs.CardShow}");
         older.Answered.Ok.ShouldBeFalse();
@@ -90,7 +90,7 @@ public sealed class CardShowTests : IAsyncLifetime
         // NodeApp answers a command whose handler threw with a 500 envelope carrying an Ok: false result, as here: no answer about the card either.
         await using var broken = await RawNodeAsync(StatusCodes.Status500InternalServerError,
             command => _node.State.Complete(command, $"{command.Verb} failed on the node: InvalidOperationException: the card state was being rebuilt"));
-        using var client = NodeClient.Remote(broken.Endpoint);
+        using var client = NodeClient.Remote(broken.Endpoint, "tok");
         var found = await client.ShowCardAsync("c7", Ct);
         found.Card.ShouldBeNull();
         found.NodeRefused.ShouldBeFalse();
@@ -142,7 +142,7 @@ public sealed class CardShowTests : IAsyncLifetime
         var port = FreePort();
         await using var lan = await NodeHarness.StartAsync(Ct, lanPort: port);
         var card = lan.State.RaiseCard(CardBin.ForYou, "test", "node", "Look at me");
-        using var remote = NodeClient.Remote($"127.0.0.1:{port}");
+        using var remote = NodeClient.Remote($"127.0.0.1:{port}", "a token it does not know");
         var found = await remote.ShowCardAsync(card.Id, Ct);
         found.Card.ShouldBeNull();
         found.NodeRefused.ShouldBeFalse();
