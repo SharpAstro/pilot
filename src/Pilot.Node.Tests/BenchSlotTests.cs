@@ -756,7 +756,7 @@ public sealed class BenchSlotTests : JobTestsBase
         var bench = HandBench(jobs, Echo("bench"));
 
         Row(bench).State.ShouldBe(JobState.Queued);
-        Row(bench).Step.ShouldNotBeNull().ShouldContain("a benchmark waits for a quiet CPU (40% outside pilot");
+        Row(bench).Step.ShouldNotBeNull().ShouldContain("a benchmark waits for a quiet CPU (40% now, 40% outside pilot");
     }
 
     // Of a real machine's memory: with a total of a few bytes every row reads as changed, and none would go unpublished.
