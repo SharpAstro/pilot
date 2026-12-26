@@ -326,7 +326,7 @@ public sealed class LanPlacesTests : IDisposable
     }
 
     [Fact]
-    public async Task ANodeClosesTheOldestOfThoseThatWaitAndGoesOnServingAMachineItLetIn()
+    public async Task ANodeClosesThoseThatWaitBeyondItsPlacesAndGoesOnServingAMachineItLetIn()
     {
         var all = new LanPlaces(places: 4);
         await using var node = await NodeHarness.StartAsync(Ct, lanPort: PairedTestMachine.FreePort(), machine: "SE1", services: services => services.AddSingleton(all));
