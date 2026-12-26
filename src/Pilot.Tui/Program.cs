@@ -52,6 +52,8 @@ if (nodeTarget is not null)
 string[] nodeArgs = remoteTarget is not null ? ["--node", remoteTarget] : ["--node-socket", NodeSocket.Resolve(parsed.GetValue(socketOption))];
 const string Who = "tui";
 
+// A command for another machine says there who this machine's node saw at this window.
+NodeClient.WindowSocket = NodeSocket.Resolve(parsed.GetValue(socketOption));
 // No remote is this machine's socket: PILOT_NODE is folded into nodeTarget already, so it is not read again.
 using var client = NodeTargets.Connect(remoteTarget, parsed.GetValue(socketOption), here: remoteTarget is null);
 await using var feed = NodeFeed.For(client, ClientKinds.Tui);
