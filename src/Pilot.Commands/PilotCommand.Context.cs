@@ -198,7 +198,8 @@ public static partial class PilotCommand
         Task WriteAsync(string? format, Func<string> plain, Func<string> markdown) => WriteAsync(format, plain, _ => markdown());
 
         // The same, where the Markdown builder is told whether the terminal renders links (rich output only: markdown and plain keep the bare text).
-        async Task WriteAsync(string? format, Func<string> plain, Func<bool, string> markdown)
+        // files is what the builder names of this machine's own files, filled as it builds (RichOutput).
+        async Task WriteAsync(string? format, Func<string> plain, Func<bool, string> markdown, HashSet<string>? files = null)
         {
             switch (format)
             {
@@ -213,7 +214,7 @@ public static partial class PilotCommand
                     await output.WriteAsync(markdown(false));
                     return;
             }
-            if (rich is null || !await rich(format ?? "auto", PlainText.Of(markdown(true)), drawn, error))
+            if (rich is null || !await rich(format ?? "auto", PlainText.Of(markdown(true)), files ?? [], drawn, error))
             {
                 await output.WriteAsync(plain());
             }

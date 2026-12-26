@@ -10,9 +10,9 @@ namespace Pilot.Commands;
 /// </summary>
 internal static class StatusMarkdown
 {
-    private static readonly string[] ImageExtensions = [".png", ".jpg", ".jpeg", ".gif", ".bmp", ".webp"];
-
-    internal static string Build(SnapshotEvent snapshot, bool maintenance = false, bool? autopilot = null, bool all = false, IReadOnlyDictionary<string, string>? copies = null, IReadOnlyCollection<SendTimingRow>? sendTimings = null, IReadOnlyCollection<CommandTimingRow>? commandTimings = null, NodeHeapRow? heap = null, string? reboot = null, string? thisNode = null, string? code = null, DateTimeOffset? now = null, TimeZoneInfo? zone = null, string? ghCalls = null, string? ciCapacity = null, bool links = false, string? node = null)
+    /// <param name="node">Another node's name, when the snapshot is that one's: a path in it is on that machine, and is only words here.</param>
+    /// <param name="files">Gets each file of this machine that the text names, as it stands there (<see cref="RichOutput"/>).</param>
+    internal static string Build(SnapshotEvent snapshot, bool maintenance = false, bool? autopilot = null, bool all = false, IReadOnlyDictionary<string, string>? copies = null, IReadOnlyCollection<SendTimingRow>? sendTimings = null, IReadOnlyCollection<CommandTimingRow>? commandTimings = null, NodeHeapRow? heap = null, string? reboot = null, string? thisNode = null, string? code = null, DateTimeOffset? now = null, TimeZoneInfo? zone = null, string? ghCalls = null, string? ciCapacity = null, bool links = false, string? node = null, ISet<string>? files = null)
     {
         var text = new StringBuilder();
         text.AppendLine("# pilot status").AppendLine();
@@ -197,10 +197,18 @@ internal static class StatusMarkdown
                 {
                     // The node's copy outlives the plane's file, so it is what is shown when there is one.
                     var kept = artifact.Attachment is { } id && copies is not null && copies.TryGetValue(id, out var copy) ? copy : null;
-                    var shown = kept ?? artifact.Location;
-                    text.AppendLine(kept is not null || IsImage(artifact.Location)
-                        ? $"![{Text(artifact.Title)}]({Destination(shown)})"
-                        : $"- {Text(leg.Name)}: [{Text(artifact.Title)}]({Destination(shown)})");
+                    var web = kept is null && artifact.Location.Contains("://", StringComparison.Ordinal);
+                    var elsewhere = kept is null && !web ? artifact.MadeOn ?? node : null;
+                    var shown = Slashed(kept ?? artifact.Location);
+                    if (!web && elsewhere is null)
+                    {
+                        files?.Add(shown);
+                    }
+                    text.AppendLine(elsewhere is not null
+                        ? $"- {Text(leg.Name)}: {Text(artifact.Title)} ({Text(artifact.Location)} on {Text(elsewhere)})"
+                        : !web && KeptImages.Extension(Path.GetExtension(shown)) is not null
+                            ? $"![{Text(artifact.Title)}]({Destination(shown)})"
+                            : $"- {Text(leg.Name)}: [{Text(artifact.Title)}]({Destination(shown)})");
                     text.AppendLine();
                 }
             }
@@ -262,18 +270,9 @@ internal static class StatusMarkdown
     private static string? PullNumber(string url) =>
         url.LastIndexOf("/pull/", StringComparison.Ordinal) is var at and > 0 ? url[(at + "/pull/".Length)..].TrimEnd('/') : null;
 
-    private static bool IsImage(string location) =>
-        !location.StartsWith("http://", StringComparison.OrdinalIgnoreCase)
-        && !location.StartsWith("https://", StringComparison.OrdinalIgnoreCase)
-        && ImageExtensions.Contains(Path.GetExtension(location), StringComparer.OrdinalIgnoreCase);
+    /// <summary>A Windows path with forward slashes, as a backslash before punctuation is an escape in Markdown; a URL as it is.</summary>
+    private static string Slashed(string location) => location.Contains("://", StringComparison.Ordinal) ? location : location.Replace('\\', '/');
 
-    /// <summary>
-    /// A link's or image's destination: a Windows path with forward slashes (a backslash before punctuation is an escape in
-    /// Markdown), and in angle brackets when it holds a space.
-    /// </summary>
-    private static string Destination(string location)
-    {
-        var target = location.Contains("://", StringComparison.Ordinal) ? location : location.Replace('\\', '/');
-        return target.Contains(' ') ? $"<{target}>" : target;
-    }
+    /// <summary>A link's or image's destination: in angle brackets when it holds a space.</summary>
+    private static string Destination(string target) => target.Contains(' ') ? $"<{target}>" : target;
 }

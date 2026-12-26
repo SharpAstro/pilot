@@ -68,7 +68,7 @@ public sealed class PlainWriterTests
         (await RunAsync(null, "dismiss", card.Id)).ShouldContain($"{Escape}]8;;{ToastLink.ForCard(card.Id, null)}\u0007{card.Id}{Escape}]8;;\u0007");
 
         var drawn = "";
-        (await RunAsync(async (_, markdown, to, _) =>
+        (await RunAsync(async (_, markdown, _, to, _) =>
         {
             drawn = markdown;
             await to.WriteAsync("\u001b[1mdrawn\u001b[0m");

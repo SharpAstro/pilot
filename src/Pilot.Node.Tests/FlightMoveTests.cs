@@ -384,12 +384,15 @@ public sealed class FlightMoveTests1 : FlightMoveTestsBase
     public async Task WhatWasMadeForAHandedFlightNamesTheMachineItIsOnUnlessThatIsThisOne()
     {
         var move = Sent();
-        Artifact Made(string title, string? on) => new() { Title = title, Location = $"/caps/{title}.png", At = DateTimeOffset.UtcNow, MadeOn = on };
-        var parser = move.Legs.Single(l => l.Name == "parser") with { Artifacts = [Made("there", null), Made("further", "LE1"), Made("back", "DE1")] };
+        Artifact Made(string title, string? on, string attachment, string ext) =>
+            new() { Title = title, Location = $"/caps/{title}.png", At = DateTimeOffset.UtcNow, MadeOn = on, Attachment = attachment, AttachmentExt = ext };
+        // Of the copies they name, one is under a copy's name.
+        var parser = move.Legs.Single(l => l.Name == "parser") with { Artifacts = [Made("there", null, "0f3a9c12bd77", "png"), Made("further", "LE1", "../0f3a9c12bd77", "png"), Made("back", "DE1", "0f3a9c12bd77", "cmd")] };
 
         (await Receive(move with { Legs = [parser, .. move.Legs.Where(l => l.Name != "parser")] })).Ok.ShouldBeTrue();
 
         _state.Legs(Code).Single(l => l.Name == "parser").Artifacts.Select(a => (a.Title, a.MadeOn)).ShouldBe([("there", "SE1"), ("further", "LE1"), ("back", null)]);
+        _state.Legs(Code).Single(l => l.Name == "parser").Artifacts.Select(a => (a.Attachment, a.AttachmentExt)).ShouldBe([("0f3a9c12bd77", "png"), (null, null), (null, null)]);
     }
 
     [Fact]

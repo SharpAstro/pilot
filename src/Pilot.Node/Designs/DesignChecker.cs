@@ -62,7 +62,7 @@ public static class DesignChecker
             var images = Prototype.CheckImages(loaded, assets).Select(p => assembled.Place(p.Path, p.Message)).Concat(OutsideArt(loaded, assembled));
             // A target whose name cannot be a file name is said here, before a render refuses it (the review of #1116).
             var names = loaded.Targets.Select((t, i) => (t.Name, i)).Where(t => !DesignTargets.IsPlainName(t.Name))
-                .Select(t => $"$.targets[{t.i}].name: '{t.Name}' is not a plain file name (no path separator, '..' or character a file name cannot hold)");
+                .Select(t => $"$.targets[{t.i}].name: {NotAFileName(t.Name)}");
             return [.. names.Concat(unknown).Concat(images).Concat(findings.Select(Line)).Concat(CellLines(loaded, terminals ?? [])).Concat(DocumentLines(prototypeFile, loaded, requireDocument)).Distinct(StringComparer.Ordinal)];
         }
         catch (FileNotFoundException ex)
@@ -241,6 +241,8 @@ public static class DesignChecker
             ? [.. document.Targets.SelectMany(t => document.Screens.Select(s => (DesignTargets.RenderFile(s.Id, t.Name), t.Name)))]
             : [.. document.Screens.Select(s => (s.Id + ".png", ""))];
 
+    private static string NotAFileName(string name) => $"'{name}' is not a plain file name (no path separator, '..' or character a file name cannot hold)";
+
     /// <summary>The prototype at <paramref name="prototypeFile"/>, or null with <paramref name="problems"/> (a line each, with its JSON path) when it cannot be read.</summary>
     public static PrototypeDocument? Load(string prototypeFile, out string[] problems) => Load(prototypeFile, out problems, out _);
 
@@ -254,13 +256,11 @@ public static class DesignChecker
             return null;
         }
         var result = Prototype.Load(json);
-        if (result.Document is { } document)
-        {
-            problems = [];
-            return ResolveTargets(document);
-        }
-        problems = [.. result.Problems.Select(p => placed.Place(p.Path, p.Message))];
-        return null;
+        // A screen's id names the files it is drawn into, and whoever wrote the design chose it.
+        problems = result.Document is { } read
+            ? [.. read.Screens.Select((s, i) => (s.Id, i)).Where(s => !DesignTargets.IsPlainName(s.Id)).Select(s => placed.Place($"$.screens[{s.i}].id", NotAFileName(s.Id)))]
+            : [.. result.Problems.Select(p => placed.Place(p.Path, p.Message))];
+        return problems.Length == 0 && result.Document is { } document ? ResolveTargets(document) : null;
     }
 
     /// <summary>
@@ -273,7 +273,7 @@ public static class DesignChecker
         // A target name no file can carry is refused before the earlier renders are cleared, so a bad document costs none of the good ones (the review of #1245).
         if (NamesTargets(document) && document.Targets.Select((t, i) => (t.Name, i)).FirstOrDefault(t => !DesignTargets.IsPlainName(t.Name)) is ({ } name, var badAt))
         {
-            throw new DesignException($"$.targets[{badAt}].name: '{name}' is not a plain file name (no path separator, '..' or character a file name cannot hold)");
+            throw new DesignException($"$.targets[{badAt}].name: {NotAFileName(name)}");
         }
         // A target with a name alone that is no built-in has no size to draw at: refused here too, before the earlier renders are cleared.
         var bareAt = document.Targets.Select((t, i) => (t, i)).Where(x => !x.t.HasSize).Select(x => x.i).DefaultIfEmpty(-1).First();

@@ -80,7 +80,7 @@ public static class IdeaDiff
 
 /// <summary>
 /// The tidy the person was last shown for an idea, kept so that <c>tidy --save</c> saves what was seen and not a new answer
-/// of Claude's. A file per idea in the temp folder: it holds only the proposal and the <c>updated_at</c> it was made from.
+/// of Claude's. A file per idea in a folder of this user's own (<see cref="ScratchFolder"/>): it holds only the proposal and the <c>updated_at</c> it was made from.
 /// </summary>
 public static class IdeaTidyCache
 {
@@ -89,14 +89,12 @@ public static class IdeaTidyCache
     private static string FileOf(string target)
     {
         var name = new string([.. target.Select(c => char.IsLetterOrDigit(c) || c is '-' or '.' ? c : '_')]);
-        return Path.Combine(Path.GetTempPath(), "pilot-tidy", name + ".json");
+        return Path.Combine(ScratchFolder.Of("pilot-tidy"), name + ".json");
     }
 
     public static void Write(string target, IdeaTidyProposal proposal)
     {
-        var file = FileOf(target);
-        Directory.CreateDirectory(PathFolder.Of(file));
-        File.WriteAllText(file, JsonSerializer.Serialize(proposal, PilotJsonContext.Default.IdeaTidyProposal));
+        File.WriteAllText(FileOf(target), JsonSerializer.Serialize(proposal, PilotJsonContext.Default.IdeaTidyProposal));
     }
 
     public static IdeaTidyProposal? Read(string target)

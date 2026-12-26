@@ -335,6 +335,7 @@ public static partial class PilotCommand
                     return 0;
                 }
                 var asked = parseResult.GetValue(statusCode);
+                var files = new HashSet<string>();
                 // A plain status shows what is in play, and so does a flight in the air (its sessions are all in play). A landed flight, one the
                 // snapshot lacks, or --all (the landed ones) shows its closed cards and ended jobs too, which is history.
                 var everyOne = parseResult.GetValue(allFlights);
@@ -360,7 +361,7 @@ public static partial class PilotCommand
                         var shown = snapshot with { Flights = [whole.Flight], Legs = whole.Legs };
                         var mark = $"archived {Date(whole.Row.ArchivedAt)}, landed {(whole.Row.LandedAt is { } landedAt ? Date(landedAt) : "(not stamped)")}; pilot flight archive {whole.Row.Code} --undo brings it back";
                         await WriteAsync(parseResult.GetValue(outputFormat), () => $"archived  {mark}\n" + Status(shown, code: whole.Row.Code),
-                            links => $"_archived: {mark}_\n\n" + StatusMarkdown.Build(shown, all: true, code: whole.Row.Code, links: links, node: OtherNode(parseResult)));
+                            links => $"_archived: {mark}_\n\n" + StatusMarkdown.Build(shown, all: true, code: whole.Row.Code, links: links, node: OtherNode(parseResult), files: files), files);
                         return 0;
                     }
                     // Not in the snapshot and, as the node answered, not archived either: no flight. Any other answer says nothing about it (#2126).
@@ -419,9 +420,10 @@ public static partial class PilotCommand
                 }
                 var everyFlight = parseResult.GetValue(allFlights);
                 var format = parseResult.GetValue(outputFormat);
-                var copies = format is "plain" or "text" ? new Dictionary<string, string>() : await AttachmentCopies.ResolveAsync(AttachmentCopies.Of(snapshot), client, dataFolder, ct);
+                // Only Markdown shows the pictures: plain text does not, and auto is plain with no terminal to render for.
+                var copies = format is "plain" or "text" || format is "auto" or null && rich is null ? new Dictionary<string, string>() : await AttachmentCopies.ResolveAsync(AttachmentCopies.Of(snapshot), client, dataFolder, ct);
                 await WriteAsync(format, () => Status(snapshot, code: asked, maintenance: maintenance, autopilot: autopilot, all: everyFlight, sendTimings: timings, commandTimings: commandTimings, heap: heap, reboot: reboot, thisNode: thisNode, canRunGui: canRunGui, guiReason: guiReason, ghCalls: ghCalls, ciCapacity: ciCapacity),
-                    links => StatusMarkdown.Build(snapshot, maintenance, autopilot, everyFlight, copies, timings, commandTimings, heap, reboot, thisNode, asked, ghCalls: ghCalls, ciCapacity: ciCapacity, links: links, node: OtherNode(parseResult)));
+                    links => StatusMarkdown.Build(snapshot, maintenance, autopilot, everyFlight, copies, timings, commandTimings, heap, reboot, thisNode, asked, ghCalls: ghCalls, ciCapacity: ciCapacity, links: links, node: OtherNode(parseResult), files: files), files);
                 return 0;
             });
             var attachmentsOwner = new Argument<string?>("flight-or-session") { Description = "A flight's code or a session's name; none lists every one", Arity = ArgumentArity.ZeroOrOne };

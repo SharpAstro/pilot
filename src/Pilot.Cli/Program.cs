@@ -13,7 +13,7 @@ static bool TerminalTakesLinks() => CardLinks.TerminalTakesLinks(
 
 // --output-format auto or rich: Markdown rendered as mdcat renders it, when the terminal can show it. Auto asks the terminal
 // only when standard output is one, so a pipe, a script or an agent reads plain text without waiting on a probe.
-static async Task<bool> RenderAsync(string format, string markdown, TextWriter output, TextWriter error)
+static async Task<bool> RenderAsync(string format, string markdown, IReadOnlySet<string> files, TextWriter output, TextWriter error)
 {
     MarkdownOutput.TryParseFormat(format, out var requested);
     var (resolved, probe) = await MarkdownOutput.ResolveFormatAsync(requested);
@@ -21,16 +21,17 @@ static async Task<bool> RenderAsync(string format, string markdown, TextWriter o
     {
         return false;
     }
-    await RenderMagnifiedAsync(markdown, output, new MarkdownOutputOptions(Probe: probe), error);
+    await RenderMagnifiedAsync(markdown, new NamedByPilot(files), output, new MarkdownOutputOptions(Probe: probe), error);
     return true;
 }
 
 // A marked copy of Console.Lib's MarkdownOutput.RenderAsync (src/Console.Lib/MarkdownOutput.cs), kept until
 // MarkdownImageOptions (src/Console.Lib/MarkdownImageOptions.cs) takes a magnification cap that MarkdownRendererLalr's
-// image block (src/Console.Lib/MarkdownRendererLalr.cs, FitWithin: "never upscale") honours. The only difference is that
+// image block (src/Console.Lib/MarkdownRendererLalr.cs, FitWithin: "never upscale") honours. It differs in two ways:
 // the image resolver is wrapped by ImageMagnifier, which enlarges a small image to the render width, up to 3x, within the
-// mode's pixel budget (the same one the renderer fits down to). Upstream it into Console.Lib and delete this copy.
-static async Task<bool> RenderMagnifiedAsync(string markdown, TextWriter output, MarkdownOutputOptions options, TextWriter error)
+// mode's pixel budget (the same one the renderer fits down to), and NamedByPilot says which pictures are read and where a
+// link leads. Upstream the first into Console.Lib with a place for the second, and delete this copy.
+static async Task<bool> RenderMagnifiedAsync(string markdown, NamedByPilot named, TextWriter output, MarkdownOutputOptions options, TextWriter error)
 {
     var width = options.Width ?? ConsoleSize.GetWidth();
     var baseDir = options.BaseDir ?? Directory.GetCurrentDirectory();
@@ -48,7 +49,7 @@ static async Task<bool> RenderMagnifiedAsync(string markdown, TextWriter output,
         images = MarkdownOutput.BuildImageOptions(probe, options.Mode, baseDir);
         if (images is not null)
         {
-            images = Magnifying(images, width);
+            images = Magnifying(images, named, width);
         }
     }
 
@@ -56,7 +57,7 @@ static async Task<bool> RenderMagnifiedAsync(string markdown, TextWriter output,
     try
     {
         MarkdownRenderer.Render(markdown, buffer, width, colorMode: colorMode, theme: theme, mathMode: mathMode,
-            mathFontPath: options.MathFontPath, images: images, linkResolver: url => MarkdownOutput.ResolveLocalLink(url, baseDir));
+            mathFontPath: options.MathFontPath, images: images, linkResolver: url => named.Link(url, baseDir));
     }
     catch (Exception ex)
     {
@@ -70,7 +71,7 @@ static async Task<bool> RenderMagnifiedAsync(string markdown, TextWriter output,
 
 // The image options with the resolver wrapped: the pixel budget per mode is MarkdownRendererLalr's (Sixel a cell's pixels
 // per column and row, Sextant 2x3 per cell, HalfBlock 1x2).
-static MarkdownImageOptions Magnifying(MarkdownImageOptions images, int width)
+static MarkdownImageOptions Magnifying(MarkdownImageOptions images, NamedByPilot named, int width)
 {
     var (maxPxW, maxPxH) = images.Mode switch
     {
@@ -79,5 +80,5 @@ static MarkdownImageOptions Magnifying(MarkdownImageOptions images, int width)
         _ => (width, images.MaxRows * 2),
     };
     var resolve = images.Resolver;
-    return images with { Resolver = src => ImageMagnifier.Magnify(resolve(src), Math.Max(1, maxPxW), Math.Max(1, maxPxH)) };
+    return images with { Resolver = src => ImageMagnifier.Magnify(named.Picture(src, resolve), Math.Max(1, maxPxW), Math.Max(1, maxPxH)) };
 }
