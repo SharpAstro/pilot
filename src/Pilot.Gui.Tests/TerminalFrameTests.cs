@@ -276,8 +276,9 @@ public sealed class TerminalFrameTests
     public void TheTerminalIsToldOfWebLinksAndPilotsOwn()
     {
         const int columns = 60, rows = 8;
+        const char escape = '\u001b';
         var clicked = new List<string>();
-        string[] links = ["https://example.org/a", "https://example.org/\u001b]52;c;eA==\u0007", "pilot://card/c3", "pilot://card/c4\u0007", "file:///C:/x.exe", "file:src/a.cs#L3", "C:/x.exe"];
+        string[] links = ["https://example.org/a", $"https://example.org/{escape}]52;c;eA==\u0007", "pilot://card/c3", "pilot://card/c4\u0007", "file:///C:/x.exe", "file:src/a.cs#L3", "C:/x.exe"];
         var page = Layout.Builder.VStack([.. links.Select((link, i) => Layout.Builder.Markdown($"[l{i}]({link})", TranscriptEntryView.Prose with { OnLink = clicked.Add }).RowH(16f))])
             .Bg(Palette.Current.Ground).WStar().HStar();
 
