@@ -98,6 +98,40 @@ public sealed class LegRoundsTests
     }
 
     [Fact]
+    public void AFlyingPutFromACopyReadBeforeAGoAroundCountsNothingTwice()
+    {
+        var older = Leg;
+        Hour();
+        Fly();
+        Hour();
+        _state.PutLeg(older with { Report = "late" });
+
+        (Leg.StartedAt, Leg.Rounds.Length).ShouldBe((Start.AddHours(1), 1));
+        Flights.StaleLegs.Flown(Leg, Now).Awake.ShouldBe(TimeSpan.FromHours(2));
+    }
+
+    [Fact]
+    public void TheReleaseOfAHoldTakesItsSpanOutOfTheTimeFlown()
+    {
+        var flight = new FlightRow
+        {
+            Code = "TIA1", Repo = "pilot", RepoPath = "/r", Issue = 1, Title = "A flight", Branch = "flight/tia1",
+            Worktree = "/r/tia1", Base = "origin/main", State = FlightState.Flying, CreatedAt = Start,
+        };
+        _state.PutFlight(flight);
+        Hour();
+        _state.PutFlight(flight with { OnHold = new FlightOnHold { By = "me", Reason = "wait", Since = Now } });
+        Hour();
+        Hour();
+        _state.UpdateFlight("TIA1", f => f with { OnHold = null });
+        Hour();
+        Fly();
+        Hour();
+
+        Flights.StaleLegs.Flown(Leg, Now).ShouldBe(new Flights.TimeFlown(TimeSpan.FromHours(3), TimeSpan.Zero, 2));
+    }
+
+    [Fact]
     public void ALegPlannedAgainStartsWithNoRounds()
     {
         Hour();

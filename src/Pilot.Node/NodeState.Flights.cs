@@ -33,6 +33,7 @@ public sealed partial class NodeState
                 {
                     SyncChoiceAvailability();
                 }
+                KeepTheHoldOffItsLegs(known, flight);
             }
             else
             {
@@ -67,8 +68,26 @@ public sealed partial class NodeState
                 {
                     SyncChoiceAvailability();
                 }
+                KeepTheHoldOffItsLegs(known, changed);
             }
             return changed;
+        }
+    }
+
+    /// <summary>
+    /// The release of a hold, by whichever way it came (unground, the label taken off, its issue reopened), records the span on each
+    /// leg of the flight that has flown, so a grounded leg's time flown does not count it (#2172). Under the lock.
+    /// </summary>
+    private void KeepTheHoldOffItsLegs(FlightRow before, FlightRow after)
+    {
+        if (before.OnHold is not { } hold || after.OnHold is not null)
+        {
+            return;
+        }
+        var span = new LegRound { From = hold.Since, To = _time.GetUtcNow() };
+        foreach (var leg in _legs.Values.Where(l => l.Flight == after.Code && (l.State == LegState.Flying || l.Rounds.Length > 0)).ToList())
+        {
+            PutLeg(leg with { Grounded = [.. leg.Grounded, span] });
         }
     }
 

@@ -16,6 +16,11 @@ public sealed class FlightHoldTests : ReviewTestsBase
 {
     private const string Why = "waiting for the release";
 
+    // One clock for the state and the commander: how long a grounded leg flew is read from both their stamps (#2172).
+    public FlightHoldTests() : base(oneClock: true)
+    {
+    }
+
     private PrChecks Checks() => new(_state, _github, TimeProvider.System, _flights, _legs);
 
     private async Task<FlightRow> Reviewed(string issue, string report = "Checked.")
@@ -518,6 +523,33 @@ public sealed class FlightHoldTests : ReviewTestsBase
         var leg = _state.Legs(flight.Code).Single();
         WorkerSession(leg, turned: true, _clock.GetUtcNow());
         return (flight, leg.WorkerJob.ShouldNotBeNull());
+    }
+
+    [Fact]
+    public async Task AGroundedLegStartedAfreshAfterTenHoursOnHoldIsNotStale()
+    {
+        var (flight, first) = await FlyingWithIdleWorker("12");
+        var watch = GroundWatch([]);
+        _clock.Advance(TimeSpan.FromHours(1));
+        (await Hold(flight)).Error.ShouldBeNull();
+        await watch.LookAsync(Ct);
+        _clock.Advance(watch.GroundGrace);
+        await watch.LookAsync(Ct);
+        _clock.Advance(TimeSpan.FromHours(10));
+        (await Run(Verbs.Unground, Verbs.FlightTarget(flight.Code), "me")).Error.ShouldBeNull();
+        await watch.LookAsync(Ct);
+        await Started(_legs, flight.Code);
+        _clock.Advance(TimeSpan.FromMinutes(5));
+        await watch.LookAsync(Ct);
+
+        var leg = _state.Legs(flight.Code).Single();
+        leg.WorkerJob.ShouldNotBe(first);
+        var flown = StaleLegs.Flown(leg, _clock.GetUtcNow());
+        flown.Rounds.ShouldBe(2);
+        flown.Awake.ShouldBeInRange(TimeSpan.FromMinutes(64), TimeSpan.FromMinutes(70));
+        _state.Cards(openOnly: false).ShouldNotContain(c => c.Kind == LegWatch.LegStale);
+        Staleness.Read(_state.Flights(), _state.Legs(), _state.Cards(), _state.Jobs(), null, _clock.GetUtcNow(), new StaleBounds(), TimeZoneInfo.Utc, null)
+            .Stale.ShouldNotContain(i => i.Kind == StaleKind.LegStale);
     }
 
     [Fact]

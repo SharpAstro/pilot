@@ -519,9 +519,10 @@ progress is held earlier (`ReviewConvergence`). A leg's go-arounds are still cap
 
 **A stale leg** is one with more than 2 go-arounds, or more than 6 h flown. The time flown is the sum of its rounds: each
 one from a worker's start to the moment the leg left flying (or started afresh), and the current one up to now. Time the
-leg was done, in review, held or planned does not count, nor does time the machine slept within a round. The rounds are
-kept on the leg (`Rounds`); a leg planned again starts with none. The `leg-stale` card, the digest and the stale lines
-all read the same sum.
+leg was done, in review, held or planned does not count, nor does time the machine slept within a round, nor time the
+flight was grounded (recorded on the leg at the release, `Grounded`). A leg whose worker ended or stalled stays flying
+until someone restarts it, so that wait does count. The rounds are kept on the leg (`Rounds`); a leg planned again starts
+with none. The `leg-stale` card, the digest and the stale lines all read the same sum.
 
 **A go-around that touches none of the files its findings name is not pushed** (a file counts as named by its path or by its name, by a type the Blocking section names in backticks, or by the test file `<Name>Tests` of either). A review round with changes counts towards the loop's 8-round runaway guard; the loop is otherwise held only when it stops making progress (`ReviewConvergence`). When the last leg finishes a go-around on that round's findings, the node lists the files the leg's own commits changed since the round's head (first-parent, no merges, so a base merge does not count). If the Blocking findings name files and none was changed (nor a type or test file as above), the finish is refused before any base merge, check rerun or push: the leg stays flying, no reviewer starts and the round count is unchanged. The refusal names the files and quotes the Blocking items. Finishing again at the same head with a report saying why no named file needs a change goes through, and a Handled card quotes that report. A round whose findings name no file, a first review and a leg that is not a review go-around are never gated, and a failed leg's self-finish applies the same rule.
 

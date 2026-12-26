@@ -23,10 +23,13 @@ public static class StaleLegs
     /// <summary>A leg is stale once it is past this many go-arounds (so at the third).</summary>
     public const int MostGoArounds = 2;
 
-    /// <summary>A leg is stale once its rounds add up to more than this. Time it was done, in review, held or planned is not flown.</summary>
+    /// <summary>A leg is stale once its rounds add up to more than this. Time it was done, in review, held, grounded or planned is not flown.</summary>
     public static readonly TimeSpan MostFlying = TimeSpan.FromHours(6);
 
-    /// <summary>The time the leg has flown: its ended rounds (<see cref="LegRow.Rounds"/>) and, while it flies, the one in the air.</summary>
+    /// <summary>
+    /// The time the leg has flown: its ended rounds (<see cref="LegRow.Rounds"/>) and, while it flies, the one in the air, less the
+    /// spans its flight was on hold (<see cref="LegRow.Grounded"/>).
+    /// </summary>
     public static TimeFlown Flown(LegRow leg, DateTimeOffset now, IReadOnlyList<SleptSpan>? slept = null)
     {
         var awake = TimeSpan.Zero;
@@ -34,8 +37,17 @@ public static class StaleLegs
         var rounds = 0;
         void Add(DateTimeOffset from, DateTimeOffset to)
         {
-            awake += AwakeTime.Between(from, to, slept);
-            asleep += AwakeTime.SleptIn(from, to, slept);
+            // What is left of the round once the holds are cut out of it, so a sleep during a hold is not taken out twice.
+            List<(DateTimeOffset From, DateTimeOffset To)> pieces = [(from, to)];
+            foreach (var hold in leg.Grounded)
+            {
+                pieces = [.. pieces.SelectMany(p => new[] { (From: p.From, To: Earlier(p.To, hold.From)), (From: Later(p.From, hold.To), To: p.To) }).Where(p => p.To > p.From)];
+            }
+            foreach (var piece in pieces)
+            {
+                awake += AwakeTime.Between(piece.From, piece.To, slept);
+                asleep += AwakeTime.SleptIn(piece.From, piece.To, slept);
+            }
             rounds++;
         }
 
@@ -49,6 +61,10 @@ public static class StaleLegs
         }
         return new TimeFlown(awake, asleep, rounds);
     }
+
+    private static DateTimeOffset Earlier(DateTimeOffset a, DateTimeOffset b) => a < b ? a : b;
+
+    private static DateTimeOffset Later(DateTimeOffset a, DateTimeOffset b) => a > b ? a : b;
 
     /// <summary>Why the leg is stale, or null when it is under both limits.</summary>
     public static string? Why(LegRow leg, DateTimeOffset now, IReadOnlyList<SleptSpan>? slept = null)

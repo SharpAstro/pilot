@@ -3,8 +3,8 @@ using Pilot.Contracts;
 namespace Pilot.Node.Flights;
 
 /// <summary>
-/// Keeps <see cref="LegRow.Rounds"/> (#2172): a pure reading of the row the state holds and the one put over it, used by
-/// <see cref="NodeState.PutLeg"/>, the one place every change of a leg passes. It takes no clock of its own and no lock.
+/// Keeps <see cref="LegRow.Rounds"/> and <see cref="LegRow.Grounded"/> (#2172): a pure reading of the row the state holds and the one put
+/// over it, used by <see cref="NodeState.PutLeg"/>, the one place every change of a leg passes. It takes no clock of its own and no lock.
 /// </summary>
 internal static class LegRounds
 {
@@ -15,20 +15,20 @@ internal static class LegRounds
         {
             return leg;
         }
-        // The held rows are the record: callers write from copies read earlier. A row holding more is a flight that moved away and came back.
-        LegRound[] rounds;
-        if (leg.Rounds.Length > held.Rounds.Length)
-        {
-            rounds = leg.Rounds;
-        }
-        else if (leg.StartedAt is null && held.StartedAt is not null)
+        var moved = leg.Rounds.Length > held.Rounds.Length;
+        if (!moved && leg.StartedAt is null && held.StartedAt is not null)
         {
             // Planned again: it starts over, as its go-around count does.
-            return leg with { Rounds = [] };
+            return leg with { Rounds = [], Grounded = [] };
         }
-        else
+        // The held rows are the record: callers write from copies read earlier. A row holding more is a flight that moved away and came back.
+        var rounds = moved ? leg.Rounds : held.Rounds;
+        var grounded = leg.Grounded.Length > held.Grounded.Length ? leg.Grounded : held.Grounded;
+
+        // A flying leg never goes back to an earlier start: a flying copy read before a go-around would count that round twice.
+        if (held is { State: LegState.Flying, StartedAt: { } flown } && leg is { State: LegState.Flying, StartedAt: { } older } && older < flown)
         {
-            rounds = held.Rounds;
+            leg = leg with { StartedAt = flown };
         }
 
         // A round ends when a flying leg is put in another state, or flies on with another start (a go-around of a flying leg).
@@ -44,6 +44,6 @@ internal static class LegRounds
             rounds = rounds[..^1];
         }
 
-        return leg with { Rounds = rounds };
+        return leg with { Rounds = rounds, Grounded = grounded };
     }
 }
