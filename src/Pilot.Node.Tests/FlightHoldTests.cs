@@ -539,8 +539,11 @@ public sealed class FlightHoldTests : ReviewTestsBase
         (await Run(Verbs.Unground, Verbs.FlightTarget(flight.Code), "me")).Error.ShouldBeNull();
         await watch.LookAsync(Ct);
         await Started(_legs, flight.Code);
+        // The fresh worker took its turn: without a session the watch would restart it past the first-turn grace.
+        WorkerSession(_state.Legs(flight.Code).Single(), turned: true, _clock.GetUtcNow());
         _clock.Advance(TimeSpan.FromMinutes(5));
         await watch.LookAsync(Ct);
+        await Started(_legs, flight.Code);
 
         var leg = _state.Legs(flight.Code).Single();
         leg.WorkerJob.ShouldNotBe(first);
