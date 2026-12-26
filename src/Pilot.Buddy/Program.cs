@@ -84,6 +84,8 @@ internal static class Program
         }
 
         Say($"pilot-buddy: start, args [{string.Join(' ', args)}], node {remote ?? NodeSocket.Resolve(options.NodeSocket)}");
+        // A command for another machine says there who this machine's node saw at this window.
+        NodeClient.WindowSocket = NodeSocket.Resolve(options.NodeSocket);
         using var client = NodeTargets.Connect(remoteTarget, options.NodeSocket, here: remoteTarget is null);
         using var host = new BuddyHost(options, Say, client, new InstanceGateHandOff(remote), otherNode: remote is not null);
         using var stop = new CancellationTokenSource();

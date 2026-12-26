@@ -40,11 +40,11 @@ public static partial class NodeApp
             kestrel.ListenOnNodeSocket(held);
             if (hooksBound)
             {
-                kestrel.Listen(System.Net.IPAddress.Loopback, options.HooksPort);
+                kestrel.ListenForOwnUser(options.HooksPort);
             }
             if (mcpBound)
             {
-                kestrel.Listen(System.Net.IPAddress.Loopback, options.McpPort);
+                kestrel.ListenForOwnUser(options.McpPort);
             }
             if (options.Lan)
             {
@@ -96,6 +96,7 @@ public static partial class NodeApp
         // The guard's git call: bounded at 2 s and run off the request thread by HookHttp; a test replaces it.
         builder.Services.AddSingleton<MergeGuard.GitQuery>(MergeGuard.RunGit);
         builder.Services.AddSingleton<HookHttp>();
+        builder.Services.AddSingleton<IsOwnUsers>(OwnUserOnly.Asked);
         configure?.Invoke(builder);
 
         var app = builder.Build();
@@ -286,6 +287,10 @@ public static partial class NodeApp
 
         MapGrantRoutes(app);
 
+        // Who speaks, for a program of this machine whose command goes to another machine's node: this one can look at it, that one cannot.
+        app.MapGet(NodeWire.CallerRoute, (HttpContext context, CallerChain callers) =>
+            Results.Json(ResponseEnvelope<CallerInfo>.Ok(new CallerInfo { Agent = callers.Look(context) is not null }), PilotJsonContext.Default.ResponseEnvelopeCallerInfo));
+
         // A session's transcript, for the transcript page: by its row, read on from where the last read stopped; with
         // ?agent=, one of its subagents', named only as the row lists them.
         toGranted.MapGet(NodeWire.TranscriptPattern, (string id, int? after, string? agent, NodeState state, TranscriptBook transcripts) =>
@@ -435,7 +440,7 @@ public static partial class NodeApp
         });
 
         // Read by hand rather than bound, so a body that is not a command gets the envelope like any other refusal.
-        toGranted.MapPost(NodeWire.CommandsRoute, async (HttpContext context, NodeState state, NodeCommands commands, RunningCommands running, IHostApplicationLifetime lifetime, ILogger<NodeCommands> logger) =>
+        toGranted.MapPost(NodeWire.CommandsRoute, async (HttpContext context, NodeState state, NodeCommands commands, CallerChain callers, RunningCommands running, IHostApplicationLifetime lifetime, ILogger<NodeCommands> logger) =>
         {
             CommandRequest? command;
             try
@@ -452,23 +457,16 @@ public static partial class NodeApp
                 return Refuse("A command needs a verb, a target and who sends it");
             }
 
-            // From the LAN, under its grant: named by it, so it can pass for nobody here (the watchtower least), and never
-            // handing out or taking away grants, nor changing the node's settings or setup, which this machine's person does:
-            // but for maintenance, which the Fleet row menu puts a node in or out of from anywhere; label-node and taint-node (#255) are not
-            // on this list, so a person labels a peer from any machine under its grant.
+            // From the LAN, under its grant: named by it, so it can pass for nobody here (the watchtower least). Whether an assistant sent it is the other machine's to say, and stays as it says it
+            // (Standing.Of). What no other machine may do is refused where the command runs, by hand and by a card's button alike (Standing.IsForThisMachineOnly).
             if (context.Items[NodeLan.GrantNameKey] is string grant)
             {
-                if (command.Verb is Verbs.AnswerGrant or Verbs.GrantPaired or Verbs.RevokeGrant or Verbs.Set or Verbs.Setup or Verbs.SetupRepo && !MaintenanceSwitch(command))
-                {
-                    return Refuse($"{command.Verb} is for this machine only");
-                }
-                // What the watchtower asks is the person's to answer, from any node's GUI: a session on another node is told so here,
-                // while the wire still says an agent sent it (the grant's command below carries no agent mark).
-                if (command.Agent && Standing.AnswersWatchtowerAsk(command, state))
-                {
-                    return Refuse(command.Verb == Verbs.RevokeAllow ? Standing.AllowListIsThePersons : Standing.AskIsThePersons);
-                }
-                command = command with { Who = $"{grant}/{command.Who}", Grant = grant, Agent = false };
+                command = command with { Who = $"{grant}/{command.Who}", Grant = grant };
+            }
+            // From this machine: before anybody counts as its person, the process is looked at.
+            else if (Standing.AsksWhoSpeaks(command))
+            {
+                command = callers.AsSeen(command, context);
             }
 
             // A say takes seconds and runs off the state's lock. It is not cut short when its client goes: a session
@@ -535,7 +533,7 @@ public static partial class NodeApp
 
     private static void MapGrantRoutes(WebApplication app)
     {
-        var (toAnybody, toGranted) = (app.OpenTo(Callers.Anybody), app.OpenTo(Callers.Granted));
+        var toAnybody = app.OpenTo(Callers.Anybody);
         toAnybody.MapPost(NodeWire.GrantsRoute, async (HttpContext context, NodeLan lan) =>
         {
             GrantRequest? ask;
@@ -547,7 +545,9 @@ public static partial class NodeApp
             {
                 return Results.Json(ResponseEnvelope<GrantTicket>.Fail($"The body is not an ask: {ex.Message}"), PilotJsonContext.Default.ResponseEnvelopeGrantTicket, statusCode: 400);
             }
-            return Ticket(ask?.Pair == true ? await lan.AskPairingAsync(ask.Name, ask.BothWays == true, context.RequestAborted) : lan.Ask(ask?.Name));
+            return Ticket(ask?.Pair != true ? lan.Ask(ask?.Name)
+                : ask.Wire >= NodeWire.PairsByTyping ? await lan.AskPairingAsync(ask.Name, ask.BothWays == true, context.RequestAborted)
+                : ResponseEnvelope<GrantTicket>.Fail(NodeLan.PairsByTyping, 409));
         });
         toAnybody.MapPost(NodeWire.GrantKeyPattern, async (string id, HttpContext context, NodeLan lan) =>
             Ticket(await ReadAsync(context, PilotJsonContext.Default.PairingKey) is { } shown ? await OneAtATimeAsync(() => lan.ShowKey(id, shown.Key), context.RequestAborted)
@@ -558,28 +558,20 @@ public static partial class NodeApp
             await lan.VerifyAsync(context);
             return Ticket(ResponseEnvelope<GrantTicket>.Ok(lan.Ticket(id)));
         });
-        toGranted.MapPost(NodeWire.PairBackRoute, async (HttpContext context, NodeLan lan) =>
+        // It has no grant yet: this is what gives it one, when its code was typed here.
+        app.OpenTo(Callers.Proven).MapPost(NodeWire.PairBackRoute, async (HttpContext context, NodeLan lan) =>
         {
             var kept = await ReadAsync(context, PilotJsonContext.Default.PairBack) is { } back
-                ? await lan.KeepWayBackAsync(context.Features.Get<SealedPeer>()?.Key, context.Connection.RemoteIpAddress, back, context.RequestAborted)
-                : ResponseEnvelope<PairedBack>.Fail("The way back needs a node's name, its machine's and its port");
+                ? await lan.FinishAsync(context.Features.Get<SealedPeer>()?.Key, context.Connection.RemoteIpAddress, back, context.RequestAborted)
+                : ResponseEnvelope<PairedBack>.Fail("The end of a pairing needs the ask it ends, and what the asker's machine is called");
             return Results.Json(kept, PilotJsonContext.Default.ResponseEnvelopePairedBack, statusCode: kept.Success ? StatusCodes.Status200OK : kept.StatusCode);
-        });
+        }).ReadsAtMost(OpenRoutes.MostInAsk);
         // Not only for those that are let in: one that was taken out has no grant any more, and is told so here.
         app.OpenTo(Callers.Proven).MapPost(NodeWire.FleetRoute, async (HttpContext context, NodeLan lan) =>
         {
             var word = await lan.AnswerFleetAsync(context.Features.Get<SealedPeer>()?.Key, context.Connection.RemoteIpAddress is { } from && System.Net.IPAddress.IsLoopback(from),
                 () => ReadAsync(context, PilotJsonContext.Default.FleetWord), context.RequestAborted);
             return Results.Json(word, PilotJsonContext.Default.ResponseEnvelopeFleetWord, statusCode: word.Success ? StatusCodes.Status200OK : word.StatusCode);
-        });
-        app.MapPost(NodeWire.CodesRoute, async (HttpContext context, NodeLan lan) =>
-            Ticket(await ReadAsync(context, PilotJsonContext.Default.CodeQuestion) is { Name.Length: > 0, Code.Length: > 0 } question
-                ? lan.AskCode(question) : ResponseEnvelope<GrantTicket>.Fail("A question about a code needs the other machine's name and the code")));
-        app.MapGet(NodeWire.CodesRoute + "/{id}", (string id, NodeLan lan) => Ticket(ResponseEnvelope<GrantTicket>.Ok(lan.CodeTicket(id))));
-        app.MapDelete(NodeWire.CodesRoute + "/{id}", (string id, NodeLan lan) =>
-        {
-            lan.WithdrawCode(id);
-            return Results.NoContent();
         });
         app.MapGet(NodeWire.GrantsRoute, async (NodeLan lan, CancellationToken cancellationToken) =>
             Results.Json(ResponseEnvelope<GrantInfo[]>.Ok(await lan.GrantsAsync(cancellationToken)), PilotJsonContext.Default.ResponseEnvelopeGrantInfoArray));

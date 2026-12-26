@@ -92,6 +92,25 @@ public sealed class ProcessChainTests
     public void WhatCountsAsNamingTheWork(string name, string? commandLine, ProcessChain.Verdict expected) =>
         ProcessChain.Judge(name, commandLine).ShouldBe(expected);
 
+    [Theory]
+    [InlineData("pwsh.exe", "\"C:\\Program Files\\PowerShell\\7\\pwsh.exe\"", true)]
+    [InlineData("pwsh.exe", "pwsh -NoLogo -NoExit -WorkingDirectory C:\\w", true)]
+    [InlineData("cmd.exe", "cmd.exe /k", true)]
+    [InlineData("bash.exe", "\"C:\\Program Files\\Git\\usr\\bin\\bash.exe\" --login -i", true)]
+    [InlineData("bash", "-bash", true)]
+    [InlineData("zsh", "zsh -il", true)]
+    [InlineData("bash", "bash --init-file shellIntegration.sh", true)]
+    [InlineData("pwsh.exe", "pwsh -NoExit -Command gh auth login", false)]
+    [InlineData("pwsh.exe", "pwsh -NoExit -File a.ps1", false)]
+    [InlineData("cmd.exe", "cmd.exe /d /k pilot status", false)]
+    [InlineData("cmd.exe", "cmd.exe /c pilot status", false)]
+    [InlineData("bash", "bash -ic \"pilot status\"", false)]
+    [InlineData("bash", "bash -i chain.sh", false)]
+    [InlineData("bash", null, false)]
+    [InlineData("python.exe", "python.exe", false)]
+    public void AShellIsTypedInWhenItWasGivenNothingToRunWhetherOrNotItStaysOpen(string name, string? commandLine, bool expected) =>
+        ProcessChain.IsOpenShell(name, commandLine).ShouldBe(expected);
+
     [Fact]
     public void TheLiveChainGivesItsRunnersNearestFirstAndStopsAtTheTerminal()
     {

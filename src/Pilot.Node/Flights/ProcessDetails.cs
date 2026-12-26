@@ -115,12 +115,50 @@ public static class ProcessDetails
         return (int.Parse(fields[1], System.Globalization.CultureInfo.InvariantCulture), stat[(open + 1)..close]);
     }
 
+    /// <summary>Whether a process has a controlling terminal, which a shell in a window or over SSH gives to all it starts, and which nothing has that runs on its own. Null anywhere but on Linux, and where it cannot be read.</summary>
+    public static bool? HasTerminal(int pid)
+    {
+        if (!OperatingSystem.IsLinux())
+        {
+            return null;
+        }
+        try
+        {
+            // pid (comm) state ppid pgrp session tty_nr ...: the terminal's number, 0 for none.
+            var stat = File.ReadAllText($"/proc/{pid}/stat");
+            return stat[(stat.LastIndexOf(')') + 2)..].Split(' ')[4] != "0";
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentOutOfRangeException or IndexOutOfRangeException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// The process that opened the console <paramref name="pid"/> sits in: the parent of the console's host, which starts with the console and is in it for all of its processes. Null for one without a
+    /// console, one that cannot be read, and anywhere but on Windows.
+    /// </summary>
+    public static int? ConsoleOpenerOf(int pid)
+    {
+        try
+        {
+            // For a process without a console the OS says another process's id here, so the name decides.
+            return OperatingSystem.IsWindows() && Environment.Is64BitProcess && ConsoleHostOf(pid) is { } host && EntryWindows(host) is var (opener, name)
+                && Path.GetFileNameWithoutExtension(name).ToLowerInvariant() is "conhost" or "openconsole" ? opener : null;
+        }
+        catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException)
+        {
+            return null;
+        }
+    }
+
     // ---- Windows ----
 
     private const uint QueryLimitedInformation = 0x1000;
     private const uint VmRead = 0x0010;
     private const int ProcessBasicInformation = 0;
     private const int ProcessCommandLineInformation = 60;
+    private const int ProcessConsoleHostProcess = 49;
 
     // Offsets in a 64-bit process: PEB.ProcessParameters, and in RTL_USER_PROCESS_PARAMETERS the CurrentDirectory's DosPath.
     private const int PebParameters = 0x20;
@@ -185,6 +223,25 @@ public static class ProcessDetails
             }
             var image = new string(path, 0, (int)size);
             return ((int)basic.InheritedFromUniqueProcessId, image[(image.LastIndexOf('\\') + 1)..]);
+        }
+        finally
+        {
+            CloseHandle(handle);
+        }
+    }
+
+    private static unsafe int? ConsoleHostOf(int pid)
+    {
+        var handle = OpenProcess(QueryLimitedInformation, false, pid);
+        if (handle == 0)
+        {
+            return null;
+        }
+        try
+        {
+            nint host;
+            // The two lowest bits are flags.
+            return NtQueryInformationProcess(handle, ProcessConsoleHostProcess, &host, sizeof(nint), out _) == 0 ? (int)(host & ~3) : null;
         }
         finally
         {

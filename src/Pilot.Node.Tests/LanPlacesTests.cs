@@ -173,7 +173,7 @@ public sealed class LanPlacesTests : IDisposable
         (await lan.VerifyAsync(http)).ShouldBeNull();
         all.Taken.ShouldBe(1);
 
-        (await lan.GrantPairedAsync(key.ToString(), "LE2", byPerson: true, Ct)).ShouldBeNull();
+        await lan.LetInBothWaysAsync(new Pilot.Commands.HeldGrants(Path.Combine(_node.Folder, "client-grants.json")), "LE2", "10.0.0.2:47731", PairedNode.Held(key, _time.GetUtcNow()), host: null, key, Ct);
         (await lan.VerifyAsync(http)).ShouldNotBeNull().Label.ShouldBe("LE2");
         all.Taken.ShouldBe(0);
 

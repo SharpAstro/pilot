@@ -126,6 +126,11 @@ internal sealed class NotificationsHost
     public Func<CardRow, string?, Func<IReadOnlyList<Layout.Node>>?>? CardButtons { get; set; }
 
     /// <summary>
+    /// Whether what a card is about is open on the page that is shown (a pairing, in its own view): no toast then says it over that page. The card's row on the bar and on the Notifications page stays. Set by the chrome.
+    /// </summary>
+    public Func<CardRow, bool>? OnScreen { get; set; }
+
+    /// <summary>
     /// The whole card as the Notifications page lists it (the card, then the node's name), every choice and its whole detail; set by the chrome.
     /// The page is where a card a toast cut short is read in full, so its row is never the toast's short body (the owner, 2026-11-22).
     /// </summary>
@@ -415,10 +420,15 @@ internal sealed class NotificationsHost
                 // Only a ring raised while the window looks stands over the page: what was open at the first look is not news, and a For you
                 // card waits on the bar (the strip tints, the bell counts it) without a toast. A ring raised while the bar is open is shown by the
                 // bar, and does not toast when it is collapsed later (#1254 N1.2).
-                if (card.Bin == CardBin.Ring && !Open && card.At > firstLook && _toasted.Add(key))
+                if (card.Bin == CardBin.Ring && !Open && card.At > firstLook && _toasted.Add(key) && OnScreen?.Invoke(card) != true)
                 {
                     _toastIds[key] = _toasts.Post(toast, now).Id;
                 }
+            }
+            else if (_toastIds.TryGetValue(key, out var standing) && OnScreen?.Invoke(card) == true)
+            {
+                _toastIds.Remove(key);
+                _toasts.Dismiss(standing);
             }
         }
 

@@ -1,3 +1,4 @@
+using Pilot.Contracts;
 using Shouldly;
 using System.Runtime.CompilerServices;
 
@@ -11,6 +12,12 @@ internal static class TestEnvironment
     /// </summary>
     [ModuleInitializer]
     internal static void ClearClaudeCode() => Environment.SetEnvironmentVariable("CLAUDECODE", null);
+
+    /// <summary>
+    /// No test asks the node that runs on this machine: a command to another node asks this machine's own who is speaking (<c>pilot --node ...</c>), and without <c>--node-socket</c> that would be the developer's.
+    /// </summary>
+    [ModuleInitializer]
+    internal static void KeepOffThisMachinesNode() => Environment.SetEnvironmentVariable(NodeSocket.EnvironmentVariable, Path.Combine(Path.GetTempPath(), "pilot-tests-no-node.sock"));
 
     /// <summary>
     /// The tests' stores write without waiting for the disk (<see cref="FileJournal.DiskFlush"/>): a stalled runner disk took 16.8 s of

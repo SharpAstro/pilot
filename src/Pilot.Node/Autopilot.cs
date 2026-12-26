@@ -46,7 +46,8 @@ public sealed class Autopilot(NodeState state, IServiceProvider services)
             // Another session asking the same thing is told what the person answers too, not only the first to ask.
             state.AddAsker(open.Id, command.Who);
         }
-        return state.Complete(command, $"{command.Verb} is the person's: it waits on their card {open.Id} ('{open.Title}'), and you are told what they answer");
+        // A session on another machine is none this node can tell (TellOneAsync).
+        return state.Complete(command, $"{command.Verb} is the person's: it waits on their card {open.Id} ('{open.Title}'), {(command.Grant is null ? "and you are told what they answer" : "which says what they answered once it is closed")}");
     }
 
     /// <summary>Says on a Handled card that <paramref name="command"/> was run by the node for its session, with the message it acted on.</summary>
@@ -55,7 +56,8 @@ public sealed class Autopilot(NodeState state, IServiceProvider services)
     {
         var why = command.Why?.Trim();
         state.RaiseCard(CardBin.Handled, CardKinds.NodeRan, Subject(command), $"The node did for {command.Who}: {Describe(command).Done}",
-            why is { Length: > 0 } ? $"Acting on: {why}" : "No message given", askedBy: command.Who, why: why is { Length: > 0 } ? why : null, thisMachineOnly: card is { ThisMachineOnly: true });
+            (why is { Length: > 0 } ? $"Acting on: {why}" : "No message given") + (command.Seen is { } seen ? $"\nIt counts as an assistant's, as {seen}." : ""),
+            askedBy: command.Who, why: why is { Length: > 0 } ? why : null, thisMachineOnly: card is { ThisMachineOnly: true });
         if (record)
         {
             state.RecordDecision(Subject(command), DecisionSources.KindOf(command.Verb, command.Args) ?? DecisionKinds.Card,
@@ -153,7 +155,7 @@ public sealed class Autopilot(NodeState state, IServiceProvider services)
             Verbs.RestartNode => ($"restart the node{(words.Length > 0 ? " " + words : "")}", $"restarted the node{(words.Length > 0 ? " " + words : "")}"),
             Verbs.RestartWatchtower => ("restart the watchtower", "restarted the watchtower"),
             Verbs.AnswerGrant => ($"answer a LAN ask ({words})", $"answered a LAN ask ({words})"),
-            Verbs.GrantPaired => ($"let {args.ElementAtOrDefault(1)} command this node", $"let {args.ElementAtOrDefault(1)} command this node, as the two machines were paired both ways"),
+            Verbs.Pair => ($"pair this machine with the node at {words}", $"asked the node at {words} to be paired with this machine"),
             Verbs.RevokeGrant => ($"revoke the LAN grant {words}", $"revoked the LAN grant {words}"),
             Verbs.RunAnyway => ($"run {ScriptCardOf(target)} anyway, overruling its script review", $"ran {ScriptCardOf(target)} anyway, overruling its script review"),
             Verbs.Dismiss => ($"dismiss {target}", $"dismissed {target}"),

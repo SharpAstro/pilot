@@ -20,13 +20,13 @@ public sealed class OpenRoutesTests
 
     internal static readonly string[] Anybody = ["GET /api/v1/grants/{id}", "GET /api/v1/node", "POST /api/v1/grants", "POST /api/v1/grants/{id}/key"];
 
-    // It answers one that it knows the key of, and nobody else.
-    internal static readonly string[] Proven = ["POST /api/v1/fleet"];
+    // Each answers one that it knows the key of, from the fleet or from a pairing whose code was typed here, and nobody else.
+    internal static readonly string[] Proven = ["POST /api/v1/fleet", "POST /api/v1/pair-back"];
 
     private static readonly string[] Granted =
     [
         "GET /api/v1/attachments/{id}", "GET /api/v1/chat", "GET /api/v1/events", "GET /api/v1/jobs/{id}/artifacts/{name}", "GET /api/v1/jobs/{id}/log", "GET /api/v1/repos", "GET /api/v1/repos/github",
-        "GET /api/v1/repos/issues", "GET /api/v1/repos/status", "GET /api/v1/sessions", "GET /api/v1/sessions/{id}/transcript", "POST /api/v1/attachments", "POST /api/v1/commands", "POST /api/v1/pair-back",
+        "GET /api/v1/repos/issues", "GET /api/v1/repos/status", "GET /api/v1/sessions", "GET /api/v1/sessions/{id}/transcript", "POST /api/v1/attachments", "POST /api/v1/commands",
     ];
 
     private static readonly string[] Hooks = ["POST /api/v1/hooks", "POST /api/v1/hooks/guard"];
@@ -86,11 +86,11 @@ public sealed class OpenRoutesTests
             Those(NodeRouteAccess.ThisMachineOnly, port, here, new NodeOptions("/s", "/d", LanPort: port)).Length.ShouldBe(routes.Count);
             OpenRoutes.AccessOf(null, port, here, options).ShouldBe(NodeRouteAccess.ThisMachineOnly);
         }
-        // Whatever is read before it is known who asks is short.
+        // Whatever is read before it is known who asks is short, and so is the end of a pairing, of which a key that anybody can make is all that is known.
         foreach (var (method, path, route) in routes)
         {
             var most = route.Metadata.GetMetadata<IRequestSizeLimitMetadata>()?.MaxRequestBodySize;
-            most.ShouldBe(Anybody.Contains($"{method} {path}") ? 4096 : null, $"{method} {path}");
+            most.ShouldBe(Anybody.Contains($"{method} {path}") || path == NodeWire.PairBackRoute ? 4096 : null, $"{method} {path}");
         }
     }
 

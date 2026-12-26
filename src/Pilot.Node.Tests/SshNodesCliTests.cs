@@ -180,7 +180,10 @@ public sealed class SshNodesCliTests
 
         public string Entries => Path.Combine(_folder, "ssh-nodes.json");
 
-        public string Tokens => Path.Combine(_folder, "client-grants.json");
+        /// <summary>What this machine's user holds, beside its node's files as ever: the key that goes with it is there too.</summary>
+        public string Tokens => TokensOf(Home);
+
+        private static string TokensOf(NodeHarness node) => Path.Combine(node.Options.DataFolder, "client-grants.json");
 
         /// <param name="relayTo">The port the tunnel leads to, when that is not the far node's.</param>
         public static async Task<Rig> StartAsync(string farName = "VM1", bool farOnTheNetwork = false, int? relayTo = null)
@@ -188,11 +191,11 @@ public sealed class SshNodesCliTests
             var folder = Path.Combine(Path.GetTempPath(), "p2t", "ssh-" + Guid.NewGuid().ToString("N")[..8]);
             Directory.CreateDirectory(folder);
             Environment.SetEnvironmentVariable(SshNodeFile.EnvironmentVariable, Path.Combine(folder, "ssh-nodes.json"));
-            Environment.SetEnvironmentVariable("PILOT_CLIENT_GRANTS", Path.Combine(folder, "client-grants.json"));
             var farPort = FreePort();
             var far = await NodeHarness.StartAsync(Ct, lanPort: farPort, machine: farName, onTheNetwork: farOnTheNetwork);
             var relay = new RelayLauncher(relayTo ?? farPort);
             var home = await NodeHarness.StartAsync(Ct, tunnelLauncher: relay);
+            Environment.SetEnvironmentVariable("PILOT_CLIENT_GRANTS", TokensOf(home));
             return new Rig(folder, home, far, relay, FreePort());
         }
 
@@ -299,7 +302,7 @@ public sealed class SshNodesCliTests
     [Trait("Category", "Slow")] // as above: the tunnel is up only after the node's first probe
     public async Task ANodeWhosePilotIsOlderIsNotAskedAndThePersonReadsWhichOneToUpdate()
     {
-        await using var older = await OlderPilot.StartAsync("VM1", NodeWire.PairsByName - 1);
+        await using var older = await OlderPilot.StartAsync("VM1", NodeWire.AsksByName - 1);
         await using var rig = await Rig.StartAsync(relayTo: new Uri($"http://{older.Endpoint}").Port);
 
         var (exit, text) = await rig.CliAsync("nodes", "add", "VM1", "--ssh", "me@vm1", "--local-port", $"{rig.LocalPort}");
@@ -316,30 +319,23 @@ public sealed class SshNodesCliTests
     public async Task ANodeThatIsOnANetworkTooGivesNoTokenSoItIsPairedWithThroughTheTunnel()
     {
         await using var rig = await Rig.StartAsync(farOnTheNetwork: true);
-        var output = new LineSignal("to answer it from here");
+        var output = new LineSignal("to type it from here");
         var adding = Task.Run(() => PilotCommand.InvokeAsync(["--node-socket", rig.Home.SocketPath, "nodes", "add", "VM1", "--ssh", "me@vm1", "--local-port", $"{rig.LocalPort}"], Path.GetTempPath(), output, output, "cli", bySession: true, console: false, Ct), Ct);
         await Task.WhenAny(output.Line, adding);
 
         var asked = rig.Far.State.Cards(openOnly: true).ShouldHaveSingleItem();
-        (asked.Kind, asked.Title).ShouldBe((CardKinds.PairAsked, $"Code {asked.Title[5..12]}: {rig.Home.Options.Machine} asks to pair with this node"));
-        // The two lines it gives to run there over ssh, run on that node.
-        output.ToString().ShouldContain("ssh me@vm1 pilot cards shows it with its code, and ssh me@vm1 pilot answer <its id> 1 says that the code is the same");
+        (asked.Kind, asked.Title).ShouldBe((CardKinds.PairAsked, $"{rig.Home.Options.Machine} wants to pair with this machine"));
+        // The line it gives to run in a login there, run on that node.
+        var code = PairedTestMachine.ShownBy(rig.Home, CardKinds.PairCode).Replace(" ", "", StringComparison.Ordinal);
+        output.ToString().ShouldContain($"to type it from here, log in there (ssh me@vm1) and run: pilot connect --code {code}{Environment.NewLine}");
         async Task<string> ThereAsync(params string[] args)
         {
             var said = new StringWriter();
             (await PilotCommand.InvokeAsync(["--node-socket", rig.Far.SocketPath, .. args], Path.GetTempPath(), said, said, "cli", bySession: true, console: false, Ct)).ShouldBe(0, said.ToString());
             return said.ToString();
         }
-        (await ThereAsync("cards")).ShouldContain($"{asked.Title}");
-        (await ThereAsync("cards")).ShouldContain(asked.Id);
-        await ThereAsync("answer", asked.Id, "1");
-        using var limit = CancellationTokenSource.CreateLinkedTokenSource(Ct);
-        limit.CancelAfter(TimeSpan.FromSeconds(20));
-        while (!rig.Home.State.Cards(openOnly: true).Any(c => c.Kind == CardKinds.PairCode))
-        {
-            await Task.Delay(TimeSpan.FromMilliseconds(100), limit.Token);
-        }
-        await PairedTestMachine.AllowAsync(rig.Home, CardKinds.PairCode);
+        (await ThereAsync("connect", "--code", code)).ShouldContain($"Now type {PairedTestMachine.ShownBy(rig.Far, CardKinds.PairReply)} on {rig.Home.Options.Machine}");
+        await PairedTestMachine.TypeAsync(rig.Home, CardKinds.PairCode, PairedTestMachine.ShownBy(rig.Far, CardKinds.PairReply));
 
         (await adding).ShouldBe(0, output.ToString());
         var held = new HeldGrants(rig.Tokens).ByName("VM1").ShouldNotBeNull();

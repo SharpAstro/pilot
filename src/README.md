@@ -626,6 +626,12 @@ carries them (`Reviewed lightly, usage at 88%: <the reviewer's words>`).
   When CI fails for real while a round or a review of the flight is being started (or a leg is no longer done), nothing is sent beside it:
   no second changes review, no ring, and the head is not kept as tried, so the next look asks again. A findings round waiting for admission
   is not a start; the failing lines go into its brief. Findings a leg finished after the verdict already answered are not put in the brief as not yet fixed.
+  A head the branch has moved past (origin's head for the branch is another, as when a fix round's finish pushed while the look read the old one) is not
+  sent round either: nothing is recorded and the next look judges the new head (#2155). A head someone else pushed is origin's head and is sent round, and
+  so is any head when origin cannot be asked. A round already queued for a failed head is dropped once a newer head is green: with every leg done, the PR
+  open on a head whose CI passes, the node closes the failed-checks cards, says so in a Handled line and reviews that head instead (after a restart too).
+  The round stays while the new head's checks are red, running or unread, when the review's findings are not yet fixed, when another go-around waits (a person's, or an
+  answered design question's), on a held flight and on a held review loop. A flight with a call out, a stuck one too, is left to the next sweep.
 - A step latched for a real refusal (`LegCommander._rung`, keyed by verb and target) **ends the flight's admission wait** (`Latch`: `StampAdmitted`,
   then Queued and QueuedAt cleared on its legs and the flight), so the flight is no longer ranked first for its repo and the next flight starts at
   the following sweep. The start gate's hold writes no wait back for a latched flight. A start-leg, start-review or open-pr that goes through, by
@@ -2040,6 +2046,12 @@ card. It shows the Chat page with the card quoted above the box (see below) and 
 
 **How choices are shown and answered (#953, #955).** Every choice carries its consequence (what runs, what stops, what the person sees next; by verb, args, card kind, and whether its PR is a flight's, as `review pass`, `reboot cancel` or `fix-pr` on a flight's PR do something else than their verb alone) and, where it starts a paid session, its cost (tokens and dollars of the leg's last run, else the role's median, the model in a word, what the flight has used, and the week's state past 90 %). A card asks questions as data (`CardRow.Questions`: each question, its options by tag, the recommended one), and `CardAnswers.Compose` makes one answer for all of them. `ChoiceListRule.IsList` (Pilot.Contracts) says how a card draws its choices, for every client: a card with questions, more than two choices, or two of which a label is over 32 characters or an explanation with its cost over 56 is a **choice list** (`ChoiceList`, one component for the cards panel, the page, the Ideas ask and the chat's single-choice questions): a row per option (label in the bold face shipped beside the UI one, whole explanation, cost), the recommended one first and preselected, own words as the last row opening a box in place, one list per question, and one action, the only thing that sends; a click on a row only picks it. A card with one or two short choices keeps its buttons, each with its consequence and cost under it, a button that asks for words and the own-words row included. A list that can no longer be answered marks only what is known to have been chosen: the choice the answer underway or the outcome names, or the picks sent from this client; never the recommended row, and nothing when it is not known. Picks and typed words are dropped once their card is gone from the panel. The keys and their cursor are the terminal's alone (`CardsView.NumberRows`): in the window a click only picks, and no text moves. In **pilot-tui** each row says the number `pilot answer` takes (a question's option: its tag, `1A`); the plain digits stay the page keys, so a number is a label and never a key. One list at a time has the keys, the one clicked or the next by **Alt+Down**, shown by a cursor row: Up and Down move through the rows of every question and then the action, Enter on a row picks it and moves on, Enter on the action sends, Esc lets the keys go; a text field that has the keyboard keeps it (Enter on own words puts the keyboard in the box, Esc leaves it), and a list that is not drawn holds no keys (`PilotChrome.ShowLists`: the bar when it is open, and the Notifications page with the bar collapsed). Own words are sent through `OnAnswerWords` (`pilot answer <card> <number> <words>`). The small surfaces never send a choice of a list by a stray click: a toast and the desktop cat's bubble show one **Choose an answer** button (`ChoiceListRule.ChooseLabel`) that opens the card; other cards keep their buttons there.
 
+**The card of a pairing only leads to it** (`CardRow.Pairing`). On the panel, the Notifications page, a toast and the desktop cat it shows its title, its
+summary, whole, and one button, **Open** (`ChoiceListRule.OpenLabel`), with Dismiss where the other cards have it. It has no field and none of its choices, and
+does not say what the pairing lets in: a code is typed, and a pairing refused, in the pairing's own view on the Fleet page (`PairingView`,
+[below](#pairing-on-the-fleet-page)), where Open leads, and a click on its desktop toast. Dismiss on the panel and the page is a no while a code is waited for, as the
+node takes it; on a toast it only closes the toast.
+
 A choice the node would refuse right now (`ChoiceStatus.Unavailable`, #792: its flight is held, its session is gone) is drawn dead,
 the same size as the live button and answering nothing, with the node's reason (`TIA1 is held: waiting for TIA0`) beside it, or under
 it when the label is long enough to take a row of its own (`CardsView.UnavailableChoice`); the card's other choices and Dismiss stay
@@ -2224,8 +2236,8 @@ focused), Alt+Left, Alt+Right and Backspace walk the history (Backspace is an ed
 row on a list page and Enter opens it (a session's transcript; Escape goes up), a click on a cell runs what a click on
 the pixels would, **d** shows **Designs** (a plain key like **q**, since every digit is taken and Ctrl+Shift+D is not told
 apart from Ctrl+D in terminals; it is text inside a box), **n** shows **Notifications** (a plain key for the same reason: Ctrl+N
-is the For you bar's own toggle and Ctrl+Shift+N is not told apart from it), **q** and **Ctrl+C** quit (**q** and **n** are
-text inside a box). The watchtower and cards panel is the **For you bar**, as in the window (DIR.Lib's notifications
+is the For you bar's own toggle and Ctrl+Shift+N is not told apart from it), **p** opens a pairing that waits, where its codes are typed, **q** and **Ctrl+C** quit
+(**q**, **n** and **p** are text inside a box). The watchtower and cards panel is the **For you bar**, as in the window (DIR.Lib's notifications
 component) and has three states: collapsed (only the edge strip, a thin full-height column on the window's right edge, and new cards and events show as toasts), open over
 the page's right side, and docked (a panel beside the page, which is laid out in the columns that are left, with no strip; a window too narrow for that
 opens the bar over the page). The strip's column is reserved while the bar is unpinned, so the page never reflows when the bar opens over it. The pin in the bar's header switches over and docked. The strip's edge is tinted amber while a card rings or
@@ -2353,7 +2365,7 @@ title, a short quote and the words, for a client to show in the chat.
 
 **A tell's picture** (`pilot tell --attachment <file> <words…>`, PIL1366, wire 32) sends the watchtower one image. The file is checked (an image, not empty, at most 10 MB) before anything is uploaded; a node on an older wire is refused in words, since it would drop the picture without a word. The upload goes to the node's attachments, and the tell carries its `<id>.<ext>` as `CommandRequest.Attachment`, plain or with `--card`. The node refuses an image it does not hold before anything is told, then tells the words (after the card's context for a card) followed by the picture's absolute path on the node and a line to open it with Read (`TellPictures.Line`; `TellPictures.Split` reads the id and extension back, with either path separator). `TellPicture` (Pilot.Commands) is the one client helper the CLI, the MCP tell tool and the GUI share.
 
-**The node's own MCP endpoint** (#1385). The node serves the same server on loopback HTTP, `http://127.0.0.1:47732/mcp` (`NodeWire.DefaultMcpPort`, `McpRoute`), so a session it starts needs no `pilot mcp` process and no hand-over relay after an update. `McpHttp` answers one JSON-RPC message per POST through `McpEndpointSession` (Pilot.Commands), which wraps the same `McpServer`; a GET on `/mcp` (same gate as a POST: loopback, no `Origin`, a valid token, counted the same; 405 unless it accepts `text/event-stream`) opens the session's server-sent-events stream and holds it until the client goes or the node stops, with a `: keep-alive` comment every 25 s on a `TimeProvider` timer. A second GET for the same session replaces the first: the old stream ends and only the newest carries notices. No `Mcp-Session-Id` is issued, so a node that restarted between two calls answers the second as the first; the stream and the subscriptions are keyed by the session's name instead. The listener binds 127.0.0.1 only and is skipped, with a warning in the node log, when the port is taken; a `--local-only` node (`PILOT_LOCAL_ONLY=1`) binds no MCP port at all. The gate (`OpenRoutes.AccessOf`) lets `/mcp` through on that port from loopback and treats every other route there as this machine's only, so the node's LAN-facing routes are not served unauthenticated on it; the route refuses a non-loopback caller or one with an `Origin` (403) and a call without a valid token (401). A token is the session's name and an HMAC of it under `mcp-secret` in the data folder, so it holds across restarts; the name gives the session's folder and id from the node's state, so calls are that session's as over stdio. A token proves a name, not a session: after a `/rename`, or while two sessions share a name, the newest row of the name answers, and a name with no row runs from the data folder with no session id, so a renamed session loses its plane. The per-session servers are dropped when their session row goes. `mcp-secret` and the `mcp-sessions/` configs are written owner-only (0600) on Linux and macOS. `initialize` over HTTP advertises resource subscribe and list-changed and tools list-changed. A `resources/subscribe` made over POST is answered on that session's stream with `notifications/resources/updated` (and `list_changed`) and on no other session's; a notice while no stream is open is dropped. The subscriptions are kept per session name in `mcp-streams.json` in the data folder (owner-only) and re-subscribed when the endpoint server for that name is built, so they outlive a node restart; the first poll after a restore only sets the baseline, so a change made during the restart gap is not told. The same file keeps the node version the session last initialized or streamed with: a stream that opens on a node of another version (a session with no recorded version counts as another) starts with one `notifications/tools/list_changed`, so after an update the session's tool list is the new node's. The commands run in the node process, so they take the session's id and folder from the row, never from the node's own environment or working folder. The setting `mcp-transport` (`http` by default, or `stdio`) is read when a session starts: with `http`, and the endpoint up, `SessionMcpConfig` writes the session its own config under `mcp-sessions/` with `type: http`, the URL and its bearer token; a node that serves no endpoint (port taken, `--local-only`) writes the stdio config whatever the setting says. Those token files do not pile up: the disk sweep (`DiskSweep.PruneMcpConfigs`) deletes `mcp-sessions/<name>-*.json` once no session row of that name is left, and a resume whose recorded `--mcp-config` file is missing has the node write it again first (`ClaudeCliDelivery.RestoreMcpConfig`, `SessionMcpConfig.Restore`), so a pruned file never breaks a resume. `pilot-node setup` registers the person's own `pilot` entry as type http with the person token (probing the running node first, and keeping stdio under `--local-only` or `mcp-transport stdio`), and `--check` agrees with the node's own check. **The cat's tools are the node's too** (PIL1385): `buddy_say`, `buddy_point`, `buddy_state`, `buddy_sleep` and `buddy_memory` are served on `/mcp/buddy` (`NodeWire.McpBuddyRoute`, the same gate, 405 for a GET), by `BuddyMcpServer` (now in Pilot.Commands with the wire half, `BuddyWire`, `BuddyPipeName` and `PipeBuddyLink`) over `PipeBuddyLink` to the running cat's pipe, 3 s deadline; with no cat listening a call answers 'no buddy on this desktop' at once. Only the token of the session whose row is the watchtower's (`SessionRole.Watchtower`, by its row, not its name) is served there; any other valid token gets 403 and a log line. With `http` the watchtower's config (only when a cat is installed beside the node) names `buddy` as a `type: http` entry at that route with the watchtower's token, so the tools stay `mcp__buddy__buddy_*`; a worker's config has no buddy entry, and with `stdio` it still names `pilot-buddy mcp`. The watchtower has no `pilot-buddy` process of its own.
+**The node's own MCP endpoint** (#1385). The node serves the same server on loopback HTTP, `http://127.0.0.1:47732/mcp` (`NodeWire.DefaultMcpPort`, `McpRoute`), so a session it starts needs no `pilot mcp` process and no hand-over relay after an update. `McpHttp` answers one JSON-RPC message per POST through `McpEndpointSession` (Pilot.Commands), which wraps the same `McpServer`; a GET on `/mcp` (same gate as a POST: loopback, no `Origin`, a valid token, counted the same; 405 unless it accepts `text/event-stream`) opens the session's server-sent-events stream and holds it until the client goes or the node stops, with a `: keep-alive` comment every 25 s on a `TimeProvider` timer. A second GET for the same session replaces the first: the old stream ends and only the newest carries notices. No `Mcp-Session-Id` is issued, so a node that restarted between two calls answers the second as the first; the stream and the subscriptions are keyed by the session's name instead. The listener binds 127.0.0.1 only, takes a connection from a program of the node's own user alone (`OwnUserOnly`, see Hooks) and is skipped, with a warning in the node log, when the port is taken; a `--local-only` node (`PILOT_LOCAL_ONLY=1`) binds no MCP port at all. The gate (`OpenRoutes.AccessOf`) lets `/mcp` through on that port from loopback and treats every other route there as this machine's only, so the node's LAN-facing routes are not served unauthenticated on it; the route refuses a non-loopback caller or one with an `Origin` (403) and a call without a valid token (401). A token is the session's name and an HMAC of it under `mcp-secret` in the data folder, so it holds across restarts; the name gives the session's folder and id from the node's state, so calls are that session's as over stdio. A token proves a name, not a session: after a `/rename`, or while two sessions share a name, the newest row of the name answers, and a name with no row runs from the data folder with no session id, so a renamed session loses its plane. The per-session servers are dropped when their session row goes. `mcp-secret` and the `mcp-sessions/` configs are written owner-only (0600) on Linux and macOS. `initialize` over HTTP advertises resource subscribe and list-changed and tools list-changed. A `resources/subscribe` made over POST is answered on that session's stream with `notifications/resources/updated` (and `list_changed`) and on no other session's; a notice while no stream is open is dropped. The subscriptions are kept per session name in `mcp-streams.json` in the data folder (owner-only) and re-subscribed when the endpoint server for that name is built, so they outlive a node restart; the first poll after a restore only sets the baseline, so a change made during the restart gap is not told. The same file keeps the node version the session last initialized or streamed with: a stream that opens on a node of another version (a session with no recorded version counts as another) starts with one `notifications/tools/list_changed`, so after an update the session's tool list is the new node's. The commands run in the node process, so they take the session's id and folder from the row, never from the node's own environment or working folder. The setting `mcp-transport` (`http` by default, or `stdio`) is read when a session starts: with `http`, and the endpoint up, `SessionMcpConfig` writes the session its own config under `mcp-sessions/` with `type: http`, the URL and its bearer token; a node that serves no endpoint (port taken, `--local-only`) writes the stdio config whatever the setting says. Those token files do not pile up: the disk sweep (`DiskSweep.PruneMcpConfigs`) deletes `mcp-sessions/<name>-*.json` once no session row of that name is left, and a resume whose recorded `--mcp-config` file is missing has the node write it again first (`ClaudeCliDelivery.RestoreMcpConfig`, `SessionMcpConfig.Restore`), so a pruned file never breaks a resume. `pilot-node setup` registers the person's own `pilot` entry as type http with the person token (probing the running node first, and keeping stdio under `--local-only` or `mcp-transport stdio`), and `--check` agrees with the node's own check. **The cat's tools are the node's too** (PIL1385): `buddy_say`, `buddy_point`, `buddy_state`, `buddy_sleep` and `buddy_memory` are served on `/mcp/buddy` (`NodeWire.McpBuddyRoute`, the same gate, 405 for a GET), by `BuddyMcpServer` (now in Pilot.Commands with the wire half, `BuddyWire`, `BuddyPipeName` and `PipeBuddyLink`) over `PipeBuddyLink` to the running cat's pipe, 3 s deadline; with no cat listening a call answers 'no buddy on this desktop' at once. Only the token of the session whose row is the watchtower's (`SessionRole.Watchtower`, by its row, not its name) is served there; any other valid token gets 403 and a log line. With `http` the watchtower's config (only when a cat is installed beside the node) names `buddy` as a `type: http` entry at that route with the watchtower's token, so the tools stay `mcp__buddy__buddy_*`; a worker's config has no buddy entry, and with `stdio` it still names `pilot-buddy mcp`. The watchtower has no `pilot-buddy` process of its own.
 
 **The person's own sessions on the endpoint** (PIL1385). A Claude Code session the person starts by hand reaches pilot's tools over the same endpoint with the **person token**, `~person.<HMAC>` (`McpHttp.PersonToken`): signed under `mcp-secret` over text that starts with a NUL, which `NameOf` refuses in a session's name, so no session name (a `/rename` included) can mint it. It maps to no session row and no session id, so its calls are the person's, as a CLI command is. Only the person gets an `Mcp-Session-Id`: each `initialize` makes a connection with its own id, server, subscriptions and folder (a session's token keeps none, as above). A POST or GET carrying an id the node does not know (it restarted) is taken as that connection again, not answered 404, with no roots known and a stream that opens with `notifications/tools/list_changed`; no id at all, or one that is not an id, shares one connection. When the client's `initialize` declares the `roots` capability, the node sends `roots/list` on that connection's stream; the client's answer is a POST of a JSON-RPC response matched by id, and the calls run in the first `file://` root that is a folder on this machine. Before the answer, or with no roots, they run from the person's home folder; `node.log` says once per connection which. At most 256 connections are kept, the oldest first. **Setup:** the `mcp` check of `pilot-node setup` counts the user-level `pilot` entry right when it is `type: http` with the node's URL and `Authorization: Bearer <person token>`, while the node serves the endpoint and `mcp-transport` is `http`; with no endpoint (`--local-only`, port taken) or `mcp-transport stdio` the stdio entry is the right one, and the other kind is "Replace the registration". The fix runs `claude mcp remove` when another entry is there, then `claude mcp add --transport http --scope user pilot <url> --header "Authorization: Bearer <token>"`, and reads `.claude.json` again. No line setup prints and no refusal's by-hand text carries the token: it names `pilot-node setup` as the way. `pilot mcp` over stdio stays for a client that cannot speak HTTP and for another node on the LAN, and the hand-over relay stays for those.
 
@@ -2366,7 +2378,7 @@ The watchtower's reach against a dev session's, as three lists, each item a line
 2. git and gh: no shell tool is disallowed. Correction to the plan's wording: the merge guard (`MergeGuard`) refuses a merge or a push to a default branch only to a session the node started (a plane's, the watchtower's). The person's own checkout is not guarded, so a dev session there merges as the person says. Test: `Item02_GitAndGhRunAndTheMergeGuardRefusesAMergeToANodeStartedSession`.
 3. dotnet through `mcp__pilot__run`: `TestGuard` refuses a direct `dotnet test` or build and names `pilot run`, and the rules name the tool. Test: `Item03_DotnetGoesThroughThePilotRunTool`.
 4. Issues, flights and a merge at the person's word (the assistant standing) against the lookout on its own, which is refused them. Test: `Item04_AtThePersonsWordItIsTheirAssistantAndOnItsOwnTheLookout`.
-5. Any node by the `node` argument, and a grant's standing may answer, dismiss and tell. Test: `Item05_AnyNodeByTheNodeArgumentAndAGrantMayAnswerAndDismiss`.
+5. Any node by the `node` argument, where it is an assistant of that node's and may answer, dismiss and tell. Test: `Item05_AnyNodeByTheNodeArgumentAndThereItMayAnswerAndDismissAsAnAssistant`.
 
 **Closed by this flight**
 6. A tool a user-settings deny removed is named with its deny, and never lifted by the node (leg missing-tools). Test: `Item06_AToolAUserDenyRemovedIsNamedWithItsDenyAndNeverLiftedByTheNode`.
@@ -2614,6 +2626,14 @@ grants stay this machine's, and so does answering or revoking a grant. A grant i
 after which all they say to each other is encrypted (below). Only a node that is reached over SSH alone gives a token instead.
 **Taking a grant back ends what that machine is reading at once** (`NodeLan.EndGrantAsync`), an event stream it has open too.
 
+**A card's button gives another machine no more than the command behind it.** The person there answers this node's cards from their window,
+but for a button that runs what stays this machine's (`Standing.IsForThisMachineOnly`): who may command it, its setup, and every setting but
+maintenance. So **Trust** a folder, **Lower the disk alert**, the first run of the idle disk sweep, **Turn toasts off** and the answer to an ask
+for a token are pressed here. The refusal names this machine, and the card stays open.
+
+**An assistant on another machine is an assistant here** (Who may do what, below). It is refused what one here is refused, in the same words, and
+what it does of the person's leaves the same Handled line. The other machine says that it is one.
+
 **lan-loopback** (setting, or `pilot-node --lan --lan-loopback`; off by default, shown only while `lan` is on) makes the node
 listen on `lan-port` on this machine's loopback only (127.0.0.1 and ::1, never every address) and announce nothing: no
 beacon, no firewall rule, and `pilot-node setup` makes none. It is for a node reached over SSH, as on a cloud VM, so
@@ -2640,19 +2660,23 @@ nothing is closed after half a minute, and an encrypted one has ten seconds to s
 `pilot connect <host>:47731`, and **Pair** on a node's Fleet row, pair this machine with that node. It works
 over any network that reaches the node's port.
 
-1. The two machines show each other their keys, and each works out the same six digits from them.
-2. A card on the node shows them, before all else: `Code 123 456: SE2 asks to pair with this node`. On this machine the terminal shows
-   them and asks whether the card has the same; with no terminal (a window, a session) a card here does, `Pairing with SE1: does
-   its card show 123 456?`.
-3. A person looks at both screens and says yes on each machine. **Two different codes mean that somebody is between the two
-   machines: refuse both.**
+1. The two machines show each other their keys, and each works out the same two codes from them, of six digits each.
+2. **This machine shows the first one:** `Pairing with SE1: type 123 456 there`.
+3. **On SE1** a card says `DE1 wants to pair with this machine`, and no more. **Open** leads to the pairing's window, where a person types that code. SE1 compares
+   it with its own, and only when it is right does it show the second one.
+4. **That one is typed on this machine**, in the pairing's window here or at the terminal `pilot connect` runs in, and this machine compares it. Then the two are paired.
+
+**The machines compare, and nobody has to.** With somebody between the two, each has a pairing with them and none with the other, so the codes differ and the first one
+that is typed is wrong. After three wrong ones the pairing is over, and it is over after five minutes too. No click pairs anything: on a card, Open leads to the window and Dismiss is a no.
+**Nothing is let in before both codes were typed:** this machine says that they were, over the encrypted connection (`POST /api/v1/pair-back`), and a pairing that ends earlier leaves nothing behind.
+
+At SE1's own terminal, or in a login there over ssh, `pilot connect --code 123456` types the code, and prints the one to type here.
 
 From then on commands, chats, transcripts, files and the event stream go between the two encrypted, on the port the node has
-always used. This user's windows, command line and node share one pairing.
+always used. This user's windows, command line and node share one pairing. The nodes do the pairing themselves (`NodeLan.Asking.cs`, `NodeLan.Pairing.cs`), so one runs on each machine.
 
 **One pairing goes both ways.** When the nodes of both machines are on the network, each may command the other from then on, as both
-cards say, and `pilot connect` ends with `paired both ways`. This machine's node grants the other its key (`grant-paired`), and the
-other keeps where this machine's node is (`POST /api/v1/pair-back`), as it would have if it had asked. It goes one way only, and says
+windows say, and `pilot connect` ends with `paired both ways`. It goes one way only, and says
 why, when this machine's node is not on the network or the other one is reached over SSH.
 
 **A machine has one name** (`MachinePrefixes`): two letters and a number of up to three digits, such as `DE1`. It is the first two letters of the
@@ -2665,8 +2689,10 @@ else that a machine says of itself stands beside a pairing's code. A name says w
 - **A node is called here what it is held under,** whatever it says of itself (`NodeClient.GetNodeAsync`): the name was given when a person paired it, and its key
   proves that it is that machine. Which node is this machine's own that one says itself, and no announcement on the network.
 
-- **Only the person at a machine says yes there.** An assistant cannot, nor the watchtower at the person's word
-  (`NodeLan.CodesAreThePersons`): neither has looked at both screens. A no is taken from either.
+- **Only the person at a machine types a code there.** An assistant may ask for a pairing, and cannot end it well, nor can the watchtower at the person's word
+  (`NodeLan.CodesAreThePersons`): neither sees the other screen. The code that is waited for is on no card and in no answer, as every program here can read those. A no is taken from either.
+- **One ask is taken at a time.** One whose machine shows no key ends after 20 seconds. When another machine is turned away meanwhile, a Handled line says so and whose
+  ask stands in its way, so whoever sits here can refuse that one, or start the pairing from this side.
 - **Each card shows on its own machine only** (`CardRow.ThisMachineOnly`). A window lists the cards of every node it is paired with, and would show
   the two of one pairing side by side. So the node sends no other machine such a card, nor what was answered on it or a line about it, and takes no
   command on it from there (an answer, a `tell`, a `ring`), whatever else that machine may command. Nor does it say anything of it where other
@@ -2695,9 +2721,9 @@ else that a machine says of itself stands beside a pairing's code. A name says w
   asked anything: a window opens no connection to a node that nothing is held for.
 - **A node with an older pilot tells everybody what goes on there,** until it is updated: that is on its side.
 - **A window opened with `--node` before the two were paired** shows only that they are not: open it again.
-- A code is good for five minutes, and a machine gives out five and then one a minute, so nobody between two machines can try until two
-  codes match. Asking and being asked are counted apart: what `pilot connect` asked for is kept in `pairing-codes.txt` in the data
-  folder, and what the node was asked for is counted while it runs. A pairing that goes one way is taken back as a token is: `pilot grants revoke` on the node,
+- A machine gives out codes for five pairings and then for one a minute, so nobody between two machines can try until two
+  codes match. Asking and being asked are counted apart: what this node asked for is kept in `pairing-codes.txt` in the data
+  folder, and what it was asked for is counted while it runs. A pairing that goes one way is taken back as a token is: `pilot grants revoke` on the node,
   **Forget** on this machine. For one both ways, see below.
 
 The encryption is LAN.Lib's
@@ -2713,7 +2739,7 @@ an encrypted connection from plain HTTP by its first byte.
 Machines that are paired both ways are one **fleet**. A new machine is paired once, with any one of them, and is in with all of them, so
 four machines take three pairings (`NodeLan.Fleet.cs`).
 
-- **What the yes lets in is on the card:** it names the machines of the fleet. Each may run any command on the new one, and the new one on
+- **What a pairing lets in is in its window:** it names the machines of the fleet. Each may run any command on the new one, and the new one on
   each. No machine gets more by that than it could have had before: of two that command each other, either could let a third in on both.
 - **The others hear of it from the one it was paired with,** over the encrypted connection the two have (`POST /api/v1/fleet`), at once,
   and with the next round (one a minute) when they were off or away. A Handled line says it on each: `LE1 joined the fleet, paired on
@@ -2731,8 +2757,8 @@ four machines take three pairings (`NodeLan.Fleet.cs`).
   that answers. A machine outside the fleet keeps no count and is asked for no slot, what it says of a cap is not taken, and when it asks itself it is refused. A flight
   is taken over from a machine of the fleet too, and from no other (**Handing a flight to another node**).
 - **A machine that was set up anew has a new key,** so it is paired again; under the same name it takes the place of the one before, which is taken
-  out of the fleet. It may also be a second machine of that name, so whoever pairs the two is told this before the yes, on the card of either and at
-  the terminal. Then the answer is no, and one of the two is given another name first. When another node already has the name of a machine that
+  out of the fleet. It may also be a second machine of that name, so whoever pairs the two is told this before they type, in the window of either and at
+  the terminal. Then the pairing is stopped, and one of the two is given another name first. When another node already has the name of a machine that
   joins, the line about it says that it cannot be commanded from there until one of the two is renamed.
 - **A name is one machine's.** A machine that was given another name (`pilot settings set machine`) says so to each of the others itself, and is called that there
   from then on, with a line: `SE1 is called SE2 now`. What one machine says of the name of another that is known already is not taken. Nor is a name that another machine
@@ -2761,7 +2787,8 @@ A node on a machine that is not on the LAN, such as a cloud VM, is reached throu
    encrypted the way there and proved who is at both ends. The token goes to the forward and nowhere else, whatever the LAN
    announces under that node's name. A node this machine is paired with already keeps its pairing, over the forward too, and is
    not asked. A far node that is on a network of its own as well (step 1 left out) gives no tokens, so `nodes add` pairs the
-   two through the forward (above), and says how to read that node's card and answer it over ssh.
+   two through the forward (above), and says how to type the code there. That takes a login there (`ssh me@vm`): a code is the person's
+   to type, and what is sent along with `ssh` is not seen to be theirs (Who is speaking, below).
 
 `ssh` itself is yours: it needs a **key or an agent** (BatchMode asks no password), and the **host key accepted once by hand**
 (run `ssh me@vm` once). A failure says ssh's own line with what to do for a known one.
@@ -2783,7 +2810,8 @@ beacon too; the address route works either way.
 
 ```bash
 pilot nodes                                    # the nodes announcing themselves on the LAN, by host:port
-pilot connect 192.168.1.20:47731               # pairs this machine with that node: a code to compare on both screens
+pilot connect 192.168.1.20:47731               # pairs this machine with that node: each shows a code to type on the other
+pilot connect --code 123456                    # on the machine that was asked: types the code the other one shows
 pilot --node 192.168.1.20:47731 status         # any command, against that node (or PILOT_NODE=...)
 pilot-gui --node 192.168.1.20:47731            # the whole window, its buttons and chat, on that node
 pilot grants / pilot grants revoke <id>        # on the node: who may command it, paired or by a token, and taking that back
@@ -2819,7 +2847,7 @@ sessions, flights and jobs, and never speaks for another. To bring a second mach
    above it that is trusted already covers it), gh signed in, and usage figures (a status line that writes
    `rate-limits.json`; without it the node still says whose account it is, with no figures).
 4. **From any machine of the fleet:** its Fleet page hears the new node by itself; **Pair** on its row (or
-   `pilot connect <host>:47731`) pairs the two (above), with a yes on each machine. The rest of the fleet follows by itself, and the
+   `pilot connect <host>:47731`) pairs the two (above): a person types the code of each on the other one. The rest of the fleet follows by itself, and the
    new node's rows are then steered from the merged lists of all of them, and theirs from the new one's.
 
 **The Fleet page** (Ctrl+7 in the GUI, 7 in the TUI) is every node at once: this window's first, then every node this user
@@ -2842,6 +2870,29 @@ selected and the list scrolled to its head, where the waiting rows sort, so they
 dropped (`NodeTargets.ForgetAsync`; a machine of the fleet is taken out of it, on every machine) and `FleetWatch.Forget` removes and disposes the endpoint's feed, so the row is gone at
 once and the next 5 s look does not add it back from the grants. A node still heard on the LAN is a row again from the
 next look on, one to pair from; a reached node, or this window's, offers no Forget.
+
+#### Pairing on the Fleet page
+
+A pairing has a view of its own (`PairingView`, one for the window and the terminal), which stands in place of the fleet while it is open, as the new-flight
+wizard does on the Flights page. From the top:
+
+- **The code to type on the other machine**, large and alone in its line, with what to open there.
+- **The field for the code that the other machine shows**, with the keyboard in it as the view opens. It takes digits, blanks and hyphens. Enter sends, or the
+  button under it. Under the field stands what the node said to a wrong code, and the field is empty again.
+- **What has to be known first** (`PairingRow.Warning`), such as that another machine of that name leaves the fleet, then what the pairing lets in.
+- Apart from all that, the button that refuses the pairing or stops it.
+
+Each part is there when the pairing's card has it. The name of a machine never stands in one line with a code, as it has digits too. **Escape and the × shut
+the view and end nothing.** An answer goes the way of every card's (`CardsView.OnAnswerWords`), and only the node knows whether a code is right: the one it waits for
+is in no card.
+
+The view follows the pairing from card to card (`PairingView.Follow`, once a frame). When the code of a machine that asked was right, it goes on to the one to type
+back there. At the end it says how the pairing went, with **Close**.
+
+**It opens by itself only for a pairing that this window began** with **Pair**, on whichever page that was pressed. Both hosts say so with the press
+(`PilotChrome.BeginPairing`). When the person has gone to another page before the node has begun it, that page stays. Any other pairing, one
+that another machine or an assistant began, or one whose view was shut, has a line at the top of the page with **Open** (**p** in the terminal), and its card. The
+pairings are those of this window's own node, whatever nodes are picked (`CardsScreen.Pairings`), and one that stands on the page has no toast over it.
 
 ### What stops a flight's pushes (CI)
 
@@ -3370,24 +3421,23 @@ for one, changed, and refused.
 
 ## Who may do what
 
-The node cannot tell its person from any Claude session on the machine by the socket alone, so a command says who sends it
-(#208): `Who` (`gui`, `cli`, a session's name, an MCP client's name), and `Agent`, set by the CLI when `CLAUDECODE` is in
-its environment (Claude Code puts it in everything its sessions run) and always by `pilot mcp` (an MCP client is a Claude
-session); the GUI and the TUI never set it. One place, `Standing.Of` on the node, sorts the sender, first match wins:
+A command says who sends it (#208): `Who` (`gui`, `cli`, a session's name, an MCP client's name), and `Agent`, set by the CLI when
+`CLAUDECODE` is in its environment (Claude Code puts it in everything its sessions run) and always by `pilot mcp` (an MCP client is a
+Claude session); the GUI and the TUI never set it. That a command does not say so does not make it the person's: where that matters
+the node looks at the program that sent it (Who is speaking, below). One place, `Standing.Of` on the node, sorts the sender, first match wins:
 
 | Standing | Known by | May do |
 |---|---|---|
-| **Grant** | the grant of the paired machine that made the connection, or the LAN token's (never read from the wire) | as before: never the settings, setup or grants of this machine (but `maintenance`) |
+| **Grant** | the grant of the paired machine that made the connection, or the LAN token's (never read from the wire), without the `Agent` flag: the person at that machine, or its node | as before: never the settings, setup or grants of this machine (but `maintenance`), neither by hand nor by the button of a card |
 | **Lookout** | `Who` is the watchtower's session name, whatever the flag, unless it is acting on the person's message (an assistant, below) | watch, ring, nudge, answer (a ring card too, with a button whose command it may send itself: a stall's Resume, Nudge or Redo leg); nothing your-only (so no dismissing a ring card) but at the person's word in its chat (below), and not a review's verdict or posting, `sync-repos`, `create-issue`, `fold`, `separate` or `connect-overlap` |
 | **Flight's session** | not the node's own command (recognised first, see Person); `Who` is a leg's worker or validator, a flight's reviewer or a PR review's reviewer, or a planner, worker or reviewer session row that names its flight | its own flight's legs, checks, artifacts and reviews, and a PR review its own PR; a `flight/` or `pr/` target that is another's is refused, as is `stop` or `compact` of a session and `cancel-job` of a job that is not its flight's (or its own); nothing your-only, nor `post-review`, `fold`, `separate`, `connect-overlap`, `create-issue`, `create-flight` or `sync-repos` |
-| **Assistant** | the `Agent` flag, from no session above; and the watchtower while it acts on a message the person sent it (the node's `tell`, the GUI or TUI chat, a human's `pilot say`) | everything asked in words; its your-only commands are run by the node, as described below |
-| **Person** | the node's own steps (`Who` is `node`, no `Agent` flag, no grant), recognised first, before any leg, review or session row, whatever a row says; and the rest: a GUI click, a human-run CLI (no `CLAUDECODE`). An agent that calls itself `node` is refused: the name is the node's own | everything |
+| **Assistant** | the `Agent` flag, as the command says it, on another machine too, or as the node saw it, from no session above; and the watchtower while it acts on a message the person sent it (the node's `tell`, the GUI or TUI chat, a human's `pilot say`) | everything asked in words; its your-only commands are run by the node, as described below |
+| **Person** | the node's own steps (`Who` is `node`, no `Agent` flag, no grant), recognised first, before any leg, review or session row, whatever a row says; and the rest: a GUI click, a CLI that somebody runs. An agent that calls itself `node` is refused: the name is the node's own | everything |
 
-The **your-only** commands are `merge`, `land`, `set`, `setup`, `answer-grant`, `grant-paired`, `revoke-grant`, `update`,
+The **your-only** commands are `merge`, `land`, `set`, `setup`, `answer-grant`, `revoke-grant`, `update`,
 `restart-watchtower`, and dismissing or answering an open card in the ring bin (the answer to any other card is its chosen button's
-command, so it is your-only exactly when that is). The yes to a pairing is narrower still: `answer-grant`'s `allow` for one, and `same` for the
-code of one this machine asked for, are the person's at this machine alone (see Pairing two machines). `grant-paired`, which `pilot connect` sends for
-the other half of a pairing, takes a key from an assistant only when the person just said on the card here that its code was the same. `update --check` only says whether a release is out, so it is nobody's alone. Every route runs them through `NodeCommands.RunAsync`, so a card's button is fenced like the
+command, so it is your-only exactly when that is). The code of a pairing is narrower still: `answer-grant`'s `code` is typed by the person at this machine alone, not by the watchtower at their word
+either (see Pairing two machines). `update --check` only says whether a release is out, so it is nobody's alone. Every route runs them through `NodeCommands.RunAsync`, so a card's button is fenced like the
 command by hand, and an answer keeps the answerer's standing. A refused command says why and leaves its card open.
 `connect flight/<code> <other>` is a flight's dependency, not a grant's, and is not your-only.
 
@@ -3411,6 +3461,39 @@ hand-back or a compaction leaves the watchtower fenced. The match binds the pres
 turn lifts every fence for whichever card's choice the watchtower answers (`update`, `answer-grant` and `post-review`
 included), so the brief tells it to press only the choice the person asked for and to say which.
 
+### Who is speaking
+
+A job, or a shell of its own, need not have the mark that Claude Code puts into the environment. So the mark says that an assistant speaks, and
+its absence says nothing. The node then reads the program at the other end of its socket and what stands above it (`CallerChain`), for every
+command but a few that only read and are answered alike to everybody (`Standing.AsksWhoSpeaks`): `card-show`, `records`, `orders`, `schedules`,
+`review-cost`, `archived-flights`, the reads of designs and `update --check`. What is about a flight or a PR is looked at even then, as a
+flight's session is kept to its own. A new verb is looked at until it is put on that list. Only the caller's own chain is read, which takes
+about a millisecond. The first of these that holds decides:
+
+1. **Above it is a session, a running job or any Claude Code process:** an assistant's, whatever the command says. It goes out under that
+   session's name, or that of the job's owner, so a flight's worker stays its flight's.
+2. **Somebody can be seen there:** the person's. That is one of pilot's own windows, or above it a shell that was given nothing to run, a
+   terminal, an editor with one in it or the desktop.
+3. **Neither:** it counts as an assistant's. The program that started it has ended, or a timer started it. Whoever types a command has a
+   shell that waits for it, or that stays, so this is not how a person's looks, and a yes that is theirs is not taken on a guess. Little is
+   lost where the guess is wrong: most of what is asked runs all the same, with a Handled line.
+
+A refusal that rests on this says what the node went by, and so do the Handled line and `node.log`. A window or a terminal that a session
+opened is the session's as long as that one stands above it, so open your own for a yes that is yours. On Windows an id is handed out
+again, so a parent that started after its child is none; and where a parent has ended the console leads on, as Git Bash ends one between the
+shell and `env`, `nohup` or a script. On Linux the terminal says that somebody is there. macOS, which no release of pilot is for, is not
+asked, and there the mark is all there is. This is no sandbox: what runs as you has your rights. It is so that a yes of yours is one that you
+gave.
+
+**Over SSH** it is the same. Log in (`ssh me@vm`) and type it there: the login has a terminal, or on Windows a shell that was given nothing to
+run. What is sent along (`ssh me@vm pilot answer <card> 1`) has neither, and who sent it is on another machine, so it counts as an
+assistant's, which is enough to allow a node a token (Nodes over SSH, above) and not to type a pairing's code. With `ssh -t` it has a
+terminal and is yours, but not on Windows, which does not say so.
+
+**A command to another machine** is looked at by the node of the machine it is sent from: the CLI and pilot's windows ask it who is speaking
+(`GET /api/v1/caller`) and say that to the other one, which cannot see a process here. So a window that a session opened is the session's there too.
+With no node here the mark is all there is.
+
 ### An assistant's your-only request
 
 What an assistant (a Claude session the person talks to) sends of the your-only list is run directly by the node, with a record:
@@ -3422,7 +3505,8 @@ What an assistant (a Claude session the person talks to) sends of the your-only 
   target), `<session> asks to merge #63 (TIA1)`, with two choices: **Allow**, run as whoever presses it, and **Deny**, which closes
   the ask. The asking session is told the outcome through `say` and the card closes with who answered.
 - Answering or dismissing an `assistant-ask` card is itself your-only, refused to an assistant or the lookout; a flight's session is
-  refused every your-only command; and the person, a human-run CLI and a grant are not in the rule at all.
+  refused every your-only command; and the person, here or at another machine, is not in the rule at all. An assistant on another machine is in
+  it as one here is, but that it reads the answer on the card, as this node cannot tell a session there.
 
 The message is the optional `Why` of a command (`CommandRequest.Why`), filled by `--why "<message>"` on `pilot flight merge`,
 `pilot flight land`, `pilot settings set`, `pilot settings setup`, `pilot repo setup`, `pilot repos setup`, `pilot update` and `pilot node restart` (and the matching MCP tool inputs); it is
@@ -3445,7 +3529,7 @@ second run reports every item `present` and changes nothing. Each item stands on
 - **Machine:** the `hooks`, `merge-guard`, `claude-permissions` and `mcp` checks are read one by one; one that is ok is
   `present`, else its fix runs and the item is `made` or `failed`. The Settings page's checks are then read again.
 
-It is the person's alone (`Standing.YourOnlyVerbs`) and refused from the LAN ("for this machine only"), so `pilot --node X repo
+It is the person's alone (`Standing.YourOnlyVerbs`) and refused from the LAN (`Standing.IsForThisMachineOnly`), so `pilot --node X repo
 setup` is refused.
 
 ## Cards
@@ -3530,7 +3614,8 @@ the state's event stream and never loops on the CPU; its tests run on a fake run
 again (the setting, a client showing the cards) keeps its old toast as it was. A toast up from before a node restart is
 withdrawn when its card closes. A failed call records AppShell's reason in `ToastHealth` and raises the one toasts-broken card with it. `IToastRunner`, `IToastIdentity` and
 `ISchemeRegistry` are services, and the test harness registers a recording runner, a recording identity and an in-memory registry, so a test node never shows a toast
-or writes HKCU. `NoOwnToastCodeTests` keeps WinRT toast code, PowerShell and a `-windows` target out of the node. A click on a toast whose card is closed or unknown says so in the window, as a fading notice.
+or writes HKCU. `NoOwnToastCodeTests` keeps WinRT toast code, PowerShell and a `-windows` target out of the node. A click on a toast whose card is closed or unknown says so in the window, as a fading notice. One of a
+pairing opens that pairing, also when that card of it is closed: the view goes on to the next, or says how it ended.
 
 ## Hooks
 
@@ -3562,7 +3647,14 @@ node could not bind its hooks port (another program holds it; the hooks then sta
 
 **With the node down, an HTTP hook costs its refused connect.** On Windows a refused loopback connect takes about 2 s
 (DE1, 2026-12-13: 2,024 to 2,065 ms over 5 connects to a closed 127.0.0.1 port), so each hook waits that long or until
-its timeout; Linux refuses at once. A machine that runs without its node uses `pilot-node hooks remove`. With the node down nothing holds the fixed hooks port, so any local process could bind it, read every hook payload (prompts, tool inputs) and answer a PermissionRequest with allow: the same exposure class as the MCP port 47732, and a consequence of a fixed port.
+its timeout; Linux refuses at once. A machine that runs without its node uses `pilot-node hooks remove`.
+
+**The hooks port and the MCP port take a connection from a program of the node's own user alone** (`OwnUserOnly`). The node asks the
+system whose it is as it accepts one: on Windows for the process at the other end and its user, on Linux for the user the socket belongs to.
+What it does not find is closed, with a line in `node.log`. So a token is good for this user only, although it stays good across every restart
+of the node, as a session outlives the node that wrote it. macOS is not asked, and there the token is all that is checked. The ports are fixed,
+and while the node is down it holds neither: what a hook or a tool call says then (prompts, tool inputs) goes to whatever program listens
+there, and the answer comes from it.
 
 **The Stop gate: nothing is left behind in a plane.** A session that ends its turn in a flight's plane (its cwd the
 plane's worktree or a folder in it, of a flight not landed) with files not committed there is sent back: the node
@@ -3666,11 +3758,12 @@ A session the API stopped (its transcript's `apiError`, `usage_limit_reached` wi
 | `GET /api/v1/repos` | The repos a flight can be made in, with their GitHub names; a grant's on the LAN. |
 | `GET /api/v1/repos/status` | Each repo's state, a `RepoStatus[]` from the node's cache (see Repo status); `?refresh=true` waits for a fresh read. A grant's on the LAN. |
 | `GET /api/v1/repos/issues?path=` | A repo's open issues, through gh; a grant's on the LAN. |
-| `POST /api/v1/grants` | An ask for control from another machine, `{label, pair}`; its ticket. With `pair` the ticket holds the first message of a pairing; without, the ask is for a token, which only a node with `lan-loopback` gives (403 from any other). `GET` alone lists the grants given, to this machine only. |
+| `POST /api/v1/grants` | An ask for control from another machine, `{name, pair, bothWays, wire}`; its ticket. With `pair` the ticket holds the first message of a pairing; without, the ask is for a token, which only a node with `lan-loopback` gives (403 from any other). `GET` alone lists the grants given, to this machine only. |
 | `GET /api/v1/grants/<id>` | Where an ask stands: pending, accepted (with the token, once, unless it is a pairing), declined, withdrawn or unknown. |
-| `POST /api/v1/grants/<id>/key` | The asker's key for a pairing; the node's comes back, and its card rings with the code. |
-| `POST /api/v1/codes` | A code for this machine's person to compare with another machine's card (`GET /<id>` for the answer, `DELETE /<id>` when nobody waits for it any more). This machine only. |
-| `POST /api/v1/hooks` | One Claude Code hook's stdin, as `pilot-node hook` forwards it, or as Claude Code's HTTP hook posts it to the loopback hooks port 47733 (bearer token from `hook-token`, 401 without); 204, or the answer to a Stop it holds or a permission it allows. |
+| `POST /api/v1/grants/<id>/key` | The asker's key for a pairing; the node's comes back, and its card rings, on which the asker's code is typed. |
+| `POST /api/v1/pair-back` | The end of a pairing, over the encrypted connection: the asker says that this node's code was typed right there, and is let in. |
+| `GET /api/v1/caller` | Whether the node sees an assistant in the program that asks (Who is speaking), for a command of that program to another machine's node. This machine only. |
+| `POST /api/v1/hooks` | One Claude Code hook's stdin, as `pilot-node hook` forwards it, or as Claude Code's HTTP hook posts it to the loopback hooks port 47733 (from a program of the node's own user, with the bearer token from `hook-token`, 401 without); 204, or the answer to a Stop it holds or a permission it allows. |
 | `POST /api/v1/hooks/guard` | A Bash or PowerShell PreToolUse, on the hooks port like the route above: the merge guard's deny, or 204. |
 
 HTTP responses come in a `ResponseEnvelope` (`response`, `error`, `statusCode`, `success`); stream events are sent

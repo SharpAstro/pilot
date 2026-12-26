@@ -26,7 +26,8 @@ public static partial class PilotCommand
         private readonly TextWriter error;
         private readonly string who;
         private readonly bool bySession;
-        private readonly bool byAgent;
+        // Whether an assistant sends the commands, as the environment or the host says it, or as this machine's node saw it (SeeWhoSpeaksAsync).
+        private bool byAgent;
         private readonly string? sessionId;
         private readonly RichOutput? rich;
         // Where a command hands pictures to its host (the MCP server); null for the CLI, which prints and draws them itself.
@@ -108,6 +109,7 @@ public static partial class PilotCommand
                 // Card ids are per node: the reply lines' links carry ?node= when --node names another node, as card open's do.
                 replyNode = OtherNode(parseResult);
                 using var client = await NodeTargets.ConnectAsync(target, hereSocket, ct, here: here);
+                await SeeWhoSpeaksAsync(client, ct);
                 try
                 {
                     // A refused connect is waited on with the same request id; the deadline of each attempt counts from its own start.
@@ -140,6 +142,17 @@ public static partial class PilotCommand
                 }
             });
             return command;
+        }
+
+        // Another machine's node cannot see who sends it a command, so it goes by what the command says. This machine's node can look at this very process, as it does for its own commands, and is asked. Where none answers, or an
+        // older one, what the environment says is all there is.
+        private async Task SeeWhoSpeaksAsync(NodeClient client, CancellationToken ct)
+        {
+            if (!client.IsRemote || !bySession || byAgent)
+            {
+                return;
+            }
+            byAgent = await NodeClient.SaysAssistantAsync(NodeSocket.Resolve(hereSocket), ct);
         }
 
         // Who a command is from: the Claude session running this host when it may be one, else the host; a leg's worker

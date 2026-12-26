@@ -17,7 +17,7 @@ namespace Pilot.Node;
 /// </summary>
 /// <remarks>
 /// A request on the hooks port must carry <c>Authorization: Bearer &lt;token&gt;</c>, the token kept in the data folder
-/// (<see cref="TokenFile"/>); one on the socket needs none, as the socket folder's permissions are its access control. A request on
+/// (<see cref="TokenFile"/>), over a connection that a program of this user's made (<see cref="OwnUserOnly"/>); one on the socket needs none, as the socket folder's permissions are its access control. A request on
 /// the port that is not from loopback, or carries an <c>Origin</c> (a browser), is refused 403, one without the token 401, and
 /// neither is applied.
 /// </remarks>

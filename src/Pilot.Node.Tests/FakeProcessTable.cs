@@ -12,6 +12,8 @@ internal sealed class FakeProcessTable : IProcessTable
     private readonly Dictionary<int, DateTimeOffset> _starts = [];
     private readonly Dictionary<int, string?> _lines = [];
     private readonly Dictionary<int, ProcessEntry> _newer = [];
+    private readonly Dictionary<int, bool> _terminals = [];
+    private readonly Dictionary<int, int> _consoles = [];
 
     /// <summary>Whole-table reads.</summary>
     public int Snapshots { get; private set; }
@@ -43,6 +45,20 @@ internal sealed class FakeProcessTable : IProcessTable
         _newer[pid] = new ProcessEntry(pid, parent, name);
         _starts[pid] = start;
         _lines[pid] = commandLine;
+        return this;
+    }
+
+    /// <summary>Says of a process whether it has a terminal, as Linux does; without it nothing is said, as on Windows.</summary>
+    public FakeProcessTable WithTerminal(int pid, bool has)
+    {
+        _terminals[pid] = has;
+        return this;
+    }
+
+    /// <summary>Puts a process into a console that <paramref name="opener"/> opened.</summary>
+    public FakeProcessTable InConsoleOf(int pid, int opener)
+    {
+        _consoles[pid] = opener;
         return this;
     }
 
@@ -93,6 +109,10 @@ internal sealed class FakeProcessTable : IProcessTable
         }
         return null;
     }
+
+    public bool? HasTerminal(int pid) => _terminals.TryGetValue(pid, out var has) ? has : null;
+
+    public int? ConsoleOpenerOf(int pid) => _consoles.TryGetValue(pid, out var opener) ? opener : null;
 
     public void Kill(int pid) => throw new NotSupportedException("a test of who called the node kills nothing");
 

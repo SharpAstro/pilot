@@ -93,9 +93,18 @@ public static class ProcessChain
         return args is { Count: > 0 } ? Verdict.Counts : Verdict.Skip;
     }
 
+    /// <summary>
+    /// Whether it is a shell in which all that runs was typed: one that was given no script and no command. One that stays open after what it was given is none, as that may be what runs. No where its command line cannot be read.
+    /// </summary>
+    internal static bool IsOpenShell(string name, string? commandLine)
+    {
+        var bare = name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? name[..^4] : name;
+        return Shells.Contains(bare) && commandLine is { Length: > 0 } && !NamesWork(bare, ArgumentsOf(bare, commandLine), alsoWhenItStaysOpen: true);
+    }
+
     // A shell's arguments name work when they hold a script or a command and do not keep the shell open. Only the shell's own options are
     // read: what follows the script or the command belongs to it (pwsh -File chain.ps1 -i 3).
-    private static bool NamesWork(string shell, List<string> args)
+    private static bool NamesWork(string shell, List<string> args, bool alsoWhenItStaysOpen = false)
     {
         var cmd = string.Equals(shell, "cmd", StringComparison.OrdinalIgnoreCase);
         var powerShell = shell.Equals("pwsh", StringComparison.OrdinalIgnoreCase) || shell.Equals("powershell", StringComparison.OrdinalIgnoreCase);
@@ -112,7 +121,7 @@ public static class ProcessChain
             }
             if (cmd)
             {
-                if (flag == "k")
+                if (flag == "k" && !alsoWhenItStaysOpen)
                 {
                     return false;
                 }
@@ -123,7 +132,11 @@ public static class ProcessChain
             {
                 if (flag.Length >= 3 && "noexit".StartsWith(flag, StringComparison.Ordinal))
                 {
-                    return false;
+                    if (!alsoWhenItStaysOpen)
+                    {
+                        return false;
+                    }
+                    continue;
                 }
                 if ("file".StartsWith(flag, StringComparison.Ordinal) || "command".StartsWith(flag, StringComparison.Ordinal) || "encodedcommand".StartsWith(flag, StringComparison.Ordinal))
                 {
@@ -137,7 +150,7 @@ public static class ProcessChain
                 continue;
             }
             // bash, sh, zsh, fish: -i or --interactive keeps it open; -c names a command; a script path is the first plain argument.
-            if (arg == "--interactive" || !arg.StartsWith("--", StringComparison.Ordinal) && arg.Contains('i'))
+            if (!alsoWhenItStaysOpen && (arg == "--interactive" || !arg.StartsWith("--", StringComparison.Ordinal) && arg.Contains('i')))
             {
                 return false;
             }

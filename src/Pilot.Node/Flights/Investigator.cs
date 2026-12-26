@@ -398,7 +398,7 @@ public sealed partial class Investigator(NodeState state, IWorkerLauncher worker
     /// </summary>
     public bool Holds(string kind, IReadOnlyList<CardChoice>? choices) =>
         On() && models.AutopilotInvestigations > 0
-        && kind is not (RingKind or BoundKind or Watchtower.AskKind or CardKinds.AssistantAsk or CardKinds.PairAsked or CardKinds.PairCode);
+        && kind is not (RingKind or BoundKind or Watchtower.AskKind or CardKinds.AssistantAsk or CardKinds.PairAsked or CardKinds.PairReply or CardKinds.PairCode);
 
     /// <summary>A card just filed in Handled on its way to the ring: one run decides whether it rings; past the bound or held by the gate it rings now, saying why.</summary>
     public void Hold(CardRow card)

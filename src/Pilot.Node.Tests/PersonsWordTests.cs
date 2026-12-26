@@ -63,8 +63,8 @@ public sealed class PersonsWordTests
         node.State.Sessions().ShouldContain(s => s.Name == name && s.State == want);
     }
 
-    private static Task<CommandResult> Answer(NodeHarness node, CardRow card, string choice, string? why) =>
-        Send(node, new CommandRequest { Verb = Verbs.Answer, Target = Verbs.CardTarget(card.Id), Args = [choice], Who = Lookout(node), Agent = true, Why = why });
+    private static Task<CommandResult> Answer(NodeHarness node, CardRow card, string choice, string? why, params string[] words) =>
+        Send(node, new CommandRequest { Verb = Verbs.Answer, Target = Verbs.CardTarget(card.Id), Args = [choice, .. words], Who = Lookout(node), Agent = true, Why = why });
 
     private static async Task<CommandResult> Send(NodeHarness node, CommandRequest command) =>
         (await node.Client.SendAsync(command, Ct)).Response.ShouldNotBeNull();
@@ -116,17 +116,18 @@ public sealed class PersonsWordTests
         handled.Detail.ShouldBe(Quote);
     }
 
-    /// <summary>What a pairing rests on is that whoever says that two codes are the same has looked at both screens, and the watchtower has seen neither.</summary>
+    /// <summary>What a pairing rests on is that a person reads a code on one machine and types it on the other, and the watchtower sees neither screen.</summary>
     [Fact]
-    public async Task ThatTheCodesOfAPairingAreTheSameIsNotTakenAtThePersonsWord()
+    public async Task TheCodeOfAPairingIsNotTakenAtThePersonsWord()
     {
-        await using var node = await NodeHarness.StartAsync(Ct);
+        await using var node = await NodeHarness.StartAsync(Ct, lanPort: PairedTestMachine.FreePort());
         Transcript(node, Said(Words), Replied("on it"));
         await Tower(node, "busy");
-        (await node.Client.AskCodeAsync("SE1", "123456", Ct)).Success.ShouldBeTrue();
-        var card = node.State.Cards(openOnly: true).Single(c => c.Kind == CardKinds.PairCode);
+        using var laptop = new PairedTestMachine();
+        var (_, who) = await laptop.AskAsync(node, "LE2");
+        var card = node.State.Cards(openOnly: true).Single(c => c.Kind == CardKinds.PairAsked);
 
-        var result = await Answer(node, card, card.Choices[0].Label, Quote);
+        var result = await Answer(node, card, card.Choices[0].Label, Quote, who.Code);
 
         result.Error.ShouldNotBeNull().ShouldContain(NodeLan.CodesAreThePersons);
         node.State.Cards().Single(c => c.Id == card.Id).State.ShouldBe(CardState.Open);

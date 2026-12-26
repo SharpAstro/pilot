@@ -23,11 +23,16 @@ public static class NodeWire
     /// 49: a machine asks as what it is called (<see cref="GrantRequest.Name"/>, <see cref="GrantRequest.BothWays"/>) and not under a label of its own, and the machines of a fleet tell each other no label either
     /// (<see cref="FleetMember"/>). Neither a machine of 48 nor one of 49 takes the other's ask, and the older is updated first. One of 48 does not take the word of one of 49 either, which nobody is told: it hears who is in
     /// the fleet once it is updated. Pairings stay as they are.
+    /// 50: the codes of a pairing are typed, each on the other machine, and the one that was asked lets the asker in only once both were (<see cref="PairBack"/>); the nodes do it themselves (<see cref="Verbs.Pair"/>), so
+    /// the <c>/api/v1/codes</c> route and the <c>grant-paired</c> verb are gone. Two machines pair when both have it: the asker looks at the node's wire, and says its own (<see cref="GrantRequest.Wire"/>).
     /// </summary>
-    public const int Version = 49;
+    public const int Version = 50;
 
-    /// <summary>The first wire whose nodes are asked for a pairing as this one's are.</summary>
-    public const int PairsByName = 49;
+    /// <summary>The first wire whose nodes take an ask for a token under the asker's name (<see cref="GrantRequest.Name"/>), as one over SSH is asked.</summary>
+    public const int AsksByName = 49;
+
+    /// <summary>The first wire whose nodes pair as this one does.</summary>
+    public const int PairsByTyping = 50;
 
     /// <summary>Which node this is. A machine on the LAN with no grant is told who it is and how the two are paired, and no more (<see cref="NodeInfo.Unpaired"/>).</summary>
     public const string NodeRoute = "/api/v1/node";
@@ -161,12 +166,6 @@ public static class NodeWire
     public const string GrantKeyPattern = GrantsRoute + "/{id}/key";
 
     /// <summary>
-    /// <c>POST</c> a <see cref="CodeQuestion"/> to have this machine's person compare a pairing's code; <c>GET /&lt;id&gt;</c> for their answer, a
-    /// <see cref="GrantTicket"/>; <c>DELETE /&lt;id&gt;</c> when nobody needs it any more. This machine only.
-    /// </summary>
-    public const string CodesRoute = "/api/v1/codes";
-
-    /// <summary>
     /// <c>POST</c> a <see cref="PairBack"/>: a machine that was just paired with this node, both ways, says where its own is; <see cref="PairedBack"/>. Over the encrypted connection only,
     /// and once.
     /// </summary>
@@ -174,6 +173,9 @@ public static class NodeWire
 
     /// <summary>Where the machines of a fleet tell each other who is in it (<see cref="FleetWord"/>).</summary>
     public const string FleetRoute = "/api/v1/fleet";
+
+    /// <summary><c>GET</c>: whom the node takes the program that asks for (<see cref="CallerInfo"/>), as it does for a command. This machine only; an older node answers 404.</summary>
+    public const string CallerRoute = "/api/v1/caller";
 
     /// <summary><c>GET</c>: the node's <see cref="SettingsPage"/>, its settings as <c>settings.json</c> says them; no setup check runs. This machine only.</summary>
     public const string SettingsRoute = "/api/v1/settings";
