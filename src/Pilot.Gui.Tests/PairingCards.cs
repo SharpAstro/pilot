@@ -11,7 +11,7 @@ internal static class PairingCards
     public static readonly DateTimeOffset At = Live.At;
 
     /// <summary>What the node says of a machine that has the name of one that is paired here already: on the card, and in the pairing.</summary>
-    public static string TakesPlace(string name) => HeldGrants.TakesPlace(name, bothWays: true);
+    public static string TakesPlace(string name) => HeldGrants.TakesPlace(name, HeldGrants.LeavesTheFleet);
 
     /// <summary>What <see cref="Code"/> is closed with once both codes were typed.</summary>
     public const string Paired = "paired both ways: commands go to SE1 (10.0.0.4:47731) with --node SE1, and everything between the two machines is encrypted. SE1 commands this machine with --node DE1, and every other machine "

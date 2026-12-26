@@ -77,6 +77,23 @@ internal sealed class FleetBook(string file, ILogger? logger = null)
         Keep(roll);
     }
 
+    /// <summary>A person has dismissed the card of who has not heard of these removals (<see cref="FleetOut.Own"/>). Kept here, as a card that is closed does not stay for good.</summary>
+    public void Dismissed(IReadOnlySet<string> removals)
+    {
+        lock (_gate)
+        {
+            var kept = Loaded();
+            FleetOut[] now = [.. kept.Roll.Out.Values.Where(o => !o.IsDismissed && removals.Contains(o.Own)).Select(o => o with { IsDismissed = true })];
+            if (now is [])
+            {
+                return;
+            }
+            _kept = kept with { Roll = kept.Roll with { Out = kept.Roll.Out.SetItems(now.Select(o => KeyValuePair.Create(o.Key, o))) } };
+            _unsaved = true;
+        }
+        Save();
+    }
+
     private void Set(Kept kept)
     {
         lock (_gate)
