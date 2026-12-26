@@ -1405,7 +1405,7 @@ pilot flight create <issue> [title…] [--repo <path>] [--anyway] [--unblocks <c
 # The node label's life: put on the item just after a create's reply (off the reply, one repo setup at a time; a create also writes a `timing: create-flight <code> (<total> ms: checkout, item, needs, peers, plane, ...)` node-log line), added to the flight's PR when it opens (never swapped with the `pilot:` state
 # labels), taken off the item when the flight lands, lands after its merge or is folded (a failure is said on the landed card), and
 # swept off any open GitHub issue no flying or held flight of this node is on (in any clone of the repo) at the next repo look (Shortcut stories: landing only).
-# A flight is flown by one node: besides the label, create-flight asks the fleet's reachable peers (matched by the repo's GitHub
+# A flight is flown by one node: besides the label, create-flight asks the reachable machines of the fleet (matched by the repo's GitHub
 # remote), and one with a not-landed flight on the same issue or branch refuses it naming the peer and its flight ("PIL294 flies #294
 # on DE1: fly it there"); --anyway overrides a stale label, never a peer's live flight. plan-flight and start-leg are refused the same
 # way, with a Ring card, when a peer flies the flight's branch. An unreachable peer (3 s to answer) or a landed flight does not block.
@@ -1604,6 +1604,10 @@ standard output is a terminal, `NO_COLOR` is unset and the terminal answers that
 a script, an agent's shell) is plain, and the terminal is not asked. Only the CLI renders, through the `RichOutput` it
 hands the command tree, so the tree takes no Console.Lib; the GUI and `pilot mcp` write plain for auto
 and the source for rich.
+
+Whatever a command prints goes through one writer (`PlainWriter`): a line may hold what another machine wrote, an issue's title or a job's log, and
+what a terminal would act on in place of showing it (control characters, colours, the ones that turn the writing direction) is left out. The links on card ids and
+what `rich` draws are pilot's own and go past it.
 
 ### Say to all
 
@@ -2684,7 +2688,11 @@ computer's own name and 1, or what `pilot settings set machine` says. Cards, lis
 else that a machine says of itself stands beside a pairing's code. A name says where to look, never who it is.
 
 - **What has not the form of a name is not taken for one:** an ask that says anything else rings no card, and `pilot connect` pairs with no node that gives
-  another. Any other text of a node that is not paired is printed without control characters (`PlainText`).
+  another.
+- **Until both codes are right, nothing else that the other machine writes is shown.** Any machine may be what answers at an address, and a person does what pilot
+  says while they pair. So every sentence is this machine's own: why the other one does not go on is said by the status it answers with (`NodeLan.NotBegun`, `NotShown`),
+  and why no answer came by its kind (`NodeClient.WhyNot`), as an exception may quote what did come. What a node says of itself is its name, the computer's own when it
+  has fewer digits than a code, and how it is paired with (`NodeClient.OpenPart`). No more than 64 KB of an answer are read, and none is waited for longer than 30 seconds.
 - **Two machines of one name are not paired.** Give one of them another first. When it is the same machine set up anew, see below.
 - **A node is called here what it is held under,** whatever it says of itself (`NodeClient.GetNodeAsync`): the name was given when a person paired it, and its key
   proves that it is that machine. Which node is this machine's own that one says itself, and no announcement on the network.
@@ -2764,7 +2772,8 @@ four machines take three pairings (`NodeLan.Fleet.cs`).
 - **The machines of a fleet share what they read from GitHub** (the open PRs, the issues, the Ideas), so one of them reads a repo and the others take it.
   A shared list saves the reading and decides nothing: before a node starts, stops or merges anything because of a label or a state in one, it reads
   that one PR or issue itself. No list is taken from a machine outside the fleet, and what one that is only commanded from here says of its own flights
-  starts nothing here.
+  starts nothing here and holds nothing up: no flight, no review and no ring waits for it. What GitHub says does count: a follow-up whose issue has the label of
+  such a machine rings three days later than others.
 - **They keep one count** of the Opus sessions, with one cap and one flight per repo where that is set, and of the CI jobs, on the machine with the lowest name
   that answers. A machine outside the fleet keeps no count and is asked for no slot, what it says of a cap is not taken, and when it asks itself it is refused. A flight
   is taken over from a machine of the fleet too, and from no other (**Handing a flight to another node**).
@@ -3530,7 +3539,7 @@ terminal and is yours, but not on Windows, which does not say so.
 
 **A command to another machine** is looked at by the node of the machine it is sent from: the CLI and pilot's windows ask it who is speaking
 (`GET /api/v1/caller`) and say that to the other one, which cannot see a process here. So a window that a session opened is the session's there too.
-With no node here the mark is all there is.
+When no node answers here nobody has seen who it is: the command goes out as an assistant's, and the CLI says so.
 
 ### An assistant's your-only request
 

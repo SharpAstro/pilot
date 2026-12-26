@@ -173,10 +173,10 @@ public static class NodeTargets
     public static string? AnnouncedName(LanPeer? peer) => MachinePrefixes.Normalise(peer?.Properties.GetValueOrDefault("machine"));
 
     /// <summary>What <paramref name="peer"/> is shown as: its name and its computer's (<c>SE1 SEB-SURFACE</c>), of what it announces what can be shown.</summary>
-    public static string ShownAs(LanPeer peer) => PlainText.Line($"{AnnouncedName(peer)} {peer.MachineName}", 80) is { Length: > 0 } shown ? shown : "a node that gives no name";
+    public static string ShownAs(LanPeer peer) => PlainText.Line($"{AnnouncedName(peer)} {MachinePrefixes.ShownHost(peer.MachineName)}", 80) is { Length: > 0 } shown ? shown : "a node that gives no name";
 
     /// <summary>Whether <paramref name="host"/> can be a computer's own name, which its node can be asked for by as well. It goes into lists and is said by the machine itself.</summary>
-    public static bool IsHostName(string host) => host.Length is > 0 and <= 255 && host.All(c => char.IsLetterOrDigit(c) || c is '-' or '_' or '.');
+    public static bool IsHostName(string host) => MachinePrefixes.IsHostName(host);
 
     private static LanPeer? Heard(IReadOnlyList<LanPeer> peers, string target)
     {

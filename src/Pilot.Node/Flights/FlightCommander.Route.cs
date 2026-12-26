@@ -25,7 +25,8 @@ public sealed partial class FlightCommander
         }
         using var budget = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         budget.CancelAfter(PeerBudget);
-        var found = await Task.WhenAll(peers.Where(p => p.HasGrant).Select(p => PeerFlightAsync(p, gitHub, item, branch, budget.Token)));
+        // By the word of a machine of the fleet only (IFleetPeer.InFleet): one that is commanded from here could else hold up any flight by saying that it flies it. Where such a one flies an issue, the issue's label says so.
+        var found = await Task.WhenAll(peers.Where(p => p.HasGrant && p.InFleet).Select(p => PeerFlightAsync(p, gitHub, item, branch, budget.Token)));
         return found.FirstOrDefault(f => f is not null);
     }
 
