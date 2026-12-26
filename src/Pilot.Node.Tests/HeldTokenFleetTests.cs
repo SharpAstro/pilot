@@ -10,8 +10,8 @@ using Xunit;
 namespace Pilot.Node.Tests;
 
 /// <summary>
-/// The node's fleet takes its peers from the grants held by machine name: one peer per name, reached at the address the node announces
-/// now and else at its last address, and a peer that refuses its held token says so by name. Nodes on temporary loopback ports stand in
+/// The node's fleet takes its peers from the grants held by machine name: one peer per name, reached at its last address or, when it has moved, where it is
+/// announced now (<see cref="WhereaboutsTests"/> has the rules of that), and a peer that refuses its held token says so by name. Nodes on temporary loopback ports stand in
 /// for the machines.
 /// </summary>
 public sealed class HeldTokenFleetTests : IDisposable
@@ -60,9 +60,9 @@ public sealed class HeldTokenFleetTests : IDisposable
 
         var peer = new HeldTokenFleet(machine.Held, () => [Heard("SE7", now)]).Peers().ShouldHaveSingleItem();
 
-        peer.Name.ShouldBe("SE7");
-        peer.Endpoint.ShouldBe($"127.0.0.1:{now}");
+        (peer.Name, peer.Endpoint).ShouldBe(("SE7", $"127.0.0.1:{stale}"));
         (await peer.NodeAsync(Ct)).MachinePrefix.ShouldBe("SE7");
+        peer.Endpoint.ShouldBe($"127.0.0.1:{now}");
         // The judgement a route or a move makes of it: reached, and granted.
         var (_, facts) = await FlightCommander.ReadPeerAsync(peer, null, DateTimeOffset.UtcNow, Ct);
         (facts.Name, facts.Reached, facts.Granted).ShouldBe(("SE7", true, true));

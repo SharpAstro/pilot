@@ -2650,6 +2650,15 @@ else that a machine says of itself stands beside a pairing's code. A name says w
 - **Two machines of one name are not paired.** Give one of them another first. When it is the same machine set up anew, see below.
 - **A node is called here what it is held under,** whatever it says of itself (`NodeClient.GetNodeAsync`): the name was given when a person paired it, and its key
   proves that it is that machine. Which node is this machine's own that one says itself, and no announcement on the network.
+- **A paired node is found by its key, wherever it is** (`Whereabouts`, `PairedSearch`). Anybody on the network can announce any name at any address, so an address
+  says where to look and never who is there. A connection tries the address at which the node was proved last, and its SSH forward when it has one. Half a second
+  later, or once those have failed, it tries beside them what is announced under the node's name or its computer's. The first at which the node proves its key is
+  taken, and kept as the address it was proved at last. Eight are tried at most, those on record always among them, and when more are announced chance says which.
+  An announcement that is not the node's costs one attempt and changes nothing else: the others do not wait for it, and a node that is away is said to be not
+  reached, whoever has its name. The node's calls to the others, their event streams, `--node`, `pilot mcp` and the windows all find a node so. One that is given by
+  its address alone is asked for there and nowhere else.
+- **An address is a host and a port from 1 to 65535** (`NodeClient.IsAddress`). What is none is dropped where it comes in, be it from a file, from another machine
+  or typed. A paired node with no address on record is looked for where it is announced.
 
 - **Only the person at a machine types a code there.** An assistant may ask for a pairing, and cannot end it well, nor can the watchtower at the person's word
   (`NodeLan.CodesAreThePersons`): neither sees the other screen. The code that is waited for is on no card and in no answer, as every program here can read those. A no is taken from either.
@@ -2667,7 +2676,9 @@ else that a machine says of itself stands beside a pairing's code. A name says w
   address too: the name travels with the address, as `SE1@host:port`. So does a paired node given by its host's name
   (`--node DESKTOP-…`), which the pairing keeps, and a window (`pilot-gui`, `pilot-tui`, `pilot-buddy`) given only a `host:port`
   asks the node its name as it starts. A bare `host:port` that is not a paired node's last address is taken for what answers there
-  says it is, and for a window that starts while nothing answers it stays unknown, so give the node's name.
+  says it is, and for a window that starts while nothing answers it stays unknown, so give the node's name. A node that was set up
+  anew and is somewhere else as well is paired again there: `pilot nodes` lists that address under its name, and what a command for
+  it says names it too.
 - **No token goes over the network.** One went along with every command in the clear, and whoever could read the network could use it.
   A node on the network gives none and takes none (`NodeLan.GivesTokens`), and ends those it gave before, with a line in its log for
   each. What this user still holds of them is out of use (`HeldGrantFile`): the pairing with its node hands it back, so that one whose
@@ -2763,7 +2774,7 @@ and `pilot --node <wsl-ip>:47731`. WSL mirrored networking (`networkingMode=mirr
 beacon too; the address route works either way.
 
 ```bash
-pilot nodes                                    # the nodes announcing themselves on the LAN, by host:port
+pilot nodes                                    # the nodes announcing themselves on the LAN, by host:port; a paired one where it was proved, or that it was not reached
 pilot connect 192.168.1.20:47731               # pairs this machine with that node: each shows a code to type on the other
 pilot connect --code 123456                    # on the machine that was asked: types the code the other one shows
 pilot --node 192.168.1.20:47731 status         # any command, against that node (or PILOT_NODE=...)
@@ -2773,7 +2784,7 @@ pilot grants / pilot grants revoke <id>        # on the node: who may command it
 
 An ask lives while its asker keeps reading its ticket (LAN.Lib's `LanInvites`: one at a time, gone when the asker
 goes). What it brought lives in this user's `<data>/client-grants.json`, under the node's name (for a pairing both ways in that of the
-node's own user too): the key the node proved, which is
+node's own user too), with the address it was proved at last: the key the node proved, which is
 no secret, or, for a node over SSH, the token, which comes back once, on the first read after the Allow. The node keeps the asker's key, or the
 token's hash (`LanGrants`).
 

@@ -98,12 +98,11 @@ public sealed class SshNodeFile(string path)
                 if (item.ValueKind != JsonValueKind.Object
                     || !item.TryGetProperty("name", out var name) || name.ValueKind != JsonValueKind.String || name.GetString() is not { Length: > 0 } machine
                     || !item.TryGetProperty("target", out var target) || target.ValueKind != JsonValueKind.String || RefusalOf(target.GetString()) is not null
-                    || !item.TryGetProperty("localPort", out var local) || !local.TryGetInt32(out var localPort) || localPort is < 1 or > 65535)
+                    || PortOf(item, "localPort") is not { } localPort)
                 {
                     continue;
                 }
-                var remotePort = item.TryGetProperty("remotePort", out var remote) && remote.TryGetInt32(out var r) && r is >= 1 and <= 65535 ? r : NodeWire.DefaultLanPort;
-                entries.Add(new SshNode(machine, target.GetString() ?? "", remotePort, localPort));
+                entries.Add(new SshNode(machine, target.GetString() ?? "", PortOf(item, "remotePort") ?? NodeWire.DefaultLanPort, localPort));
             }
         }
         catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
@@ -113,6 +112,10 @@ public sealed class SshNodeFile(string path)
         }
         return entries;
     }
+
+    // Null for what is no port, be it out of range or no number at all.
+    private static int? PortOf(JsonElement entry, string name) =>
+        entry.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out var port) && port is >= 1 and <= 65535 ? port : null;
 
     private void WriteUnlocked(List<SshNode> entries)
     {

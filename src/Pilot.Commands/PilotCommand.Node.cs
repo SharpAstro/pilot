@@ -244,6 +244,52 @@ public static partial class PilotCommand
             }
         }
 
+        // The announcement says only whether the machine has an interactive desktop: the node's own GUI lane (gui-slots) is live
+        // and not announced, so the line does not say the node will run them; its pilot status does (the review of #1084).
+        private async Task WriteDesktopAsync(LanPeer peer)
+        {
+            if (peer.Properties.TryGetValue("gui", out var gui))
+            {
+                await output.WriteLineAsync($"  desktop: {(gui == "yes" ? "an interactive one, for GUI jobs (its pilot status says whether its GUI lane is on)" : "none interactive (no GUI jobs)")}");
+            }
+        }
+
+        /// <summary>
+        /// What <c>nodes</c> says of the machine <paramref name="paired"/>, of which <paramref name="asIt"/> are the announcements under its name: where it proved its key now, or that it was not reached. Others of that name, and all of them
+        /// when it was not reached, are told of as such, a few of them, since anybody can announce any number.
+        /// </summary>
+        private async Task WritePairedAsync(HeldGrant paired, Whereabouts whereabouts, LanPeer[] asIt, CancellationToken ct)
+        {
+            const int Most = 3;
+            using var client = whereabouts.Connect(paired);
+            var info = await NodeTargets.InfoAsync(client, TimeSpan.FromSeconds(3), ct);
+            if (info is null)
+            {
+                await output.WriteLineAsync($"{paired.Name}  not reached{(paired.Address.Length > 0 ? $", last at {paired.Address}" : "")}");
+            }
+            else
+            {
+                await output.WriteLineAsync($"{client.SocketPath}  {paired.Name} {info.MachineName}  ({paired.Name})");
+                if (asIt.FirstOrDefault(p => p.EndPoint.ToString() == client.SocketPath) is { } itself)
+                {
+                    await WriteDesktopAsync(itself);
+                }
+                foreach (var line in NodeTargets.InfoLines(info, $"pilot connect {client.SocketPath}", DateTimeOffset.UtcNow))
+                {
+                    await output.WriteLineAsync("  " + line);
+                }
+            }
+            LanPeer[] others = [.. asIt.Where(p => info is null || !string.Equals(p.MachineName, info.MachineName, StringComparison.OrdinalIgnoreCase))];
+            foreach (var other in others.Take(Most))
+            {
+                await output.WriteLineAsync($"  {other.EndPoint} announces itself as {paired.Name} ({NodeTargets.ShownAs(other)}) and did not prove to be it: when {paired.Name} was set up anew, pilot connect {other.EndPoint} pairs the two again");
+            }
+            if (others.Length > Most)
+            {
+                await output.WriteLineAsync($"  and so do {others.Length - Most} more");
+            }
+        }
+
         /// <summary>How long <c>nodes add</c> waits for this machine's node to say the tunnel is up.</summary>
         private static readonly TimeSpan TunnelWait = TimeSpan.FromSeconds(30);
 
@@ -461,7 +507,8 @@ public static partial class PilotCommand
                 var peers = PeerDiscoveryOverride is { } heard
                     ? await heard(TimeSpan.FromSeconds(3), ct, null)
                     : await NodeTargets.DiscoverAsync(TimeSpan.FromSeconds(3), ct);
-                var sshNodes = NodeTargets.SshFile.Read();
+                var sshNodesFile = NodeTargets.SshFile;
+                var sshNodes = sshNodesFile.Read();
                 // This node, when discovery does not hear itself (no --lan): its own socket says what it is.
                 var mine = await ThisNodeAsync(ct);
                 // By both names: a node in WSL has its Windows machine's.
@@ -480,15 +527,23 @@ public static partial class PilotCommand
                 {
                     await output.WriteLineAsync("no pilot node announced itself on the LAN within 3 s (a node announces with pilot-node --lan)");
                 }
-                foreach (var peer in peers)
+                // Each paired machine once and first, whatever else is announced under its name.
+                var held = NodeTargets.Held();
+                var whereabouts = new Whereabouts(held, (_, _, _) => Task.FromResult(peers), sshNodesFile);
+                var others = peers;
+                foreach (var paired in held.Entries.Where(e => e.Paired))
+                {
+                    LanPeer[] asIt = [.. others.Where(p => !IsMine(p) && string.Equals(NodeTargets.AnnouncedName(p), paired.Name, StringComparison.OrdinalIgnoreCase))];
+                    if (asIt.Length > 0)
+                    {
+                        await WritePairedAsync(paired, whereabouts, asIt, ct);
+                        others = [.. others.Except(asIt)];
+                    }
+                }
+                foreach (var peer in others)
                 {
                     await output.WriteLineAsync($"{peer.EndPoint}  {NodeTargets.ShownAs(peer)}{(NodeTargets.AnnouncedName(peer) is { } called ? $"  ({called})" : "")}");
-                    if (peer.Properties.TryGetValue("gui", out var gui))
-                    {
-                        // The announcement says only whether the machine has an interactive desktop: the node's own GUI lane (gui-slots) is live
-                        // and not announced, so the line does not say the node will run them; its pilot status does (the review of #1084).
-                        await output.WriteLineAsync($"  desktop: {(gui == "yes" ? "an interactive one, for GUI jobs (its pilot status says whether its GUI lane is on)" : "none interactive (no GUI jobs)")}");
-                    }
+                    await WriteDesktopAsync(peer);
                     // This machine's own node, when it hears itself, is asked over its socket: on the network it knows its own machine no better than any other.
                     var info = IsMine(peer) ? mine
                         : await NodeTargets.InfoAsync(NodeTargets.AsNamed($"{peer.EndPoint}", NodeTargets.AnnouncedName(peer)), TimeSpan.FromSeconds(2), ct);

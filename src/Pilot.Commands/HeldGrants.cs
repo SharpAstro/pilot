@@ -310,11 +310,11 @@ public sealed class HeldGrants(string path) : ILanHeldTokens
     }
 
     /// <summary>
-    /// Makes <paramref name="address"/> the hint of <paramref name="proved"/>, a paired node that proved its key there, as long as that entry is still the one held:
-    /// proving takes seconds, and a pairing made or forgotten meanwhile is not written over or brought back.
+    /// Makes <paramref name="address"/> the hint of <paramref name="proved"/>, a paired node that proved its key there, as long as that pairing is still the one held:
+    /// proving takes seconds, and a pairing made or forgotten meanwhile is not written over or brought back. The file is written only when the node was somewhere else before.
     /// </summary>
     internal void KeepProved(HeldGrant proved, string address) => _file.Update(current =>
-        current.Any(e => Same(e.Name, proved.Name) && e.Token == proved.Token) && Keep(current, proved.Key, address, proved.Token, proved.Host));
+        current.FirstOrDefault(e => e.Token == proved.Token) is { } now && !Same(now.Address, address) && Keep(current, now.Key, address, now.Token, now.Host));
 
     private async Task<bool> ProvesItselfAsync(string address, HeldGrant paired, CancellationToken cancellationToken)
     {

@@ -501,31 +501,18 @@ public sealed class SshTunnelsTests : IDisposable
 
     private static readonly string Pairing = PairedTestMachine.PairingWithSomebody();
 
-    [Fact]
-    public void TheFleetTakesTheForwardOverAStaleHint()
+    /// <summary>All of them are tried (<see cref="WhereaboutsTests"/>). This is which one is named before the node was reached.</summary>
+    [Theory]
+    [InlineData("192.168.1.50:47731", true, "192.168.1.50:47731")]
+    [InlineData("", true, "127.0.0.1:50001")]
+    [InlineData("", false, "127.0.0.1:7")]
+    public void APairedNodeIsLookedForWhereItWasLastThenAtItsForwardThenWhereItIsAnnounced(string last, bool overSsh, string first)
     {
         Directory.CreateDirectory(_folder);
-        new HeldGrantFile(Tokens).Update(e => { e.Add(new HeldGrant("VM1", "192.168.1.50:47731", Pairing)); return true; });
-        Entries(Vm1);
+        new HeldGrantFile(Tokens).Update(e => { e.Add(new HeldGrant("VM1", last, Pairing)); return true; });
+        Entries(overSsh ? Vm1 : Vm2);
 
-        var peer = new HeldTokenFleet(Tokens, () => [], ssh: Nodes).Peers().ShouldHaveSingleItem();
-
-        peer.Endpoint.ShouldBe("127.0.0.1:50001");
-        // The forward is never made the hint: the grant keeps the node's own address.
-        new HeldGrantFile(Tokens).Read().ShouldHaveSingleItem().Address.ShouldBe("192.168.1.50:47731");
-    }
-
-    [Fact]
-    public void TheFleetTakesTheLanAddressOverTheForwardForAPairedNode()
-    {
-        Directory.CreateDirectory(_folder);
-        new HeldGrantFile(Tokens).Update(e => { e.Add(new HeldGrant("VM1", "192.168.1.50:47731", Pairing)); return true; });
-        Entries(Vm1);
-
-        var peer = new HeldTokenFleet(Tokens, () => [Heard("VM1", 47731)], ssh: Nodes).Peers().ShouldHaveSingleItem();
-
-        peer.Endpoint.ShouldBe("127.0.0.1:47731");
-        peer.Endpoint.ShouldNotBe("127.0.0.1:50001");
+        new HeldTokenFleet(Tokens, () => [Heard("VM1", 7)], ssh: Nodes).Peers().ShouldHaveSingleItem().Endpoint.ShouldBe(first);
     }
 
     [Fact]
@@ -539,18 +526,18 @@ public sealed class SshTunnelsTests : IDisposable
     }
 
     [Fact]
-    public void TheFleetTakesTheHintForAGrantWithNoSshEntryAndReadsTheFileEachCall()
+    public void TheFleetTakesTheHintForATokenWithNoSshEntryAndReadsTheFileEachCall()
     {
         Directory.CreateDirectory(_folder);
-        new HeldGrantFile(Tokens).Update(e => { e.Add(new HeldGrant("VM1", "192.168.1.50:47731", Pairing)); return true; });
+        new HeldGrantFile(Tokens).Update(e => { e.Add(new HeldGrant("VM1", "127.0.0.1:50002", "t")); return true; });
         var fleet = new HeldTokenFleet(Tokens, () => [], ssh: Nodes);
 
-        fleet.Peers().ShouldHaveSingleItem().Endpoint.ShouldBe("192.168.1.50:47731");
+        fleet.Peers().ShouldHaveSingleItem().Endpoint.ShouldBe("127.0.0.1:50002");
 
         Entries(Vm1);
         fleet.Peers().ShouldHaveSingleItem().Endpoint.ShouldBe("127.0.0.1:50001");
         Entries(Vm2);
-        fleet.Peers().ShouldHaveSingleItem().Endpoint.ShouldBe("192.168.1.50:47731");
+        fleet.Peers().ShouldHaveSingleItem().Endpoint.ShouldBe("127.0.0.1:50002");
     }
 
     [Fact]

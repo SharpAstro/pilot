@@ -9,6 +9,11 @@ namespace Pilot.Contracts;
 /// </summary>
 public sealed record HeldGrant(string? Name, string Address, string Token)
 {
+    /// <summary>The address, empty when none is known. What is no address is not kept as one, whoever said it (<see cref="NodeClient.IsAddress"/>): the machine is then looked for as one that is nowhere on record.</summary>
+    public string Address { get; init => field = AddressOf(value); } = AddressOf(Address);
+
+    private static string AddressOf(string text) => NodeClient.IsAddress(text) ? text : "";
+
     /// <summary>
     /// The host name a paired node said over the encrypted connection, so that asking for it by that name (<c>--node DESKTOP-…</c>) finds the pairing, whatever
     /// is announced under it. Null for a node held by a token, and in a file from before it was kept.
@@ -155,7 +160,8 @@ public sealed class HeldGrantFile(string path, Action<TimeSpan>? wait = null)
                     var forwarded = property.Value.TryGetProperty("forwarded", out var f) && f.ValueKind == JsonValueKind.True;
                     entry = new HeldGrant(property.Name, address.ToLowerInvariant(), text) { Host = host, Forwarded = forwarded };
                 }
-                if (entry is not null)
+                // An old entry is found by its address alone.
+                if (entry is { Key.Length: > 0 })
                 {
                     var inUse = entry.Address.Length == 0 ? entry.Paired || entry.Forwarded : entry.GoesTo(entry.Address);
                     (inUse ? entries : outOfUse).Add(entry);

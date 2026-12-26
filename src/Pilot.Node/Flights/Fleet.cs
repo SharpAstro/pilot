@@ -1,4 +1,5 @@
 using LAN.Lib;
+using Pilot.Commands;
 using Pilot.Contracts;
 
 namespace Pilot.Node.Flights;
@@ -23,7 +24,7 @@ public interface IFleetPeer
     /// <summary>The node's name as held: its machine name (<c>SE1</c>), or its address for a grant held from the old file that has no name yet.</summary>
     string Name { get; }
 
-    /// <summary>The <c>host:port</c> it is reached at now: where it announces itself, else the last address it answered at.</summary>
+    /// <summary>The <c>host:port</c> it is reached at: where it was proved last, a read or a command of this peer's included, and one that never was where it is looked for first.</summary>
     string Endpoint { get; }
 
     /// <summary>Whether this node holds a grant (a token) for it.</summary>
@@ -344,24 +345,25 @@ public static class FleetChoice
 
 /// <summary>
 /// The fleet as a node reaches it: one peer per grant held in <c>client-grants.json</c>, which keeps each under the node's machine name.
-/// A peer is reached at the address its node announces now (<paramref name="heard"/>, the LAN peers this node hears, by their
-/// <c>machine</c> property), else at the last address it answered at (the entry's hint); a peer that answers at another address than its
-/// hint has the hint updated, so a node that changed network keeps its grant. One held by a token is reached through its SSH forward only.
+/// A peer is found by its key wherever it is, at the address it was proved at last, through its SSH forward, or where it is announced (<see cref="Whereabouts"/>), for each connection anew: its event streams too.
+/// One held by a token is reached through its SSH forward only.
 /// </summary>
 /// <param name="tokenFile">The held grants.</param>
 /// <param name="heard">The nodes heard announcing themselves on the LAN now; null when this node does not run discovery.</param>
 /// <param name="time">The clock of the peers' load streams.</param>
-/// <param name="ssh">The nodes reached through an SSH forward: a grant named like an entry is reached at the entry's forward when it announces nothing on the LAN.</param>
+/// <param name="ssh">The nodes reached through an SSH forward: a grant named like an entry is looked for at the entry's forward too.</param>
 public sealed class HeldTokenFleet(string tokenFile, Func<IReadOnlyList<LanPeer>>? heard = null, TimeProvider? time = null, SshNodeFile? ssh = null) : IFleet
 {
-    // Each peer's load, from a stream kept open (#1445): by name, address and token, so a peer heard at a new address or under a new grant
-    // gets a stream of its own and the old one closes when nobody asks of it.
+    private readonly Whereabouts _whereabouts = new(new HeldGrants(tokenFile), (_, _, _) => Task.FromResult(heard?.Invoke() ?? []), ssh);
+
+    // Each peer's load, from a stream kept open (#1445): by name and token, so a peer under a new grant gets a stream of its own and the old one
+    // closes when nobody asks of it. One that moves keeps its stream, which finds it as it opens again.
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, PeerLoadStream> _loads = new(StringComparer.OrdinalIgnoreCase);
 
-    private PeerLoadStream LoadsOf(HeldGrant grant, string endpoint) =>
-        _loads.GetOrAdd($"{grant.Key}|{endpoint}|{grant.Token}", _ => new PeerLoadStream(async (since, stream, ct) =>
+    private PeerLoadStream LoadsOf(HeldGrant grant) =>
+        _loads.GetOrAdd($"{grant.Key}|{grant.Token}", _ => new PeerLoadStream(async (since, stream, ct) =>
         {
-            var client = new HeldGrantFile(tokenFile).Connect(endpoint, grant.Token, grant.Name);
+            var client = _whereabouts.Connect(grant);
             try
             {
                 return new ClientPeerEvents(client, await client.OpenEventsAsync(since, stream, ct, PeerLoadStream.KeepAlive, scope: SnapshotScopes.InPlay, client: ClientKinds.Peer).ConfigureAwait(false));
@@ -407,29 +409,31 @@ public sealed class HeldTokenFleet(string tokenFile, Func<IReadOnlyList<LanPeer>
     {
         var file = new HeldGrantFile(tokenFile);
         var announced = heard?.Invoke() ?? [];
-        // Read with the grants, each call: a node added to ssh-nodes.json is reached at once.
-        var forwards = ssh?.Read() ?? [];
         var peers = new List<IFleetPeer>();
         foreach (var grant in file.Read().OrderBy(g => g.Key, StringComparer.OrdinalIgnoreCase))
         {
-            var now = grant.Name is null || !grant.Paired ? null
-                : announced.FirstOrDefault(p => string.Equals(p.Properties.GetValueOrDefault("machine"), grant.Name, StringComparison.OrdinalIgnoreCase))?.EndPoint.ToString().ToLowerInvariant();
-            // The LAN address it announces now, else its SSH forward, else the hint: a laptop away from home reaches its VM through the tunnel.
-            var forward = now is null && grant.Name is not null
-                ? forwards.FirstOrDefault(f => string.Equals(f.Name, grant.Name, StringComparison.OrdinalIgnoreCase))?.Local
-                : null;
-            var endpoint = now ?? forward ?? grant.Address;
-            if (endpoint.Length > 0)
+            // One that there is nowhere to look for is no peer until it is announced.
+            if (_whereabouts.FirstPlaceOf(grant, announced) is { } first)
             {
-                peers.Add(new RemotePeer(file, grant, endpoint, LoadsOf(grant, endpoint), forward is not null));
+                peers.Add(new RemotePeer(file, grant, _whereabouts, first, LoadsOf(grant)));
             }
         }
         return peers;
     }
 
-    private sealed class RemotePeer(HeldGrantFile file, HeldGrant grant, string endpoint, PeerLoadStream loads, bool viaForward = false) : IFleetPeer
+    private sealed class RemotePeer(HeldGrantFile file, HeldGrant grant, Whereabouts whereabouts, string first, PeerLoadStream loads) : IFleetPeer
     {
-        public string Endpoint { get; } = endpoint;
+        // The client of its last call, which says where the peer was proved.
+        private NodeClient? _last;
+
+        public string Endpoint => Volatile.Read(ref _last)?.SocketPath ?? first;
+
+        private NodeClient Connect()
+        {
+            var client = whereabouts.Connect(grant);
+            Volatile.Write(ref _last, client);
+            return client;
+        }
 
         public string Name { get; } = grant.Key;
 
@@ -485,7 +489,6 @@ public sealed class HeldTokenFleet(string tokenFile, Func<IReadOnlyList<LanPeer>
             {
                 throw new TimeoutException($"{Name} did not answer within {ReadBudget.TotalSeconds:0} s");
             }
-            KeepHint();
             return load;
         }
 
@@ -495,9 +498,8 @@ public sealed class HeldTokenFleet(string tokenFile, Func<IReadOnlyList<LanPeer>
             {
                 yield break;
             }
-            using var client = file.Connect(Endpoint, grant.Token, grant.Name);
+            using var client = Connect();
             await using var events = await client.OpenEventsAsync(since: null, stream: null, cancellationToken, scope: SnapshotScopes.InPlay, client: ClientKinds.Peer).ConfigureAwait(false);
-            KeepHint();
             while (await NextAsync(events, cancellationToken).ConfigureAwait(false) is { } next)
             {
                 var row = next switch
@@ -520,9 +522,8 @@ public sealed class HeldTokenFleet(string tokenFile, Func<IReadOnlyList<LanPeer>
             {
                 yield break;
             }
-            using var client = file.Connect(Endpoint, grant.Token, grant.Name);
+            using var client = Connect();
             await using var events = await client.OpenEventsAsync(since: null, stream: null, cancellationToken, PeerLoadStream.KeepAlive, scope: SnapshotScopes.InPlay, client: ClientKinds.Peer).ConfigureAwait(false);
-            KeepHint();
             while (await NextAsync(events, cancellationToken).ConfigureAwait(false) is { } next)
             {
                 PeerJobRows? rows = next switch
@@ -549,11 +550,10 @@ public sealed class HeldTokenFleet(string tokenFile, Func<IReadOnlyList<LanPeer>
         {
             using var budget = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             budget.CancelAfter(HistoryBudget);
-            using var client = file.Connect(Endpoint, grant.Token, grant.Name);
+            using var client = Connect();
             try
             {
                 await using var events = await client.OpenEventsAsync(since: null, stream: null, budget.Token, scope: SnapshotScopes.InPlay, client: ClientKinds.Peer).ConfigureAwait(false);
-                KeepHint();
                 if (await events.ReadAsync(budget.Token).ConfigureAwait(false) is not SnapshotEvent)
                 {
                     throw new IOException($"{Name}'s stream did not start with a snapshot");
@@ -597,7 +597,7 @@ public sealed class HeldTokenFleet(string tokenFile, Func<IReadOnlyList<LanPeer>
             var allowed = command.Verb == Verbs.ReceiveFlight ? HandOverBudget : WriteBudget;
             using var budget = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             budget.CancelAfter(allowed);
-            using var client = file.Connect(Endpoint, grant.Token, grant.Name);
+            using var client = Connect();
             ResponseEnvelope<CommandResult> envelope;
             try
             {
@@ -614,7 +614,6 @@ public sealed class HeldTokenFleet(string tokenFile, Func<IReadOnlyList<LanPeer>
             {
                 throw new PeerNeverDeliveredException(Name, ex.Message, ex);
             }
-            KeepHint();
             if (envelope.StatusCode is 401 or 403)
             {
                 // Only this node's own held token was sent: its refusal is the answer, and no other entry's is tried.
@@ -628,44 +627,14 @@ public sealed class HeldTokenFleet(string tokenFile, Func<IReadOnlyList<LanPeer>
             var allowed = limit ?? ReadBudget;
             using var budget = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             budget.CancelAfter(allowed);
-            using var client = file.Connect(Endpoint, grant.Token, grant.Name);
-            T answer;
+            using var client = Connect();
             try
             {
-                answer = await read(client, budget.Token).ConfigureAwait(false);
+                return await read(client, budget.Token).ConfigureAwait(false);
             }
             catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
             {
                 throw new TimeoutException($"{Name} did not answer within {allowed.TotalSeconds:0} s");
-            }
-            KeepHint();
-            return answer;
-        }
-
-        /// <summary>The peer answered at <see cref="Endpoint"/>: that is its hint from now on, when the entry was not already there.</summary>
-        private void KeepHint()
-        {
-            // An SSH forward is a loopback address on this machine only: it is never the hint, which stays the node's own address.
-            if (viaForward || grant.Name is null || string.Equals(grant.Address, Endpoint, StringComparison.OrdinalIgnoreCase))
-            {
-                return;
-            }
-            try
-            {
-                file.Update(entries =>
-                {
-                    var at = entries.FindIndex(e => string.Equals(e.Name, grant.Name, StringComparison.OrdinalIgnoreCase) && e.Token == grant.Token);
-                    if (at < 0 || string.Equals(entries[at].Address, Endpoint, StringComparison.OrdinalIgnoreCase))
-                    {
-                        return false;
-                    }
-                    entries[at] = entries[at] with { Address = Endpoint };
-                    return true;
-                });
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                // A hint that cannot be written is a hint lost: the node is heard again next time.
             }
         }
     }

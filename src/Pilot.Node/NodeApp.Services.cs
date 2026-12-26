@@ -289,7 +289,7 @@ public static partial class NodeApp
             () => TimeSpan.FromHours(services.GetRequiredService<RoleModels>().Stale.UnreachableHours),
             PeerAway.Cards(services.GetRequiredService<NodeState>), line => services.GetRequiredService<RollingLog>().Write(line)));
         builder.Services.AddSingleton(services => new PresenceFleet(new HeldTokenFleet(HeldGrantFile.In(options.DataFolder),
-                // Where each held node announces itself now, when this node runs LAN discovery; else the last address it answered at.
+                // What is announced now, when this node runs LAN discovery: one that has moved is looked for there.
                 services.GetService<LAN.Lib.LanDiscovery>() is { } lan ? () => lan.PeersOf(NodeWire.LanService) : null,
                 ssh: SshNodeFile.In(options.DataFolder)),
             services.GetRequiredService<PeerPresence>()));

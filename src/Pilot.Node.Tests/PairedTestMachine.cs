@@ -190,7 +190,8 @@ internal sealed class RecordingRelay : IAsyncDisposable
                 connections.Add(RelayAsync(await _listener.AcceptTcpClientAsync(_stop.Token), to));
             }
         }
-        catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException or SocketException)
+        // What an accept says of a listener that was stopped depends on when: one that begins after it calls it not started.
+        catch (Exception ex) when (ex is OperationCanceledException or InvalidOperationException or SocketException)
         {
             await Task.WhenAll(connections);
         }

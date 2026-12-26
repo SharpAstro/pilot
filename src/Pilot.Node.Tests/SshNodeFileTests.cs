@@ -57,11 +57,12 @@ public sealed class SshNodeFileTests : IDisposable
               { "name": "A", "target": "-oProxyCommand=x", "localPort": 50001 },
               { "name": "B", "target": "ok@host", "localPort": 0 },
               { "name": "C", "target": "ok@host" },
-              { "name": "D", "target": "ok@host", "localPort": 50004 }
+              { "name": "D", "target": "ok@host", "localPort": 50004, "remotePort": "none" },
+              { "name": "E", "target": "ok@host", "localPort": "50005" }
             ]
             """);
 
-        File.Read().ShouldHaveSingleItem().Name.ShouldBe("D");
+        File.Read().ShouldHaveSingleItem().ShouldBe(new SshNode("D", "ok@host", 50004));
     }
 
     [Theory]

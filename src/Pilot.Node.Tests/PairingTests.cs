@@ -526,15 +526,23 @@ public sealed partial class PairingTests : IAsyncLifetime
         Se1.State.Snapshot().Notes.ShouldHaveSingleItem().Text.ShouldBe("the first");
     }
 
-    /// <summary><paramref name="name"/> announces itself at <paramref name="at"/>, which is not the address held for it, and is asked for by that name; no socket listens for it.</summary>
+    /// <summary>A network on which <paramref name="name"/> announces itself at <paramref name="at"/>; no socket listens for it.</summary>
+    private static NodeTargets.PeerDiscovery Announced(string at, string name = "SE1")
+    {
+        var peer = new LanPeer($"p-{name}", NodeWire.LanService, $"{name} HOST", IPEndPoint.Parse(at), $"n-{name}", "HOST", 1, new Dictionary<string, string> { ["machine"] = name }, DateTimeOffset.UnixEpoch);
+        return (_, _, _) => Task.FromResult<IReadOnlyList<LanPeer>>([peer]);
+    }
+
+    /// <summary><paramref name="name"/> announces itself at <paramref name="at"/> and is asked for by that name: what is kept of it, by the MCP server say.</summary>
     private async Task<string> ByNameAsync(string at, string name = "SE1")
     {
-        var parsed = IPEndPoint.Parse(at);
-        var announced = new LanPeer($"p-{name}", NodeWire.LanService, $"{name} HOST", parsed, $"n-{name}", "HOST", 1, new Dictionary<string, string> { ["machine"] = name }, DateTimeOffset.UnixEpoch);
-        var (node, here, why) = await NodeTargets.ResolveAsync(name, Ct, discover: (_, _, _) => Task.FromResult<IReadOnlyList<LanPeer>>([announced]), socket: De1.SocketPath);
+        var (node, here, why) = await NodeTargets.ResolveAsync(name, Ct, discover: Announced(at, name), socket: De1.SocketPath);
         (here, why).ShouldBe((false, null));
         return node.ShouldNotBeNull();
     }
+
+    /// <summary>SE1 is not where it was proved last: nobody is there now.</summary>
+    private static void HasMoved() => NodeTargets.Held().KeepProved(NodeTargets.Held().Entries.Single(e => e.Name == "SE1"), $"127.0.0.1:{PairedTestMachine.FreePort()}");
 
     /// <summary>Anybody can announce any name on any computer: it says where to look, and neither which machine that is nor that it is this one.</summary>
     [Fact]
@@ -546,7 +554,7 @@ public sealed partial class PairingTests : IAsyncLifetime
         Task<(string? Node, bool Here, string? Why)> AskedForAsync(string name) =>
             NodeTargets.ResolveAsync(name, Ct, discover: (_, _, _) => Task.FromResult<IReadOnlyList<LanPeer>>([OnThisComputer(name)]), socket: De1.SocketPath);
 
-        (await AskedForAsync("SE1")).ShouldBe(("SE1@10.9.9.9:47731", false, null));
+        (await AskedForAsync("SE1")).ShouldBe(($"SE1@{There}", false, null), "it is paired, so it is looked for where it was proved last before anywhere else");
         (await AskedForAsync("XY9")).ShouldBe(("XY9@10.9.9.9:47731", false, null));
         (await AskedForAsync("de1")).ShouldBe((null, true, null));
         (await NodeTargets.ResolveAsync("DE1", Ct, discover: (_, _, _) => throw new InvalidOperationException("the network was listened to for this machine's own node"), socket: De1.SocketPath)).Here.ShouldBeTrue();
@@ -603,13 +611,14 @@ public sealed partial class PairingTests : IAsyncLifetime
         await PairAsync();
         await using var stranger = await OlderPilot.StartAsync("DE2");
         await using var relay = new RecordingRelay(new Uri($"http://{stranger.Endpoint}").Port);
-        var se1 = await ByNameAsync(relay.Endpoint);
-        var de2 = await ByNameAsync(relay.Endpoint, "DE2");
-        (se1, de2).ShouldBe(($"SE1@{relay.Endpoint}", $"DE2@{relay.Endpoint}"));
+        (await ByNameAsync(relay.Endpoint, "DE2")).ShouldBe($"DE2@{relay.Endpoint}");
 
+        var se1 = $"SE1@{relay.Endpoint}";
         using var client = waiting ? await NodeTargets.ConnectAsync(se1, null, Ct) : NodeTargets.Connect(se1, null);
-        await Should.ThrowAsync<HttpRequestException>(async () => await client.SendAsync(Note("still for SE1 only"), Ct));
+        (await client.SendAsync(Note("still for SE1 only"), Ct)).Response.ShouldNotBeNull().Ok.ShouldBeTrue();
 
+        Se1.State.Snapshot().Notes.ShouldHaveSingleItem().Text.ShouldBe("still for SE1 only");
+        client.SocketPath.ShouldBe(There, "it says where it was proved, and not where it was looked for");
         relay.Passed.ShouldNotContain("still for SE1 only");
         // No request went out: the stranger's own answer to the sealed bytes is HTTP, so it is the path that tells.
         relay.Passed.ShouldNotContain("/api/");
@@ -622,20 +631,25 @@ public sealed partial class PairingTests : IAsyncLifetime
     {
         await PairAsync();
         using var other = LanDeviceKey.Create();
-        NodeTargets.Held().SavePaired("SE2", "127.0.0.1:1", PairedNode.Held(other.Public, _time.GetUtcNow()));
+        NodeTargets.Held().SavePaired("SE2", "", PairedNode.Held(other.Public, _time.GetUtcNow()));
         await using var relay = new RecordingRelay(Se1.Options.LanPort);
-        var se1 = await ByNameAsync(relay.Endpoint);
-        (await ByNameAsync(relay.Endpoint, "SE2")).ShouldBe($"SE2@{relay.Endpoint}");
+        HasMoved();
+        async Task<NodeClient> ToAsync(string name) =>
+            waiting ? await NodeTargets.ConnectAsync($"{name}@{relay.Endpoint}", null, Ct, discover: Announced(relay.Endpoint, name)) : NodeTargets.Connect($"{name}@{relay.Endpoint}", null, discover: Announced(relay.Endpoint, name));
 
-        using var client = waiting ? await NodeTargets.ConnectAsync(se1, null, Ct) : NodeTargets.Connect(se1, null);
+        using var se2 = await ToAsync("SE2");
+        await Should.ThrowAsync<HttpRequestException>(async () => await se2.SendAsync(Note("SE2's"), Ct));
+        using var client = await ToAsync("SE1");
         (await client.SendAsync(Note("still SE1's"), Ct)).Response.ShouldNotBeNull().Ok.ShouldBeTrue();
 
         Se1.State.Snapshot().Notes.ShouldHaveSingleItem().Text.ShouldBe("still SE1's");
+        NodeTargets.Held().Entries.Select(e => (e.Name, e.Address)).ShouldBe([("SE1", relay.Endpoint), ("SE2", "")], ignoreOrder: true);
+        relay.Passed.ShouldNotBeEmpty();
         relay.Passed.ShouldNotContain("HTTP/1.1");
     }
 
     [Fact]
-    public async Task ACommandGivenThePairedNodesNameAtAnotherMachineSendsNothingInTheClear()
+    public async Task ACommandGivenThePairedNodesNameAtAnotherMachineGoesToThatNodeAndSaysNothingToTheOther()
     {
         await PairAsync();
         await using var stranger = await OlderPilot.StartAsync("SE0");
@@ -643,7 +657,8 @@ public sealed partial class PairingTests : IAsyncLifetime
 
         var (exit, said) = await CliAsync("note", "for SE1 only", "--node", $"SE1@{relay.Endpoint}");
 
-        exit.ShouldBe(3, said);
+        exit.ShouldBe(0, said);
+        Se1.State.Snapshot().Notes.ShouldHaveSingleItem().Text.ShouldBe("for SE1 only");
         relay.Passed.ShouldNotContain("for SE1 only");
         // No request went out: the stranger's own answer to the sealed bytes is HTTP, so it is the path that tells.
         relay.Passed.ShouldNotContain("/api/");
@@ -731,12 +746,14 @@ public sealed partial class PairingTests : IAsyncLifetime
     {
         await PairAsync();
         await using var relay = new RecordingRelay(Se1.Options.LanPort);
+        HasMoved();
         var endpoint = await ByNameAsync(relay.Endpoint);
 
-        using var client = waiting ? await NodeTargets.ConnectAsync(endpoint, null, Ct) : NodeTargets.Connect(endpoint, null);
+        using var client = waiting ? await NodeTargets.ConnectAsync(endpoint, null, Ct, discover: Announced(relay.Endpoint)) : NodeTargets.Connect(endpoint, null, discover: Announced(relay.Endpoint));
         (await client.SendAsync(Note("by name, somewhere new"), Ct)).Response.ShouldNotBeNull().Ok.ShouldBeTrue();
 
         Se1.State.Snapshot().Notes.ShouldHaveSingleItem().Text.ShouldBe("by name, somewhere new");
+        (client.SocketPath, NodeTargets.Held().Entries.ShouldHaveSingleItem().Address).ShouldBe((relay.Endpoint, relay.Endpoint));
         relay.Passed.ShouldNotContain("by name, somewhere new");
         relay.Passed.ShouldNotContain("HTTP/1.1");
     }
@@ -750,15 +767,18 @@ public sealed partial class PairingTests : IAsyncLifetime
         // It calls itself SE0 when asked, and its beacon says SE1.
         await using var stranger = await OlderPilot.StartAsync("SE0");
         await using var relay = new RecordingRelay(new Uri($"http://{stranger.Endpoint}").Port);
+        HasMoved();
+        var before = NodeTargets.Held().Entries.ShouldHaveSingleItem().Address;
         var endpoint = await ByNameAsync(relay.Endpoint);
 
-        using var client = waiting ? await NodeTargets.ConnectAsync(endpoint, null, Ct) : NodeTargets.Connect(endpoint, null);
+        using var client = waiting ? await NodeTargets.ConnectAsync(endpoint, null, Ct, discover: Announced(relay.Endpoint)) : NodeTargets.Connect(endpoint, null, discover: Announced(relay.Endpoint));
         await Should.ThrowAsync<HttpRequestException>(async () => await client.SendAsync(Note("for SE1 only"), Ct));
 
+        relay.Passed.ShouldNotBeEmpty();
         relay.Passed.ShouldNotContain("for SE1 only");
         // No request went out: the stranger's own answer to the sealed bytes is HTTP, so it is the path that tells.
         relay.Passed.ShouldNotContain("/api/");
-        NodeTargets.Held().Entries.ShouldHaveSingleItem().Address.ShouldBe(There, "an address that proves nothing is no hint");
+        NodeTargets.Held().Entries.ShouldHaveSingleItem().Address.ShouldBe(before, "an address that proves nothing is no hint");
     }
 
     [Fact]
@@ -842,8 +862,9 @@ public sealed partial class PairingTests : IAsyncLifetime
         await PairAsync();
 
         using var client = waiting ? await NodeTargets.ConnectAsync(se1, null, Ct) : NodeTargets.Connect(se1, null);
-        await Should.ThrowAsync<HttpRequestException>(async () => await client.SendAsync(Note("for SE1, paired since"), Ct));
+        (await client.SendAsync(Note("for SE1, paired since"), Ct)).Response.ShouldNotBeNull().Ok.ShouldBeTrue();
 
+        Se1.State.Snapshot().Notes.ShouldHaveSingleItem().Text.ShouldBe("for SE1, paired since");
         relay.Passed.ShouldNotContain("for SE1, paired since");
         // No request went out: the stranger's own answer to the sealed bytes is HTTP, so it is the path that tells.
         relay.Passed.ShouldNotContain("/api/");

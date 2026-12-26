@@ -189,6 +189,45 @@ public sealed class UnpairedTests : IDisposable
         (await NodesAsync())[1].ShouldBe("  no watchtower kept", "paired, it says what it has");
     }
 
+    [Fact]
+    public async Task PilotNodesListsAPairedMachineOnceWhereItWasProvedWhateverIsAnnouncedAsIt()
+    {
+        var other = await StartAsync();
+        await using var own = await StartAsync("DE1");
+        Environment.SetEnvironmentVariable("PILOT_CLIENT_GRANTS", _laptop.Held);
+        Environment.SetEnvironmentVariable(SshNodeFile.EnvironmentVariable, Path.Combine(_laptop.Folder, "ssh-nodes.json"));
+        // All of 127.0.0.0/8 is this machine, and nothing listens on port 1.
+        LanPeer[] asIt = [.. Enumerable.Range(1, 5).Select(i => Announced(other) with { PeerId = $"x{i}", Name = $"!{i}", MachineName = "LAPTOP-3", EndPoint = new IPEndPoint(IPAddress.Parse($"127.77.0.{i}"), 1) })];
+        PilotCommand.PeerDiscoveryOverride = (_, _, _) => Task.FromResult<IReadOnlyList<LanPeer>>([.. asIt, Announced(other), Announced(own)]);
+        NodeTargets.Held().SavePaired("SE1", "", await _laptop.PairWithAsync(other, "DE1"));
+        async Task<string[]> NodesAsync()
+        {
+            var said = new StringWriter();
+            (await PilotCommand.InvokeAsync(["nodes", "--node-socket", own.SocketPath], Path.GetTempPath(), said, said, "cli", bySession: true, console: false, Ct)).ShouldBe(0, said.ToString());
+            return said.ToString().Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries);
+        }
+        string AsItToo(int i) => $"  127.77.0.{i}:1 announces itself as SE1 (SE1 LAPTOP-3) and did not prove to be it: when SE1 was set up anew, pilot connect 127.77.0.{i}:1 pairs the two again";
+        try
+        {
+            // Its first look for a machine that is nowhere on record tries some of them: again until it was among those.
+            while (NodeTargets.Held().Entries.ShouldHaveSingleItem().Address.Length == 0)
+            {
+                await NodesAsync();
+            }
+            var lines = await NodesAsync();
+            lines[0].ShouldBe($"{At(other)}  SE1 {Environment.MachineName}  (SE1)");
+            lines[1].ShouldBe("  no watchtower kept");
+            lines.Where(l => l.Contains("announces itself as SE1", StringComparison.Ordinal)).ShouldBe([AsItToo(1), AsItToo(2), AsItToo(3)]);
+            lines.ShouldContain("  and so do 2 more");
+            lines.Count(l => l.Contains("SE1 ", StringComparison.Ordinal) && !l.StartsWith(' ')).ShouldBe(1);
+        }
+        finally
+        {
+            await other.DisposeAsync();
+        }
+        (await NodesAsync())[..2].ShouldBe([$"SE1  not reached, last at {At(other)}", AsItToo(1)]);
+    }
+
     /// <summary>What the network says of <paramref name="node"/>.</summary>
     private static LanPeer Announced(NodeHarness node) =>
         new("p-" + node.Options.Machine, NodeWire.LanService, $"{node.Options.Machine} {Environment.MachineName}", new IPEndPoint(IPAddress.Loopback, node.Options.LanPort), "n-" + node.Options.Machine,
