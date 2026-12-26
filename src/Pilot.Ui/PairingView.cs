@@ -162,10 +162,7 @@ internal sealed class PairingView<TSurface>
 
     private static string HitOf(CardRow card, int number) => $"card:{card.Id}:{number}";
 
-    // An answer closes its card before the node has looked at the code, with the choice as its outcome, and opens it again when the code was wrong: until then it is being looked at, and nothing is over.
-    private static bool IsAnswered(CardRow card) => card.Answering is not null || card.State == CardState.Closed && YesOf(card) is { } yes && card.Outcome == yes.Choice.Label;
-
-    private static bool IsOver(CardRow card) => card.State == CardState.Closed && !IsAnswered(card);
+    private static bool IsOver(CardRow card) => card.State == CardState.Closed && !PairingRow.IsLookedAt(card);
 
     private void Send()
     {
@@ -234,7 +231,7 @@ internal sealed class PairingView<TSurface>
             yield return Layout.Builder.TextInput(Code, FieldSize, Palette.Input, focusOnOpen: true).RowH(48f).WStar(1f, 0f, 240f);
             yield return Gap(6f);
             // Something always stands in this line, so the button under it moves only for a refusal that takes more than one.
-            yield return _cards.WorkingOn(card) == HitOf(card, yes.Number) || IsAnswered(card) && _refused is null ? WrappedProse.Of(CheckingWords, SmallSize, Dim)
+            yield return _cards.WorkingOn(card) == HitOf(card, yes.Number) || PairingRow.IsLookedAt(card) && _refused is null ? WrappedProse.Of(CheckingWords, SmallSize, Dim)
                 : _refused is { } wrong ? Refusal(WithoutChoice(wrong, yes.Choice))
                 : WrappedProse.Of(FieldKeys, SmallSize, Dim);
             yield return Gap(10f);
@@ -318,7 +315,7 @@ internal sealed class PairingView<TSurface>
     private Layout.Node Button(CardRow card, (CardChoice Choice, int Number) of, Layout.ButtonKind kind, Action press)
     {
         var (label, hit) = (of.Choice.Label, HitOf(card, of.Number));
-        return IsAnswered(card)
+        return PairingRow.IsLookedAt(card)
             ? Waits(card.Answering is { } answering ? answering.Choice == label : of.Choice.AsksFor is not null && _refused is null)
             : _cards.Presses.Button(_cards.PressKey(card), hit, () => Layout.Builder.Button(label, kind, press, UiThemes.Current, hit: new HitResult.ButtonHit(hit)), Waits);
 

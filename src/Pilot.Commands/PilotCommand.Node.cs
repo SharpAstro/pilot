@@ -94,9 +94,9 @@ public static partial class PilotCommand
                 await output.WriteLineAsync($"{pairing.Name} then shows a code of its own, which its person types in pilot's window on this machine");
                 while ((await here.ShowCardAsync(id, ct)).Card is { } now)
                 {
-                    if (now.State == CardState.Closed)
+                    if (IsOver(now))
                     {
-                        return await SayHowItEndedAsync(now.Outcome);
+                        return await SayHowItEndedAsync(now);
                     }
                     await Task.Delay(LanAsk.DefaultInterval, clock, ct);
                 }
@@ -111,6 +111,14 @@ public static partial class PilotCommand
         }
 
         private const string Paired = "paired";
+
+        /// <summary>How long the node may look at a code that was typed (<see cref="PairingRow.IsLookedAt"/>), which with the first encrypted requests to the other machine takes some seconds. One that was stopped in the middle of it never says what came of it.</summary>
+        private static readonly TimeSpan LookedAtLimit = TimeSpan.FromMinutes(1);
+
+        private bool IsOver(CardRow card) => card.State == CardState.Closed && !(PairingRow.IsLookedAt(card) && clock.GetUtcNow() - card.ClosedAt < LookedAtLimit);
+
+        private Task<int> SayHowItEndedAsync(CardRow over) =>
+            SayHowItEndedAsync(PairingRow.IsLookedAt(over) ? "the code was typed, and this machine's node did not say what came of it: look on its Fleet page, and ask again when the two are not paired" : over.Outcome);
 
         private async Task<int> SayHowItEndedAsync(string? outcome)
         {
@@ -133,10 +141,10 @@ public static partial class PilotCommand
                 var reading = Task.Run(terminal.ReadLine, CancellationToken.None);
                 while (!reading.IsCompleted)
                 {
-                    if ((await here.ShowCardAsync(card.Id, ct)).Card is { State: CardState.Closed } over)
+                    if ((await here.ShowCardAsync(card.Id, ct)).Card is { } now && IsOver(now))
                     {
                         await error.WriteLineAsync();
-                        return await SayHowItEndedAsync(over.Outcome);
+                        return await SayHowItEndedAsync(now);
                     }
                     await Task.WhenAny(reading, Task.Delay(LanAsk.DefaultInterval, clock, ct));
                     ct.ThrowIfCancellationRequested();

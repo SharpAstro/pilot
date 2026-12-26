@@ -610,4 +610,11 @@ public sealed record PairingRow
     /// <summary>What a person has to know before they type, as that another machine of this name leaves the fleet for this one; null when there is nothing. The card's summary says it too then.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Warning { get; init; }
+
+    /// <summary>
+    /// Whether the node is looking at the code that was typed on <paramref name="card"/>, a pairing's. An answer closes its card before that, with the choice as its outcome, and a wrong code opens it again: until then
+    /// it is not over, though it is closed.
+    /// </summary>
+    public static bool IsLookedAt(CardRow card) =>
+        card.Answering is not null || card.State == CardState.Closed && card.Choices.FirstOrDefault(c => c.AsksFor is not null) is { } yes && card.Outcome == yes.Label;
 }
