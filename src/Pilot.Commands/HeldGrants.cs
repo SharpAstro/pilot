@@ -171,9 +171,20 @@ public sealed class HeldGrants(string path) : ILanHeldTokens
     /// </summary>
     public bool IsAnothers(string name, LanPeerKey peer) => ByName(name) is { Paired: true } before && !IsOf(before, peer);
 
+    /// <summary>What becomes of the machine whose name another one takes, when it is in the fleet.</summary>
+    public const string LeavesTheFleet = "leaves the fleet";
+
+    /// <summary><see cref="LeavesTheFleet"/>, when it is in no fleet with this machine, which commands it.</summary>
+    public const string IsCommandedNoMore = "this machine then commands no more";
+
+    /// <summary><see cref="LeavesTheFleet"/>, when it is in no fleet with this machine and may command it.</summary>
+    public const string CommandsNoMore = "then commands this machine no more";
+
     /// <summary>What a person is told before their yes to a pairing with <paramref name="name"/>, when that name is another machine's here (<see cref="IsAnothers"/>).</summary>
-    public static string TakesPlace(string name, bool bothWays) =>
-        $"This one takes the place of the {name} that is paired here now, which {(bothWays ? "leaves the fleet" : "this machine then commands no more")}. That is right when {name} was set up anew. "
+    /// <param name="goes">What becomes of that one: <see cref="LeavesTheFleet"/>, <see cref="IsCommandedNoMore"/> or <see cref="CommandsNoMore"/>.</param>
+    /// <param name="along">The machines that leave the fleet with that one, as it had brought them in.</param>
+    public static string TakesPlace(string name, string goes, params string[] along) => $"This one takes the place of the {name} that is paired here now, which {goes}"
+        + (along is [.. var some, var last] ? $", and so {(some is [] ? "does" : "do")} {(some is [] ? "" : $"{string.Join(", ", some)} and ")}{last}, which it had brought in" : "") + $". That is right when {name} was set up anew. "
         + "When they are two machines, say no, and give one of them another name first (pilot settings set machine).";
 
     /// <summary>Holds the machine with the key <paramref name="peer"/> under <paramref name="name"/> from now on, as it calls itself; false when none is held, or another is under that name.</summary>

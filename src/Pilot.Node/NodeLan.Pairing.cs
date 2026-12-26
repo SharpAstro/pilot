@@ -160,20 +160,20 @@ public sealed partial class NodeLan
                 : ResponseEnvelope<GrantTicket>.Fail($"That is no key this node can pair with ({why})", 400);
         }
         var called = pairing.Name;
-        var takesPlace = IsAnothers(called, who.Peer);
+        var takesPlace = PlaceTakenBy(called, who.Peer, bothWays: true);
         // One that only commands this node takes nobody's place: whose name it is here has more than this node to it.
-        if (takesPlace && !pairing.BothWays)
+        if (takesPlace is not null && !pairing.BothWays)
         {
             _asks.Withdraw(id);
             return ResponseEnvelope<GrantTicket>.Fail($"Another machine is called {called} here: give one of the two another name (pilot settings set machine), or take that one out first (pilot grants)", 409);
         }
+        var warning = takesPlace?.Warning;
         var card = state.RaiseCard(CardBin.Ring, CardKinds.PairAsked, Verbs.NodeTarget, $"{called} wants to pair with this machine",
             pairing.BothWays ? $"It {OneFleet(called, who.Peer.ToString())}."
                 : $"It may then run any command here as {called}/… until you revoke it (pilot grants), and everything between the two is encrypted.",
-            CodeChoices(id, called, $"Refuse {called}", pairing.BothWays, takesPlace),
+            CodeChoices(id, called, $"Refuse {called}", pairing.BothWays, takesPlace?.Goes),
             // Each ask rings by itself: a card that was dismissed was that ask's.
-            summary: takesPlace ? HeldGrants.TakesPlace(called, bothWays: true) : null, cause: id, thisMachineOnly: true,
-            pairing: new PairingRow { Name = called, Waits = true, Warning = takesPlace ? HeldGrants.TakesPlace(called, bothWays: true) : null });
+            summary: warning, cause: id, thisMachineOnly: true, pairing: new PairingRow { Name = called, Waits = true, Warning = warning });
         pairing.Shown = new Shown(who, card.Id, time.GetUtcNow());
         return ResponseEnvelope<GrantTicket>.Ok(new GrantTicket { Id = id, Outcome = "pending", Reveal = reveal });
     }
@@ -187,8 +187,9 @@ public sealed partial class NodeLan
     }
 
     // What the right code does, in the line under it. Null where the table of all choices has it (ChoiceConsequences).
-    private static string? ConsequenceOf(string called, bool bothWays, bool takesPlace) =>
-        takesPlace ? $"Puts this {called} in the place of the one paired before, which {(bothWays ? "leaves the fleet. Each machine of the fleet may command the others." : "this machine then commands no more.")}"
+    // goes: what becomes of the one that has the name now (HeldGrants.TakesPlace); null when none has it.
+    private static string? ConsequenceOf(string called, bool bothWays, string? goes) =>
+        goes is not null ? $"Puts this {called} in the place of the one paired before, which {goes}.{(bothWays ? " Each machine of the fleet may command the others." : "")}"
         : bothWays ? "Makes one fleet of the two and of all that either is paired with: each may command the others. You see it on the nodes list."
         : null;
 
@@ -346,9 +347,16 @@ public sealed partial class NodeLan
             }
             else
             {
+                // What it had here from the time when it was in the fleet has not to end any more.
+                _fleet.Ended(peer.ToString());
                 await _grants.GrantAsync(agreed.Name, peer, cancellationToken);
                 logger?.LogInformation("lan: paired with {Node}, which commands this one", agreed.Name);
             }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            logger?.LogWarning(ex, "lan: {Name} could not be let in", agreed.Name);
+            return _agreed.TryUpdate(peer.ToString(), agreed, letIn) ? EndRefused(peer, agreed, $"that could not be written here ({ex.Message})") : ResponseEnvelope<PairedBack>.Fail(NotAgreed, 409);
         }
         catch
         {
@@ -358,16 +366,6 @@ public sealed partial class NodeLan
         }
         EndCard(agreed.Card, $"{agreed.Name} is paired with this machine");
         return ResponseEnvelope<PairedBack>.Ok(letIn.Done);
-    }
-
-    // Both halves of a pairing both ways on this machine: the other one may command this node, and this node keeps where that one's is. The token that was held for it until now, if any.
-    internal async Task<string?> LetInBothWaysAsync(HeldGrants held, string name, string at, string pairing, string? host, LanPeerKey peer, CancellationToken cancellationToken)
-    {
-        _pairedNow[peer.ToString()] = true;
-        await _grants.GrantAsync(name, peer, cancellationToken);
-        var token = held.SavePaired(name, at, pairing, host is not null && NodeTargets.IsHostName(host) ? host : null);
-        await PairedNowAsync(cancellationToken);
-        return token;
     }
 
     // Whether the node just paired answers at the address its machine comes from: why not, and whether something else does.

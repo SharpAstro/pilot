@@ -387,8 +387,9 @@ public static partial class PilotCommand
                 return 1;
             }
             using var here = new NodeClient(NodeSocket.Resolve(hereSocket));
-            var kept = await NodeTargets.FleetGrantAsync(name, here, ct) is { } grant
-                ? $"it stays in the fleet, which pilot grants revoke {grant.Id} takes it out of" : NodeTargets.Forget(name) ? "the grant held under that name is forgotten" : "no grant was held under that name";
+            var (asked, found) = await NodeTargets.FleetGrantAsync(name, here, ct);
+            var kept = !asked ? $"what is held for it stays, as this machine's node does not answer, which knows whether {name} is in the fleet (pilot grants)"
+                : found is { } grant ? $"it stays in the fleet, which pilot grants revoke {grant.Id} takes it out of" : NodeTargets.Forget(name) ? "the grant held under that name is forgotten" : "no grant was held under that name";
             await output.WriteLineAsync($"removed {name}: the node ends its tunnel; {kept}");
             return 0;
         }
@@ -545,7 +546,11 @@ public static partial class PilotCommand
             });
             var removeName = Arg("name", "The node's name, from pilot nodes");
             var nodesRemove = new Command("remove", "Drop a node added over SSH: its tunnel ends and the grant held for it is forgotten") { Arguments = { removeName } };
-            nodesRemove.SetAction((p, ct) => NodesRemoveAsync(p.GetRequiredValue(removeName), ct));
+            nodesRemove.SetAction((p, ct) =>
+            {
+                hereSocket = p.GetValue(socket);
+                return NodesRemoveAsync(p.GetRequiredValue(removeName), ct);
+            });
             nodes.Subcommands.Add(nodesAdd);
             nodes.Subcommands.Add(nodesRemove);
 
@@ -577,7 +582,7 @@ public static partial class PilotCommand
                     await output.WriteLineAsync($"refused: {given.Error}");
                     return 1;
                 }
-                await output.WriteLineAsync(list.Length == 0 ? "no grants" : string.Join(Environment.NewLine, list.Select(g => $"{g.Id}  {g.Name}  since {g.GrantedAt.ToLocalTime():yyyy-MM-dd HH:mm}{g switch { { Fleet: { } by } => $"  in the fleet, paired on {by}, encrypted", { Paired: true } => "  paired one way, encrypted", { Paired: false } => "  a token, for SSH only", _ => "" }}")));
+                await output.WriteLineAsync(list.Length == 0 ? "no grants" : string.Join(Environment.NewLine, list.Select(g => $"{g.Id}  {g.Name}  since {g.GrantedAt.ToLocalTime():yyyy-MM-dd HH:mm}{g switch { { Fleet: { } by } => $"  in the fleet, paired on {by}, encrypted{(g.Along is { Length: > 0 } along ? $"; {string.Join(", ", along)} came in through it and go{(along.Length == 1 ? "es" : "")} with it" : "")}", { Paired: true } => "  paired one way, encrypted", { Paired: false } => "  a token, for SSH only", _ => "" }}")));
                 return 0;
             });
             var grantId = Arg("grant", "The grant's id, from pilot grants");

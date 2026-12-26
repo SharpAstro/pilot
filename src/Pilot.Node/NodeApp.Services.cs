@@ -464,6 +464,7 @@ public static partial class NodeApp
             Watchtower = () => services.GetRequiredService<Watchtower>().Name,
         });
         builder.Services.AddSingleton<NodeLan>().AddSingleton<SealedLan>().AddHostedService<GrantsAtStart>();
+        builder.Services.AddSingleton<IWorkOfMachines>(services => new WorkOfMachines(services.GetRequiredService<JobRunner>, services.GetRequiredService<StandingJobs>));
         builder.Services.AddHostedService(services => new FleetTalk(services.GetRequiredService<NodeLan>(), services.GetRequiredService<PresenceFleet>(), services.GetRequiredService<TimeProvider>(),
             services.GetService<IWakeSignal>() ?? new NetworkWake(), services.GetRequiredService<ILogger<FleetTalk>>()));
         builder.Services.AddSingleton(new LanPlaces());
