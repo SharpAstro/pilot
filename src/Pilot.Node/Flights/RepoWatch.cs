@@ -686,7 +686,8 @@ public sealed partial class RepoWatch(NodeState state, RepoCatalog repos, Planes
                 }
                 // And put on where a flight of this node lacks it, its issue or its PR: flights made, or PRs opened, before the label
                 // existed (#322) never got it, and only the other node's PRs showed whose they were (DE1's #373 and #374, 2026-10-28).
-                var missing = flights.Where(f => f.State != FlightState.Landed && f.Tracker == TrackerKind.GitHub)
+                // A held flight's issue is not read (#1293), so it gets the label once it flies.
+                var missing = flights.Where(f => f.State is not (FlightState.Landed or FlightState.Held) && f.Tracker == TrackerKind.GitHub)
                     .SelectMany(f => (issues ?? []).Where(i => i.Number == f.Issue).Select(i => (i.Number, i.Labels))
                         .Concat(prs.Where(p => p.Flight == f.Code).Select(p => (p.Number, p.Labels))))
                     .Where(item => !item.Labels.Contains(own, StringComparer.OrdinalIgnoreCase)
