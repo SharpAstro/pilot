@@ -25,7 +25,7 @@ public static class TerminalWireframeSweepTests
 
     internal static readonly string[] Cases =
     [
-        "home", "sessions", "flights", "repos", "pull requests", "jobs", "fleet", "ideas", "spend", "settings", "chat", "designs", "design page",
+        "home", "sessions", "flights", "repos", "pull requests", "jobs", "fleet", PageTextOverlapTests.PairingPage, "ideas", "spend", "settings", "chat", "designs", "design page",
         PageTextOverlapTests.DesignPageNoVersion, PageTextOverlapTests.NotificationsPage, "help card", "open card", "chat long typed", "tooltip open",
     ];
 
@@ -83,7 +83,12 @@ public static class TerminalWireframeSweepTests
         }
         chrome.Show(page);
         setup?.Invoke(chrome);
-        var cards = name == "open card" ? data.CardsWithDetail : data.Cards;
+        var cards = name == "open card" ? data.CardsWithDetail : PageTextOverlapTests.CardsOf(data, name);
+        if (name == PageTextOverlapTests.PairingPage)
+        {
+            chrome.OpenPairing(PageTextOverlapTests.PairingFor(state));
+        }
+        chrome.FollowPairings(cards);
         chrome.Cards.OnChatPage = page == PilotPage.Chat;
         // The For you bar as pilot-tui frames every page (Program.cs): collapsed to its edge strip, open over the page for an open card and a tooltip, docked in the docked sweep
         // (where a window too narrow to leave the page its least opens it over the page instead).

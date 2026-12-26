@@ -422,6 +422,13 @@ internal sealed class FrameWatch(ILogger logger, TimeSpan? slowFrame = null, Tim
         {
             hash.Add(held.Line, StringComparer.Ordinal);
         }
+        // One that this window began opens by itself, whatever nodes are picked and page is shown: the frame that sees its card does it.
+        foreach (var pairing in cards.Pairings ?? [])
+        {
+            hash.Add(pairing.Id, StringComparer.Ordinal);
+            hash.Add(pairing.State);
+            hash.Add(pairing.Outcome, StringComparer.Ordinal);
+        }
     }
 
     /// <summary>

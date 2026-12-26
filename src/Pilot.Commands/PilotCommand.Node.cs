@@ -143,7 +143,7 @@ public static partial class PilotCommand
                 if ((await reading)?.Trim() is not { Length: > 0 } typed)
                 {
                     await AnswerAsync("deny");
-                    return await SayHowItEndedAsync("stopped here");
+                    return await SayHowItEndedAsync("stopped here, and nothing was let in");
                 }
                 var said = await AnswerAsync("code", typed);
                 if (said.Success)

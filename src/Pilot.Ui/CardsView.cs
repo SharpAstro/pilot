@@ -88,6 +88,13 @@ internal sealed record CardsScreen(IReadOnlyList<CardRow> Open, IReadOnlyList<Ca
     /// </summary>
     public IReadOnlyList<HeldNode> Held { get; init; } = [];
 
+    /// <summary>
+    /// The cards of this window's node that are about a pairing (<see cref="CardRow.Pairing"/>), the newest first: what the Fleet page's line and the pairing's view (<see cref="PairingView{TSurface}"/>) are drawn from. The
+    /// closed ones are among them, as a closed one says how its pairing ended. They do not follow the node selection: the machine that asks waits for this one, whatever rows are shown. Null while that node does not
+    /// answer, which says nothing of its pairings.
+    /// </summary>
+    public IReadOnlyList<CardRow>? Pairings { get; init; } = [];
+
     /// <summary>The node <paramref name="card"/> was raised on, when the panel merges several; null for this window's alone.</summary>
     public NodeMark? NodeOf(CardRow card) => _nodes.GetValueOrDefault(card);
 
@@ -144,6 +151,7 @@ internal sealed record CardsScreen(IReadOnlyList<CardRow> Open, IReadOnlyList<Ca
             watchtower)
         {
             Merged = [.. all.Where(c => IsLingering(c, at)).OrderByDescending(c => c.ClosedAt)],
+            Pairings = [.. all.Where(c => c.Pairing is not null).OrderByDescending(c => c.RungAt)],
         };
     }
 
@@ -215,7 +223,7 @@ internal sealed record CardsScreen(IReadOnlyList<CardRow> Open, IReadOnlyList<Ca
         // A merged card held in its place is drawn there, so the merged ones below are the rest.
         return (new CardsScreen(open, Handled, Watchtower)
         {
-            _nodes = nodes, _summary = Summary, Merged = [.. Merged.Where(c => !mergedHere.Contains(c))], MergedHere = mergedHere, Held = Held, Hidden = Hidden,
+            _nodes = nodes, _summary = Summary, Merged = [.. Merged.Where(c => !mergedHere.Contains(c))], MergedHere = mergedHere, Held = Held, Hidden = Hidden, Pairings = Pairings,
         }, waiting, closed);
     }
 
@@ -257,7 +265,7 @@ internal sealed record CardsScreen(IReadOnlyList<CardRow> Open, IReadOnlyList<Ca
         }
         return new CardsScreen([.. Open.Where(c => !keys.Contains(KeyOf(c)))], Handled, Watchtower)
         {
-            _nodes = _nodes, _summary = _summary, Merged = Merged, MergedHere = MergedHere, Held = Held,
+            _nodes = _nodes, _summary = _summary, Merged = Merged, MergedHere = MergedHere, Held = Held, Pairings = Pairings,
             Hidden = new HashSet<(string?, string)>(Hidden.Concat(Open.Where(c => keys.Contains(KeyOf(c))).Select(KeyOf))),
         };
     }
@@ -347,6 +355,9 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
 
     /// <summary>Called with the card, the choice's number and the words typed when a choice that asks for words (<see cref="CardChoice.AsksFor"/>) is clicked.</summary>
     public Action<CardRow, int, string>? OnAnswerWords { get; set; }
+
+    /// <summary>Opens the pairing that a card is about (<see cref="CardRow.Pairing"/>): what Open does, the one button of such a card beside Dismiss. The codes are typed in the pairing's own view. Set by the chrome.</summary>
+    public Action<CardRow>? OnPairing { get; set; }
 
     private readonly Dictionary<string, TextInputState> _words = [];
 
@@ -768,7 +779,8 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
     /// </summary>
     internal static string PressKeyOf(string? node, string cardId) => node is null ? cardId : $"{node}/{cardId}";
 
-    private string PressKey(CardRow card) => PressKeyOf(NodeOf(card)?.Name, card.Id);
+    /// <summary><see cref="PressKeyOf"/> for <paramref name="card"/>, on the node it was raised on.</summary>
+    internal string PressKey(CardRow card) => PressKeyOf(NodeOf(card)?.Name, card.Id);
 
     /// <summary>The least the panel is given: a window that would give it less shows the page alone (the panel is dropped, as an optional column is).</summary>
     public const float MinWidth = 240f;
@@ -1742,8 +1754,9 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
         {
             // Drawn whole, each of its lines a paragraph (CardSummaryLines): a design card's question, each option by its tag and why it
             // rings read as a list, never run together and never cut with the rest only on hover (the owner, 2026-11-22).
+            // A pairing's is whole on the toast too, and no dimmer than on the panel: it says what a person has to know of the machine that asks.
             lines.Add(toast
-                ? WrappedProse.Of(summary, 12f, Dim, ToastSummaryLines, selectable: false, legs: linker.Legs)
+                ? card.Pairing is null ? WrappedProse.Of(summary, 12f, Dim, ToastSummaryLines, selectable: false, legs: linker.Legs) : WrappedProse.Of(summary, 12f, Contrast.Readable(Body, fill, Bright), selectable: false)
                 : Whole(WrappedProse.Lines(CardSummaryLines.Of(WrappedProse.Bound(summary, SummaryChars)), summarySize, closed && !merged ? closedInk : Body, legs: linker.Legs, legLink: linker.Link(summarySize)), summary, summary.Length > SummaryChars));
         }
         // The leg's name was not in the words above: a small link row of its own, so the leg is one click away all the same.
@@ -1756,7 +1769,8 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
         var shownDetail = card.Detail is { Length: > 0 } rawDetail && full && summary is not null
             ? string.Join('\n', rawDetail.Split('\n').Where(l => !string.IsNullOrWhiteSpace(l) && !summary.Split('\n').Any(x => x.Trim() == l.Trim())))
             : card.Detail;
-        if (shownDetail is { Length: > 0 } detail && detail != summary)
+        // What a pairing lets in is said where the codes are typed, and not on its card.
+        if (card.Pairing is null && shownDetail is { Length: > 0 } detail && detail != summary)
         {
             // A toast never shows the detail: its fold is shut and opens the page, which lists the card.
             var unfolded = !toast && (summary is null || Volatile.Read(ref _detailOpen).Contains(card.Id));
@@ -1848,7 +1862,7 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
                 }
             }
         }
-        if (grid && !closed && !merged && detailLink is null)
+        if (grid && !closed && !merged && detailLink is null && card.Pairing is null)
         {
             // Every open grid card has its Detail link; one with nothing past its summary unfolds what the card is (its kind and id).
             var detailShown = Volatile.Read(ref _detailOpen).Contains(card.Id);
@@ -1950,7 +1964,13 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
         }
         // Several or long choices are a choice list with one action (ChoiceListRule), drawn once the buttons beside its action are known.
         var asList = watched is null && !merged && ChoiceListRule.IsList(card);
-        for (var i = 0; watched is null && !asList && i < card.Choices.Length; i++)
+        if (card.Pairing is not null)
+        {
+            // A pairing's card only leads to it: its choices, and the field for the code, are in the pairing's own view (PairingView). Opening it asks the node nothing, so it waits for no press.
+            Put(closed ? Dead(ChoiceListRule.OpenLabel, "This card is closed")
+                : Layout.Builder.Button(ChoiceListRule.OpenLabel, Layout.ButtonKind.Standard, () => OnPairing?.Invoke(card), UiThemes.Current, hit: new HitResult.ButtonHit($"card:{card.Id}:pairing")));
+        }
+        for (var i = 0; watched is null && !asList && card.Pairing is null && i < card.Choices.Length; i++)
         {
             var number = i + 1;
             var choice = card.Choices[i];

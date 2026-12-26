@@ -124,11 +124,12 @@
     <PackageVersion Include="SharpAstro.Node.Hosting" Version="[2.3.631,2.4)" />
     <PackageVersion Include="SharpAstro.SdlVulkan" Version="9.2.7291" />
     <PackageVersion Include="SharpAstro.SdlVulkan.Debug" Version="9.2.7291" />
-    <!-- 1.9.491 (from 1.9.471): SharpAstro.Console 6.0.3641 depends on it, and an exact pin below a dependency's floor fails restore with
-         NU1605. 1.9.471 (from 1.9.431) brought DesktopAccent, DesktopAppearance (light/dark) and DesktopTextScale, live and read through one
+    <!-- 1.9.541 (from 1.9.491) makes a secret's file, and the folder it makes for it, the owner's alone in the call that creates them, off Windows
+         (SharpAstro/AppShell#20): the key of this machine's pairings is kept there. 1.9.491 (from 1.9.471): SharpAstro.Console 6.0.3641 depends on it, and
+         an exact pin below a dependency's floor fails restore with NU1605. 1.9.471 (from 1.9.431) brought DesktopAccent, DesktopAppearance (light/dark) and DesktopTextScale, live and read through one
          DesktopSettings (SharpAstro/AppShell#14, #15), which Pilot.Gui's SystemAccent and Pilot.Buddy's BuddyTheme use instead of reading the
          registry themselves (pilot #1743). -->
-    <PackageVersion Include="SharpAstro.AppShell" Version="1.9.491" />
+    <PackageVersion Include="SharpAstro.AppShell" Version="1.9.541" />
     <PackageVersion Include="SharpAstro.Png" Version="$(SharpAstroCodecsVersion)" />
     <PackageVersion Include="SharpAstro.Jpeg" Version="$(SharpAstroCodecsVersion)" />
     <PackageVersion Include="SharpAstro.Webp" Version="$(SharpAstroCodecsVersion)" />

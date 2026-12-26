@@ -1,3 +1,4 @@
+using DIR.Lib;
 using Pilot.Ui;
 using Pilot.Buddy;
 using Pilot.Contracts;
@@ -64,6 +65,21 @@ public sealed class BuddyFeedTests
         notice.Kind.ShouldBe(NoticeKind.Ask);
         notice.Title.ShouldBe("Title of c1");
         notice.Body.ShouldBe("Publish v3 or change the bubble first?");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void TheCatSaysThatThereIsAPairingAndItsButtonOnlyOpensIt(bool summary)
+    {
+        var (model, feed) = Make();
+        var card = summary ? PairingCards.Asked() : PairingCards.Asked() with { Summary = null };
+        feed.Apply(Snapshot(cards: [card]));
+
+        var notice = model.Current.ShouldNotBeNull();
+        (notice.Title, notice.Body).ShouldBe((card.Title, card.Summary ?? ""));
+        using var renderer = new RgbaImageRenderer(1, 1);
+        SpeechBubble.ForNotice(new Pen<RgbaImage>(renderer, SessionsCapture.FontPath, 0, 0, 1f), notice).Buttons.Select(b => b.Label).ShouldBe(["Open", "Later"]);
     }
 
     [Fact]

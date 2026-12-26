@@ -226,7 +226,7 @@ public sealed partial class PairingTests : IAsyncLifetime
         person.Says(said);
 
         (await EndAsync(connecting)).ShouldBe(1);
-        connecting.Said.ShouldContain("not paired: stopped here");
+        connecting.Said.ShouldContain("not paired: stopped here, and nothing was let in");
         NodeTargets.Held().Entries.ShouldBeEmpty();
         Asks(De1, CardKinds.PairCode).ShouldBeFalse();
     }
