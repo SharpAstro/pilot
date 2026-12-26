@@ -2701,6 +2701,7 @@ else that a machine says of itself stands beside a pairing's code. A name says w
   later, or once those have failed, it tries beside them what is announced under the node's name or its computer's. The first at which the node proves its key is
   taken, and kept as the address it was proved at last. Where it was before stays on record beside that (`HeldGrant.Before`) and is tried at the same time, until the
   node answers there again or a person pairs with it anew: what was announced can be a machine that passes on what goes to the node, and may stop doing so.
+  An address is the one machine's that was proved there last, so it goes from the record of any other.
   Eight are tried at most, those on record always among them, and when more are announced chance says which.
   An announcement that is not the node's costs one attempt and changes nothing else: the others do not wait for it, and a node that is away is said to be not
   reached, whoever has its name. The node's calls to the others, their event streams, `--node`, `pilot mcp` and the windows all find a node so. One that is given by

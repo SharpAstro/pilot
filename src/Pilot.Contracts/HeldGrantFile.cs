@@ -15,7 +15,7 @@ public sealed record HeldGrant(string Name, string Address, string Token)
 
     /// <summary>
     /// Where it was before it proved its key at an address that came from elsewhere, as an announcement does (<see cref="Address"/>); empty when there is none. Anybody can announce an address and pass on what goes there, and stop
-    /// doing so. So this one stays on record and is tried as well: no address that is found takes its place, only one that a person pairs at.
+    /// doing so. So this one stays on record and is tried as well, until it answers there again, a person pairs with it anew, or another machine that is held here is proved there: an address is one machine's.
     /// </summary>
     public string Before { get; init => field = AddressOf(value); } = "";
 
