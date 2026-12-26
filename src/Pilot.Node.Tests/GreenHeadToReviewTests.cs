@@ -13,6 +13,7 @@ public sealed class GreenHeadToReviewTests : ReviewTestsBase
 {
     private const string Test = "Pilot.Node.Tests.FleetTests.ARedTest";
     private const string Findings = "## Blocking\n- the parser drops a token";
+    private const string Answer = "the design question's answer: keep a tree, not a list";
 
     private const string Log = $"""
           Failed {Test} [12 ms]
@@ -177,6 +178,7 @@ public sealed class GreenHeadToReviewTests : ReviewTestsBase
     [InlineData("unread")]
     [InlineData("same head")]
     [InlineData("person")]
+    [InlineData("design answer")]
     [InlineData("on hold")]
     [InlineData("loop held")]
     public async Task TheRoundIsKept(string why)
@@ -189,6 +191,9 @@ public sealed class GreenHeadToReviewTests : ReviewTestsBase
         _github.Checks = why switch { "pending" => ChoiceStatus.Pending, "unread" => null, _ => ChoiceStatus.Passing };
         switch (why)
         {
+            case "design answer":
+                (await _legs.AnsweredDesignAsync(flight.Code, Answer, LegWatch.Who, null, Ct)).ShouldBeNull();
+                break;
             case "person":
                 (await Run(Verbs.GoAround, Verbs.LegTarget(flight.Code, "parser"), "controller", "my own reason")).Error.ShouldBeNull();
                 break;
@@ -211,6 +216,10 @@ public sealed class GreenHeadToReviewTests : ReviewTestsBase
         await _legs.AdvanceAllAsync(Ct);
         await Started(_legs, flight.Code);
         Parser().GoArounds.ShouldBe(1);
+        if (why == "design answer")
+        {
+            Parser().GoAroundReasons.ShouldHaveSingleItem().Why.ShouldContain(Answer);
+        }
     }
 
     [Fact]
@@ -250,10 +259,21 @@ public sealed class GreenHeadToReviewTests : ReviewTestsBase
         _workers.Started.Count.ShouldBe(started);
     }
 
-    [Fact]
-    public async Task AFlightWhoseHeadDidNotChangeCostsNoGitHubCall()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AFlightWhoseHeadDidNotChangeCostsNoGitHubCall(bool pushedByAnother)
     {
-        await RoundQueuedForARedHead();
+        var (flight, _) = await RoundQueuedForARedHead();
+        if (pushedByAnother)
+        {
+            // The node's own last push is now older than the head that failed, which GitHub's look names.
+            var nodes = F(flight.Code).PushedHead;
+            var head = Push(flight);
+            Red();
+            (await _legs.ChecksFailedAsync(flight.Code, head, Ct)).ShouldBeNull();
+            F(flight.Code).PushedHead.ShouldBe(nodes);
+        }
         var calls = 0;
         _github.OnCall = _ =>
         {
@@ -266,6 +286,35 @@ public sealed class GreenHeadToReviewTests : ReviewTestsBase
 
         calls.ShouldBe(0);
         _github.Reads.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task AFlightWithAStuckCallOutIsNotWaitedFor()
+    {
+        var (flight, _) = await RoundQueuedForARedHead();
+        var head = Push(flight);
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var answered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _github.OnCall = call =>
+        {
+            if (call != nameof(IGitHub.SetDraftAsync))
+            {
+                return Task.CompletedTask;
+            }
+            entered.TrySetResult();
+            return answered.Task;
+        };
+        var stuck = _legs.ChecksFailedAsync(flight.Code, head, Ct);
+        await entered.Task.WaitAsync(Ct);
+        _clock.Advance(_legs.StuckAfter + TimeSpan.FromMinutes(1));
+        _github.Checks = ChoiceStatus.Passing;
+
+        var step = _legs.DropRoundsOfReplacedHeadsAsync(Ct);
+
+        step.IsCompletedSuccessfully.ShouldBeTrue();
+        _state.Cards().ShouldNotContain(c => c.Kind == LegCommander.ReplacedHeadKind);
+        answered.SetResult();
+        await stuck;
     }
 
     [Theory]

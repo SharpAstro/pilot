@@ -630,8 +630,8 @@ carries them (`Reviewed lightly, usage at 88%: <the reviewer's words>`).
   sent round either: nothing is recorded and the next look judges the new head (#2155). A head someone else pushed is origin's head and is sent round, and
   so is any head when origin cannot be asked. A round already queued for a failed head is dropped once a newer head is green: with every leg done, the PR
   open on a head whose CI passes, the node closes the failed-checks cards, says so in a Handled line and reviews that head instead (after a restart too).
-  The round stays while the new head's checks are red, running or unread, when the review's findings are not yet fixed, when a person's go-around waits,
-  on a held flight and on a held review loop.
+  The round stays while the new head's checks are red, running or unread, when the review's findings are not yet fixed, when another go-around waits (a person's, or an
+  answered design question's), on a held flight and on a held review loop. A flight with a call out, a stuck one too, is left to the next sweep.
 - A step latched for a real refusal (`LegCommander._rung`, keyed by verb and target) **ends the flight's admission wait** (`Latch`: `StampAdmitted`,
   then Queued and QueuedAt cleared on its legs and the flight), so the flight is no longer ranked first for its repo and the next flight starts at
   the following sweep. The start gate's hold writes no wait back for a latched flight. A start-leg, start-review or open-pr that goes through, by

@@ -19,7 +19,7 @@ public sealed partial class LegCommander
     /// </summary>
     internal async Task DropRoundsOfReplacedHeadsAsync(CancellationToken cancellationToken)
     {
-        foreach (var flight in state.Flights().Where(f => FailedHeadToJudge(f) is not null && !IsCallingAnything(f.Code)).ToList())
+        foreach (var flight in state.Flights().Where(f => FailedHeadToJudge(f) is not null && !_calling.ContainsKey(f.Code)).ToList())
         {
             try
             {
@@ -39,12 +39,20 @@ public sealed partial class LegCommander
             || FailedHeadOf(review.Report) is not { } failed
             || state.Legs(flight.Code) is not { Length: > 0 } legs || legs.Any(l => l.State != LegState.Done)
             || Starting(flight.Code) || ReviewLoopHeld(flight)
-            || (_goAroundsWaiting.TryGetValue(flight.Code, out var waiting) && waiting.Who != LegWatch.Who))
+            || (_goAroundsWaiting.TryGetValue(flight.Code, out var waiting) && !IsFailedChecksRound(waiting)))
         {
             return null;
         }
-        return new[] { flight.GitHubHead, flight.PushedHead }.Any(head => head is { Length: > 0 } && !IsHead(head, failed)) ? failed : null;
+        // The node's last push says more than GitHub's last look only when it is newer than the verdict on the failed head: an older one
+        // differs from a head someone else pushed, which the look already names, and would ask GitHub on every sweep the round waits.
+        var pushedSince = flight.GitHubHead is not { Length: > 0 } || (flight.PushedAt is { } pushed && review.FinishedAt is { } said && pushed > said);
+        return new[] { flight.GitHubHead, pushedSince ? flight.PushedHead : null }.Any(head => head is { Length: > 0 } && !IsHead(head, failed)) ? failed : null;
     }
+
+    // The node's own round for failed checks, and nothing else it sends as itself: an answered design question's round (AnsweredDesignAsync)
+    // is sent as the node too, and dropping it would lose the answer.
+    private static bool IsFailedChecksRound(CommandRequest waiting) =>
+        waiting is { Who: LegWatch.Who, PersonsWord: null } && FailedHeadOf(waiting.Args?.FirstOrDefault()) is not null;
 
     private static bool IsHead(string head, string shortSha) => head.StartsWith(shortSha, StringComparison.OrdinalIgnoreCase);
 
@@ -63,7 +71,15 @@ public sealed partial class LegCommander
         {
             return;
         }
-        var call = await EnterAsync(seen.Code, "having a replaced head's fix round dropped", cancellationToken);
+        // Not EnterAsync: that waits for a call out, without limit for a stuck one, and the sweep takes the flights one at a time. A flight
+        // with any call out is left to the next sweep.
+        await _one.WaitAsync(cancellationToken);
+        if (_calling.ContainsKey(seen.Code))
+        {
+            _one.Release();
+            return;
+        }
+        var call = Calling(seen.Code, "having a replaced head's fix round dropped");
         try
         {
             _goAroundsWaiting.TryGetValue(seen.Code, out var waitingNow);
