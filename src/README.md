@@ -2753,7 +2753,7 @@ four machines take three pairings (`NodeLan.Fleet.cs`).
   that answers. A machine outside the fleet keeps no count and is asked for no slot, what it says of a cap is not taken, and when it asks itself it is refused. A flight
   is taken over from a machine of the fleet too, and from no other (**Handing a flight to another node**).
 - **A machine that was set up anew has a new key,** so it is paired again; under the same name it takes the place of the one before, which is taken
-  out of the fleet. It may also be a second machine of that name, so whoever pairs the two is told this before they type, in the window of either and at
+  out of the fleet, and which commands this machine no more when it was paired one way. It may also be a second machine of that name, so whoever pairs the two is told this before they type, in the window of either and at
   the terminal. Then the pairing is stopped, and one of the two is given another name first.
 - **A name is one machine's.** A machine that was given another name (`pilot settings set machine`) says so to each of the others itself, and is called that there
   from then on, with a line: `SE1 is called SE2 now`. What one machine says of the name of another that is known already is not taken. Nor is a name that another machine
@@ -2762,18 +2762,22 @@ four machines take three pairings (`NodeLan.Fleet.cs`).
 
 **Who is in the fleet no machine says.** Each works it out (`FleetRoll`) from two things that persons did:
 
-- **Who was paired with whom, and when.** Of that each machine says its own, over the connection that proves which one it is, and nobody says another's.
-- **Who was taken out, and when.** That any machine of the fleet may say, and each passes it on with the machines it came by. A pairing from before it does not count any
-  more, of either of its two. What is dated later than now is dated back, once: told again it is no news, and what was paired since stays. One
-  that is out is kept as out for good, so nothing from before brings it back.
+- **Who was paired with whom.** Of that each machine says its own, over the connection that proves which one it is, and nobody says another's.
+- **Who was taken out.** That any machine of the fleet may say, and each passes it on with the machines it came by.
+
+**No clock decides which of the two came first.** Each removal has an id, made where a person did it, and a pairing says which removals were known where it was made. One that
+it knew of does not end it, whoever brings that up again and whenever: a machine that was off for a week, say. One that it did not know of does. So when a machine was taken out
+on DE1 and paired again on SE1 before SE1 had heard of that, it is out again, a line on SE1 says that it was taken out on DE1, and it is paired once more. Only a removal from a week before the
+pairing and more ends nothing. One that is out is kept as out for good, so no pairing from before brings it back.
 
 The fleet is whoever is reached from this machine over pairings that count. That settles the rest:
 
 - **A machine that is out is not heard,** but for one thing: that the one it went by is out as well. Of two that take each other out nobody else can know which one is
   still its person's, so both are out then, and the person pairs the right one again.
-- **This machine lets go of the fleet when one of its machines says that it is out,** but not when that came by one that is out here. Then a line says who has it so.
+- **This machine lets go of the fleet when one of its machines says that it is out,** but not when that came by one that is not in the fleet here. Then a line says who has it so.
 - **A removal goes to all who were in the fleet, and to those that went from it lately by another machine's word:** the one that is out may have cut them off.
-  A line about a removal says where it was done. When nobody did it there, that machine is somebody else's now: take it out as well.
+  A line about a removal says where it was done. When nobody did it there, that machine is somebody else's now: take it out as well. One that is out itself is waited for as long as
+  it is looked for, a month, or until a machine is paired under its name.
 
 Each node keeps this in `<data>/fleet.json` (`FleetBook`), and what it grants and holds follows it. The file from before is taken over once: the machines that were in the fleet are
 then paired with this one, and those that were out are out. The machines of a fleet hear each other once both have this version (wire 51).

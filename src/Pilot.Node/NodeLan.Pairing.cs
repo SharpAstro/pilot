@@ -352,6 +352,11 @@ public sealed partial class NodeLan
                 logger?.LogInformation("lan: paired with {Node}, which commands this one", agreed.Name);
             }
         }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            logger?.LogWarning(ex, "lan: {Name} could not be let in", agreed.Name);
+            return _agreed.TryUpdate(peer.ToString(), agreed, letIn) ? EndRefused(peer, agreed, $"that could not be written here ({ex.Message})") : ResponseEnvelope<PairedBack>.Fail(NotAgreed, 409);
+        }
         catch
         {
             // Not let in after all: it may say so again.

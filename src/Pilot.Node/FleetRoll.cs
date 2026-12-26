@@ -1,17 +1,20 @@
 using System.Collections.Immutable;
+using System.Security.Cryptography;
 using Pilot.Contracts;
 
 namespace Pilot.Node;
 
 /// <summary>
 /// Who is in the fleet, worked out from what persons did: which two machines were paired both ways (<see cref="Pairings"/>), and which one was taken out (<see cref="Out"/>). No machine says who is in it.
-/// <para><b>A pairing counts</b> while it is later than the removal of either of its two. <b>The fleet</b> is whoever is reached from this machine over pairings that count (<see cref="Reach"/>). So one that came in
-/// through a machine alone goes with it, and does not come back with it.</para>
+/// <para><b>A pairing counts</b> until one of its two is taken out. Each removal has an id, made where a person did it (<see cref="FleetOut.Ids"/>), and a pairing says which removals of its two were known where it was made
+/// (<see cref="FleetPaired"/>). One that it knew of does not end it, whoever brings that up again and whenever. One that it did not know of does: no date says which of the two came first, as a clock can be wrong. Only a removal from days
+/// before the pairing (<see cref="MuchOlder"/>) ends nothing. All dates here are by this machine's clock, those that others tell are brought to it (<see cref="DateOf"/>).</para>
+/// <para><b>The fleet</b> is whoever is reached from this machine over pairings that count (<see cref="Reach"/>). So one that came in through a machine alone goes with it, and does not come back with it.</para>
 /// <para><b>Who may say what</b> (<see cref="Take"/>). Of its pairings each machine says its own, over the connection that proves which one it is, and nobody says another's. A removal any machine of the fleet may say, and
 /// each passes on those it knows. One that is not in it is heard on one thing only: that whoever took it out here is out itself (<see cref="MayAnswer"/>).</para>
 /// <para><b>Who has to hear of a removal</b> (<see cref="FleetOut.Unheard"/>): the machines that were in the fleet with the one that is out, and those that went from it lately and not by a person here. The one that is out
 /// could have cut them off, and commands them for as long as they do not know.</para>
-/// <para>A removal is kept for good, so that no pairing from before it counts again, whoever tells of it. What one machine can have written here is limited, and what a person did here is not.</para>
+/// <para>A removal is kept for good, so that no pairing that did not know of it counts again, whoever tells of it. What one machine can have written here is limited, and what a person did here is not.</para>
 /// </summary>
 internal sealed record FleetRoll
 {
@@ -22,7 +25,8 @@ internal sealed record FleetRoll
     public const int MostPairingsOfOne = 100;
 
     /// <summary>
-    /// With as many removals as this, no pairing of another machine is taken any more, so that no more come up: a removal of a machine that is known here is always taken, and one of another up to that.
+    /// With as many removals as this by the word of machines that are in the fleet, no pairing of another machine is taken any more, so that no more come up: a removal of a machine that is in the fleet is always taken, and one of
+    /// another up to that. What came by one that has gone since is no part of it, so that nothing is held up for good.
     /// </summary>
     public const int MostOut = 1_000;
 
@@ -35,21 +39,35 @@ internal sealed record FleetRoll
     /// <summary>How many machines are kept of those that a word came by, the last ones.</summary>
     public const int MostVia = 8;
 
-    /// <summary>How many dates are kept of one removal that were ahead of the clock here (<see cref="FleetOut.Ahead"/>), the last ones.</summary>
-    public const int MostAhead = 8;
+    /// <summary>How many removals are kept of one machine, the last ones. One that is out here by as many is out, and no more are added.</summary>
+    public const int MostRemovals = 32;
 
     /// <summary>For how long one that went from the fleet by another machine's word is told of removals.</summary>
     public static readonly TimeSpan Lately = TimeSpan.FromDays(90);
 
-    /// <summary>How far apart the clocks of two machines may be. What is dated later than that is no pairing, and a removal is dated back to it, once for each such date (<see cref="FleetOut.Ahead"/>).</summary>
+    /// <summary>Whether <paramref name="id"/> has the form of a removal's id (<see cref="FleetOut.Ids"/>).</summary>
+    public static bool IsId(string? id) => id is { Length: 2 * IdBytes } && id.All(char.IsAsciiHexDigitLower);
+
+    private const int IdBytes = 8;
+
+    /// <summary>How much older than a pairing a removal has to be to end nothing, when the pairing did not know of it. No clocks that are believed (<see cref="DaysOff"/>) make that of one that came later, not over a few machines either.</summary>
+    public static readonly TimeSpan MuchOlder = TimeSpan.FromDays(7);
+
+    /// <summary>A clock that is further than this from the one here is not believed. Another time zone's time is no more than that.</summary>
+    public static readonly TimeSpan DaysOff = TimeSpan.FromDays(1);
+
+    /// <summary>Clocks that are no further apart than this count as the same, and what is dated later than now by more has a date that cannot be right.</summary>
     public static readonly TimeSpan ClocksApart = TimeSpan.FromMinutes(5);
+
+    // As old as a pairing can be, for one whose date cannot be right.
+    private static readonly DateTimeOffset LongAgo = DateTimeOffset.UnixEpoch;
 
     public static readonly FleetRoll Empty = new();
 
     /// <summary>What is known of each machine that is in the fleet or was, by its key.</summary>
     public ImmutableDictionary<string, FleetMachine> Machines { get; init; } = ImmutableDictionary.Create<string, FleetMachine>(StringComparer.Ordinal);
 
-    /// <summary>When a person paired two machines both ways, by the machine that says so and the other one. Only those that count.</summary>
+    /// <summary>The pairings both ways, by the machine that says so and the other one. Only those that count.</summary>
     public ImmutableDictionary<(string By, string Key), FleetPaired> Pairings { get; init; } = ImmutableDictionary<(string, string), FleetPaired>.Empty;
 
     /// <summary>The machines that were taken out, by their keys. One that was paired again since is here as well.</summary>
@@ -93,40 +111,60 @@ internal sealed record FleetRoll
     /// <summary>What the machine with that key is called here, or was.</summary>
     public string? NameOf(string key) => Machines.GetValueOrDefault(key)?.Name ?? Out.GetValueOrDefault(key)?.Name;
 
-    private bool Counts(string by, string key, FleetPaired paired) => !(Out.GetValueOrDefault(by)?.At >= paired.Stands) && !(Out.GetValueOrDefault(key)?.At >= paired.At);
+    private bool Counts(string by, string key, FleetPaired paired) =>
+        !(Out.GetValueOrDefault(key) is { } other && other.Ids.Any(id => !paired.Knew.Contains(id)) && paired.At - other.At <= MuchOlder)
+        // Nobody is in by this one: it says what still counts of the pairings of a machine that is back, and for that the dates will do.
+        && !(Out.GetValueOrDefault(by) is { } self && self.Ids.Any(id => !paired.Stands.Contains(id)) && paired.At <= self.At);
 
-    // The date that a removal of the machine key must not be before to end the pairing; null where it is none of its own.
-    private static DateTimeOffset? EndsAt(string key, (string By, string Key) of, FleetPaired paired) => of.By == key ? paired.Stands : of.Key == key ? paired.At : null;
-
-    // That date for all pairings of the machine that count.
-    private DateTimeOffset? Newest(string key) => Pairings.Select(p => EndsAt(key, p.Key, p.Value)).Max();
-
-    /// <summary>A person paired <paramref name="own"/>, this machine, with <paramref name="other"/>, now. It is later than every removal of either that is known here, so it counts.</summary>
-    public FleetRoll Pair(string own, FleetMachine other, DateTimeOffset now)
+    /// <summary>What is known already, and of <paramref name="told"/> what is not: the last <paramref name="most"/> of all. The same as before when there is nothing new.</summary>
+    internal static ImmutableArray<string> Join(ImmutableArray<string> known, IEnumerable<string> told, int most)
     {
-        var at = Later(now, Out.GetValueOrDefault(other.Key)?.At);
-        return this with { Machines = Machines.SetItem(other.Key, other), Pairings = Pairings.SetItem((own, other.Key), new(at, Later(at, Out.GetValueOrDefault(own)?.At))) };
+        string[] news = [.. told.Where(id => !known.Contains(id)).Distinct(StringComparer.Ordinal).Take(most)];
+        return news.Length == 0 ? known : [.. known.Concat(news).TakeLast(most)];
     }
 
-    /// <summary>A person took the machine <paramref name="key"/> out, on this one, now. It is later than every pairing of it that is known here.</summary>
+    /// <summary>A person paired <paramref name="own"/>, this machine, with <paramref name="other"/>, now. Every removal of either that is known here is from before that.</summary>
+    public FleetRoll Pair(string own, FleetMachine other, DateTimeOffset now)
+    {
+        Pairings.TryGetValue((own, other.Key), out var before);
+        return this with
+        {
+            Machines = Machines.SetItem(other.Key, other),
+            Pairings = Pairings.SetItem((own, other.Key), new FleetPaired { At = now, Knew = All(before?.Knew, other.Key), Stands = All(before?.Stands, own) }),
+        };
+
+        // What is known here last, so that none of it finds no place.
+        ImmutableArray<string> All(ImmutableArray<string>? earlier, string key)
+        {
+            var known = Out.GetValueOrDefault(key)?.Ids ?? [];
+            return [.. (earlier ?? []).Where(id => !known.Contains(id)).TakeLast(FleetPaired.Most - known.Length), .. known];
+        }
+    }
+
+    /// <summary>A person took the machine <paramref name="key"/> out, on this one, now. No pairing knows of that yet.</summary>
     /// <param name="machine">What this machine is called.</param>
     public FleetRoll TakeOut(string own, string key, string machine, DateTimeOffset now)
     {
+        var id = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(IdBytes));
         var gone = new FleetOut
         {
-            Key = key, Name = NameOf(key) ?? "", At = Later(now, Newest(key), Out.GetValueOrDefault(key)?.At), By = machine, Ahead = Out.GetValueOrDefault(key)?.Ahead ?? [],
+            Key = key, Name = NameOf(key) ?? "", At = now, By = machine, Ids = Join(Out.GetValueOrDefault(key)?.Ids ?? [], [id], MostRemovals), Own = id, Since = now,
             Unheard = [.. Reach(own).Select(r => r.Key).Where(k => k != own && k != key), .. CutOff(own, now).Where(k => k != key)],
         };
-        return Without(gone).Lost(own, this, [], now);
+        return NoneAhead(key, now).Without(gone).Lost(own, this, [], now);
     }
 
-    private static DateTimeOffset Later(DateTimeOffset now, params ReadOnlySpan<DateTimeOffset?> known)
-    {
-        foreach (var at in known)
+    // A pairing of the machine that is dated later than now this one dated by a clock that was ahead. That says nothing of when it was, and it would count for as long as it is ahead.
+    private FleetRoll NoneAhead(string key, DateTimeOffset now) =>
+        this with
         {
-            now = at >= now ? at.Value.AddTicks(1) : now;
-        }
-        return now;
+            Pairings = Pairings.SetItems(Pairings.Where(p => (p.Key.By == key || p.Key.Key == key) && p.Value.At > now + ClocksApart).Select(p => KeyValuePair.Create(p.Key, p.Value with { At = LongAgo }))),
+        };
+
+    private bool IsFull(string own)
+    {
+        var members = Keys(own);
+        return Out.Values.Count(o => o.Via is not [] && o.Via.All(members.Contains)) >= MostOut;
     }
 
     // The machines that are in the fleet by the one with that key alone, and it.
@@ -147,8 +185,9 @@ internal sealed record FleetRoll
 
     private FleetRoll Without(FleetOut gone)
     {
-        // Nobody waits any more for one that is out itself to hear of another.
-        var with = this with { Out = Out.SetItems(Out.Values.Where(o => o.Unheard.Contains(gone.Key)).Select(o => KeyValuePair.Create(o.Key, o with { Unheard = o.Unheard.Remove(gone.Key) }))).SetItem(gone.Key, gone) };
+        // Nobody waits any more for one that a person here takes out to hear of another. One that is out by another machine's word may have been cut off by the very one it has to hear of.
+        var with = gone.Own.Length > 0 && gone.Via is [] ? GiveUpOn(gone.Key) : this;
+        with = with with { Out = with.Out.SetItem(gone.Key, gone) };
         return with with { Pairings = with.Pairings.RemoveRange(with.Pairings.Where(p => !with.Counts(p.Key.By, p.Key.Key, p.Value)).Select(p => p.Key)) };
     }
 
@@ -169,7 +208,7 @@ internal sealed record FleetRoll
     /// is in the fleet after them.
     /// </summary>
     /// <param name="word">With its entries checked for their form, and its addresses for being of use here.</param>
-    /// <param name="contested">Whether it said that this machine is out, by the word of one that is out here itself: nothing goes by that, and the person is told.</param>
+    /// <param name="contested">Whether it said that this machine is out, by the word of one that is not in the fleet here any more: nothing goes by that, and the person is told.</param>
     public FleetRoll Take(string own, string from, FleetWord word, DateTimeOffset now, out bool contested)
     {
         contested = false;
@@ -179,30 +218,60 @@ internal sealed record FleetRoll
         {
             if (isIn || MayAnswer(own, from, gone.Key))
             {
-                roll = roll.Hear(own, from, gone, now);
+                roll = roll.Hear(own, from, gone, DateOf(gone.At, word.Now, now), now);
             }
         }
         // Of this machine itself last: who says so may be out by now.
-        if (isIn && word.TakenOut.FirstOrDefault(g => g.Key == own) is { } self && !(roll.Out.GetValueOrDefault(own)?.At >= self.At))
+        if (isIn && word.TakenOut.FirstOrDefault(g => g.Key == own) is { Ids.Length: > 0 } self)
         {
-            if (self.Via.Any(k => roll.Out.ContainsKey(k) && !roll.IsIn(own, k)))
+            // As that one was paired with this machine it knew of these. So they are from before that, and from before whatever this one was paired with since.
+            string[] knew = [.. word.Paired.Where(p => p.Key == own).SelectMany(p => p.Knew)];
+            if (roll.Pairings.TryGetValue((own, from), out var ours))
             {
-                contested = !(roll.Newest(own) > self.At);
-                roll = roll.StandBy(own, self.At, now);
+                roll = roll.StandBy(own, knew, ours.At);
+            }
+            if (self.Via.Any(k => k != own && roll.Knows(k) && !roll.IsIn(own, k)))
+            {
+                var stands = roll.StandBy(own, self.Ids, DateTimeOffset.MinValue);
+                // Nor is there anything to tell when a person has paired it again since, on any machine.
+                contested = stands != roll && !self.Ids.All(knew.Contains) && !roll.Pairings.Any(p => p.Key.Key == own && self.Ids.All(p.Value.Knew.Contains));
+                roll = stands;
             }
             else
             {
-                roll = roll.Hear(own, from, self, now);
+                roll = roll.Hear(own, from, self, DateOf(self.At, word.Now, now), now);
             }
         }
         return roll.IsIn(own, from) ? roll.TakePairings(own, from, word, now) : roll;
     }
 
-    // This machine was not taken out, whatever others were told: what it was paired with it still is, and says so in a way that counts there too. When the two were paired stays as it was: the other one may be out by now, which is not
-    // known here yet.
-    private FleetRoll StandBy(string own, DateTimeOffset at, DateTimeOffset now) =>
-        at > now + ClocksApart ? this
-            : this with { Pairings = Pairings.SetItems(Pairings.Where(p => p.Key.By == own && p.Value.Stands <= at).Select(p => KeyValuePair.Create(p.Key, p.Value with { Stands = at.AddTicks(1) }))) };
+    // What was dated by the clock there, by the one here. Null where nobody can tell: that clock is days off, or it would be later than now.
+    private static DateTimeOffset? DateOf(DateTimeOffset at, DateTimeOffset? there, DateTimeOffset now)
+    {
+        var behind = now - (there ?? now);
+        if (behind.Duration() > DaysOff)
+        {
+            return null;
+        }
+        // Clocks that are about the same count as the same: the word took a moment, too.
+        if (behind.Duration() > ClocksApart)
+        {
+            at = new(Math.Clamp(at.UtcTicks + behind.Ticks, DateTimeOffset.MinValue.Ticks, DateTimeOffset.MaxValue.Ticks), TimeSpan.Zero);
+        }
+        return at > now + ClocksApart ? null : at;
+    }
+
+    // Those removals of this machine end nothing that it was paired with since then. Others are told so, and when the two were paired stays as it was.
+    private FleetRoll StandBy(string own, IEnumerable<string> ids, DateTimeOffset since)
+    {
+        string[] all = [.. ids];
+        var pairings = Pairings;
+        foreach (var (key, paired) in Pairings.Where(p => p.Key.By == own && p.Value.At >= since))
+        {
+            pairings = pairings.SetItem(key, paired.And(paired.At, [], all));
+        }
+        return pairings == Pairings ? this : this with { Pairings = pairings };
+    }
 
     private FleetRoll TakePairings(string own, string from, FleetWord word, DateTimeOffset now)
     {
@@ -211,13 +280,15 @@ internal sealed record FleetRoll
         {
             var id = (from, pairing.Key);
             var isKnown = roll.Pairings.TryGetValue(id, out var before);
-            var paired = new FleetPaired(pairing.At, pairing.Stands is { } stands && stands > pairing.At && stands <= now + ClocksApart ? stands : pairing.At);
-            paired = isKnown ? new(paired.At > before.At ? paired.At : before.At, paired.Stands > before.Stands ? paired.Stands : before.Stands) : paired;
-            if (pairing.Key == from || pairing.At > now + ClocksApart || !roll.Counts(from, pairing.Key, paired) || isKnown && paired == before)
+            var date = DateOf(pairing.At, word.Now, now) ?? LongAgo;
+            // Told again, a date is not to the moment what it was, and that is no news.
+            var paired = (before ?? new FleetPaired { At = date }).And(date > before?.At + ClocksApart ? date : before?.At ?? date, pairing.Knew, pairing.Stands);
+            if (pairing.Key == from || !roll.Counts(from, pairing.Key, paired) || paired == before)
             {
                 continue;
             }
-            if (!isKnown && (roll.Out.Count >= MostOut || roll.Pairings.Keys.Count(p => p.By == from) >= MostPairingsOfOne))
+            // Nor may one machine name so many that are out of reach here, whose removals would then have to be kept.
+            if (!isKnown && (roll.IsFull(own) || roll.Pairings.Keys.Count(p => p.By == from) >= MostPairingsOfOne || roll.Keys(own) is { Count: >= MostMembers } members && !members.Contains(pairing.Key)))
             {
                 break;
             }
@@ -232,42 +303,51 @@ internal sealed record FleetRoll
         return roll;
     }
 
-    private FleetRoll Hear(string own, string from, FleetRemoval gone, DateTimeOffset now)
+    /// <param name="date">When it was, or null when that cannot be told.</param>
+    private FleetRoll Hear(string own, string from, FleetRemoval gone, DateTimeOffset? date, DateTimeOffset now)
     {
-        var (known, newest, latest) = (Out.GetValueOrDefault(gone.Key), Newest(gone.Key), now + ClocksApart);
-        // Told with that date before, which was ahead of the clock then, and it counted. Dated back to a later now each time it would be news each time, and would end what a person paired since.
-        if (known?.Ahead.Contains(gone.At) == true && (gone.At > latest || newest is not null))
+        var known = Out.GetValueOrDefault(gone.Key);
+        var isOut = gone.Key != own && !IsIn(own, gone.Key);
+        if (gone.Ids.Length == 0 || isOut && known is null && IsFull(own))
         {
             return this;
         }
-        // Never dated back so far that a pairing which is known here would count again.
-        var last = newest > latest ? newest.Value : latest;
-        var at = gone.At > last ? last : gone.At;
-        if (known?.At >= at || !Knows(gone.Key) && Out.Count >= MostOut)
+        var ids = isOut && known?.Ids.Length >= MostRemovals ? known.Ids : Join(known?.Ids ?? [], gone.Ids, MostRemovals);
+        // One that is new here is of now when nobody can tell. Of one that is known a later date is taken, and where nobody can tell it is of now if there is a pairing left that did not know of it: whoever told of it first may have
+        // given it any date, the one that is out among them.
+        var isNew = known is null || ids != known.Ids;
+        var at = date ?? (known is null || isNew || Without(known with { At = now }).Pairings != Pairings ? now : LongAgo);
+        if (!isNew && !(at > known?.At + ClocksApart))
         {
             return this;
         }
-        ImmutableArray<DateTimeOffset> ahead = at < gone.At ? [.. (known?.Ahead ?? []).TakeLast(MostAhead - 1), gone.At] : known?.Ahead ?? [];
-        // A pairing of it that is dated later than now this machine dated by a clock that was ahead. It ends as well, as it would outlast each removal until then.
-        var roll = this with { Pairings = Pairings.RemoveRange(Pairings.Where(p => EndsAt(gone.Key, p.Key, p.Value) > latest).Select(p => p.Key)) };
+        at = known?.At > at ? known.At : at;
+        var roll = NoneAhead(gone.Key, now);
         // One that a person took out here, and nobody paired since, is out by that one, whoever says it too.
-        if (known is { Via.Length: 0 } && !IsIn(own, gone.Key))
+        if (known is { Via.Length: 0 } && isOut)
         {
-            return roll.Without(known with { At = at, Ahead = ahead });
+            return roll.Without(known with { At = at, Ids = ids });
         }
         ImmutableArray<string> via = [.. gone.Via.TakeLast(MostVia - 1), from];
         // The machines of the fleet are told with every round, and the one where a person did it waits for them. Those that were cut off it may not know.
-        return roll.Without(new FleetOut { Key = gone.Key, Name = NameOf(gone.Key) ?? gone.Name, At = at, By = gone.By, Via = via, Ahead = ahead, Unheard = gone.Key == own ? [] : [.. CutOff(own, now).Where(k => k != from && k != gone.Key)] })
-            .Lost(own, this, via, now);
+        return roll.Without(new FleetOut
+        {
+            Key = gone.Key, Name = NameOf(gone.Key) ?? gone.Name, At = at, By = gone.By, Via = via, Ids = ids, Since = now, Unheard = gone.Key == own ? [] : [.. CutOff(own, now).Where(k => k != from && k != gone.Key)],
+        }).Lost(own, this, via, now);
     }
 
     /// <summary>
     /// Whether <paramref name="from"/>, which is not in the fleet here, is heard when it says that <paramref name="subject"/> is out. Of two machines that take each other out nobody here can know which one is still its
-    /// person's, so both are out then: <paramref name="subject"/> is one of those that the word came by here on which <paramref name="from"/> went, or the only one that brought such a one in, and nobody paired it again since.
+    /// person's, so both are out then: <paramref name="subject"/> is one of those that the word came by here on which <paramref name="from"/> went, or the only one that brought such a one in, and nobody paired it again since. Where a
+    /// person here has taken one of those out, it is known who that was, and none of the others is answerable for it.
     /// </summary>
     private bool MayAnswer(string own, string from, string subject)
     {
         if (subject == own || IsIn(own, from) || Machines.GetValueOrDefault(from) is not { LostBy.Length: > 0 } gone || !Branch(own, subject).Overlaps(gone.LostBy))
+        {
+            return false;
+        }
+        if (gone.LostBy.Any(k => Out.GetValueOrDefault(k) is { Own.Length: > 0, Via: [] } && !IsIn(own, k)))
         {
             return false;
         }
@@ -278,12 +358,14 @@ internal sealed record FleetRoll
 
     /// <summary>What this machine says to another one: of its own pairings only to one of the fleet, and of the removals all it knows.</summary>
     /// <param name="address">Where a machine was reached last.</param>
-    public FleetWord Word(string own, string called, bool isIn, Func<FleetMachine, string> address) => new()
+    public FleetWord Word(string own, string called, bool isIn, Func<FleetMachine, string> address, DateTimeOffset now) => new()
     {
+        Now = now,
         Called = isIn ? called : null,
         Paired = isIn ? [.. Pairings.Where(p => p.Key.By == own).OrderBy(p => p.Value.At).Select(p => Machines.GetValueOrDefault(p.Key.Key) is { } m
-            ? new FleetPairing { Key = m.Key, Name = m.Name, Host = m.Host, Address = address(m), At = p.Value.At, Stands = p.Value.StandsLonger } : null).OfType<FleetPairing>()] : [],
-        TakenOut = [.. Out.Values.OrderBy(o => o.At).Select(o => new FleetRemoval { Key = o.Key, Name = o.Name, At = o.At, By = o.By, Via = [.. o.Via], Ahead = [.. o.Ahead] })],
+            ? new FleetPairing { Key = m.Key, Name = m.Name, Host = m.Host, Address = address(m), At = p.Value.At, Knew = [.. p.Value.Knew], Stands = [.. p.Value.Stands] } : null).OfType<FleetPairing>()] : [],
+        // Only so many are read of a word, so what may be made up comes last: a person here did it, then of machines that were in the fleet, and the newest first.
+        TakenOut = [.. Out.Values.OrderByDescending(o => o.Own.Length > 0).ThenByDescending(o => Machines.ContainsKey(o.Key)).ThenByDescending(o => o.Since).Select(o => new FleetRemoval { Key = o.Key, Name = o.Name, At = o.At, By = o.By, Via = [.. o.Via], Ids = [.. o.Ids] })],
     };
 
     /// <summary>The machine <paramref name="from"/> said <paramref name="word"/>: of each removal that it has too, it has heard.</summary>
@@ -292,7 +374,7 @@ internal sealed record FleetRoll
         var roll = this;
         foreach (var gone in Out.Values.Where(o => o.Unheard.Contains(from)))
         {
-            if (word.TakenOut.Any(t => t.Key == gone.Key && (t.At >= gone.At || t.Ahead.Contains(gone.At))))
+            if (word.TakenOut.Any(t => t.Key == gone.Key && (gone.Own.Length > 0 ? t.Ids.Contains(gone.Own) : gone.Ids.All(t.Ids.Contains))))
             {
                 roll = roll with { Out = roll.Out.SetItem(gone.Key, gone with { Unheard = gone.Unheard.Remove(from) }) };
             }
@@ -305,13 +387,27 @@ internal sealed record FleetRoll
         this with { Out = Out.SetItems(Out.Values.Where(o => o.Unheard.Contains(key)).Select(o => KeyValuePair.Create(o.Key, o with { Unheard = o.Unheard.Remove(key) }))) };
 }
 
-/// <summary>When a person paired two machines both ways, as one of them says it.</summary>
-/// <param name="At">When that was. A removal of the other machine ends it unless it is from before.</param>
-/// <param name="Stands">The same date for a removal of the machine that says it. It is later than <paramref name="At"/> where that one stood by its pairings, as others were told falsely that it is out (<see cref="FleetPairing.Stands"/>).</param>
-internal readonly record struct FleetPaired(DateTimeOffset At, DateTimeOffset Stands)
+/// <summary>That a person paired two machines both ways, as one of them says it.</summary>
+internal sealed record FleetPaired
 {
-    /// <summary><see cref="Stands"/> where it says more than <see cref="At"/>.</summary>
-    public DateTimeOffset? StandsLonger => Stands > At ? Stands : null;
+    /// <summary>How many removals a pairing says it knew of, of each of the two: more than are kept of one machine.</summary>
+    public const int Most = 2 * FleetRoll.MostRemovals;
+
+    /// <summary>When that was, by the clock of the one that says it.</summary>
+    public required DateTimeOffset At { get; init; }
+
+    /// <summary>The removals of the other machine that were known where the person did it. Any other ends the pairing.</summary>
+    public ImmutableArray<string> Knew { get; init => field = value.IsDefault ? [] : value; } = [];
+
+    /// <summary>The removals of the machine that says it which the pairing holds against: those it knew of then, and those that others were told of falsely.</summary>
+    public ImmutableArray<string> Stands { get; init => field = value.IsDefault ? [] : value; } = [];
+
+    /// <summary>What was said of this pairing and what is said now: the later date, and every removal that was known. This one itself when nothing of it is new.</summary>
+    public FleetPaired And(DateTimeOffset at, IEnumerable<string> knew, IEnumerable<string> stands)
+    {
+        var (allKnew, allStands) = (FleetRoll.Join(Knew, knew, Most), FleetRoll.Join(Stands, stands, Most));
+        return at <= At && allKnew == Knew && allStands == Stands ? this : new FleetPaired { At = at > At ? at : At, Knew = allKnew, Stands = allStands };
+    }
 }
 
 /// <summary>What is known of a machine that is or was in the fleet.</summary>
@@ -351,8 +447,14 @@ internal sealed record FleetOut
     /// <summary>The machines it came by to this one, the last of them the one that said it here. Empty when a person did it on this machine.</summary>
     public ImmutableArray<string> Via { get; init => field = value.IsDefault ? [] : value; } = [];
 
-    /// <summary>The dates others told it with that were ahead of the clock here, as they told them. <see cref="At"/> is when each was taken for, and it is no news with any of them again.</summary>
-    public ImmutableArray<DateTimeOffset> Ahead { get; init => field = value.IsDefault ? [] : value; } = [];
+    /// <summary>What the removals of this machine go by, each made where a person did it. Whoever passes one on passes its id on.</summary>
+    public ImmutableArray<string> Ids { get; init => field = value.IsDefault ? [] : value; } = [];
+
+    /// <summary>Which of them a person did on this machine; empty when that was on another.</summary>
+    public string Own { get; init => field = value ?? ""; } = "";
+
+    /// <summary>Since when it is known here, by this machine's clock.</summary>
+    public DateTimeOffset Since { get; init; }
 
     /// <summary>The machines that have to hear of it and have not said yet that they know. Those of the fleet are among them where a person did it.</summary>
     public ImmutableArray<string> Unheard { get; init => field = value.IsDefault ? [] : value; } = [];
