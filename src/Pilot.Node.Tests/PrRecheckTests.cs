@@ -866,6 +866,24 @@ public sealed class PrRecheckTests3 : PrRecheckTestsBase
         _github.Labels[7].Keys.ShouldBe([PilotMarks.Fixing]);
     }
 
+    // Pilot #2155: the branch moved past the red head GitHub still answered, so the recheck says so and not that a round is being started.
+    [Fact]
+    public async Task ARedChecksRecheckOfAHeadTheBranchHasMovedPastSaysSoAndSendsNothing()
+    {
+        var flight = await PassedFlightAsync();
+        var red = _github.Pr.ShouldNotBeNull().Head;
+        File.WriteAllText(Path.Combine(flight.Worktree, "late.txt"), "late\n");
+        PrOrigins.Git(flight.Worktree, "add", ".");
+        PrOrigins.Git(flight.Worktree, "commit", "-q", "-m", "late work");
+        PrOrigins.Git(flight.Worktree, "push", "-q", "origin", flight.Branch);
+        _github.Checks = ChoiceStatus.Failing;
+
+        await LookAsync();
+
+        _state.Flights().Single().Review.ShouldNotBeNull().State.ShouldBe(ReviewState.Passed);
+        Handled().ShouldBe([$"recheck of widget#7: checks failed at {Short(red)}: {LegCommander.ChecksHeadReplaced}, asked again at the next look"]);
+    }
+
     // PIL1898: the label follows the round the recheck sent, whichever of the round's start and the recheck's write lands first.
     [Fact]
     public async Task ARedChecksRecheckLeavesFixingWhenTheRoundsWorkerIsRecordedAfterTheRecheckEnded()

@@ -132,6 +132,13 @@ public abstract class ReviewTestsBase : IDisposable
         Git(Repo, "push", "-q", "origin", "main");
     }
 
+    /// <summary>
+    /// <see cref="FakeGitHub"/> gives each PR a made-up head origin never holds, and failed checks send nothing round for a head the
+    /// branch has moved past (pilot #2155): a test of red CI sets the PR's head to the one the plane pushed.
+    /// </summary>
+    private protected void PrHeadAsPushed(FlightRow flight) =>
+        _github.Pr = _github.Pr.ShouldNotBeNull() with { Head = Git(flight.Worktree, "rev-parse", "HEAD").Trim() };
+
     private protected FlightRow F(string code) => _state.Flights().Single(f => f.Code == code);
 
     private protected CardRow[] Open() => _state.Cards(openOnly: true);
@@ -192,11 +199,16 @@ public abstract class ReviewTestsBase : IDisposable
     private protected static string[] PilotLabels(ConcurrentDictionary<string, byte>? labels) => [.. (labels?.Keys ?? []).Where(l => l.StartsWith("pilot: ", StringComparison.Ordinal))];
 
     /// <summary>A flight whose done leg's PR passed its review, so its marks are set and its ready card open.</summary>
-    private protected async Task<(FlightRow Flight, int Pr)> Passed(string issue)
+    /// <param name="headAsPushed">False leaves the made-up head on the PR (see <see cref="PrHeadAsPushed"/>), for a test where GitHub has yet to show the push.</param>
+    private protected async Task<(FlightRow Flight, int Pr)> Passed(string issue, bool headAsPushed = true)
     {
         var flight = await NewFlight(issue, "parser");
         await Fly(flight, "parser");
         await Run(Verbs.OpenPr, Verbs.FlightTarget(flight.Code), "controller");
+        if (headAsPushed)
+        {
+            PrHeadAsPushed(flight);
+        }
         (await Run(Verbs.Review, $"flight/{flight.Code}", Reviewer(flight.Code), "pass", "fine")).Ok.ShouldBeTrue();
         return (F(flight.Code), _github.Pr.ShouldNotBeNull().Number);
     }
@@ -210,6 +222,7 @@ public abstract class ReviewTestsBase : IDisposable
         var flight = await NewFlight(issue, leg);
         await Fly(flight, leg);
         await Run(Verbs.OpenPr, Verbs.FlightTarget(flight.Code), "controller");
+        PrHeadAsPushed(flight);
         (await Run(Verbs.Review, Verbs.FlightTarget(flight.Code), Reviewer(flight.Code), "pass", "fine")).Ok.ShouldBeTrue();
         var pr = _github.Pr.ShouldNotBeNull();
         _github.AutoMergeAllowed = true;
@@ -731,7 +744,7 @@ public sealed class ReviewTests1 : ReviewTestsBase
     [Trait("Category", "Slow")]
     public async Task TheLookKeepsTheHeadAndPilotLabelGitHubHasOnTheFlightAndWhereTheyDisagreeWithTheNode()
     {
-        var (flight, number) = await Passed("33");
+        var (flight, number) = await Passed("33", headAsPushed: false);
         var reviewed = F(flight.Code).Review.ShouldNotBeNull().ReviewedHead.ShouldNotBeNull();
         var checks = new PrChecks(_state, _github, TimeProvider.System, _flights, _legs);
         // GitHub has caught up with the push: the head the reviewer read in the plane.
@@ -1033,6 +1046,7 @@ public sealed class ReviewTests2 : ReviewTestsBase
         await Fly(flight, "parser");
         await Run(Verbs.OpenPr, Verbs.FlightTarget("TIA7"), "controller");
         (await Run(Verbs.Review, "flight/TIA7", Reviewer("TIA7"), "pass", "fine")).Ok.ShouldBeTrue();
+        PrHeadAsPushed(flight);
         _github.Checks = ChoiceStatus.Failing;
         var checks = new PrChecks(_state, _github, TimeProvider.System, legs: _legs);
 

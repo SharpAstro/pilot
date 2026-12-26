@@ -32,7 +32,7 @@ public sealed partial class LegCommander
         // One read of the failed run serves the tests and the compiler errors.
         var (failed, errors) = await FailedRunLinesAsync(code, cancellationToken);
         // Read with the flight entered, inside the send-back: a changes review whose findings round was never sent keeps its findings in this round's brief.
-        var refused = await SendBackAsync(code, number => (UnsentFindings(code) is { } unsent ? $"the review's findings, not yet fixed: {unsent}\n\n" : "") + ChecksFailedWhy(head, number, failed, errors), "its checks failed", cancellationToken, SendBackReason.ChecksFailed);
+        var refused = await SendBackAsync(code, number => (UnsentFindings(code) is { } unsent ? $"the review's findings, not yet fixed: {unsent}\n\n" : "") + ChecksFailedWhy(head, number, failed, errors), "its checks failed", cancellationToken, SendBackReason.ChecksFailed, headThatFailed: head);
         // Kept for the fix round's finish, whose rerun takes them into the leg's check: the leg does not finish while one of them fails.
         if (refused is null && failed.Count > 0)
         {
@@ -47,12 +47,15 @@ public sealed partial class LegCommander
     /// </summary>
     internal const string ChecksNotSent = "a round or a review of the flight is being started, so no round was sent";
 
+    /// <summary>The answer of <see cref="ChecksFailedAsync"/> when origin's branch holds another head than the one that failed: nothing was sent, the next look judges the new head (pilot #2155).</summary>
+    internal const string ChecksHeadReplaced = "the branch has moved past the head whose checks failed, so nothing was sent";
+
     /// <summary>Whether a round or a review of the flight is being started, or a leg of it is no longer done: no failed-checks round goes now.</summary>
     internal bool RoundBeingStarted(string code) =>
         Starting(code) || state.Legs(code) is not { Length: > 0 } flown || flown.Any(l => l.State != LegState.Done);
 
-    /// <summary>Whether <paramref name="why"/> is <see cref="ChecksNotSent"/>.</summary>
-    internal static bool IsNotSent(string? why) => ReferenceEquals(why, ChecksNotSent) || why == ChecksNotSent;
+    /// <summary>Whether <paramref name="why"/> is <see cref="ChecksNotSent"/> or <see cref="ChecksHeadReplaced"/>.</summary>
+    internal static bool IsNotSent(string? why) => why is ChecksNotSent or ChecksHeadReplaced;
 
     // The findings of a changes review that no leg answered (none finished at or after the verdict, the rule of PrMarks.AnsweredSince), else null.
     private string? UnsentFindings(string code) =>

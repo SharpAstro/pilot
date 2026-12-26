@@ -31,6 +31,7 @@ public sealed class RedCiGoAroundTests : ReviewTestsBase
         var flight = await NewFlight(issue, "parser");
         await Fly(flight, "parser");
         (await Run(Verbs.OpenPr, Verbs.FlightTarget(flight.Code), "controller")).Error.ShouldBeNull();
+        PrHeadAsPushed(flight);
         return flight;
     }
 
