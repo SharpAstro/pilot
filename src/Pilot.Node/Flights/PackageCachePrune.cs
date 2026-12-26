@@ -493,7 +493,7 @@ public sealed class PackageCachePrune : IMaintenanceStep
     /// </summary>
     public static Func<string, CancellationToken, Task<RepoPins>> PinsFromGit(MaintenanceProcess.Runner run, GitHubReach? reach = null) => async (repo, cancellationToken) =>
     {
-        string[] list = ["pr", "list", "--state", "open", "--limit", "100", "--json", "number,headRefName"];
+        string[] list = ["pr", "list", "--state", "open", "--limit", "100", "--json", "number,headRefName,isCrossRepository"];
         // While GitHub refuses, this read waits with every other gh caller (#1403); a refusal it meets holds them too.
         if (NodeTraffic.Shared.GhBudget.Holds(list) is { } held)
         {
@@ -511,7 +511,8 @@ public sealed class PackageCachePrune : IMaintenanceStep
         try
         {
             using var doc = JsonDocument.Parse(listing.Output);
-            prs = [.. doc.RootElement.EnumerateArray().Select(p => (p.GetProperty("number").GetInt32(), p.GetProperty("headRefName").GetString() ?? "")).Where(p => p.Item2.Length > 0)];
+            // A fork's branch is not in the repo, and nothing here is built from it: its pins keep nothing.
+            prs = [.. doc.RootElement.EnumerateArray().Where(p => !(p.TryGetProperty("isCrossRepository", out var cross) && cross.ValueKind == JsonValueKind.True)).Select(p => (p.GetProperty("number").GetInt32(), p.GetProperty("headRefName").GetString() ?? "")).Where(p => p.Item2.Length > 0)];
         }
         catch (Exception ex) when (ex is JsonException or InvalidOperationException or KeyNotFoundException)
         {
@@ -522,7 +523,7 @@ public sealed class PackageCachePrune : IMaintenanceStep
         foreach (var pr in prs)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var fetched = await Git(run, ["fetch", "--quiet", "origin", pr.Head], repo, cancellationToken);
+            var fetched = await Git(run, ["fetch", "--quiet", "origin", "refs/heads/" + pr.Head], repo, cancellationToken);
             var reference = fetched.Ok ? "FETCH_HEAD" : "origin/" + pr.Head;
             var listed = await Git(run, ["ls-tree", "-r", "--name-only", reference], repo, cancellationToken);
             if (!listed.Ok)

@@ -21,6 +21,7 @@ public static class HeldPullRequests
         Number = row.Number,
         Title = row.Title,
         Head = row.Head ?? "",
+        Fork = row.Fork == true ? true : null,
         Url = row.Url,
         Draft = row.Draft,
         Labels = row.Labels,

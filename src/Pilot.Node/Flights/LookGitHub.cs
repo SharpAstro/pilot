@@ -95,11 +95,11 @@ internal sealed class LookSnapshot : IDisposable
 
     // A PR this snapshot does not hold (merged, closed, none yet, beyond the 50 newest, or a branch of a flight BranchesOf leaves out) is read singly by LookGitHub at every look,
     // whatever the schedule says: the budget does not cover that case, it is as it was before the batch.
-    /// <summary>The entry of PR <paramref name="number"/> (or of <paramref name="branch"/> when <paramref name="number"/> is null), unless a write dropped it.</summary>
+    /// <summary>The entry of PR <paramref name="number"/> (or of the repo's own <paramref name="branch"/> when <paramref name="number"/> is null), unless a write dropped it.</summary>
     public async Task<OpenPullRequest?> EntryAsync(IGitHub github, string repoPath, int? number, string? branch, CancellationToken cancellationToken)
     {
         var open = await OpenAsync(github, repoPath, cancellationToken);
-        return open?.FirstOrDefault(p => (number is { } n ? p.Pull.Number == n : p.HeadBranch == branch) && !_dropped.ContainsKey((repoPath, p.Pull.Number)));
+        return open?.FirstOrDefault(p => (number is { } n ? p.Pull.Number == n : branch is not null && p.IsOf(branch)) && !_dropped.ContainsKey((repoPath, p.Pull.Number)));
     }
 
     /// <summary>A write to PR <paramref name="number"/>: what the look read of it is stale.</summary>
@@ -125,16 +125,18 @@ internal sealed class LookSnapshot : IDisposable
 /// A PR the snapshot does not hold (merged, closed, none yet, beyond its page) is read on its own, as before. Writes are never answered
 /// from it: each goes to GitHub and drops what the look read of its PR.
 /// </summary>
-internal sealed class LookGitHub(IGitHub inner, PrPollSchedule? schedule = null) : IGitHub
+/// <param name="opened">The number of the PR a flight opened from a branch of a repo (its path, then the branch), null when none did: the look finds that PR
+/// by its number, as more than one may be open from the branch.</param>
+internal sealed class LookGitHub(IGitHub inner, PrPollSchedule? schedule = null, Func<string, string, int?>? opened = null) : IGitHub
 {
     /// <summary>
     /// <paramref name="github"/> behind a look's snapshot; one that is behind it already is returned as it is. With a <paramref name="schedule"/>
     /// every write to a PR marks it due (pilot #1293), whether it is made inside a look or not, so what the node did is seen within 30 s.
     /// </summary>
-    public static IGitHub Of(IGitHub github, PrPollSchedule? schedule = null) => github as LookGitHub ?? new LookGitHub(github, schedule);
+    public static IGitHub Of(IGitHub github, PrPollSchedule? schedule = null, Func<string, string, int?>? opened = null) => github as LookGitHub ?? new LookGitHub(github, schedule, opened);
 
     public async Task<PullRequest?> PullRequestAsync(string repoPath, string branch, CancellationToken cancellationToken) =>
-        LookSnapshot.Current is { } look && await look.EntryAsync(inner, repoPath, null, branch, cancellationToken) is { } entry
+        LookSnapshot.Current is { } look && await look.EntryAsync(inner, repoPath, opened?.Invoke(repoPath, branch), branch, cancellationToken) is { } entry
             ? entry.Pull
             : await inner.PullRequestAsync(repoPath, branch, cancellationToken);
 
@@ -302,6 +304,7 @@ internal sealed class LookGitHub(IGitHub inner, PrPollSchedule? schedule = null)
     public Task<string?> IssueTitleAsync(string repoPath, int number, CancellationToken cancellationToken) => inner.IssueTitleAsync(repoPath, number, cancellationToken);
     public Task<PullRequest> PullRequestOfAsync(string repo, int number, CancellationToken cancellationToken) => inner.PullRequestOfAsync(repo, number, cancellationToken);
     public Task CloneAsync(string repo, string path, CancellationToken cancellationToken) => inner.CloneAsync(repo, path, cancellationToken);
+    public Task<bool> MayPushAsync(string repo, CancellationToken cancellationToken) => inner.MayPushAsync(repo, cancellationToken);
     public Task<string?> LoginAsync(CancellationToken cancellationToken) => inner.LoginAsync(cancellationToken);
     public Task<PostedReview> PostReviewAsync(string repo, int number, string payload, CancellationToken cancellationToken) => inner.PostReviewAsync(repo, number, payload, cancellationToken);
     public Task<IReadOnlyList<ReviewOnPr>?> ReviewsOfAsync(string repo, int number, CancellationToken cancellationToken) => inner.ReviewsOfAsync(repo, number, cancellationToken);

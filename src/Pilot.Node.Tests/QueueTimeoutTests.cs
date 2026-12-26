@@ -31,6 +31,10 @@ public sealed class QueueTimeoutTests
         _state.PutLeg(new LegRow { Flight = code, Name = "a", Order = 1, Goal = "g", DoneWhen = "d", State = LegState.Done });
     }
 
+    /// <summary>The flight's review as <paramref name="state"/>, of <paramref name="head"/>.</summary>
+    private void Reviewed(string code, string head, ReviewState state = ReviewState.Passed) =>
+        _state.PutFlight(_state.Flights().Single(f => f.Code == code) with { Review = new ReviewRow { State = state, Reviewer = "du1-review", ReviewedHead = head, StartedAt = DateTimeOffset.UtcNow } });
+
     private void Dropped(string head, DateTimeOffset at, string reason = "CHECKS_TIMED_OUT") =>
         _github.Queue = GhAnswers.MergeQueue("dropped", head, removedAt: at, removedReason: reason);
 
@@ -38,6 +42,7 @@ public sealed class QueueTimeoutTests
     public async Task AFirstTimeoutDropIsQueuedAgainOnceWithAHandledLine()
     {
         Flight("TIA81", 81);
+        Reviewed("TIA81", Head('a'));
         Dropped(Head('a'), DateTimeOffset.UtcNow.AddMinutes(-1));
 
         await Checks().LookAsync(Ct);
@@ -54,6 +59,7 @@ public sealed class QueueTimeoutTests
     public async Task ASecondTimeoutDropAtTheSameHeadRingsAndIsNotQueuedAgain()
     {
         Flight("TIA82", 82);
+        Reviewed("TIA82", Head('b'));
         Dropped(Head('b'), DateTimeOffset.UtcNow.AddMinutes(-30));
         await Checks().LookAsync(Ct);
         _github.Merged.Count.ShouldBe(1);
@@ -72,14 +78,33 @@ public sealed class QueueTimeoutTests
     public async Task ATimeoutDropAtANewHeadIsQueuedAgainOnceMore()
     {
         Flight("TIA83", 83);
+        Reviewed("TIA83", Head('c'));
         Dropped(Head('c'), DateTimeOffset.UtcNow.AddMinutes(-30));
         await Checks().LookAsync(Ct);
 
         Dropped(Head('d'), DateTimeOffset.UtcNow.AddMinutes(-1));
+        Reviewed("TIA83", Head('d'));
         await Checks().LookAsync(Ct);
 
         _github.Merged.Count.ShouldBe(2);
         _state.Cards().ShouldNotContain(c => c.Kind == PrChecks.QueueDropped && c.State == CardState.Open);
+    }
+
+    // The queue is joined again by the node only at a head whose review passed: not while that head is read, nor after its review asked for changes, nor for another head's pass.
+    [Theory]
+    [InlineData(ReviewState.Reviewing, 'e')]
+    [InlineData(ReviewState.Changes, 'e')]
+    [InlineData(ReviewState.Passed, 'f')]
+    public async Task ATimeoutDropAtAHeadThatNoReviewPassedIsNotQueuedAgain(ReviewState state, char read)
+    {
+        Flight("TIA84", 84);
+        Reviewed("TIA84", Head(read), state);
+        Dropped(Head('e'), DateTimeOffset.UtcNow.AddMinutes(-1));
+
+        await Checks().LookAsync(Ct);
+        await Checks().LookAsync(Ct);
+
+        _github.Merged.ShouldBeEmpty();
     }
 
     [Theory]

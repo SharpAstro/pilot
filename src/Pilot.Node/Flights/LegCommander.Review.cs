@@ -213,8 +213,8 @@ public sealed partial class LegCommander
     }
 
     /// <summary>
-    /// A flight whose review passed at an earlier head and whose new head has the same own diff against the base (only the base
-    /// merged in between) keeps the pass: no reviewer starts, the marks move to the new head and a Handled line says so.
+    /// A flight whose review passed at an earlier head and whose new head is that one with only the base come in, file by file
+    /// (<see cref="TreeDiff.PastTheBaseAsync"/>), keeps the pass: no reviewer starts, the marks move to the new head and a Handled line says so.
     /// </summary>
     private async Task<bool> KeepPassAsync(FlightRow flight, CancellationToken cancellationToken)
     {
@@ -228,8 +228,7 @@ public sealed partial class LegCommander
         {
             return false;
         }
-        var before = await OwnDiffIdAsync(flight, old, cancellationToken);
-        if (before is null || before != await OwnDiffIdAsync(flight, head, cancellationToken))
+        if (!await SameFlightFilesAsync(flight.Worktree, flight.Base, old, head, cancellationToken))
         {
             return false;
         }
@@ -243,7 +242,7 @@ public sealed partial class LegCommander
         var short8 = (string s) => CommitRefs.Short(s);
         state.RaiseCard(CardBin.Handled, "review-kept", Verbs.FlightTarget(flight.Code),
             $"{flight.Code}'s passed review still stands",
-            $"Review kept at {short8(head)}; it passed at {short8(old)} and the PR's own diff is the same (only the base came in), so no reviewer started");
+            $"Review kept at {short8(head)}; it passed at {short8(old)} and only the base came in since, so no reviewer started");
         // No fresh review follows, so the hold (if the leg made one its own) is the watchtower's again.
         HoldForWatchtower(flight.Code, null);
         await _marks.ApplyAsync(flight.Code, cancellationToken);
@@ -552,7 +551,8 @@ public sealed partial class LegCommander
             await Error.WriteLineAsync($"review: {flight.Code}'s follow-up issue was not filed before its PR-ready card: {ex.Message}");
         }
         var pr = await OffLockAsync(null, () => github.PullRequestAsync(flight.RepoPath, flight.Branch, cancellationToken)) ?? throw new FlightException($"{flight.Branch} has no PR");
-        RaiseMergeCard(flight, pr.Number, pr.Head, pr.Url, review, reviewed);
+        // At the head the review read: one pushed since is met by the merge, which has it read first.
+        RaiseMergeCard(flight, pr.Number, HeadToMerge(flight, pr.Head), pr.Url, review, reviewed);
     }
 
     /// <summary>The Handled card kind that says a passed flight's PR-ready card was restored by the sweep.</summary>

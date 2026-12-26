@@ -559,6 +559,10 @@ public partial interface IGitHub
     /// <exception cref="FlightException">gh could not clone it.</exception>
     Task CloneAsync(string repo, string path, CancellationToken cancellationToken);
 
+    /// <summary>Whether the person gh is signed in as may push to <paramref name="repo"/> (<c>owner/name</c>).</summary>
+    /// <exception cref="FlightException">gh could not say.</exception>
+    Task<bool> MayPushAsync(string repo, CancellationToken cancellationToken);
+
     /// <summary>The login gh is signed in as: the controller, in whose name a review goes on GitHub. Null when gh cannot say.</summary>
     Task<string?> LoginAsync(CancellationToken cancellationToken);
 

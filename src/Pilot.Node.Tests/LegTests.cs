@@ -1489,6 +1489,9 @@ internal sealed partial class FakeGitHub : IGitHub
     /// <summary>The branches whose open PRs <see cref="OpenPullRequestsByHeadAsync"/> lists, by repo path; a repo not named has no batch answer (null), as a gh that could not say.</summary>
     public ConcurrentDictionary<string, ConcurrentQueue<string>> OpenBranches { get; } = new(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>What else the batch read lists, before the PRs of <see cref="OpenBranches"/>, as GitHub lists the newest updated first: a fork's PR, or a second one of a branch.</summary>
+    public OpenPullRequest[] ListedFirst { get; set; } = [];
+
     /// <summary>The batch read, over what the single reads answer (so the two cannot disagree), counted as one read.</summary>
     public async Task<OpenPullRequest[]?> OpenPullRequestsByHeadAsync(string repoPath, CancellationToken cancellationToken)
     {
@@ -1511,7 +1514,7 @@ internal sealed partial class FakeGitHub : IGitHub
                     await AutoMergeArmedAsync(repoPath, pr.Number, cancellationToken) == true, await MergeQueueAsync(repoPath, pr.Number, cancellationToken),
                     CiStarted.TryGetValue(pr.Number, out var started) ? started : null, CiLength.TryGetValue(pr.Number, out var length) ? length : null));
             }
-            return [.. found];
+            return [.. ListedFirst, .. found];
         }
         finally
         {
@@ -2121,6 +2124,11 @@ internal sealed partial class FakeGitHub : IGitHub
     public string? Login { get; set; } = "controller";
 
     public Task<string?> LoginAsync(CancellationToken cancellationToken) => Task.FromResult(Login);
+
+    /// <summary>The repos (<c>owner/name</c>) that the person may not push to; every other they may.</summary>
+    public ConcurrentBag<string> OthersRepos { get; } = [];
+
+    public Task<bool> MayPushAsync(string repo, CancellationToken cancellationToken) => Task.FromResult(!OthersRepos.Contains(repo, StringComparer.OrdinalIgnoreCase));
 
     /// <summary>Every review posted: the repo, the PR, the payload's path, and the payload as it was read when it went.</summary>
     public ConcurrentQueue<(string Repo, int Number, string Path, string Payload)> Posted { get; } = [];

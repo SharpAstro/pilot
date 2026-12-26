@@ -66,7 +66,7 @@ public static class PullRequestSearch
     // The closed search (aliased closed, #1820) asks the few fields a recent PR needs and no checks or labels. A call asks the open search
     // while $withOpen, the closed while $withClosed: the first call both, a later one only the search that still has pages.
     public const string Query = "query($q:String!,$after:String,$c:String!,$closedAfter:String,$withOpen:Boolean!,$withClosed:Boolean!){rateLimit{cost remaining resetAt} "
-        + "closed:search(query:$c,type:ISSUE,first:100,after:$closedAfter)@include(if:$withClosed){pageInfo{hasNextPage endCursor} nodes{... on PullRequest{number state url headRefName closedAt mergedAt repository{nameWithOwner}}}} "
+        + "closed:search(query:$c,type:ISSUE,first:100,after:$closedAfter)@include(if:$withClosed){pageInfo{hasNextPage endCursor} nodes{... on PullRequest{number state url isCrossRepository headRefName closedAt mergedAt repository{nameWithOwner}}}} "
         + "search(query:$q,type:ISSUE,first:30,after:$after)@include(if:$withOpen){issueCount pageInfo{hasNextPage endCursor} "
         + "nodes{... on PullRequest{number state title url repository{nameWithOwner} author{login} isDraft isCrossRepository createdAt updatedAt headRefName baseRefName labels(first:20){nodes{name}} "
         + "mergeable canBeRebased mergeStateStatus reviewDecision isInMergeQueue mergeQueueEntry{position} autoMergeRequest{enabledAt} "
@@ -209,6 +209,8 @@ public static class PullRequestSearch
     }
 
     // A closed-search node: a reopened PR (state OPEN) and anything that is no PR are skipped.
+    private static bool? ForkOf(JsonElement pr) => pr.TryGetProperty("isCrossRepository", out var cross) && cross.ValueKind is JsonValueKind.True or JsonValueKind.False ? cross.GetBoolean() : null;
+
     private static ClosedPullRequest? ClosedRow(JsonElement pr)
     {
         var state = Text(pr, "state") switch { "MERGED" => ClosedPullRequest.Merged, "CLOSED" => ClosedPullRequest.Closed, _ => null };
@@ -217,7 +219,7 @@ public static class PullRequestSearch
         {
             return null;
         }
-        return new ClosedPullRequest(repo, n, url, Text(pr, "headRefName"), state, (state == ClosedPullRequest.Merged ? Time(pr, "mergedAt") : null) ?? Time(pr, "closedAt"));
+        return new ClosedPullRequest(repo, n, url, Text(pr, "headRefName"), state, (state == ClosedPullRequest.Merged ? Time(pr, "mergedAt") : null) ?? Time(pr, "closedAt")) { Fork = ForkOf(pr) };
     }
 
     private static PullRequestRow? Row(JsonElement pr, Func<string, string?, bool>? baseRebases)
@@ -258,7 +260,7 @@ public static class PullRequestSearch
             UpdatedAt = Time(pr, "updatedAt"),
             Head = Text(pr, "headRefName"),
             HeadSha = HeadOid(pr),
-            Fork = pr.TryGetProperty("isCrossRepository", out var cross) && cross.ValueKind is JsonValueKind.True or JsonValueKind.False ? cross.GetBoolean() : null,
+            Fork = ForkOf(pr),
             Base = Text(pr, "baseRefName"),
             Kind = state.Kind,
             Label = state.Label,

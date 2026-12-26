@@ -17,14 +17,18 @@ namespace Pilot.Node.Flights;
 /// <param name="CiStartedAt">When the oldest of its still-running check runs started (GitHub's <c>startedAt</c>); null when none runs.</param>
 /// <param name="CiRunLength">How long its longest check run took, when all of them are done; null while one still runs. It teaches the poll schedule this repo's usual CI length.</param>
 public sealed record OpenPullRequest(string HeadBranch, PullRequest Pull, MergeState? Merge, ChecksSummary? Checks, bool AutoMergeArmed, MergeQueueState? Queue,
-    DateTimeOffset? CiStartedAt = null, TimeSpan? CiRunLength = null);
+    DateTimeOffset? CiStartedAt = null, TimeSpan? CiRunLength = null)
+{
+    /// <summary>Whether it is a PR of the repo's own <paramref name="branch"/>. A fork names its branches as it likes, so its PR never is.</summary>
+    public bool IsOf(string branch) => !Pull.Fork && string.Equals(HeadBranch, branch, StringComparison.Ordinal);
+}
 
 public sealed partial class GhCli
 {
     // 50 newest-updated open PRs of the repo: a flight's PR is among the freshly touched ones, and one beyond them is read singly.
     internal const string OpenPullRequestsByHeadQuery = "query($owner:String!,$name:String!){rateLimit{cost remaining resetAt} repository(owner:$owner,name:$name){"
         + "pullRequests(states:OPEN,first:50,orderBy:{field:UPDATED_AT,direction:DESC}){nodes{"
-        + "number state url isDraft headRefName headRefOid baseRefName canBeRebased labels(first:100){nodes{name}} mergeable mergeStateStatus reviewDecision "
+        + "number state url isDraft isCrossRepository headRefName headRefOid baseRefName canBeRebased labels(first:100){nodes{name}} mergeable mergeStateStatus reviewDecision "
         + "isMergeQueueEnabled isInMergeQueue mergeQueueEntry{position} autoMergeRequest{enabledAt} "
         + "timelineItems(last:10,itemTypes:[ADDED_TO_MERGE_QUEUE_EVENT,REMOVED_FROM_MERGE_QUEUE_EVENT]){nodes{__typename ... on AddedToMergeQueueEvent{createdAt} ... on RemovedFromMergeQueueEvent{createdAt reason}}} "
         + "commits(last:1){nodes{commit{statusCheckRollup{contexts(first:100){nodes{__typename "
@@ -134,7 +138,8 @@ public sealed partial class GhCli
         var labels = pr.TryGetProperty("labels", out var l) && l.TryGetProperty("nodes", out var names) && names.ValueKind == JsonValueKind.Array
             ? (IReadOnlyList<string>)[.. names.EnumerateArray().Select(x => TextOf(x, "name")).OfType<string>()]
             : null;
-        var pull = new PullRequest(n, TextOf(pr, "state") ?? "OPEN", TextOf(pr, "headRefOid") ?? "", TextOf(pr, "url") ?? "", TextOf(pr, "mergeable") ?? "", Base: baseRef, Labels: labels, Draft: draft, Rebaseable: rebaseable);
+        var fork = pr.TryGetProperty("isCrossRepository", out var cross) && cross.ValueKind == JsonValueKind.True;
+        var pull = new PullRequest(n, TextOf(pr, "state") ?? "OPEN", TextOf(pr, "headRefOid") ?? "", TextOf(pr, "url") ?? "", TextOf(pr, "mergeable") ?? "", Base: baseRef, Labels: labels, Draft: draft, HeadRef: head, Fork: fork, Rebaseable: rebaseable);
         var (ciStarted, ciLength) = CiTimesOf(pr);
         return new OpenPullRequest(head, pull, merge, SummariseChecks(checks), armed, queue, ciStarted, ciLength);
     }

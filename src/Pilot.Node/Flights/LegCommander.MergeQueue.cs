@@ -31,6 +31,9 @@ public sealed partial class LegCommander
 
         /// <summary>How the merge that merged did it (by GitHub, found merged already, with a batch), for the one node.log line the command ends with.</summary>
         public string? How { get; set; }
+
+        /// <summary>The head that GitHub merged for this command; null when it merged none, or found it merged already.</summary>
+        public string? Head { get; set; }
     }
 
     private readonly AsyncLocal<HeldTurn?> _held = new();

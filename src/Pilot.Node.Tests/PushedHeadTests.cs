@@ -185,8 +185,7 @@ public sealed class PushedHeadTests() : ReviewTestsBase(realGit: true)
         File.WriteAllText(Path.Combine(plane, "f.txt"), "mine2\n");
         Commit(plane, "mine 2");
         Git(plane, "push", "-q", "origin", flight.Branch);
-        var old = Git(plane, "rev-parse", "HEAD");
-        _state.UpdateFlight(flight.Code, f => f with { Review = f.Review is { } r ? r with { ReviewedHead = old } : null });
-        return (F(flight.Code), old);
+        ReadAsPushed(flight);
+        return (F(flight.Code), Git(plane, "rev-parse", "HEAD"));
     }
 }

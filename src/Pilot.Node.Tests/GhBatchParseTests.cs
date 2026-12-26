@@ -54,6 +54,7 @@ public sealed class GhBatchParseTests
         (batch.Pull.Number, batch.Pull.State, batch.Pull.Head, batch.Pull.Url, batch.Pull.Mergeable, batch.Pull.Draft).ShouldBe((pull.Number, pull.State, pull.Head, pull.Url, pull.Mergeable, pull.Draft));
         (batch.Pull.Labels ?? []).ShouldBe(pull.Labels ?? []);
         batch.HeadBranch.ShouldBe("flight/x");
+        (batch.Pull.Fork, batch.Pull.HeadRef).ShouldBe((pull.Fork, "flight/x"));
 
         var queue = GhCli.ParseMergeQueue(QueueAnswer(s));
         batch.Queue.ShouldBe(queue);
@@ -139,6 +140,30 @@ public sealed class GhBatchParseTests
         GhCli.OpenPullRequestsByHeadQuery.ShouldContain("labels(first:100)");
     }
 
+    // A fork names its branches as it likes: its PR is told apart, and is the PR of no branch of the repo.
+    [Fact]
+    public void AForksPrIsToldApartAndIsOfNoBranchOfTheRepo()
+    {
+        var own = One(new Scenario(Checks: [Passed()]));
+        own.Pull.Fork.ShouldBeFalse();
+        own.IsOf("flight/x").ShouldBeTrue();
+        own.IsOf("flight/X").ShouldBeFalse();
+
+        var fork = new Scenario(Checks: [Passed()], Fork: true);
+        One(fork).Pull.Fork.ShouldBeTrue();
+        One(fork).HeadBranch.ShouldBe("flight/x");
+        One(fork).IsOf("flight/x").ShouldBeFalse();
+        GhCli.ParsePullRequestByBranch(ViewPullRequest(fork)).Fork.ShouldBeTrue();
+    }
+
+    [Fact]
+    public void AMergedPrOfAForkCameFromNoBranchOfTheRepo()
+    {
+        var merged = GhCli.ParseMergedPullRequests("""[{"headRefName":"flight/x","headRefOid":"abc123","isCrossRepository":true,"number":8},{"headRefName":"flight/x","headRefOid":"def456","isCrossRepository":false,"number":7}]""");
+
+        merged.ShouldHaveSingleItem().Number.ShouldBe(7);
+    }
+
     [Fact]
     public void TheBatchQueryAsksEachFieldAsItsOwnToken()
     {
@@ -146,6 +171,7 @@ public sealed class GhBatchParseTests
         var tokens = GhCli.OpenPullRequestsByHeadQuery.Split([' ', '{', '}'], StringSplitOptions.RemoveEmptyEntries);
         tokens.ShouldContain("baseRefName");
         tokens.ShouldContain("canBeRebased");
+        tokens.ShouldContain("isCrossRepository");
         tokens.ShouldContain("labels(first:100)");
         tokens.ShouldContain("mergeable");
         tokens.ShouldContain("mergeStateStatus");

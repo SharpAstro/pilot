@@ -608,6 +608,9 @@ public sealed partial class PrReviews
         {
             throw new FlightException($"{pr} is {read.State.ToLowerInvariant()}, not open");
         }
+        // Its branch is the fork's: the repo's own of that name, if there is one, is another.
+        RefuseForkOf(pr, read);
+        await RefuseOthersRepoAsync(pr, cancellationToken);
         // A PR in the merge queue takes no push (GH006), so no fixer starts on it. Announced: the refusal is logged, never a pr-fix-failed card (pilot #1488).
         if (await IsQueuedAsync(review, cancellationToken))
         {

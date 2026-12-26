@@ -178,6 +178,9 @@ public sealed record PullRequestRow
 /// <summary>A PR merged or closed in the last 7 days: what the PR watch keeps beside the open ones. <paramref name="State"/> is <c>merged</c> or <c>closed</c>.</summary>
 public sealed record ClosedPullRequest(string Repo, int Number, string Url, string? Head, string State, DateTimeOffset? ClosedAt)
 {
+    /// <summary>Whether it came from a fork, whose branch may have the name of the repo's own; null from a read before it was asked.</summary>
+    public bool? Fork { get; init; }
+
     public const string Merged = "merged";
 
     public const string Closed = "closed";

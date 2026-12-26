@@ -220,13 +220,14 @@ public sealed partial class GhCli
     }
 
     /// <summary>The <c>--json</c> list of <c>gh pr list --state merged</c> (<see cref="MergedPullRequestsAsync"/>).</summary>
-    internal const string MergedPullRequestFields = "number,headRefName,headRefOid";
+    internal const string MergedPullRequestFields = "number,headRefName,headRefOid,isCrossRepository";
 
-    /// <summary><see cref="MergedPullRequestFields"/>' answer; a PR with no head name or commit is left out.</summary>
+    /// <summary><see cref="MergedPullRequestFields"/>' answer; a PR with no head name or commit is left out, and so is a fork's, which came from no branch of the repo.</summary>
     internal static MergedPullRequest[] ParseMergedPullRequests(string json)
     {
         using var doc = JsonDocument.Parse(json);
         return [.. doc.RootElement.EnumerateArray()
+            .Where(p => !(p.TryGetProperty("isCrossRepository", out var cross) && cross.ValueKind == JsonValueKind.True))
             .Select(p => new MergedPullRequest(p.GetProperty("number").GetInt32(), p.GetProperty("headRefName").GetString() ?? "", p.GetProperty("headRefOid").GetString() ?? ""))
             .Where(p => p.HeadRef.Length > 0 && p.HeadOid.Length > 0)];
     }
@@ -242,7 +243,7 @@ public sealed partial class GhCli
     }
 
     /// <summary>The <c>--json</c> list of <c>gh pr list --state open</c> (<see cref="OpenPullRequestsAsync"/>).</summary>
-    internal const string OpenPullRequestFields = "number,title,isDraft,headRefName,url,statusCheckRollup,labels";
+    internal const string OpenPullRequestFields = "number,title,isDraft,isCrossRepository,headRefName,url,statusCheckRollup,labels";
 
     /// <summary><see cref="OpenPullRequestFields"/>' answer, newest PR first.</summary>
     internal static PullRequestStatus[] ParseOpenPullRequests(string json)
@@ -254,6 +255,7 @@ public sealed partial class GhCli
                 Number = p.GetProperty("number").GetInt32(),
                 Title = p.GetProperty("title").GetString() ?? "",
                 Head = p.GetProperty("headRefName").GetString() ?? "",
+                Fork = p.TryGetProperty("isCrossRepository", out var cross) && cross.ValueKind == JsonValueKind.True ? true : null,
                 Url = p.TryGetProperty("url", out var url) ? url.GetString() : null,
                 Draft = p.TryGetProperty("isDraft", out var draft) && draft.ValueKind == JsonValueKind.True,
                 Checks = p.TryGetProperty("statusCheckRollup", out var rollup) ? RollupStatus(rollup) : null,
@@ -305,6 +307,12 @@ public sealed partial class GhCli
                 : throw await FailedAsync($"gh could not read {repo}#{number}: {said}", said, cancellationToken);
         }
         return ParsePullRequestByNumber(output);
+    }
+
+    public async Task<bool> MayPushAsync(string repo, CancellationToken cancellationToken)
+    {
+        var (exit, output, error) = await RunAsync(["api", $"repos/{repo}", "-q", ".permissions.push"], Path.GetTempPath(), cancellationToken);
+        return exit == 0 ? output.Trim() == "true" : throw new FlightException($"gh could not say whether you may push to {repo}: {(error.Trim().Length > 0 ? error : output).Trim()}");
     }
 
     /// <summary>The <c>--json</c> list of <c>gh pr view &lt;number&gt; -R</c> (<see cref="PullRequestOfAsync"/>).</summary>
