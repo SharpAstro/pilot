@@ -91,6 +91,42 @@ public sealed class LongJobRingTests : JobTestsBase
     }
 
     [Fact]
+    public async Task ASleepBetweenTheDispatchsSleepLookAndItsLongJobCheckRaisesNoCard()
+    {
+        UseFake();
+        var (jobs, clock, _, gone) = Idle();
+        var sleep = new SleepClock(_state, clock);
+        jobs.Sleep = sleep;
+        // The watch of the first job sits down on a delay of four hours and is not woken, so only the dispatch looks at the sleep clock.
+        var fourHours = TimeSpan.FromHours(4);
+        var parked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        jobs.FollowEvery = fourHours;
+        clock.Advanced = null;
+        clock.VirtualTimers = true;
+        clock.TimerMade = due =>
+        {
+            if (due == fourHours)
+            {
+                parked.TrySetResult();
+            }
+        };
+        var first = HandTimed(jobs, "stack M42", (int)JobRunner.MaxTimeout.TotalSeconds);
+        await parked.Task.WaitAsync(WaitCeiling, Ct);
+        var second = Hand(jobs, "later");
+        sleep.Observe();
+        sleep.Error = new JumpOnFirstLine(() => clock.Advance(TimeSpan.FromHours(2)));
+
+        // The dispatch's look records this one, and the machine sleeps two hours more before the long-job check (#2158).
+        clock.Advance(TimeSpan.FromMinutes(10));
+        jobs.Dispatch(JobRunner.LookAgain.Instance);
+
+        _state.Jobs().Single(j => j.Id == second).State.ShouldBe(JobState.Queued);
+        LongCards(openOnly: false).ShouldBeEmpty($"a job awake seconds has not held its slot past the window, slept {_state.Jobs().Single(j => j.Id == first).SleptFor}");
+        await gone(first);
+        await jobs.StopAsync(CancellationToken.None);
+    }
+
+    [Fact]
     public async Task TheRingStatesTheReadingAndTheTimeLeftAtItsRate()
     {
         var card = await RingWith(new JobProgress { Done = 100, Total = 400, Unit = "frames", MovedAt = DateTimeOffset.UnixEpoch });

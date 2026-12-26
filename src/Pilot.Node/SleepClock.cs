@@ -35,7 +35,10 @@ public sealed class SleepClock(NodeState state, TimeProvider time) : BackgroundS
     /// <summary>Looks at the clock now: a gap past <see cref="Tick"/> plus <see cref="Slack"/> since the last look is recorded as slept and given to the jobs it ran across.</summary>
     public void Observe() => Observe(time.GetUtcNow());
 
-    /// <summary>Looks at the clock as of <paramref name="now"/>.</summary>
+    /// <summary>
+    /// Looks at the clock as of <paramref name="now"/>. A caller that decides on the time reads the clock once, passes that reading here and
+    /// decides with the same one: with two reads, a sleep between them is past in the decision and not yet given back (#2158).
+    /// </summary>
     public void Observe(DateTimeOffset now)
     {
         // The credit is written inside the lock: a second look (the job loop's) waits for it, so it never reads a job's time left before the span is given back.

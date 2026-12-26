@@ -347,6 +347,9 @@ public abstract class JobTestsBase : IDisposable
 
         private readonly List<VirtualTimer> _timers = [];
 
+        /// <summary>Told the due time of each virtual timer as it is made: a test waits for a watch to sit down on its delay with it.</summary>
+        public Action<TimeSpan>? TimerMade { get; set; }
+
         public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
         {
             if (!VirtualTimers)
@@ -359,6 +362,7 @@ public abstract class JobTestsBase : IDisposable
             {
                 _timers.Add(timer);
             }
+            TimerMade?.Invoke(dueTime);
             return timer;
         }
 
