@@ -29,6 +29,17 @@ public static class MachinePrefixes
 
     private const int CodeDigits = 6;
 
+    /// <summary>
+    /// What a machine announces itself as, its name and its computer's (<c>SE1 DESKTOP-7</c>), as it is shown: each of the two when it has the form of one (<see cref="Normalise"/>, <see cref="ShownHost"/>). Null when neither has.
+    /// </summary>
+    public static string? Shown(string? announced)
+    {
+        string[] parts = announced?.Split(' ', StringSplitOptions.RemoveEmptyEntries) ?? [];
+        var name = parts is [var first, ..] ? Normalise(first) : null;
+        var host = (name is null ? parts : parts[1..]) is [var only] ? ShownHost(only) : "";
+        return name is null ? host.Length > 0 ? host : null : $"{name} {host}".TrimEnd();
+    }
+
     /// <summary>The first two letters of the machine's own name and 1 (SEB-SURFACE SE1), or PC1 for a name with fewer.</summary>
     public static string FromName(string machineName)
     {

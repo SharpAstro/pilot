@@ -289,9 +289,9 @@ internal sealed record FleetLine
         Here = false,
         CanCommand = false,
         Unpaired = true,
-        Machine = announcedAs is null ? machine ?? ssh?.Name ?? where
-            : machine is { Length: > 0 } && announcedAs.StartsWith(machine + " ", StringComparison.OrdinalIgnoreCase) ? $"{machine} · {announcedAs[(machine.Length + 1)..]}"
-            : announcedAs,
+        Machine = MachinePrefixes.Shown(announcedAs) is not { } shown ? machine ?? ssh?.Name ?? where
+            : machine is { Length: > 0 } && shown.StartsWith(machine + " ", StringComparison.OrdinalIgnoreCase) ? $"{machine} · {shown[(machine.Length + 1)..]}"
+            : shown,
         HeldName = machine,
         State = TunnelWords(tunnel) ?? (ssh is null ? "pair to see and command each other" : "pair with it to see and command it"),
         Via = ssh?.Target,
@@ -319,7 +319,7 @@ internal sealed record FleetLine
             Where = where,
             Here = here,
             CanCommand = canCommand,
-            Machine = summary.Node is { } node ? (node.MachinePrefix.Length > 0 ? $"{node.MachinePrefix} · {node.MachineName}" : node.MachineName) : announcedAs ?? ssh?.Name ?? where,
+            Machine = summary.Node is { } node ? (node.MachinePrefix.Length > 0 ? $"{node.MachinePrefix} · {node.MachineName}" : node.MachineName) : MachinePrefixes.Shown(announcedAs) ?? ssh?.Name ?? where,
             State = summary.Connected ? "live"
                 : lastKnown ? $"last heard {(summary.DownSince is { } since ? since.ToLocalTime().ToString("HH:mm") : "earlier")} ({tunnelWords ?? summary.Refused ?? $"restarting or unreachable; retrying{(summary.RetryEvery is { } every ? $" every {every.TotalSeconds:0} s" : "")}"})"
                 : tunnelWords is not null ? tunnelWords

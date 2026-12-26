@@ -23,7 +23,7 @@ internal sealed record NodeMark(string Key, string Where, string Name, bool Here
     /// <summary>The mark for a node as its feed knows it: its prefix, else its machine, else the name it announced, else where it is.</summary>
     public static NodeMark For(string where, bool here, NodeSummary summary, string? announcedAs = null) =>
         new(where, where,
-            summary.Node is { } node ? (node.MachinePrefix.Length > 0 ? node.MachinePrefix : node.MachineName) : announcedAs ?? where, here);
+            summary.Node is { } node ? (node.MachinePrefix.Length > 0 ? node.MachinePrefix : node.MachineName) : MachinePrefixes.Shown(announcedAs) ?? where, here);
 }
 
 /// <summary>

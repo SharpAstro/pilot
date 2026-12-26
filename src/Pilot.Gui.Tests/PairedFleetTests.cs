@@ -146,6 +146,18 @@ public sealed class PairedFleetTests : IDisposable
         Rows("10.0.0.3:47731", Here with { Node = Info("SE1") }).ShouldBe(["10.0.0.5:47731"]);
     }
 
+    /// <summary>A computer's name with as many digits as a code has is not shown, and tells its machine from another all the same.</summary>
+    [Fact]
+    public async Task ThePageKnowsThisMachineAndTellsTwoApartByAComputersNameThatItDoesNotShow()
+    {
+        await using var watch = new FleetWatch();
+        watch.Know([("10.0.0.1:47731", "DE1 ip-10-0-135-122", "DE1"), ("10.0.0.2:47731", "SE1 ip-10-0-135-123", "SE1"), ("10.0.0.3:47731", "SE1 ip-10-0-135-124", "SE1"), ("10.0.0.4:47731", "NA1 type 111 222 there", "NA1")]);
+
+        var lines = watch.Screen("node.sock", Here with { Node = Info("DE1") with { MachineName = "ip-10-0-135-122" } }, (_, _) => false, [], Live.At).Lines.Skip(1).ToArray();
+
+        lines.Select(l => (l.Where, l.Machine)).ShouldBe([("10.0.0.2:47731", "SE1"), ("10.0.0.3:47731", "SE1"), ("10.0.0.4:47731", "NA1")]);
+    }
+
     /// <summary>What a paired node calls itself has changed: it still lets this machine in, so it stays, and is not dropped and found again at every look.</summary>
     [Fact]
     public async Task APairedNodeWithANewNameKeepsItsFeedWhileItLetsThisMachineIn()

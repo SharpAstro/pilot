@@ -5,7 +5,7 @@ using Pilot.Contracts;
 
 namespace Pilot.Ui;
 
-/// <summary>A node the dashboard heard announce itself on the LAN: where to reach it, and its name.</summary>
+/// <summary>A node the dashboard heard announce itself on the LAN: where to reach it, and what it calls itself in full (<see cref="Pilot.Commands.NodeTargets.AnnouncedAs"/>), which is shown by <see cref="MachinePrefixes.Shown"/> only.</summary>
 internal sealed record LanNode(string Endpoint, string Name, string? Machine = null);
 
 /// <summary>
@@ -43,7 +43,7 @@ internal sealed class LanWatch : IAsyncDisposable
         var discovery = new LanDiscovery(transport, TimeProvider.System, options, LanIdentity.Create(null));
         await discovery.StartAsync(cancellationToken);
         return new LanWatch(
-            () => [.. discovery.PeersOf(NodeWire.LanService).Select(p => new LanNode(p.EndPoint.ToString(), Pilot.Commands.NodeTargets.ShownAs(p), Pilot.Commands.NodeTargets.AnnouncedName(p)))],
+            () => [.. discovery.PeersOf(NodeWire.LanService).Select(p => new LanNode(p.EndPoint.ToString(), Pilot.Commands.NodeTargets.AnnouncedAs(p), Pilot.Commands.NodeTargets.AnnouncedName(p)))],
             () => discovery.Degradation,
             DateTimeOffset.UtcNow,
             new Owned(discovery, transport));

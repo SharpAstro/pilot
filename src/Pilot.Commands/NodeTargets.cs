@@ -166,8 +166,13 @@ public static class NodeTargets
     /// <summary>The node's name as <paramref name="peer"/>'s beacon says it, or null. Anybody can announce anything, so only what has the form of a name is taken.</summary>
     public static string? AnnouncedName(LanPeer? peer) => MachinePrefixes.Normalise(peer?.Properties.GetValueOrDefault("machine"));
 
-    /// <summary>What <paramref name="peer"/> is shown as: its name and its computer's (<c>SE1 SEB-SURFACE</c>), of what it announces what can be shown.</summary>
-    public static string ShownAs(LanPeer peer) => PlainText.Line($"{AnnouncedName(peer)} {MachinePrefixes.ShownHost(peer.MachineName)}", 80) is { Length: > 0 } shown ? shown : "a node that gives no name";
+    /// <summary>
+    /// What the node announces itself as in full, its name and its computer's (<c>SE1 DESKTOP-7</c>), on one line: to tell one from another by. What is shown of that is <see cref="ShownAs"/>.
+    /// </summary>
+    public static string AnnouncedAs(LanPeer peer) => PlainText.Line($"{AnnouncedName(peer)} {peer.MachineName}", 160);
+
+    /// <summary>What a node that announces itself is shown as (<see cref="MachinePrefixes.Shown"/>).</summary>
+    public static string ShownAs(LanPeer peer) => MachinePrefixes.Shown(AnnouncedAs(peer)) ?? "a node that gives no name";
 
     /// <summary>Whether <paramref name="host"/> can be a computer's own name, which its node can be asked for by as well. It goes into lists and is said by the machine itself.</summary>
     public static bool IsHostName(string host) => MachinePrefixes.IsHostName(host);

@@ -327,6 +327,8 @@ public sealed partial class UnpairedTests : IDisposable
     [Fact]
     public async Task PilotNodesSaysWhichNodeIsNotPairedAndReadsThisMachinesOwnOverItsSocket()
     {
+        // A computer's name with as many digits as a code has, as a rented machine's, is not shown.
+        var computer = MachinePrefixes.ShownHost(Environment.MachineName) is { Length: > 0 } shown ? " " + shown : "";
         await using var other = await StartAsync();
         await using var own = await StartAsync("DE1");
         Environment.SetEnvironmentVariable("PILOT_CLIENT_GRANTS", _laptop.Held);
@@ -344,8 +346,8 @@ public sealed partial class UnpairedTests : IDisposable
         var lines = await NodesAsync();
 
         // The other one is only named, with how to pair with it; this machine's own is not told to pair with itself.
-        lines[..2].ShouldBe([$"{At(other)}  SE1 {Environment.MachineName}  (SE1)", $"  not paired with this machine: pilot connect {At(other)}"]);
-        lines[2].ShouldBe($"{At(own)}  DE1 {Environment.MachineName}  (DE1)");
+        lines[..2].ShouldBe([$"{At(other)}  SE1{computer}  (SE1)", $"  not paired with this machine: pilot connect {At(other)}"]);
+        lines[2].ShouldBe($"{At(own)}  DE1{computer}  (DE1)");
         lines[3].ShouldBe("  no watchtower kept");
         lines[4..].ShouldNotContain(l => l.Contains("not paired", StringComparison.Ordinal));
 
