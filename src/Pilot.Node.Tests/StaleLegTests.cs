@@ -104,8 +104,74 @@ public sealed class StaleLegTests
         var now = Start + TimeSpan.FromHours(7);
         var slept = new[] { new SleptSpan(Start + TimeSpan.FromHours(2), Start + TimeSpan.FromHours(4)) };
 
-        StaleLegs.Why(leg, [], now, slept).ShouldBeNull();
-        StaleLegs.Why(leg, [], now).ShouldNotBeNull();
-        StaleLegs.Why(leg, [], now + TimeSpan.FromHours(2), slept).ShouldNotBeNull().ShouldContain("(slept 2 h 0 m)");
+        StaleLegs.Why(leg, now, slept).ShouldBeNull();
+        StaleLegs.Why(leg, now).ShouldNotBeNull();
+        StaleLegs.Why(leg, now + TimeSpan.FromHours(2), slept).ShouldNotBeNull().ShouldContain("(slept 2 h 0 m)");
+    }
+
+    private LegRow Parser => _state.Legs("TIA1").Single();
+
+    private void Land() => _state.PutLeg(Parser with { State = LegState.Done, FinishedAt = _time.GetUtcNow() });
+
+    private void GoAround() => _state.PutLeg(Parser with { State = LegState.Flying, StartedAt = _time.GetUtcNow(), FinishedAt = null });
+
+    private StalenessReading ReadNow(SleptSpan[]? slept = null) =>
+        Staleness.Read(_state.Flights(), _state.Legs(), _state.Cards(), _state.Jobs(), null, _time.GetUtcNow(), new StaleBounds(), TimeZoneInfo.Utc, slept);
+
+    [Fact]
+    public async Task ALegDoneForFifteenHoursAndFlyingAgainForFiveMinutesIsNotStale()
+    {
+        Leg();
+        _time.Advance(TimeSpan.FromHours(1));
+        Land();
+        _time.Advance(TimeSpan.FromHours(15));
+        GoAround();
+        _time.Advance(TimeSpan.FromMinutes(5));
+
+        await _watch.LookAsync(Ct);
+
+        Stale().ShouldBeEmpty();
+        var reading = ReadNow();
+        reading.Stale.ShouldNotContain(i => i.Kind == StaleKind.LegStale);
+        StaleSection.Lines(reading.Stale).ShouldNotContain(l => l.Contains("TIA1/parser", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task ThreeRoundsAddingUpToOverSixHoursAreStaleWithTheSumAsTheAgeAndTheRoundsInTheWords()
+    {
+        Leg();
+        _time.Advance(TimeSpan.FromHours(2));
+        Land();
+        _time.Advance(TimeSpan.FromHours(10));
+        GoAround();
+        _time.Advance(TimeSpan.FromHours(3));
+        Land();
+        _time.Advance(TimeSpan.FromHours(10));
+        GoAround();
+        _time.Advance(TimeSpan.FromMinutes(80));
+
+        await _watch.LookAsync(Ct);
+
+        Stale().ShouldHaveSingleItem().Title.ShouldContain("it has flown 6 h 20 m in 3 rounds");
+        var item = ReadNow().Stale.Single(i => i.Kind == StaleKind.LegStale);
+        item.Age.ShouldBe(TimeSpan.FromHours(6) + TimeSpan.FromMinutes(20));
+        StaleSection.Line(item).ShouldContain("TIA1/parser, stale, flown 6 h");
+        item.Cause.ShouldContain("in 3 rounds");
+    }
+
+    [Fact]
+    public void SleepInsideAnEarlierRoundIsLeftOut()
+    {
+        Leg();
+        _time.Advance(TimeSpan.FromHours(5));
+        Land();
+        _time.Advance(TimeSpan.FromHours(10));
+        GoAround();
+        _time.Advance(TimeSpan.FromHours(2));
+        var slept = new[] { new SleptSpan(Start + TimeSpan.FromHours(1), Start + TimeSpan.FromHours(3)) };
+
+        StaleLegs.Why(Parser, _time.GetUtcNow(), slept).ShouldBeNull();
+        var flown = StaleLegs.Flown(Parser, _time.GetUtcNow(), slept);
+        (flown.Awake, flown.Slept, flown.Rounds).ShouldBe((TimeSpan.FromHours(5), TimeSpan.FromHours(2), 2));
     }
 }

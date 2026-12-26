@@ -237,23 +237,23 @@ public static class Staleness
             var goneStale = new HashSet<string>(StringComparer.Ordinal);
             foreach (var leg in mine.Where(l => l.State == LegState.Flying))
             {
-                var checks = jobs.Where(j => j.Kind == JobKind.Check
-                    && string.Equals(j.Flight, leg.Flight, StringComparison.OrdinalIgnoreCase) && string.Equals(j.Leg, leg.Name, StringComparison.OrdinalIgnoreCase)).ToArray();
-                if (StaleLegs.Why(leg, checks, now, slept) is not { } why)
+                if (StaleLegs.Why(leg, now, slept) is not { } why)
                 {
                     continue;
                 }
+                var checks = jobs.Where(j => j.Kind == JobKind.Check
+                    && string.Equals(j.Flight, leg.Flight, StringComparison.OrdinalIgnoreCase) && string.Equals(j.Leg, leg.Name, StringComparison.OrdinalIgnoreCase)).ToArray();
                 goneStale.Add(leg.Name);
                 var subject = $"{flight.Code}/{leg.Name}";
                 var card = cards.FirstOrDefault(c => c.Kind == LegWatch.LegStale && c.Subject == $"{Verbs.FlightTarget(flight.Code)}/{leg.Name}");
                 var table = card?.Detail ?? (checks.Length == 0 ? "no check has run for this leg yet" : StaleLegs.Table(checks, null, leg.Check ?? "", readLogs: false));
-                var first = checks.Select(j => (DateTimeOffset?)j.StartedAt).Append(leg.StartedAt).Min() ?? flight.CreatedAt;
-                var legAge = Awake(first);
+                // The age is the time flown (#2172), the same sum the card's words are made from.
+                var flown = StaleLegs.Flown(leg, now, slept);
                 stale.Add(new StaleItem
                 {
-                    Kind = StaleKind.LegStale, Subject = subject, Flight = flight.Code, Age = legAge, AgeText = Aged(first), WaitsOn = waits, Action = action,
+                    Kind = StaleKind.LegStale, Subject = subject, Flight = flight.Code, Age = flown.Awake, AgeText = flown.Say(Say), WaitsOn = waits, Action = action,
                     Timeline = Timeline(), Cause = $"{subject} is stale: {why}{(card is null ? "" : $" (card {card.Id})")}", Detail = $"Its check runs:\n{table}",
-                    Bound = $"{StaleLegs.MostGoArounds.ToString(CultureInfo.InvariantCulture)} go-arounds or {Say(StaleLegs.MostFlying)}",
+                    Bound = $"{StaleLegs.MostGoArounds.ToString(CultureInfo.InvariantCulture)} go-arounds or {Say(StaleLegs.MostFlying)} flown",
                 });
             }
 
@@ -589,7 +589,8 @@ public static class StaleSection
         var word = item.Kind switch
         {
             StaleKind.Leg => "rechecking",
-            StaleKind.LegStale => "stale",
+            // A stale leg's age is the time it has flown, not the time it has been stale (#2172).
+            StaleKind.LegStale => "stale, flown",
             StaleKind.Card => "ringing",
             StaleKind.Hold => "holding",
             StaleKind.Unreachable => "held on an unreachable node",

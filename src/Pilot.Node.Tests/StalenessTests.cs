@@ -156,10 +156,14 @@ public class StalenessTests
         {
             Kind = JobKind.Check, EndedAt = Now - TimeSpan.FromHours(7) + TimeSpan.FromMinutes(3), FirstTestFailed = "ParserTests.Parses",
         };
-        var item = Read([Flight(age: TimeSpan.FromHours(8))], [Leg("DIR178", started: Now - TimeSpan.FromHours(5))], jobs: [check])
+        var leg = Leg("DIR178", started: Now - TimeSpan.FromHours(5)) with
+        {
+            Rounds = [new LegRound { From = Now - TimeSpan.FromHours(8), To = Now - TimeSpan.FromHours(6) }],
+        };
+        var item = Read([Flight(age: TimeSpan.FromHours(8))], [leg], jobs: [check])
             .Stale.Single(i => i.Kind == StaleKind.LegStale);
-        item.AgeText.ShouldBe("7 h", "the leg's first start is its earliest check job when that is older than its start");
-        item.Cause.ShouldContain("flying 7 h");
+        item.AgeText.ShouldBe("7 h", "two hours in an earlier round and five in this one");
+        item.Cause.ShouldContain("flown 7 h 0 m in 2 rounds");
         item.Detail.ShouldNotBeNull().ShouldContain("j7");
         item.Detail.ShouldContain("ParserTests.Parses (the flight's)");
     }

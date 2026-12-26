@@ -158,7 +158,8 @@ public sealed class Digest(NodeState state, TimeProvider time) : BackgroundServi
                 if (comma > 0)
                 {
                     var rest = body[(comma + 2)..];
-                    var word = StaleWords.FirstOrDefault(w => rest.StartsWith($"{w} ", StringComparison.Ordinal));
+                    // A stale leg's line reads "stale, flown 7 h", so a comma ends its word as a space ends the others.
+                    var word = StaleWords.FirstOrDefault(w => rest.StartsWith($"{w} ", StringComparison.Ordinal) || rest.StartsWith($"{w},", StringComparison.Ordinal));
                     if (word is not null)
                     {
                         yield return $"stale:{body[..comma]}, {word}";
