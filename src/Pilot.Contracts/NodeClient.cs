@@ -1,5 +1,7 @@
 using System.Buffers;
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
+using System.Net;
 using System.Net.Http.Json;
 using System.Net.Sockets;
 using System.Net.WebSockets;
@@ -21,6 +23,9 @@ public sealed class NodeClient : IDisposable
     private readonly Uri _events;
     private readonly bool _held;
     private readonly string? _heldName;
+    private readonly string _given;
+    // Where a paired node proved its key last, on a connection of this client.
+    private string? _provedAt;
 
     /// <summary>How long this machine's node has to say who is speaking: a busy machine's takes its time, and one that does not run refuses at once.</summary>
     private static readonly TimeSpan SpeakerLimit = TimeSpan.FromSeconds(10);
@@ -54,7 +59,7 @@ public sealed class NodeClient : IDisposable
     }
 
     /// <summary>How long a node has to take a connection.</summary>
-    private static readonly TimeSpan ConnectLimit = TimeSpan.FromSeconds(5);
+    internal static readonly TimeSpan ConnectLimit = TimeSpan.FromSeconds(5);
 
     /// <summary>How long a node has for an answer that nothing is held for.</summary>
     private static readonly TimeSpan UnpairedLimit = TimeSpan.FromSeconds(30);
@@ -68,22 +73,34 @@ public sealed class NodeClient : IDisposable
     /// <param name="socketPath">The node's socket; <see cref="NodeSocket.Resolve"/> finds the one to use.</param>
     public NodeClient(string socketPath)
     {
-        SocketPath = socketPath;
+        _given = socketPath;
         _sends = _handler = NodeSocket.CreateHandler(socketPath);
         // A command may run for minutes on the node (finish reruns the leg's check), so HttpClient's 100 s default is off.
         _http = new HttpClient(_sends, disposeHandler: false) { BaseAddress = NodeSocket.BaseAddress, Timeout = Timeout.InfiniteTimeSpan };
         _events = new Uri("ws://localhost" + NodeWire.EventsRoute);
     }
 
-    private NodeClient(string endpoint, Uri baseAddress, string? pairing, string? heldName = null, DeviceKeys? keys = null)
+    private NodeClient(string endpoint, string? pairing, string? heldName = null, DeviceKeys? keys = null, IPairedPlaces? places = null)
     {
-        SocketPath = endpoint;
+        _given = endpoint;
         _heldName = heldName;
-        _held = PairedNode.Is(pairing);
-        _handler = PairedNode.Is(pairing) ? PairedHandler(pairing, heldName ?? endpoint, keys ?? DeviceKeys.OfUser)
+        // The connection to a paired node goes where that is proved, whatever stands here: one that is nowhere on record goes by its name.
+        var baseAddress = new Uri(Address(IsAddress(endpoint) ? endpoint : $"{MachinePrefixes.Normalise(heldName) ?? "node"}:{NodeWire.DefaultLanPort}"));
+        if (PairedNode.Is(pairing))
+        {
+            _held = true;
+            _handler = PairedHandler(pairing, heldName ?? endpoint, keys ?? DeviceKeys.OfUser, places ?? new OnlyAt(endpoint));
+        }
+        else
+        {
             // To the node itself: a proxy that the environment names has no part in a pairing, and leads to no forward on this machine. And a node sends nobody elsewhere. Whatever answers in its place could, and would have this
             // machine ask there and name that place in what it says of it.
-            : new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = false, ConnectTimeout = ConnectLimit };
+            _handler = new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = false, ConnectTimeout = ConnectLimit };
+            if (!IsAddress(endpoint))
+            {
+                _handler.ConnectCallback = (_, _) => throw new NoAddressException(endpoint);
+            }
+        }
         _sends = _held ? _handler : new PairingOnly(_handler, NothingSent(endpoint));
         // Before the two are paired nothing is asked that takes long, and whatever answers there may let this machine wait.
         _http = new HttpClient(_sends, disposeHandler: false) { BaseAddress = baseAddress, Timeout = _held ? Timeout.InfiniteTimeSpan : UnpairedLimit, MaxResponseContentBufferSize = MostOfAnswer };
@@ -92,7 +109,7 @@ public sealed class NodeClient : IDisposable
     }
 
     /// <summary>A node at <c>host:port</c> that nothing is held for: it says only who it is and how the two are paired.</summary>
-    public static NodeClient Remote(string endpoint) => new(endpoint, new Uri(Address(endpoint)), null);
+    public static NodeClient Remote(string endpoint) => new(endpoint, null);
 
     /// <summary>
     /// A node reached under the machine name <paramref name="heldName"/> (<c>SE1</c>) with what is held for it, its <paramref name="pairing"/> (<see cref="PairedNode"/>). That is not sent: every connection is
@@ -100,41 +117,48 @@ public sealed class NodeClient : IDisposable
     /// a node that nothing is held for.
     /// </summary>
     /// <param name="keys">This machine's key for a paired node: the user's own when null.</param>
-    public static NodeClient Remote(string endpoint, string? pairing, string? heldName, DeviceKeys? keys = null) =>
-        new(endpoint, new Uri(Address(endpoint)), pairing, heldName, keys);
+    public static NodeClient Remote(string endpoint, string? pairing, string? heldName, DeviceKeys? keys = null) => new(endpoint, pairing, heldName, keys);
 
     /// <summary>
-    /// What connects to the paired node <paramref name="held"/> is of: each connection starts with <see cref="SealedConnection.AskAsync"/>, and HTTP runs inside
+    /// The paired node <paramref name="held"/> (<see cref="PairedNode"/>) is of, called <paramref name="name"/>, wherever it is: each connection looks for it at <paramref name="places"/>, and goes to the first
+    /// at which it proves its key.
+    /// </summary>
+    /// <param name="keys">This machine's key.</param>
+    /// <param name="at">Where it is said to be until it has proved its key somewhere (<see cref="SocketPath"/>); null when no address of it is known. Nothing is asked for that here: a window makes its clients as it draws.</param>
+    public static NodeClient Paired(string held, string name, DeviceKeys keys, IPairedPlaces places, string? at) => new(at ?? name, held, name, keys, places);
+
+    // The one address a client was given, for a paired node that is asked for there and nowhere else.
+    private sealed class OnlyAt(string address) : IPairedPlaces
+    {
+        public IReadOnlyList<string> Recorded() => [address];
+
+        public Task<IReadOnlyList<string>> AnnouncedAsync(CancellationToken cancellationToken) => Task.FromResult<IReadOnlyList<string>>([]);
+
+        public void Proved(string address)
+        {
+        }
+    }
+
+    /// <summary>
+    /// What connects to the paired node <paramref name="held"/> is of: each connection starts with <see cref="SealedConnection.AskAsync"/>, at the address where that comes about (<see cref="PairedSearch"/>), and HTTP runs inside
     /// it. There is no way from here to a plain connection: whoever could make this machine fall back to one would read and change what it says.
     /// </summary>
-    private static SocketsHttpHandler PairedHandler(string held, string name, DeviceKeys keys) => new()
+    private SocketsHttpHandler PairedHandler(string held, string name, DeviceKeys keys, IPairedPlaces places) => new()
     {
         // What goes over it is no HTTP to anybody in between.
         UseProxy = false,
-        // Both have limits of their own below; this one only has to be the longest.
+        // Both have limits of their own; this one only has to be the longest.
         ConnectTimeout = ConnectLimit + SealedConnection.StartLimit + TimeSpan.FromSeconds(1),
-        ConnectCallback = async (context, cancellationToken) =>
+        ConnectCallback = async (_, cancellationToken) =>
         {
             if (!PairedNode.TryRead(held, out var peer))
             {
                 throw new SealedRefusedException($"{name} was paired by a newer pilot than this one, which cannot read its key");
             }
-            var own = OwnKey(keys, name);
-            var socket = new Socket(SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
-            try
-            {
-                using (var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken))
-                {
-                    limit.CancelAfter(ConnectLimit);
-                    await socket.ConnectAsync(context.DnsEndPoint, limit.Token).ConfigureAwait(false);
-                }
-                return await SealedConnection.AskAsync(new NetworkStream(socket, ownsSocket: true), own, peer, name, cancellationToken).ConfigureAwait(false);
-            }
-            catch
-            {
-                socket.Dispose();
-                throw;
-            }
+            var (connection, address) = await PairedSearch.FindAsync(places, OwnKey(keys, name), peer, name, cancellationToken).ConfigureAwait(false);
+            Volatile.Write(ref _provedAt, address);
+            places.Proved(address);
+            return connection;
         },
     };
 
@@ -181,7 +205,7 @@ public sealed class NodeClient : IDisposable
                 await response.Content.LoadIntoBufferAsync(MostUnpaired, cancellationToken).ConfigureAwait(false);
             }
             // Nothing was read when no connection came about, and what says so may be asked for its kind (whether to wait for that node, NodeWait).
-            catch (Exception ex) when (ex is HttpRequestException or IOException && SocketIn(ex) is null)
+            catch (Exception ex) when (ex is HttpRequestException or IOException && SocketIn(ex) is null && NoAddressException.In(ex) is null)
             {
                 response?.Dispose();
                 throw new HttpRequestException(ex is HttpRequestException { HttpRequestError: var kind } ? kind : HttpRequestError.InvalidResponse, WhyNot(ex));
@@ -220,6 +244,7 @@ public sealed class NodeClient : IDisposable
     public static string WhyNot(Exception ex) =>
         SealedRefusedException.In(ex) is { } refused ? refused.Message
         : NotPairedException.In(ex) is { } unpaired ? unpaired.Message
+        : NoAddressException.In(ex) is { } none ? none.Message
         // The system's words for its error code.
         : SocketIn(ex) is { } socket ? socket.Message
         : ex is OperationCanceledException or TimeoutException ? "it did not answer in time"
@@ -251,9 +276,33 @@ public sealed class NodeClient : IDisposable
         {
             (name, endpoint) = (endpoint[..at], endpoint[(at + 1)..]);
         }
-        var colon = endpoint.LastIndexOf(':');
-        return colon > 0 && colon < endpoint.Length - 1 && endpoint[(colon + 1)..].All(char.IsAsciiDigit)
-            && !endpoint.Contains('\\') && !endpoint.Contains('/') && !(colon == 1 && char.IsAsciiLetter(endpoint[0]));
+        // One letter before the colon is a drive's.
+        return IsAddress(endpoint) && !(endpoint[1] == ':' && char.IsAsciiLetter(endpoint[0]));
+    }
+
+    /// <summary>
+    /// Whether <paramref name="text"/> is an address, <c>host:port</c>: a host's name or an IP address (one of IPv6 in brackets), and a port from 1 to 65535. The one check for every address that is taken in, be it from a file, from
+    /// another machine, from an announcement or from whoever typed it: whatever uses one that has passed can fail to reach anybody there, and cannot fail by its form.
+    /// </summary>
+    public static bool IsAddress([NotNullWhen(true)] string? text)
+    {
+        if (text is null || text.LastIndexOf(':') is not (> 0 and var colon))
+        {
+            return false;
+        }
+        var (host, port) = (text[..colon], text[(colon + 1)..]);
+        return port.Length is >= 1 and <= 5 && port.All(char.IsAsciiDigit) && int.Parse(port, CultureInfo.InvariantCulture) is >= 1 and <= IPEndPoint.MaxPort
+            && (host[0] == '[' ? Uri.CheckHostName(host) == UriHostNameType.IPv6
+                : Uri.CheckHostName(host) is UriHostNameType.Dns or UriHostNameType.IPv4 && host.All(c => char.IsLetterOrDigit(c) || c is '-' or '_' or '.'))
+            // Read as whoever connects reads it.
+            && Uri.TryCreate(Address(text), UriKind.Absolute, out _);
+    }
+
+    /// <summary>What to connect to for <paramref name="address"/>, which <see cref="IsAddress"/> has passed.</summary>
+    internal static DnsEndPoint EndPointOf(string address)
+    {
+        var at = new Uri(Address(address));
+        return new DnsEndPoint(at.IdnHost, at.Port);
     }
 
     /// <summary>
@@ -268,8 +317,8 @@ public sealed class NodeClient : IDisposable
     /// <summary>The node called <paramref name="name"/> at <paramref name="endpoint"/> (<c>SE1@host:port</c>): the name travels with the address it was found at.</summary>
     public static string Named(string name, string endpoint) => $"{name}@{endpoint}";
 
-    /// <summary>The socket path, or for a node on the LAN its <c>host:port</c>.</summary>
-    public string SocketPath { get; }
+    /// <summary>The socket path, or for a node on the LAN its <c>host:port</c>: where a paired one proved its key last, and before it has, where it is looked for first.</summary>
+    public string SocketPath => Volatile.Read(ref _provedAt) ?? _given;
 
     /// <summary>Whether this client talks to a node on another machine, over TCP.</summary>
     public bool IsRemote { get; }

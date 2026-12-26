@@ -707,8 +707,8 @@ public sealed partial class NodeLan
         if (HeldFor(peer, entries) is null)
         {
             var at = roll.Reach(own).FirstOrDefault(m => m.Key == machine.Key).Through is { } through && roll.Pairings.TryGetValue((through, machine.Key), out var paired) ? paired.At : time.GetUtcNow();
-            // The address and the computer's name are what another machine says, so they are not taken away from a node that has them here.
-            held.SavePaired(machine.Name, entries.Any(e => Same(e.Address, machine.Address)) ? "" : machine.Address, PairedNode.Held(peer, at), entries.Any(e => Same(e.Host, machine.Host)) ? null : machine.Host);
+            // The address and the computer's name are what another machine says, so they are not taken away from a node that has them here, or had that address before.
+            held.SavePaired(machine.Name, entries.Any(e => Same(e.Address, machine.Address) || Same(e.Before, machine.Address)) ? "" : machine.Address, PairedNode.Held(peer, at), entries.Any(e => Same(e.Host, machine.Host)) ? null : machine.Host);
         }
         return true;
     }

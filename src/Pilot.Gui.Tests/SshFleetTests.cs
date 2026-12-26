@@ -44,22 +44,23 @@ public sealed class SshFleetTests
         // Another name's grant is watched at its own hint beside the forward.
         HeldView.Known([new HeldGrant("SE2", "10.0.0.9:47731", PairedFleetTests.Pairing)], [], [Vm1]).Select(k => k.Endpoint).ShouldBe(["10.0.0.9:47731", "127.0.0.1:50123"]);
 
-        // The LAN announces VM1 now: paired, or held by nothing, it is watched where the LAN says, and the forward is left out.
+        // The LAN announces VM1 now: held by nothing it is known where the LAN says, and the forward is left out. Paired, it is known as before, and its connection finds it: what is announced is only somewhere to look.
         LanNode[] lan = [new("10.0.0.4:47731", "VM1 ip-10-0-0-4", "VM1")];
-        HeldView.Known([new HeldGrant("VM1", "10.0.0.8:47731", PairedFleetTests.Pairing)], lan, [Vm1]).Select(k => k.Endpoint).ShouldBe(["10.0.0.4:47731"]);
         HeldView.Known([], lan, [Vm1]).Select(k => k.Endpoint).ShouldBe(["10.0.0.4:47731"]);
+        HeldView.Known([new HeldGrant("VM1", "10.0.0.8:47731", PairedFleetTests.Pairing)], lan, [Vm1]).ShouldBe([("127.0.0.1:50123", null, "VM1"), ("10.0.0.4:47731", "VM1 ip-10-0-0-4", "VM1")]);
     }
 
-    /// <summary>A node that was paired through its forward is reached there, whatever the LAN announces under its name; it is that node wherever it proves its key.</summary>
+    /// <summary>A node that was paired through its forward is watched there, whatever the LAN announces under its name. That is known beside it, and is that node only where it proves its key (<see cref="PairedFleetTests"/>).</summary>
     [Fact]
     public void ANodePairedThroughItsForwardIsWatchedThere()
     {
         LanNode[] lan = [new("10.0.0.4:47731", "VM1 ip-10-0-0-4", "VM1"), new("10.0.0.5:47731", "NA1 DESKTOP-7", "NA1")];
         var held = new HeldGrant("VM1", Vm1.Local, PairedFleetTests.Pairing);
 
-        HeldView.Known([held], lan, [Vm1]).ShouldBe([(Vm1.Local, null, "VM1"), ("10.0.0.5:47731", "NA1 DESKTOP-7", "NA1")]);
-        // With no forward to it any more it is one of the LAN's.
-        HeldView.Known([held], lan).Select(k => k.Endpoint).ShouldBe(["10.0.0.4:47731", "10.0.0.5:47731"]);
+        (string, string?, string?)[] known = [(Vm1.Local, null, "VM1"), ("10.0.0.4:47731", "VM1 ip-10-0-0-4", "VM1"), ("10.0.0.5:47731", "NA1 DESKTOP-7", "NA1")];
+        HeldView.Known([held], lan, [Vm1]).ShouldBe(known);
+        // With no forward to it any more it is still looked for where it was last.
+        HeldView.Known([held], lan).ShouldBe(known);
 
         var view = new HeldView([held]);
         (view.Holds(Vm1.Local, "VM1"), view.Holds("10.0.0.4:47731", "VM1"), view.Holds("10.0.0.5:47731", "NA1")).ShouldBe((true, true, false));

@@ -765,6 +765,7 @@ public sealed class OneFleetTests : IDisposable
     [Theory]
     [InlineData("127.0.0.1:47731", "", "another machine's own loopback")]
     [InlineData("10.0.0.50:47731", "", "where another node is reached from here")]
+    [InlineData("10.0.0.49:47731", "", "where another node was before that")]
     [InlineData("nonsense", "", "no address")]
     [InlineData("10.0.0.60:47731", "10.0.0.60:47731", "an address")]
     public async Task AnAddressAnotherMachineGivesIsTakenOnlyWhenItCanBeRightHere(string told, string held, string what)
@@ -772,12 +773,13 @@ public sealed class OneFleetTests : IDisposable
         var (de1, se1) = (Start("DE1"), Start("SE1"));
         await PairAsync(de1, se1);
         await SettleAsync();
-        de1.Held.SavePaired("NAS1", "10.0.0.50:47731", PairedTestMachine.PairingWithSomebody());
+        de1.Held.SavePaired("NAS1", "10.0.0.49:47731", PairedTestMachine.PairingWithSomebody());
+        de1.Held.KeepProved(de1.Held.ByName("NAS1").ShouldNotBeNull(), "10.0.0.50:47731");
 
         await SayAsync(se1, de1, Somebody("LE1") with { Address = told });
 
         de1.Held.ByName("LE1").ShouldNotBeNull().Address.ShouldBe(held, what);
-        de1.Held.ByName("NAS1").ShouldNotBeNull().Address.ShouldBe("10.0.0.50:47731");
+        de1.Held.ByName("NAS1").ShouldNotBeNull().ShouldSatisfyAllConditions(n => n.Address.ShouldBe("10.0.0.50:47731"), n => n.Before.ShouldBe("10.0.0.49:47731"));
     }
 
     [Fact]

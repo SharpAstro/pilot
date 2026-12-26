@@ -402,9 +402,9 @@ public sealed class FleetTests
         le1.ToDumpLine().ShouldContain("not paired");
     }
 
-    /// <summary>The held view finds what is held by the node's name first and its address after, and the LAN's moved node is not watched at its old hint.</summary>
+    /// <summary>The held view finds what is held by the node's name first and its address after, and a paired node is known where it was proved last, whatever the LAN announces as it.</summary>
     [Fact]
-    public void TheHeldViewFindsAGrantByNameAndSkipsAHintTheLanMovedFrom()
+    public void TheHeldViewFindsAGrantByNameAndKnowsAPairedNodeWhereItWasProvedLast()
     {
         var other = PairedFleetTests.PairingWithSomebody();
         var view = new HeldView([new("SE2", "10.0.0.1:47731", PairedFleetTests.Pairing), new("NA1", "10.0.0.2:47731", other)]);
@@ -413,7 +413,7 @@ public sealed class FleetTests
         view.TokenFor("10.0.0.2:47731", null).ShouldBe(other);
         view.Holds("10.0.0.9:47731", "LE1").ShouldBeFalse();
         HeldView.Known(view.Entries, [new LanNode("10.0.0.9:47731", "SE2 DESKTOP-7", "SE2")])
-            .Select(k => k.Endpoint).ShouldBe(["10.0.0.2:47731", "10.0.0.9:47731"]);
+            .ShouldBe([("10.0.0.1:47731", null, "SE2"), ("10.0.0.2:47731", null, "NA1"), ("10.0.0.9:47731", "SE2 DESKTOP-7", "SE2")]);
     }
 
     private static NodeSummary InMaintenance(string stream, bool connected = true) =>

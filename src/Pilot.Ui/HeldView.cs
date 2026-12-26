@@ -18,6 +18,9 @@ internal sealed class HeldView(IReadOnlyList<HeldGrant> entries)
     public static string? NameOf(NodeSummary summary, string? announcedMachine) =>
         summary.Node is { MachinePrefix.Length: > 0 } node ? node.MachinePrefix : announcedMachine is { Length: > 0 } ? announcedMachine : null;
 
+    /// <summary>What the row of a paired node says that it is, while the node has not said so itself (<c>SE1 · DESKTOP-7</c>): what it is held under, whatever is announced where it is.</summary>
+    public static string TitleOf(HeldGrant paired) => paired.Host is { Length: > 0 } host ? $"{paired.Name} · {host}" : paired.Name;
+
     /// <summary>
     /// The entry for the node called <paramref name="name"/>, and while that is not known the one whose address is <paramref name="where"/>. An entry of another name is not it: that node
     /// had the address before, and what is held for it is not this one's.
@@ -26,23 +29,20 @@ internal sealed class HeldView(IReadOnlyList<HeldGrant> entries)
         name is not null ? entries.FirstOrDefault(e => Same(e.Name, name)) : entries.FirstOrDefault(e => e.Address.Length > 0 && Same(e.Address, where));
 
     /// <summary>
-    /// The nodes to know: every held entry at its hint, except one whose name the LAN announces at another address (that node moved, and is
-    /// watched where it is now) and one at whose address it announces another node, and every node heard on the LAN with its machine name.
+    /// The nodes to know: every paired one once, whatever the LAN announces, at the end of its SSH forward or where it was proved last, or by its name alone when it is nowhere on record (its connection finds it,
+    /// <see cref="Pilot.Commands.Whereabouts"/>); then every forward to one that this machine is not paired with, and every node heard on the LAN with its name. A paired one is known with no announced name: that is how
+    /// <see cref="FleetWatch.Know(IEnumerable{ValueTuple{string, string, string}})"/> tells it from what is announced as it.
     /// </summary>
     /// <remarks>
     /// An <paramref name="ssh"/> entry (a node reached over an SSH forward, PIL672) is known at its forward under its name, as a LAN node is,
-    /// without a grant. A held grant of the same name is not known a second time at its hint: the forward wins, unless the LAN announces that node
-    /// now (the same order <c>HeldTokenFleet</c> uses), in which case the LAN's address is the one watched and the forward is left out. A node that was paired through its forward is
-    /// watched there, whatever the LAN announces under its name.
+    /// without a grant, unless the LAN announces that node now.
     /// </remarks>
     internal static IEnumerable<(string Endpoint, string? Name, string? Machine)> Known(IReadOnlyList<HeldGrant> entries, IReadOnlyList<LanNode> lan, IReadOnlyList<SshNode>? ssh = null)
     {
         ssh ??= [];
-        lan = [.. lan.Where(n => !entries.Any(e => Same(e.Name, n.Machine) && ssh.Any(s => Same(s.Local, e.Address))))];
-        var forwards = ssh.Where(s => !lan.Any(n => Same(n.Machine, s.Name))).ToList();
-        return entries.Where(e => e.Address.Length > 0 && !lan.Any(n => Same(n.Machine, e.Name) && !Same(n.Endpoint, e.Address)) && !forwards.Any(s => Same(s.Name, e.Name))
-                && !lan.Any(n => Same(n.Endpoint, e.Address) && n.Machine is { Length: > 0 } && !Same(n.Machine, e.Name)))
-            .Select(e => (e.Address, (string?)null, (string?)e.Name))
+        var paired = entries.Select(e => (Entry: e, Forward: ssh.FirstOrDefault(s => Same(s.Name, e.Name)))).ToList();
+        var forwards = ssh.Where(s => !lan.Any(n => Same(n.Machine, s.Name)) && !paired.Any(p => p.Forward == s)).ToList();
+        return paired.Select(p => (p.Forward?.Local ?? (p.Entry.Address.Length > 0 ? p.Entry.Address : p.Entry.Name), (string?)null, (string?)(p.Forward?.Name ?? p.Entry.Name)))
             .Concat(forwards.Select(s => (s.Local, (string?)null, (string?)s.Name)))
             .Concat(lan.Select(n => (n.Endpoint, (string?)n.Name, n.Machine)));
     }

@@ -8,6 +8,17 @@ namespace Pilot.Contracts;
 /// </summary>
 public sealed record HeldGrant(string Name, string Address, string Token)
 {
+    /// <summary>The address, empty when none is known. What is no address is not kept as one, whoever said it (<see cref="NodeClient.IsAddress"/>): the machine is then looked for as one that is nowhere on record.</summary>
+    public string Address { get; init => field = AddressOf(value); } = AddressOf(Address);
+
+    private static string AddressOf(string text) => NodeClient.IsAddress(text) ? text : "";
+
+    /// <summary>
+    /// Where it was before it proved its key at an address that came from elsewhere, as an announcement does (<see cref="Address"/>); empty when there is none. Anybody can announce an address and pass on what goes there, and stop
+    /// doing so. So this one stays on record and is tried as well, until it answers there again, a person pairs with it anew, or another machine that is held here is proved there: an address is one machine's.
+    /// </summary>
+    public string Before { get; init => field = AddressOf(value); } = "";
+
     /// <summary>
     /// The host name a paired node said over the encrypted connection, so that asking for it by that name (<c>--node DESKTOP-…</c>) finds the pairing, whatever
     /// is announced under it. Null in a file from before it was kept.
@@ -139,7 +150,8 @@ public sealed class HeldGrantFile(string path, Action<TimeSpan>? wait = null)
                     if (PairedNode.Is(text))
                     {
                         var host = property.Value.TryGetProperty("host", out var h) && h.ValueKind == JsonValueKind.String ? h.GetString() : null;
-                        entries.Add(new HeldGrant(property.Name, address, text) { Host = host });
+                        var before = property.Value.TryGetProperty("before", out var b) && b.ValueKind == JsonValueKind.String ? b.GetString() ?? "" : "";
+                        entries.Add(new HeldGrant(property.Name, address, text) { Host = host, Before = before.ToLowerInvariant() });
                     }
                     else
                     {
@@ -185,7 +197,7 @@ public sealed class HeldGrantFile(string path, Action<TimeSpan>? wait = null)
             writer.WriteStartObject();
             foreach (var entry in entries.OrderBy(e => e.Name, StringComparer.OrdinalIgnoreCase))
             {
-                WriteEntry(writer, entry.Name, entry.Token, entry.Address, entry.Host);
+                WriteEntry(writer, entry.Name, entry.Token, entry.Address, entry.Host, entry.Before);
             }
             // What is held now under the name of one of them has its place in the file.
             foreach (var (held, token) in tokens.Where(t => !entries.Any(e => string.Equals(e.Name, t.Held.Name, StringComparison.OrdinalIgnoreCase))))
@@ -220,11 +232,15 @@ public sealed class HeldGrantFile(string path, Action<TimeSpan>? wait = null)
         AtomicFile.Replace(temp, Path);
     }
 
-    private static void WriteEntry(Utf8JsonWriter writer, string name, string token, string address, string? host)
+    private static void WriteEntry(Utf8JsonWriter writer, string name, string token, string address, string? host, string before = "")
     {
         writer.WriteStartObject(name);
         writer.WriteString("token", token);
         writer.WriteString("address", address);
+        if (before.Length > 0)
+        {
+            writer.WriteString("before", before);
+        }
         if (host is not null)
         {
             writer.WriteString("host", host);
