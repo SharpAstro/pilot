@@ -297,6 +297,25 @@ public sealed class CommandCallersTests
     }
 
     [Fact]
+    public void SoManyCallersOfTheLanAreToldApartInAnHourAndTheRestIsCountedTogether()
+    {
+        _callers.CountPeer(20);
+        for (var i = 0; i < 2 * CommandCallers.MostLan; i++)
+        {
+            _callers.CountLan($"lan 10.0.{i >> 8}.{i & 255}");
+        }
+        _callers.CountLan("lan 10.0.0.7");
+
+        var rows = _callers.Rows(Hour(12)).ToDictionary(r => r.Name, r => r.Count);
+        rows.Count.ShouldBe(CommandCallers.MostLan + 2);
+        (rows["lan 10.0.0.7"], rows[CommandCallers.OthersOnLan], rows["bash"]).ShouldBe((2, CommandCallers.MostLan, 1));
+        // The next hour begins anew.
+        _time.Advance(TimeSpan.FromHours(1));
+        _callers.CountLan("lan 10.0.9.9");
+        _callers.Rows(Hour(13)).ShouldHaveSingleItem().Name.ShouldBe("lan 10.0.9.9");
+    }
+
+    [Fact]
     public void TheTopThreeAreNamedMostFirstAndAnEmptyHourSaysNone()
     {
         _callers.TopLine(Hour(12)).ShouldBe("top callers: none");

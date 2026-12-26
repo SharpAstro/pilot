@@ -1,5 +1,8 @@
 using System.Net;
+using Microsoft.AspNetCore.Http.Features;
+using Microsoft.AspNetCore.Http.Metadata;
 using Node.Lib.Hosting;
+using Pilot.Contracts;
 
 namespace Pilot.Node;
 
@@ -29,10 +32,24 @@ internal enum Callers
 /// </summary>
 internal static class OpenRoutes
 {
+    /// <summary>The longest body that is read from anybody. An ask to be paired has less than 1 KB, and so has the key that follows it.</summary>
+    public const int MostInAsk = 4 * 1024;
+
     private sealed record Open(Callers To);
 
-    /// <summary>What is mapped on the result is open to <paramref name="callers"/>, at the port they come in at and at no other.</summary>
-    public static RouteGroupBuilder OpenTo(this IEndpointRouteBuilder routes, Callers callers) => routes.MapGroup("").WithMetadata(new Open(callers));
+    private sealed class ShortBody : IRequestSizeLimitMetadata
+    {
+        public long? MaxRequestBodySize => MostInAsk;
+    }
+
+    /// <summary>
+    /// What is mapped on the result is open to <paramref name="callers"/>, at the port they come in at and at no other. What is open to anybody reads a short body only (<see cref="MostInAsk"/>).
+    /// </summary>
+    public static RouteGroupBuilder OpenTo(this IEndpointRouteBuilder routes, Callers callers)
+    {
+        var open = routes.MapGroup("").WithMetadata(new Open(callers));
+        return callers is Callers.Anybody ? open.WithMetadata(new ShortBody()) : open;
+    }
 
     /// <summary>Who <paramref name="route"/> is open to beside this machine: null for one that is not, and where there is no route at all.</summary>
     public static Callers? ToWhom(Endpoint? route) => route?.Metadata.GetMetadata<Open>()?.To;
@@ -53,4 +70,30 @@ internal static class OpenRoutes
             _ => NodeRouteAccess.ThisMachineOnly,
         };
     }
+
+    /// <summary>
+    /// Refuses in the node's words a body that is longer than its route reads, and one that ends too early or comes too slowly. One that says how long it is, is refused before any of it is read; of one that
+    /// does not say, no more than the limit is read. The server would refuse them too, but without a word to whoever sent them, and with a failure of the node's in the log for each.
+    /// </summary>
+    public static IApplicationBuilder UseBodyRefusals(this IApplicationBuilder app) => app.Use(static async (context, next) =>
+    {
+        var most = context.Features.Get<IHttpMaxRequestBodySizeFeature>()?.MaxRequestBodySize;
+        if (context.Request.ContentLength > most)
+        {
+            await RefuseAsync(context, StatusCodes.Status413PayloadTooLarge, most);
+            return;
+        }
+        try
+        {
+            await next(context);
+        }
+        catch (BadHttpRequestException ex) when (!context.Response.HasStarted)
+        {
+            await RefuseAsync(context, ex.StatusCode, most);
+        }
+    });
+
+    private static Task RefuseAsync(HttpContext context, int status, long? most) => Results.Json(
+        ResponseEnvelope<CommandResult>.Fail(status == StatusCodes.Status413PayloadTooLarge ? $"The body is too long: this route reads {most} bytes at most" : "The body did not arrive whole", status),
+        PilotJsonContext.Default.ResponseEnvelopeCommandResult, statusCode: status).ExecuteAsync(context);
 }

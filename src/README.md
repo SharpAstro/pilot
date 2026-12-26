@@ -2617,6 +2617,8 @@ the same. Four are open to anybody: which node this is, an ask for a grant, its 
 but for the one the machines of a fleet talk over (below), which one that was taken out may ask too, once it has proved its key. The
 whole list is in `OpenRoutesTests`, and a route comes on it only by hand.
 
+**A machine that is not let in can use up little.** What it sends is 4 KB at most: a longer body is refused before it is read.
+
 ### Pairing two machines
 
 `pilot connect <host>:47731`, and **Pair** on a node's Fleet row, pair this machine with that node. It works

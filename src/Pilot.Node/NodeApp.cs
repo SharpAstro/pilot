@@ -125,6 +125,7 @@ public static partial class NodeApp
         app.UseCommandCallers();
         // Every gh call a route makes names the route as its outer caller (#1403).
         UseGhRouteScope(app);
+        app.UseBodyRefusals();
         MapRoutes(app);
         return app;
     }
@@ -549,7 +550,8 @@ public static partial class NodeApp
             return Ticket(ask.Pair == true ? await lan.AskPairingAsync(ask.Label, context.RequestAborted, ask.Node) : lan.Ask(ask.Label));
         });
         toAnybody.MapPost(NodeWire.GrantKeyPattern, async (string id, HttpContext context, NodeLan lan) =>
-            Ticket(await ReadAsync(context, PilotJsonContext.Default.PairingKey) is { } shown ? lan.ShowKey(id, shown.Key) : ResponseEnvelope<GrantTicket>.Fail("The body is no key")));
+            Ticket(await ReadAsync(context, PilotJsonContext.Default.PairingKey) is { } shown ? await OneAtATimeAsync(() => lan.ShowKey(id, shown.Key), context.RequestAborted)
+                : ResponseEnvelope<GrantTicket>.Fail("The body is no key")));
         toAnybody.MapGet(NodeWire.GrantsRoute + "/{id}", async (string id, HttpContext context, NodeLan lan) =>
         {
             // A machine just paired reads its ticket once more, encrypted, and hands back the token it had, which this ends. It is told who commands it from here.
@@ -582,6 +584,22 @@ public static partial class NodeApp
         });
         app.MapGet(NodeWire.GrantsRoute, async (NodeLan lan, CancellationToken cancellationToken) =>
             Results.Json(ResponseEnvelope<GrantInfo[]>.Ok(await lan.GrantsAsync(cancellationToken)), PilotJsonContext.Default.ResponseEnvelopeGrantInfoArray));
+    }
+
+    private static readonly SemaphoreSlim OneKey = new(1, 1);
+
+    // To check a key costs a few milliseconds of a core, for whoever sends one, and one ask waits at a time: so its key has no need of more than one core.
+    private static async Task<ResponseEnvelope<GrantTicket>> OneAtATimeAsync(Func<ResponseEnvelope<GrantTicket>> check, CancellationToken cancellationToken)
+    {
+        await OneKey.WaitAsync(cancellationToken);
+        try
+        {
+            return check();
+        }
+        finally
+        {
+            OneKey.Release();
+        }
     }
 
     private static IResult Ticket(ResponseEnvelope<GrantTicket> ticket) =>

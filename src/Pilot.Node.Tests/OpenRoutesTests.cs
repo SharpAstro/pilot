@@ -40,6 +40,13 @@ public sealed class OpenRoutesTests
     /// <summary>Every route that <paramref name="node"/> has, by its method and its pattern.</summary>
     internal static IReadOnlyList<(string Method, string Path)> RoutesOf(NodeHarness node) => [.. Mapped(node).Select(m => (m.Method, m.Path))];
 
+    /// <summary>What <paramref name="node"/> has written into its log so far, which it goes on writing.</summary>
+    internal static string LogOf(NodeHarness node)
+    {
+        using var log = new StreamReader(new FileStream(NodeApp.NodeLog(node.Options).Path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete));
+        return log.ReadToEnd();
+    }
+
     [Fact]
     [Trait("Category", "Invariant")]
     public async Task EachPortTakesItsOwnCallersAndWhatIsNotListedIsThisMachinesAlone()
@@ -78,6 +85,12 @@ public sealed class OpenRoutesTests
         {
             Those(NodeRouteAccess.ThisMachineOnly, port, here, new NodeOptions("/s", "/d", LanPort: port)).Length.ShouldBe(routes.Count);
             OpenRoutes.AccessOf(null, port, here, options).ShouldBe(NodeRouteAccess.ThisMachineOnly);
+        }
+        // Whatever is read before it is known who asks is short.
+        foreach (var (method, path, route) in routes)
+        {
+            var most = route.Metadata.GetMetadata<IRequestSizeLimitMetadata>()?.MaxRequestBodySize;
+            most.ShouldBe(Anybody.Contains($"{method} {path}") ? 4096 : null, $"{method} {path}");
         }
     }
 

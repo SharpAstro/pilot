@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Sockets;
+using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using LAN.Lib;
@@ -144,6 +145,55 @@ public sealed partial class UnpairedTests : IDisposable
 
         uneven.ShouldBeEmpty();
         open.Order(StringComparer.Ordinal).ShouldBe([.. OpenRoutesTests.Anybody, .. withAKey ? OpenRoutesTests.Proven : []], ignoreOrder: true);
+    }
+
+    /// <summary>A connection that has said what the test gives it and says no more, and what the node answers until it closes it.</summary>
+    private static async Task<(TcpClient Connection, Task<string> Answer)> SayAsync(NodeHarness node, string said)
+    {
+        var connection = new TcpClient();
+        await connection.ConnectAsync(IPAddress.Loopback, node.Options.LanPort, Ct);
+        var stream = connection.GetStream();
+        await stream.WriteAsync(Encoding.ASCII.GetBytes(said), Ct);
+        return (connection, HearAsync(stream));
+    }
+
+    private static async Task<string> HearAsync(NetworkStream stream)
+    {
+        var heard = new MemoryStream();
+        try
+        {
+            await stream.CopyToAsync(heard, Ct);
+        }
+        catch (IOException)
+        {
+            // Closed with some of what was sent not read: a reset.
+        }
+        return Encoding.UTF8.GetString(heard.ToArray());
+    }
+
+    /// <summary>Whether a body says how long it is or comes in pieces, whoever sends it is told at once and has nothing kept here: it is refused before the rest of it is sent, which here never is.</summary>
+    [Theory]
+    [InlineData(NodeWire.GrantsRoute, "Content-Length: 29000000\r\n\r\n{\"label\":\"")]
+    [InlineData(NodeWire.GrantsRoute + "/1/key", "Content-Length: 4097\r\n\r\n{\"key\":\"")]
+    [InlineData(NodeWire.GrantsRoute, "Transfer-Encoding: chunked\r\n\r\nffff\r\n{\"label\":\"*")]
+    [InlineData(NodeWire.GrantsRoute + "/1/key", "Transfer-Encoding: chunked\r\n\r\nffff\r\n{\"key\":\"*")]
+    public async Task WhatItSendsIsShortOrRefusedBeforeItHasArrived(string route, string sent)
+    {
+        await using var node = await StartAsync();
+
+        var (connection, answer) = await SayAsync(node, $"POST {route} HTTP/1.1\r\nHost: x\r\n{sent.Replace("*", new string('a', 4096), StringComparison.Ordinal)}");
+
+        using (connection)
+        {
+            var said = await answer.WaitAsync(TimeSpan.FromSeconds(20), Ct);
+            said.ShouldStartWith("HTTP/1.1 413 ");
+            said.ShouldContain("The body is too long: this route reads 4096 bytes at most");
+        }
+        node.State.Cards().ShouldBeEmpty();
+        // What anybody can do as often as they like is no line in the log.
+        OpenRoutesTests.LogOf(node).ShouldNotContain("An unhandled exception was thrown by the application");
+        // The next one asks as if it had not been there.
+        await _laptop.AskAsync(node, "LE2");
     }
 
     [Fact]

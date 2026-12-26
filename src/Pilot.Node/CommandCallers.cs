@@ -161,6 +161,12 @@ public sealed class CommandCallers(IProcessTable table, TimeProvider time)
     /// <summary>How many callers the hourly line names.</summary>
     public const int TopCount = 3;
 
+    /// <summary>How many callers of the LAN are told apart in an hour. One without a grant goes by its address, and may have any number of those.</summary>
+    public const int MostLan = 512;
+
+    /// <summary>What the callers of the LAN after the first <see cref="MostLan"/> of an hour are counted as, together.</summary>
+    public const string OthersOnLan = "others on the LAN";
+
     private const int MaxHops = 32;
     private const int CacheCap = 4096;
 
@@ -231,8 +237,18 @@ public sealed class CommandCallers(IProcessTable table, TimeProvider time)
     }
 
     /// <summary>Counts one request from the LAN, under the label of the grant it came with (no pid: the caller is another machine's).</summary>
-    public void CountLan(string label) =>
-        Add(new Key(CallerKind.Lan, 0, default, label), null, 0, CallerVia.None);
+    public void CountLan(string label)
+    {
+        var key = new Key(CallerKind.Lan, 0, default, label);
+        lock (_counting)
+        {
+            if (_hours.TryGetValue(NodeTraffic.HourOf(time.GetUtcNow()), out var tallies) && !tallies.ContainsKey(key) && tallies.Keys.Count(static k => k.Kind is CallerKind.Lan) >= MostLan)
+            {
+                key = key with { Label = OthersOnLan };
+            }
+            Add(key, null, 0, CallerVia.None);
+        }
+    }
 
     /// <summary>The requests of the clock hour starting at <paramref name="hour"/>, most first (then by pid); empty when none were counted.</summary>
     public IReadOnlyList<CallerRow> Rows(DateTimeOffset hour)
