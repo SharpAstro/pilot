@@ -169,6 +169,7 @@ internal static class CardKindCatalog
         new("duplicate-worker-ended", "Handled", ["Flights/LegWatch.cs"], "StraySessionTests.AWorkerThatIsNotTheLegsCurrentOneIsEndedByTheNodeWithNoRing"),
 
         // Flights: landing, moving, PRs.
+        new("review-replaced-head", "Handled", ["Flights/LegCommander.ReplacedHead.cs"], "GreenHeadToReviewTests.ARoundQueuedForARedHeadIsDroppedForTheReviewOfAGreenHead"),
         new("review-fix-round", "Handled", ["Flights/LegCommander.ReviewChanges.cs"], "NodeFixRoundTests.AChangesVerdictSendsTheLastLegRoundAsTheNodeWithTheFindingsAsItsBrief"),
         new("review-fix-round-waiting", "Handled", ["Flights/LegCommander.ReviewChanges.cs"], "AdmissionReviewTests.AFindingsRoundAdmissionHoldsSaysItWaitsNotThatItStartedAndStartsOnTheSweepOnceTheRepoFrees"),
         new("review-changes", "Ring", ["Flights/LegCommander.ReviewChanges.cs"], "CardSummaryRaiserTests.AReviewThatAsksForChangesSaysWhichLegsFindingsAreFixedNotRedone", "the reviewer's verdict at the PR's current head asks for changes", [nameof(Verbs.GoAround)]),

@@ -57,10 +57,29 @@ public sealed partial class LegCommander
     /// <summary>Whether <paramref name="why"/> is <see cref="ChecksNotSent"/> or <see cref="ChecksHeadReplaced"/>.</summary>
     internal static bool IsNotSent(string? why) => why is ChecksNotSent or ChecksHeadReplaced;
 
+    /// <summary>How a failed-checks report starts (<see cref="ChecksFailedWhy"/> and the card's go-around brief): what tells it from a review's findings.</summary>
+    private const string ChecksFailedOpening = "the PR's checks failed";
+
+    /// <summary>
+    /// The short sha of the head whose checks failed, read from a review's <paramref name="report"/> that opens with
+    /// <see cref="ChecksFailedWhy"/>'s words; null for any other report: one that opens with unfixed findings, or a person's go-around
+    /// that names the check first. The report is read, not a stored field, since rows already stored have only it (pilot #2155).
+    /// </summary>
+    internal static string? FailedHeadOf(string? report)
+    {
+        const string opening = ChecksFailedOpening + " on ";
+        if (report is null || !report.StartsWith(opening, StringComparison.Ordinal))
+        {
+            return null;
+        }
+        var end = report.IndexOf(':', opening.Length);
+        return end > opening.Length ? report[opening.Length..end] : null;
+    }
+
     // The findings of a changes review that no leg answered (none finished at or after the verdict, the rule of PrMarks.AnsweredSince), else null.
     private string? UnsentFindings(string code) =>
         state.Flights().FirstOrDefault(f => f.Code == code) is { Review: { State: ReviewState.Changes, Report: { Length: > 0 } report } review }
-            && !report.StartsWith("the PR's checks failed", StringComparison.Ordinal)
+            && !report.StartsWith(ChecksFailedOpening, StringComparison.Ordinal)
             && !state.Legs(code).Any(l => l.State == LegState.Done && PrMarks.AnsweredSince(l, review))
             ? report : null;
 
@@ -70,7 +89,7 @@ public sealed partial class LegCommander
     /// brief named, and its next run failed on it again), and its compiler errors (PIL270).
     /// </summary>
     internal static string ChecksFailedWhy(string head, int number, IReadOnlyList<string> failed, IReadOnlyList<string>? errors = null) =>
-        $"the PR's checks failed on {CommitRefs.Short(head)}: read them (gh pr checks {number}, then gh run view <run> --log-failed; when gh pr checks meets GitHub's rate limit, over REST: gh api repos/{{owner}}/{{repo}}/commits/<head>/check-runs for each run's name, conclusion and html_url, then gh api repos/{{owner}}/{{repo}}/actions/jobs/<id>/logs for a failed job's log), make them pass on every runner, and push"
+        $"{ChecksFailedOpening} on {CommitRefs.Short(head)}: read them (gh pr checks {number}, then gh run view <run> --log-failed; when gh pr checks meets GitHub's rate limit, over REST: gh api repos/{{owner}}/{{repo}}/commits/<head>/check-runs for each run's name, conclusion and html_url, then gh api repos/{{owner}}/{{repo}}/actions/jobs/<id>/logs for a failed job's log), make them pass on every runner, and push"
         + (failed.Count == 0 ? "" : $". The failed run names these tests: {string.Join(", ", failed.Take(MostFailedNamed))}{(failed.Count > MostFailedNamed ? $" and {failed.Count - MostFailedNamed} more" : "")}. Run each of them in your check before you finish: a fix that leaves one failing comes back as the same failure")
         + (errors is not { Count: > 0 } ? "" : $". The failed run's log has these compiler errors: {string.Join("; ", errors.Take(MostFailedNamed))}{(errors.Count > MostFailedNamed ? $" and {errors.Count - MostFailedNamed} more" : "")}");
 
@@ -117,7 +136,7 @@ public sealed partial class LegCommander
     public IReadOnlyList<CardChoice> ChecksFailedChoices(string code, string head, int number) =>
         state.Legs(code).OrderBy(l => l.Order).LastOrDefault() is { } last
             ? [new CardChoice { Label = Verbs.FreshWorker, Verb = Verbs.GoAround, Target = Verbs.LegTarget(code, last.Name),
-                Args = [$"the PR's checks failed on {CommitRefs.Short(head)}: read them (gh pr checks {number}, then gh run view <run> --log-failed; when gh pr checks meets GitHub's rate limit, over REST: gh api repos/{{owner}}/{{repo}}/commits/<head>/check-runs for each run's name, conclusion and html_url, then gh api repos/{{owner}}/{{repo}}/actions/jobs/<id>/logs for a failed job's log), make them pass on every runner, and push"] }]
+                Args = [$"{ChecksFailedOpening} on {CommitRefs.Short(head)}: read them (gh pr checks {number}, then gh run view <run> --log-failed; when gh pr checks meets GitHub's rate limit, over REST: gh api repos/{{owner}}/{{repo}}/commits/<head>/check-runs for each run's name, conclusion and html_url, then gh api repos/{{owner}}/{{repo}}/actions/jobs/<id>/logs for a failed job's log), make them pass on every runner, and push"] }]
             : [];
 
     /// <summary>Says text to a session row (a node say), true when it was delivered; null where there is none (a test that tells no one).</summary>
