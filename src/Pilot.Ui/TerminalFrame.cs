@@ -70,19 +70,31 @@ internal static class TerminalFrame
         return Plain(tooltip is { } due ? frame.AddRange(Layout.Engine.Arrange(TooltipLayer<RgbaImage>.Tree(due), window, measure)) : frame);
     }
 
-    // The frame with only words in its texts (PlainText.Row): most of them were written elsewhere, on GitHub, by a session or on another machine, and there are characters that a terminal acts on in place of showing them.
+    // The frame as a terminal may have it. Most of its texts were written elsewhere, on GitHub, by a session or on another machine, and there are characters that a terminal acts on in place of showing them: they are left out
+    // (PlainText.Row). A link is told to the terminal, which opens it by itself: only one to a web page or to a page of pilot's is (Told). Any other is a button here, and its click is answered by pilot as before.
     private static ImmutableArray<Layout.ArrangedNode<int>> Plain(ImmutableArray<Layout.ArrangedNode<int>> frame)
     {
         ImmutableArray<Layout.ArrangedNode<int>>.Builder? plain = null;
         for (var i = 0; i < frame.Length; i++)
         {
-            if (frame[i].Node is Layout.Node.Leaf { Content: Layout.Content.Text text } leaf && PlainText.Row(text.Value) is var words && !ReferenceEquals(words, text.Value))
+            var node = frame[i].Node;
+            if (node is Layout.Node.Leaf { Content: Layout.Content.Text text } leaf && PlainText.Row(text.Value) is var words && !ReferenceEquals(words, text.Value))
             {
-                (plain ??= frame.ToBuilder())[i] = frame[i] with { Node = leaf with { Content = text with { Value = words } } };
+                node = leaf with { Content = text with { Value = words } };
+            }
+            if (node.Hit is HitResult.LinkHit { Url: var url } && Told(url) is var told && told != url)
+            {
+                node = node with { Hit = told is null ? new HitResult.ButtonHit("link:" + PlainText.Row(url)) : new HitResult.LinkHit(told) };
+            }
+            if (!ReferenceEquals(node, frame[i].Node))
+            {
+                (plain ??= frame.ToBuilder())[i] = frame[i] with { Node = node };
             }
         }
         return plain?.ToImmutable() ?? frame;
     }
+
+    private static string? Told(string url) => url.StartsWith($"{ToastLink.Scheme}://", StringComparison.Ordinal) ? PlainText.Row(url) : WebLink.Of(url);
 
     /// <summary>
     /// Paints the arranged frame. The terminal's caret is sticky state (a parked caret stays at its cell until withdrawn), and
