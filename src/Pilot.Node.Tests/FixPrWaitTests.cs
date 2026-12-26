@@ -112,7 +112,8 @@ public sealed class FixPrWaitTests : LegCommanderTestsBase
 
         restarted.PlannerAsks.ShouldNotBeNull().FixPr.ShouldNotBeNull().Commit.ShouldBe(Fix);
         var words = FlightPlaces.StateWords(restarted, [], [], [], TimeZoneInfo.Utc, _clock.GetUtcNow());
-        words.ShouldContain("found the whole fix in the open PR #12 (commit e7320fa): it waits for the merge");
+        // A status line sits in brackets, so its own brackets are commas (#1891).
+        words.ShouldContain("found the whole fix in the open PR #12, commit e7320fa: it waits for the merge");
         words.ShouldNotContain("withdraw");
     }
 
