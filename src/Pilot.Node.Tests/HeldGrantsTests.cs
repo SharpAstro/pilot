@@ -158,6 +158,25 @@ public sealed class HeldGrantsTests : IDisposable
         NodeTargets.Held(HeldFile).Entries.ShouldBe([new HeldGrant("VM1", "192.168.1.30:47731", first), new HeldGrant("VM2", "192.168.1.31:47731", second) { Before = "127.0.0.1:50123" }]);
     }
 
+    /// <summary>That goes for where it was before, too: whoever is proved there is there, and the one from before is somewhere else.</summary>
+    [Fact]
+    public void NoTwoMachinesHaveOneAddressHoweverTheyMove()
+    {
+        var held = NodeTargets.Held(HeldFile);
+        var (de1, le1, se1) = (PairedTestMachine.PairingWithSomebody(), PairedTestMachine.PairingWithSomebody(), PairedTestMachine.PairingWithSomebody());
+        const string A = "192.168.1.30:47731", B = "192.168.1.31:47731";
+        held.SavePaired("DE1", B, de1);
+        held.KeepProved(held.ByName("DE1").ShouldNotBeNull(), A);
+        held.ByName("DE1").ShouldBe(new HeldGrant("DE1", A, de1) { Before = B });
+
+        held.SavePaired("LE1", B, le1);
+        held.ByName("DE1").ShouldBe(new HeldGrant("DE1", A, de1));
+
+        held.SavePaired("SE1", "", se1);
+        held.KeepProved(held.ByName("SE1").ShouldNotBeNull(), A);
+        NodeTargets.Held(HeldFile).Entries.ShouldBe([new HeldGrant("DE1", "", de1), new HeldGrant("LE1", B, le1), new HeldGrant("SE1", A, se1)]);
+    }
+
     /// <summary>What it is found at may have been announced by anybody. So where it was stays on record beside that, for however many addresses it is found at, until it answers there again or a person pairs with it.</summary>
     [Fact]
     public void WhereAMachineIsFoundTakesThePlaceOfNoAddressOnRecord()

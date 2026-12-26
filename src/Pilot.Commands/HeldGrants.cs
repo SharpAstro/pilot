@@ -84,12 +84,12 @@ public sealed class HeldGrants(string path)
     {
         var address = endpoint.ToLowerInvariant();
         entries.RemoveAll(e => Same(e.Name, name));
-        // The machine that had this address before is found by its name from now on: what is held for it must not be sent to this one.
+        // An address is the machine's that was proved there last. One that had it is looked for where it was before that, and else where it is announced: what is held for it must not be sent to this one, and no two have one address.
         for (var i = 0; i < entries.Count; i++)
         {
-            if (address.Length > 0 && Same(entries[i].Address, address))
+            if (address.Length > 0 && (Same(entries[i].Address, address) || Same(entries[i].Before, address)))
             {
-                entries[i] = entries[i] with { Address = Same(entries[i].Before, address) ? "" : entries[i].Before, Before = "" };
+                entries[i] = Same(entries[i].Before, address) ? entries[i] with { Before = "" } : entries[i] with { Address = entries[i].Before, Before = "" };
             }
             // A host is one node's: the one paired last.
             if (Same(entries[i].Host, host))
