@@ -27,9 +27,21 @@ public sealed class PageTextOverlapTests
 
     internal static readonly string[] Pages =
     [
-        "home", "sessions", "flights table", "flights canvas", "flight page", "jobs", "fleet", "settings", "repos", "pull requests", "chat", "spend", "designs", "design page",
+        "home", "sessions", "flights table", "flights canvas", "flight page", "jobs", "fleet", PairingPage, "settings", "repos", "pull requests", "chat", "spend", "designs", "design page",
         "cards panel", "transcript", "wizard repos", "wizard issues",
     ];
+
+    /// <summary>The pairing of two machines, in place of the fleet: another part of it in each state (<see cref="PairingFor"/>).</summary>
+    internal const string PairingPage = "pairing";
+
+    /// <summary>The card <see cref="PairingPage"/> is drawn from: a code to type there with the field for the other one, a machine that asks with a warning and long words, the code to type there alone, and a pairing that is over.</summary>
+    internal static CardRow PairingFor(string state) => state switch
+    {
+        "sample" => PairingCards.Code(),
+        "long" => PairingCards.Asked(warning: $"{PairingCards.TakesPlace("DE1")} {PageData.LongTitle}") with { Detail = $"{PageData.LongReport}\n{PageData.LongPath}" },
+        "many" => PairingCards.Reply(),
+        _ => PairingCards.Code().Closed(PairingCards.Paired),
+    };
 
     /// <summary>The Ideas board is not in <see cref="Pages"/> (the selectable-content check walks it by its own name); this sweep adds it.</summary>
     internal const string IdeasPage = "ideas";
@@ -212,7 +224,7 @@ public sealed class PageTextOverlapTests
         "sessions" or "transcript" => PilotPage.Sessions,
         "flights table" or "flights canvas" or "flight page" or "wizard repos" or "wizard issues" => PilotPage.Flights,
         "jobs" => PilotPage.Jobs,
-        "fleet" => PilotPage.Fleet,
+        "fleet" or PairingPage => PilotPage.Fleet,
         "settings" => PilotPage.Settings,
         "repos" => PilotPage.Repos,
         "pull requests" => PilotPage.PullRequests,
@@ -257,8 +269,17 @@ public sealed class PageTextOverlapTests
         };
     }
 
-    /// <summary>The cards the page is drawn from: those with a long detail folded under a summary for "card detail", the plain ones otherwise.</summary>
-    internal static CardsScreen CardsOf(PageData data, string page) => page == CardDetailPage ? data.CardsWithDetail : data.Cards;
+    /// <summary>
+    /// The cards the page is drawn from: those with a long detail folded under a summary for "card detail", with the pairing's for that page, with one that waits for the Fleet page, which has a line for it, the plain ones
+    /// otherwise.
+    /// </summary>
+    internal static CardsScreen CardsOf(PageData data, string page) => page switch
+    {
+        CardDetailPage => data.CardsWithDetail,
+        PairingPage => data.Cards with { Pairings = [PairingFor(data.State)] },
+        "fleet" => data.Cards with { Pairings = [PairingCards.Asked()] },
+        _ => data.Cards,
+    };
 
     internal static async Task<Prepared> Prepare(string page, string state, int width, float dpi, Action<PilotChrome<RgbaImage>>? setup = null, int height = Height, Func<uint, uint, RgbaImageRenderer>? renderers = null, float textScale = 1f)
     {
@@ -287,6 +308,10 @@ public sealed class PageTextOverlapTests
             chrome.Settings.LoadRepos ??= _ => Task.FromResult<RepoInfo[]>(data.WizardRepos.Length > 0 ? data.WizardRepos : [new RepoInfo { Name = "pilot", Path = @"C:\work\pilot" }]);
         }
         chrome.Show(PageOf(page));
+        if (page == PairingPage)
+        {
+            chrome.OpenPairing(PairingFor(state));
+        }
         if (page is "design page" or DesignPagePhone or DesignPageDesktop or DesignPageNoVersion)
         {
             // The chat beside the prototype has something said: three turns and two versions, the designer checking.
@@ -350,6 +375,7 @@ public sealed class PageTextOverlapTests
                 tree = chrome.Jobs.Tree(data.Jobs);
                 break;
             case "fleet":
+            case PairingPage:
                 tree = chrome.Fleet.Tree(data.Fleet);
                 break;
             case "settings":
@@ -453,7 +479,7 @@ public sealed class PageTextOverlapTests
                 using var prepared = await Prepare(page, Environment.GetEnvironmentVariable("PILOT_TEST_CAPTURE_STATE") is { Length: > 0 } state ? state : "long", width, dpi);
                 var chrome = prepared.Chrome;
                 var data = prepared.Data;
-                chrome.Render(data.Sessions, data.Flights, data.Cards, data.Jobs, data.Fleet, data.Repos, data.PullRequests, new RectF32(0, 0, width, Height), data.Machines, null, data.Spend, data.Designs);
+                chrome.Render(data.Sessions, data.Flights, CardsOf(data, page), data.Jobs, data.Fleet, data.Repos, data.PullRequests, new RectF32(0, 0, width, Height), data.Machines, null, data.Spend, data.Designs);
                 File.WriteAllBytes(Path.Combine(capture, $"{page.Replace(' ', '-')}-{width}.png"), PngWriter.Encode(prepared.Renderer.Surface.Pixels, width, Height));
             }
         }

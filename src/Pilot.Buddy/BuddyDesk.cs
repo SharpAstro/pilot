@@ -729,7 +729,7 @@ public sealed class BuddyDesk(
         }
         else if (id.StartsWith(ChatCard.ChoicePrefix, StringComparison.Ordinal) && id.LastIndexOf(':') is var colon && colon > ChatCard.ChoicePrefix.Length
             && int.TryParse(id.AsSpan(colon + 1), out var number) && feed.Mirror.Cards.TryGetValue(id[ChatCard.ChoicePrefix.Length..colon], out var answered)
-            && answered.State == CardState.Open && !ChoiceListRule.IsList(answered) && number >= 1 && number <= answered.Choices.Length && answered.Choices[number - 1].AsksFor is null)
+            && answered.State == CardState.Open && ChatCard.OnlyOpens(answered) is null && number >= 1 && number <= answered.Choices.Length && answered.Choices[number - 1].AsksFor is null)
         {
             var answeredId = answered.Id;
             var choice = number.ToString(System.Globalization.CultureInfo.InvariantCulture);

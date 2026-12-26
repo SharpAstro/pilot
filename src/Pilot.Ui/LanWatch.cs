@@ -10,8 +10,8 @@ internal sealed record LanNode(string Endpoint, string Name, string? Machine = n
 
 /// <summary>
 /// The dashboard's eye on the LAN, so nothing it waits for is invisible: it listens for the nodes' beacon (LAN.Lib,
-/// listen-only, never announcing itself) from the moment it starts, and keeps the asks for control still waiting for the
-/// other machine's person. Both hosts run one (the GUI's window, pilot-tui) and show <see cref="Line"/>, as tianwen
+/// listen-only, never announcing itself) from the moment it starts, and keeps the pairings that still wait for a
+/// person. Both hosts run one (the GUI's window, pilot-tui) and show <see cref="Line"/>, as tianwen
 /// shows "Discovering…" while it looks.
 /// </summary>
 internal sealed class LanWatch : IAsyncDisposable
@@ -56,18 +56,18 @@ internal sealed class LanWatch : IAsyncDisposable
     /// <summary>The nodes heard now.</summary>
     public IReadOnlyList<LanNode> Nodes => _peers();
 
-    /// <summary>An ask for control on <paramref name="endpoint"/> has gone out and waits for its person.</summary>
+    /// <summary>A pairing with the node at <paramref name="endpoint"/> was asked for, and runs until its codes are typed.</summary>
     public void Asking(string endpoint, DateTimeOffset at) => _asking[endpoint] = at;
 
-    /// <summary>The ask on <paramref name="endpoint"/> was answered (or given up).</summary>
+    /// <summary>The pairing with the node at <paramref name="endpoint"/> is over, whatever came of it.</summary>
     public void Answered(string endpoint) => _asking.TryRemove(endpoint, out _);
 
     /// <summary>
-    /// The LAN in a line: discovering, the nodes heard, or why it cannot listen; and every ask still waiting, with how
-    /// long: <c>LAN: discovering… (4 s)</c>, <c>LAN: 1 node · waiting for 172.27.11.241:47731 to allow (45 s)</c>.
+    /// The LAN in a line: discovering, the nodes heard, or why it cannot listen; and every pairing that still waits, with how
+    /// long: <c>LAN: discovering… (4 s)</c>, <c>LAN: 1 node · pairing with 172.27.11.241:47731 (45 s)</c>.
     /// </summary>
     /// <summary>
-    /// Nothing to say beyond the nodes heard, which the header's node pills and the Fleet page show already: no ask waits,
+    /// Nothing to say beyond the nodes heard, which the header's node pills and the Fleet page show already: no pairing waits,
     /// discovery works, and it heard some.
     /// </summary>
     public bool Quiet => _asking.IsEmpty && _degradation() is not { Length: > 0 } && Nodes.Count > 0;
@@ -80,7 +80,7 @@ internal sealed class LanWatch : IAsyncDisposable
             : nodes.Count > 0 ? $"LAN: {nodes.Count} {(nodes.Count == 1 ? "node" : "nodes")}"
             : now - StartedAt < DiscoveringFor ? $"LAN: discovering… ({Seconds(now - StartedAt)})"
             : "LAN: no node announced itself yet (still listening)";
-        var waiting = _asking.OrderBy(a => a.Value).Select(a => $"waiting for {a.Key} to allow ({Seconds(now - a.Value)})");
+        var waiting = _asking.OrderBy(a => a.Value).Select(a => $"pairing with {a.Key} ({Seconds(now - a.Value)})");
         return string.Join(" · ", waiting.Prepend(looking));
     }
 

@@ -309,7 +309,7 @@ public sealed class FlyingTests
         lan.Line(started.AddSeconds(30)).ShouldBe("LAN: no node announced itself yet (still listening)");
         nodes.Add(new LanNode("192.168.1.20:47731", "LP1 LAPTOP"));
         lan.Asking("192.168.1.20:47731", started.AddSeconds(30));
-        lan.Line(started.AddSeconds(75)).ShouldBe("LAN: 1 node · waiting for 192.168.1.20:47731 to allow (45 s)");
+        lan.Line(started.AddSeconds(75)).ShouldBe("LAN: 1 node · pairing with 192.168.1.20:47731 (45 s)");
         lan.Answered("192.168.1.20:47731");
         lan.Line(started.AddSeconds(80)).ShouldBe("LAN: 1 node");
         LanWatch.Over(() => [], started, () => "port 38821 is taken").Line(started).ShouldBe("LAN: discovery unavailable (port 38821 is taken)");

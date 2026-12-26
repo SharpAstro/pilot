@@ -13,7 +13,7 @@ using Pilot.Contracts;
 var nodeOption = new Option<string?>("--node") { Description = "A node on the LAN: host:port, or its name (SE1) or host; else PILOT_NODE, else this machine's" };
 var socketOption = new Option<string?>("--node-socket") { Description = "This machine's node's socket; else PILOT_NODE_SOCKET, else this user's default" };
 var glyphsOption = new Option<string?>("--glyphs") { Description = $"The bar's glyphs: auto (emoji where the terminal draws them two cells wide), emoji or initials; else {TerminalRail.GlyphsVariable}, else auto" };
-var root = new RootCommand("pilot's dashboard in a terminal: 1 home, 2 chat, 3 sessions, 4 flights, 5 repos, 6 background tasks, 7 fleet, 8 settings, 9 pull requests, 0 ideas, $ spend, d designs, Alt+Left or Backspace back and Alt+Right forward, Ctrl+T the chat with the watchtower, q quits")
+var root = new RootCommand("pilot's dashboard in a terminal: 1 home, 2 chat, 3 sessions, 4 flights, 5 repos, 6 background tasks, 7 fleet, 8 settings, 9 pull requests, 0 ideas, $ spend, d designs, Alt+Left or Backspace back and Alt+Right forward, Ctrl+T the chat with the watchtower, p a pairing that waits, q quits")
 {
     Options = { nodeOption, socketOption, glyphsOption },
 };
@@ -206,7 +206,30 @@ Task<string?> SayTo(SessionLine line, string text) => Task.Run<string?>(async ()
         : FleetClients.WatchOnly(line.Node));
 sessions.OnSay = SayTo;
 sessions.OnSayAll = SayTo;
-async Task CardAsync(string verb, CardRow card, string[] cardArgs)
+async Task CardAsync(string verb, CardRow card, string[] cardArgs, string action)
+{
+    // One press of a card at a time, as in the window: the button pressed says "…" until the node has answered, and a second press sends nothing (a code typed twice would cost a second try).
+    if (cards.WorkingOn(card) is not null)
+    {
+        if (verb == Verbs.Dismiss)
+        {
+            cards.NoteNotSent(card);
+        }
+        return;
+    }
+    cards.NoteWorking(card, action);
+    Redraw();
+    try
+    {
+        await SendCardAsync(verb, card, cardArgs);
+    }
+    finally
+    {
+        cards.NoteWorking(card, null);
+        Redraw();
+    }
+}
+async Task SendCardAsync(string verb, CardRow card, string[] cardArgs)
 {
     // A card raised on another node is answered there. Every outcome is said on the card too, as the GUI does: a Dismiss hides its
     // card from the click, and only a refusal said on it brings a refused one back (PIL853).
@@ -223,10 +246,10 @@ async Task CardAsync(string verb, CardRow card, string[] cardArgs)
     flights.Say($"{verb} {card.Id}: {refused ?? (joined is null ? "done" : $"joined: {joined}")}");
     Redraw();
 }
-cards.OnAnswer = (card, number) => _ = CardAsync(Verbs.Answer, card, [number.ToString(System.Globalization.CultureInfo.InvariantCulture)]);
+cards.OnAnswer = (card, number) => _ = CardAsync(Verbs.Answer, card, [number.ToString(System.Globalization.CultureInfo.InvariantCulture)], $"card:{card.Id}:{number}");
 // Own words of a list card go the way the window sends them: the choice's number, then the words.
-cards.OnAnswerWords = (card, number, words) => _ = CardAsync(Verbs.Answer, card, [number.ToString(System.Globalization.CultureInfo.InvariantCulture), words]);
-cards.OnDismiss = card => _ = CardAsync(Verbs.Dismiss, card, []);
+cards.OnAnswerWords = (card, number, words) => _ = CardAsync(Verbs.Answer, card, [number.ToString(System.Globalization.CultureInfo.InvariantCulture), words], $"card:{card.Id}:{number}");
+cards.OnDismiss = card => _ = CardAsync(Verbs.Dismiss, card, [], CardsView<RgbaImage>.DismissHit(card));
 // A script card unfolded asks its node, a peer's too, what the script's encoded text unpacks to (#2127).
 cards.FetchDecoded = (card, node, done) =>
 {
@@ -468,17 +491,23 @@ jobs.OnPause = job => JobVerb(job, Verbs.PauseJob, []);
 jobs.OnResume = job => JobVerb(job, Verbs.ResumeJob, []);
 jobs.OnOpen = location => DashboardCommands.Open(location);
 // The Fleet page: Pair pairs this machine with a node, as pilot connect does; the merged lists then show and steer it.
-Task<string?> Connect(string where, string machine) => Task.Run<string?>(async () =>
+Task<string?> Connect(string where, string machine)
 {
-    fleet.Said = FleetCommands.Pairing(machine, where);
-    sessions.SayStatus = fleet.Said;
-    Redraw();
-    var (granted, said) = await DashboardCommands.TryRunAsync($"connect {where}", nodeArgs, Who, stop.Token);
-    fleet.Said = FleetCommands.Paired(said);
-    sessions.SayStatus = fleet.Said;
-    Redraw();
-    return granted ? null : fleet.Said;
-});
+    // With the press, on the page it was made on: the pairing then opens here by itself, where its codes are typed.
+    var begun = chrome.BeginPairing(machine);
+    return Task.Run<string?>(async () =>
+    {
+        using var _ = begun;
+        fleet.Said = FleetCommands.Pairing(machine, where);
+        sessions.SayStatus = fleet.Said;
+        Redraw();
+        var (granted, said) = await DashboardCommands.TryRunAsync($"connect {where}", nodeArgs, Who, stop.Token);
+        fleet.Said = FleetCommands.Paired(said);
+        sessions.SayStatus = fleet.Said;
+        Redraw();
+        return granted ? null : fleet.Said;
+    });
+}
 fleet.OnConnect = line => Connect(line.Where, line.Machine);
 // Rows on a node this user cannot steer (its grant just went, and its rows go at the next look) have a Pair in place of their actions.
 sessions.CanSteer = clients.CanSteer;
@@ -684,6 +713,8 @@ while (!stop.IsCancellationRequested)
         // The For you bar (PIL1184) is the window's too: it is collapsed (an edge strip), open over the page's right side, or docked beside the page
         // (the page is the columns less the bar's), as the pin in its header chooses. The rail's Notifications entry is the one bell. Every open card is a notification in its feed.
         var bar = chrome.Notifications;
+        // Ahead of the toasts and the page: a pairing that this terminal began opens by itself, and one that is shown goes on.
+        chrome.FollowPairings(pages.Cards);
         bar.Sync(pages.Cards.Open, card => cards.NodeOf(card)?.Name, now);
         chrome.Legs = LegBook.For(pages.Flights.Lines, chrome.Legs);
         chrome.ObserveEvents(pages.Jobs, pages.Flights, designReads.Screen(pages.Sessions.Source, now, null), now);

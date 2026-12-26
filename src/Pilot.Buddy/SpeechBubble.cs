@@ -94,7 +94,7 @@ public sealed class SpeechBubble
         NoticeKind.Ask => BubbleStyle.Ask,
         NoticeKind.Trouble => BubbleStyle.Trouble,
         _ => BubbleStyle.GoodNews,
-    }, notice.Title, notice.Body);
+    }, notice.Title, notice.Body, notice.Opens);
 
     /// <summary>The one-line summary bubble.</summary>
     public static SpeechBubble ForSummary<TSurface>(Pen<TSurface> pen, string summary) => Build(pen, BubbleStyle.Summary, null, summary);
@@ -105,7 +105,7 @@ public sealed class SpeechBubble
     /// <summary>The label of the button that puts it off.</summary>
     public const string LaterLabel = "Later";
 
-    private static SpeechBubble Build<TSurface>(Pen<TSurface> pen, BubbleStyle style, string? title, string body)
+    private static SpeechBubble Build<TSurface>(Pen<TSurface> pen, BubbleStyle style, string? title, string body, string? opens = null)
     {
         var width = style is BubbleStyle.Ask or BubbleStyle.Trouble ? AskWidth : PlainWidth;
         var lines = new List<BubbleLine>();
@@ -143,7 +143,7 @@ public sealed class SpeechBubble
         if (style is BubbleStyle.Ask or BubbleStyle.Trouble)
         {
             var each = (inner - ButtonGap) / 2;
-            buttons.Add(new BubbleButton(PrimaryLabel(style), Padding, y, each, ButtonHeight, true));
+            buttons.Add(new BubbleButton(opens ?? PrimaryLabel(style), Padding, y, each, ButtonHeight, true));
             buttons.Add(new BubbleButton(LaterLabel, Padding + each + ButtonGap, y, each, ButtonHeight, false));
             foreach (var button in buttons)
             {

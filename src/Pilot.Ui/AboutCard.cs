@@ -49,8 +49,8 @@ internal sealed class AboutCard
     public static IReadOnlyList<(string Keys, string What)> TerminalKeys { get; } =
     [
         .. TerminalPageKeys,
-        ("Ctrl+S", "the say bar, to the selected session"),
-        ("Ctrl+T", "the chat with the watchtower"),
+        ("Ctrl+S, Ctrl+T", "a session's say bar; the chat with the watchtower"),
+        ("p", "a pairing that waits, where its codes are typed"),
         ("Up, Down, Enter", "select a row, open it; or a wizard's highlight"),
         ("Escape", "up a level, or out of a wizard step or a menu"),
         // Not "Backspace, Alt+Left" as the GUI writes its pair: the key column is 18 cells, and a longer key is cut. One row, not two:
