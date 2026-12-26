@@ -6,7 +6,7 @@ namespace Pilot.Ui;
 /// <summary>
 /// A plane (a worktree) as a link, decided in one place (PIL261): on this node, with a host that can open a folder, its text is a link that opens
 /// the folder the platform's way (the file manager) and ends in <see cref="Followable.Away"/>; a plane of another node is on that machine, so its text
-/// is dim, has no click and says where to open it; a host with no opener (a window on a node of another machine among them) keeps plain selectable text. Right-click offers Copy path wherever the host
+/// is dim, has no click and says where to open it, with or without an opener; a plane of this node in a host with no opener (a window on a node of another machine among them) is plain selectable text. Right-click offers Copy path on every one of them wherever the host
 /// has a clipboard. The Repos page's worktree rows build theirs here, and a menu's entry for a folder is <see cref="MenuItem"/>, by the same rule.
 /// </summary>
 internal static class PlaneLink
@@ -42,13 +42,13 @@ internal static class PlaneLink
     public static Layout.Node Of(LinkMenu links, string action, string text, string path, NodeMark? node, Action<OwnPath>? open,
         RGBAColor32 color, RGBAColor32 dim, RGBAColor32 hover, float size = 11f)
     {
-        if (open is not null && node is { Here: false })
+        if (node is { Here: false })
         {
             return links.OnLink(Layout.Builder.Text(text, size, dim).WithTooltip(ElsewhereTip(node, path)), path, PlaneLink.CopyPathLabel);
         }
         if (open is null || OwnPath.Of(node, path) is not { } here)
         {
-            return Layout.Builder.Text(text, size, dim).Selectable().WithTooltip(path);
+            return links.OnLink(Layout.Builder.Text(text, size, dim).Selectable().WithTooltip(path), path, PlaneLink.CopyPathLabel);
         }
         // The ↗ in a cell of its own after the name, as the Pull requests page's repo header has it: a long name is cut to an ellipsis and the mark
         // still shows; appended to the text, the cut took it too. Both cells are content-capped, so a short name's link is no wider than it.
