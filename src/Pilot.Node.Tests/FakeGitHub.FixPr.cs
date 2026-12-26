@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using Pilot.Node.Flights;
 
 namespace Pilot.Node.Tests;
@@ -5,7 +6,7 @@ namespace Pilot.Node.Tests;
 internal sealed partial class FakeGitHub
 {
     /// <summary>The PRs a read by number answers, with their commits; a number not listed is one GitHub cannot read.</summary>
-    public Dictionary<int, PullRequestCommits> PrCommits { get; } = [];
+    public ConcurrentDictionary<int, PullRequestCommits> PrCommits { get; } = new();
 
     public Task<PullRequestCommits> PullRequestWithCommitsAsync(string repoPath, int number, CancellationToken cancellationToken) =>
         PrCommits.TryGetValue(number, out var read)
