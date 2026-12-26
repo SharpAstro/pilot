@@ -536,7 +536,7 @@ public sealed partial class RepoWatch(NodeState state, RepoCatalog repos, Planes
             var newer = repo.GitHub is not null && HeldPullRequests.ReadAt(state.PullRequests(), repo.GitHub) is { } heldAt && heldAt > half.At
                 ? HeldPullRequests.Of(state.PullRequests(), repo.GitHub, now, HeldBound(repo, allFlights))
                 : null;
-            prs.AddRange((newer ?? half.Prs).Select(p => p with { Flight = flights.FirstOrDefault(f => f.Branch == p.Head)?.Code }));
+            prs.AddRange((newer ?? half.Prs).Select(p => p with { Flight = FlightOf(p, flights) }));
             ideas.AddRange(half.Ideas);
         }
         var errorsBefore = errors.Count;
@@ -647,7 +647,7 @@ public sealed partial class RepoWatch(NodeState state, RepoCatalog repos, Planes
             // The PRs come from PullRequestWatch's latest read of the repo when it is fresh enough (#1810), else from gh pr list.
             var listed = HeldPullRequests.Of(state.PullRequests(), repo.GitHub, now, HeldBound(repo, allFlights))
                 ?? await Ref("open PRs", async () => await github.OpenPullRequestsAsync(repo.Path, cancellationToken));
-            prs.AddRange((listed ?? []).Select(p => p with { Flight = flights.FirstOrDefault(f => f.Branch == p.Head)?.Code }));
+            prs.AddRange((listed ?? []).Select(p => p with { Flight = FlightOf(p, flights) }));
 
             // This node's label on an open issue no flight of this node (flying or held) is on is stale, left by a flight that
             // went without landing: taken off. Another node's label is never touched. Shortcut stories are covered by landing.
@@ -869,6 +869,10 @@ public sealed partial class RepoWatch(NodeState state, RepoCatalog repos, Planes
     /// flying in (the set the watch reads at <see cref="PullRequestWatch.DefaultLiveInterval"/>), one pass plus that; for any other repo what a
     /// kept read may age, <see cref="Interval"/> times <see cref="QuietPasses"/> times <see cref="KeptLongest"/> (18 minutes by default, above pr-watch-idle's 15).
     /// </summary>
+    // The flight whose branch the PR comes from. A fork's branch is no flight's, whatever its name.
+    private static string? FlightOf(PullRequestStatus pr, FlightRow[] flights) =>
+        pr.Fork == true ? null : flights.FirstOrDefault(f => f.Branch == pr.Head)?.Code;
+
     private TimeSpan HeldBound(RepoInfo repo, FlightRow[] flights) =>
         // An explicit refresh takes the watch's row only when it is as fresh as the git half's, as it listed live before (#914).
         _runningStrict

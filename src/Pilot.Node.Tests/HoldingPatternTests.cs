@@ -26,10 +26,7 @@ public sealed class HoldingPatternTests : ReviewTestsBase
         (await Run(Verbs.OpenPr, Verbs.FlightTarget(flight.Code), "controller")).Error.ShouldBeNull();
         (await Run(Verbs.Review, Verbs.FlightTarget(flight.Code), Reviewer(flight.Code), "pass", report)).Error.ShouldBeNull();
         // The fixture's PR sits at the head the review passed, as a real one does until a push (the restore after a leg wait reads it).
-        if (F(flight.Code).Holding is not null)
-        {
-            _github.Pr = _github.PrOrThrow with { Head = F(flight.Code).Review.ShouldNotBeNull().ReviewedHead.ShouldNotBeNull() };
-        }
+        _github.Pr = _github.PrOrThrow with { Head = F(flight.Code).Review.ShouldNotBeNull().ReviewedHead.ShouldNotBeNull() };
         return flight;
     }
 
@@ -133,7 +130,7 @@ public sealed class HoldingPatternTests : ReviewTestsBase
         File.WriteAllText(Path.Combine(flight.Worktree, "fix.txt"), "fixed\n");
         Git(flight.Worktree, "add", ".");
         Git(flight.Worktree, "-c", "user.email=t@example.com", "-c", "user.name=t", "commit", "-q", "-m", "small fix");
-        _github.Pr = _github.PrOrThrow with { Head = "beef0000beef0000" };
+        PrHeadAsPushed(flight);
         (await Run(Verbs.OpenPr, Verbs.FlightTarget(flight.Code), Tower)).Error.ShouldBeNull();
 
         F(flight.Code).Holding.ShouldBeNull();

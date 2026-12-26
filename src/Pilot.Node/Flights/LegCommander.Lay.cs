@@ -66,31 +66,11 @@ public sealed partial class LegCommander
     }
 
     /// <summary>
-    /// Whether the flight's files at <paramref name="reviewed"/> are those of <paramref name="laid"/> exactly: the same set of files
-    /// changed against <paramref name="baseRef"/>, with the same content. What a review read is then what the laid commit holds.
+    /// Whether <paramref name="laid"/> is <paramref name="reviewed"/> with only its base come in, file by file (<see cref="TreeDiff.PastTheBaseAsync"/>).
+    /// What a review read is then what the laid commit holds.
     /// </summary>
-    private async Task<bool> SameFlightFilesAsync(string plane, string baseRef, string reviewed, string laid, CancellationToken cancellationToken)
-    {
-        async Task<List<string>?> FilesAsync(string head)
-        {
-            var bas = await git.RunAsync(["merge-base", baseRef, head], plane, cancellationToken);
-            if (!bas.Ok)
-            {
-                return null;
-            }
-            var names = await git.RunAsync(["diff", "--name-only", bas.Output.Trim(), head], plane, cancellationToken);
-            return names.Ok ? [.. names.Output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Order(StringComparer.Ordinal)] : null;
-        }
-        if (!(await git.RunAsync(["cat-file", "-e", $"{reviewed}^{{commit}}"], plane, cancellationToken)).Ok)
-        {
-            return false;
-        }
-        if (await FilesAsync(reviewed) is not { Count: > 0 } theirs || await FilesAsync(laid) is not { } ours || !theirs.SequenceEqual(ours))
-        {
-            return false;
-        }
-        return (await git.RunAsync(["diff", "--quiet", reviewed, laid, "--", .. theirs], plane, cancellationToken)).Ok;
-    }
+    private async Task<bool> SameFlightFilesAsync(string plane, string baseRef, string reviewed, string laid, CancellationToken cancellationToken) =>
+        await TreeDiff.PastTheBaseAsync(git, plane, baseRef, reviewed, laid, cancellationToken) is { Count: 0 };
 
     private int _probes;
 

@@ -271,6 +271,9 @@ public sealed partial class CliTests : IAsyncLifetime
         created.Body.ShouldContain("Closes #1611.");
         created.Body.ShouldContain("**gpu**: Draw the planets on the GPU");
         _node.State.Flights().Single().PullRequest.ShouldBe(71);
+        // GitHub shows the head that was pushed, which the reviewer reads.
+        var pushed = Git(plane, "rev-parse", "HEAD").Trim();
+        _node.GitHub.Pr = _node.GitHub.PrOrThrow with { Head = pushed };
 
         // The PR opened a fresh reviewer in the plane; its pass, from there, offers the merge.
         var reviewer = _node.Workers.Started.Last();
@@ -294,7 +297,7 @@ public sealed partial class CliTests : IAsyncLifetime
         (await Pilot(_root, "cards", "--output-format", "auto")).Output.ShouldBe(cards);
         await Ok(_root, "answer", ring, "1");
         // By rebase, the node's default merge method, so every commit's subject reaches main (tianwen#1783 was squashed).
-        _node.GitHub.Merged.ShouldBe([(71, "cafe0000cafe0000", "rebase")]);
+        _node.GitHub.Merged.ShouldBe([(71, pushed, "rebase")]);
         _node.State.Flights().Single().State.ShouldBe(FlightState.Landed);
         var after = _node.State.Cards();
         after.Single(c => c.Id == ring).Outcome.ShouldBe(LegCommander.MergeLabel);

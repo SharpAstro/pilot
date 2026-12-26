@@ -139,11 +139,18 @@ public abstract class ReviewTestsBase : IDisposable
     private protected void PrHeadAsPushed(FlightRow flight) =>
         _github.Pr = _github.Pr.ShouldNotBeNull() with { Head = Git(flight.Worktree, "rev-parse", "HEAD").Trim() };
 
+    /// <summary>As if the review had read what the plane pushed by now: the PR shows that head, and it is the one the passed review is of.</summary>
+    private protected void ReadAsPushed(FlightRow flight)
+    {
+        PrHeadAsPushed(flight);
+        _state.UpdateFlight(flight.Code, f => f with { Review = f.Review is { } review ? review with { ReviewedHead = _github.PrOrThrow.Head } : null });
+    }
+
     /// <summary>
-    /// True in a class whose tests fail a passed flight's checks: <see cref="Passed"/> and <see cref="ArmedPassedFlight"/> then call
-    /// <see cref="PrHeadAsPushed"/>. Elsewhere the head stays made up, since a test that commits to the plane afterwards merges it.
+    /// Whether <see cref="Passed"/> and <see cref="ArmedPassedFlight"/> call <see cref="PrHeadAsPushed"/>, as GitHub shows a push: the node
+    /// merges a flight's PR at the head its review read and no other. False in a class where the head shown stays made up.
     /// </summary>
-    private protected virtual bool ShowsThePush => false;
+    private protected virtual bool ShowsThePush => true;
 
     private protected FlightRow F(string code) => _state.Flights().Single(f => f.Code == code);
 
@@ -246,8 +253,6 @@ public abstract class ReviewTestsBase : IDisposable
 /// <summary>Part 1 of ReviewTests: the class is split so its tests run side by side, not one after another.</summary>
 public sealed class ReviewTests1 : ReviewTestsBase
 {
-    private protected override bool ShowsThePush => true;
-
     [Fact]
     [Trait("Category", "Slow")]
     public async Task HighUsageMakesALightReviewSaidInItsBriefAndOnThePrReadyCard()
@@ -675,8 +680,9 @@ public sealed class ReviewTests1 : ReviewTestsBase
         // The base is merged in: only a clean merge moved the head, so the pass goes with it, no review leg starts, and the Merge on
         // the PR-ready card offers the new head.
         Git(F("TIA21").Worktree, "merge-base", "--is-ancestor", "origin/main", "HEAD");
-        F("TIA21").Review.ShouldNotBeNull().State.ShouldBe(ReviewState.Passed);
-        Open().Single(c => c.Kind == LegCommander.PrReady).Choices.Single(ch => ch.Verb == Verbs.Merge).Args[0].ShouldBe(_github.Pr.ShouldNotBeNull().Head);
+        var merged = Git(F("TIA21").Worktree, "rev-parse", "HEAD");
+        (F("TIA21").Review.ShouldNotBeNull().State, F("TIA21").Review?.ReviewedHead).ShouldBe((ReviewState.Passed, merged));
+        Open().Single(c => c.Kind == LegCommander.PrReady).Choices.Single(ch => ch.Verb == Verbs.Merge).Args[0].ShouldBe(merged);
         _workers.Started.Count.ShouldBe(startedBefore);
         // Once a removal, as for any other: the update count, not only the card count, holds still.
         await checks.LookAsync(Ct);
@@ -756,6 +762,8 @@ public sealed class ReviewTests1 : ReviewTestsBase
     public async Task TheLookKeepsTheHeadAndPilotLabelGitHubHasOnTheFlightAndWhereTheyDisagreeWithTheNode()
     {
         var (flight, number) = await Passed("33", headAsPushed: false);
+        // What the look keeps is the matter here: from its open card the node would merge the flight at the first one.
+        _state.CloseCard(Open().Single(c => c.Kind == LegCommander.PrReady).Id, "not now", "controller").ShouldBeTrue();
         var reviewed = F(flight.Code).Review.ShouldNotBeNull().ReviewedHead.ShouldNotBeNull();
         var checks = new PrChecks(_state, _github, TimeProvider.System, _flights, _legs);
         // GitHub has caught up with the push: the head the reviewer read in the plane.
@@ -812,8 +820,6 @@ public sealed class ReviewTests1 : ReviewTestsBase
 /// <summary>Part 2 of ReviewTests: the class is split so its tests run side by side, not one after another.</summary>
 public sealed class ReviewTests2 : ReviewTestsBase
 {
-    private protected override bool ShowsThePush => true;
-
     [Fact]
     [Trait("Category", "Slow")]
     public async Task APrThatIsNotOpenIsNotNoted()
@@ -1014,6 +1020,8 @@ public sealed class ReviewTests2 : ReviewTestsBase
         await Run(Verbs.OpenPr, Verbs.FlightTarget("TIA16"), "controller");
         (await Run(Verbs.Review, "flight/TIA16", Reviewer("TIA16"), "pass", "fine")).Ok.ShouldBeTrue();
         var pr = _github.Pr.ShouldNotBeNull();
+        // Whether the merge was let go of is the matter here: the node's own next one would hide it.
+        _legs.Models = new RoleModels(new NodeSettings { NoAutoMergeRepos = ["tianwen"] });
         // Armed natively on the reviewed head, then main moves on.
         _state.PutFlight(F("TIA16") with { MergeWhenGreen = [pr.Head, "rebase", LegCommander.ArmedByGitHub] });
         _github.AutoMergeArmed.Enqueue((pr.Number, pr.Head, "rebase"));
@@ -1969,6 +1977,7 @@ public sealed class ReviewTests5 : ReviewTestsBase
             await Fly(flight, leg);
             _github.Pr = null;
             (await Run(Verbs.OpenPr, Verbs.FlightTarget(flight.Code), "controller")).Error.ShouldBeNull();
+            PrHeadAsPushed(flight);
             (await Run(Verbs.Review, Verbs.FlightTarget(flight.Code), Reviewer(flight.Code), "pass", "checked")).Ok.ShouldBeTrue();
 
             // The controller answers the PR-ready card: the merge, on the head reviewed, lands the flight.

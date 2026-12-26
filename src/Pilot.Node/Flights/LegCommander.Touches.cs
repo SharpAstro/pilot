@@ -108,14 +108,14 @@ public sealed partial class LegCommander
         }
         others.AddRange(peerNotes.Select(n => new Touched(n.Label, null, n.Why, null, OnPeer: true)));
 
-        // A flight's own PR is its branch, already compared: only the other PRs are.
+        // A flight's own PR is its branch, already compared: only the other PRs are. A fork's branch is not in the repo, and its PR waits for the person.
         try
         {
             // The watch's read of the repo when it is fresh (#1810), else gh's list.
             var held = RepoCatalog.GitHubOf(Path.Combine(flight.RepoPath, ".git")) is { } gitHub
                 ? HeldPullRequests.Of(state.PullRequests(), gitHub, time.GetUtcNow(), HeldPullRequests.Bound(flying: true, RepoWatch.DefaultInterval)) // pr-read: overlap check
                 : null;
-            var prs = (held ?? await github.OpenPullRequestsAsync(flight.RepoPath, cancellationToken)).Where(p => !listed.Contains(p.Head)).ToArray();
+            var prs = (held ?? await github.OpenPullRequestsAsync(flight.RepoPath, cancellationToken)).Where(p => p.Fork != true && !listed.Contains(p.Head)).ToArray();
             others.AddRange(await Task.WhenAll(prs.Select(p => ChangedByPrAsync(p, flight.RepoPath, cancellationToken))));
         }
         catch (FlightException ex)

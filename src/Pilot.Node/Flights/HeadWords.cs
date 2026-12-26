@@ -15,8 +15,9 @@ public enum HeadRelation
 
 /// <summary>
 /// A head described in words (#691): the relation leads, the shas follow as information (the card links them through
-/// <see cref="CommitRefs.Named"/>). <see cref="CodeUnchanged"/> says the flight's own code is what the review read, so a head
-/// that moved only by its base, by whitespace or by documentation (.md) changes is re-pinned instead of asking for a re-review.
+/// <see cref="CommitRefs.Named"/>). <see cref="CodeUnchanged"/> says the branch's own code is what the review read, so a head
+/// that moved only by its base or by documentation (<see cref="IsDocumentation"/>) is re-pinned instead of asking for a
+/// re-review.
 /// </summary>
 public sealed record HeadWords(HeadRelation Relation, string Words, string Shas, bool CodeUnchanged)
 {
@@ -84,45 +85,38 @@ public sealed record HeadWords(HeadRelation Relation, string Words, string Shas,
     private static string Brief(string subject) => subject.Length <= SubjectLength ? subject : subject[..SubjectLength].TrimEnd() + "...";
 
     /// <summary>
-    /// Whether the flight's own code at <paramref name="head"/> is what <paramref name="reviewed"/> read: the files each changed against
-    /// the base (so what the base brought is left out) are compared by path, ignoring whitespace, with .md files left out.
+    /// Whether <paramref name="head"/> is what git itself makes of <paramref name="reviewed"/> and the base it holds (<see cref="TreeDiff.PastTheBaseAsync"/>),
+    /// but for documentation, which may differ as it likes. Any other file is that very file or the head is read again, for a blank too: a line's end or an
+    /// indentation can be code, and so can what a merge commit holds beyond the two sides it joins. A base that touched a file of the branch's own is read
+    /// again as well, though git puts the two together by itself: each was read alone.
     /// </summary>
     private static async Task<bool> CodeUnchangedAsync(IGit git, string plane, string baseRef, string reviewed, string head, CancellationToken cancellationToken)
     {
-        async Task<HashSet<string>?> FilesAsync(string sha)
-        {
-            var bas = await git.RunAsync(["merge-base", baseRef, sha], plane, cancellationToken);
-            if (!bas.Ok)
-            {
-                return null;
-            }
-            var names = await git.RunAsync(["diff", "--name-only", bas.Output.Trim(), sha], plane, cancellationToken);
-            return names.Ok ? [.. names.Output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)] : null;
-        }
-        if (await FilesAsync(reviewed) is not { } theirs || await FilesAsync(head) is not { } ours)
+        if (await TreeDiff.PastTheBaseAsync(git, plane, baseRef, reviewed, head, cancellationToken) is not { } past || !past.All(c => c.PlainFile && IsDocumentation(c.Path))
+            || await TreeDiff.OwnAsync(git, plane, baseRef, reviewed, cancellationToken) is not { } own
+            || await TreeDiff.BroughtAsync(git, plane, baseRef, reviewed, head, cancellationToken) is not { } brought)
         {
             return false;
         }
-        var code = theirs.Union(ours, StringComparer.Ordinal).Where(f => !f.EndsWith(".md", StringComparison.OrdinalIgnoreCase)).Order(StringComparer.Ordinal).ToArray();
-        if (code.Length == 0)
-        {
-            return true;
-        }
-        // Whitespace-only, not all whitespace: -b treats a run of spaces as any other run, so "a b" becoming "ab" is a change (-w would
-        // let it through). Where indentation is meaning (Python, YAML, a Makefile) only a line's end and blank lines are ignored.
-        var strict = code.Where(IndentationMatters).ToArray();
-        var loose = code.Except(strict, StringComparer.Ordinal).ToArray();
-        return (loose.Length == 0 || (await git.RunAsync(["diff", "-b", "--ignore-blank-lines", "--quiet", reviewed, head, "--", .. loose], plane, cancellationToken)).Ok)
-            && (strict.Length == 0 || (await git.RunAsync(["diff", "--ignore-space-at-eol", "--ignore-blank-lines", "--quiet", reviewed, head, "--", .. strict], plane, cancellationToken)).Ok);
+        var files = own.Select(c => c.Path).Where(p => !IsDocumentation(p)).ToHashSet(StringComparer.Ordinal);
+        return !brought.Any(c => files.Contains(c.Path));
     }
 
-    private static readonly string[] IndentedExtensions = [".py", ".pyi", ".yml", ".yaml", ".mk", ".haml", ".pug", ".nim", ".fs", ".fsx", ".coffee"];
+    // The texts that a session takes its orders from, by name.
+    private static readonly string[] Instructions = ["CLAUDE.md", "CLAUDE.local.md", "AGENTS.md", "GEMINI.md", "SKILL.md", PilotMd.FileName];
 
-    /// <summary>A file whose indentation is part of what it means, so a change of indentation is a change of code.</summary>
-    internal static bool IndentationMatters(string path)
+    // The folders whose texts are such, wherever they are: a plugin's and a .claude folder's.
+    private static readonly string[] InstructionFolders = ["skills", "agents", "commands", "prompts", "rules"];
+
+    /// <summary>
+    /// A text for people: Markdown, but for what a session is told to follow (its instruction files, skills, agents and commands, and
+    /// anything in a dot folder such as <c>.claude</c> or <c>.github</c>), which steers what is done next and so counts as code.
+    /// </summary>
+    internal static bool IsDocumentation(string path)
     {
-        var name = Path.GetFileName(path);
-        return name.Equals("Makefile", StringComparison.OrdinalIgnoreCase) || name.Equals("GNUmakefile", StringComparison.OrdinalIgnoreCase)
-            || IndentedExtensions.Any(e => name.EndsWith(e, StringComparison.OrdinalIgnoreCase));
+        var parts = path.Split('/');
+        return path.EndsWith(".md", StringComparison.OrdinalIgnoreCase)
+            && !Instructions.Contains(parts[^1], StringComparer.OrdinalIgnoreCase)
+            && !parts[..^1].Any(folder => folder.StartsWith('.') || InstructionFolders.Contains(folder, StringComparer.OrdinalIgnoreCase));
     }
 }

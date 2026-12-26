@@ -103,6 +103,22 @@ public sealed class ReposPageTests
         Screen().Summary.ShouldBe("2 repos · 3 worktrees · 2 open PRs");
     }
 
+    // A fork's branch is another one whatever it is called: the repo's PRs list its PR, and no worktree of a branch with that name does.
+    [Theory]
+    [InlineData(true, "no PR")]
+    [InlineData(false, "PR #205")]
+    [InlineData(null, "PR #205")]
+    public void AWorktreeShowsThePrOfItsOwnBranchAndNoForks(bool? fork, string shown)
+    {
+        var repo = Sample()[0];
+        var pulls = repo.PullRequests.Select(p => p.Number == 205 ? p with { Fork = fork } : p).ToArray();
+
+        var line = RepoLine.Build([repo with { PullRequests = pulls }], [], [], [], [], Live.At)[0];
+
+        line.Pulls.Count.ShouldBe(2);
+        line.Worktrees[1].ToDumpLine().ShouldEndWith(shown);
+    }
+
     [Fact]
     public void APullRequestRowShowsItsLabelsTheNodeLabelIncluded()
     {

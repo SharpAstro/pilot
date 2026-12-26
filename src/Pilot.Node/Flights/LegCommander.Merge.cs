@@ -139,7 +139,7 @@ public sealed partial class LegCommander
             MergedBy("found merged already");
             return (true, null, null);
         }
-        // A head re-pinned by the look (moved only by its base or by whitespace or documentation) is the review's head now.
+        // A head re-pinned by the look (moved only by its base or by documentation) is the review's head now.
         flight = FlightOf(command.Target);
         // A head that is in the queue now, or whose checks are still pending, is not one the queue dropped for a conflict: only a PR
         // that is neither queued nor waiting on checks is refused as dropped (the mark outlives a requeue by hand or a re-run).
@@ -192,6 +192,10 @@ public sealed partial class LegCommander
         {
             case LandKind.Merged:
                 MergedBy("merged by GitHub");
+                if (_held.Value is { } turn)
+                {
+                    turn.Head = outcome.Head;
+                }
                 return (true, null, null);
             case LandKind.Queued:
                 return (false, QueuedLine(flight.Code), MergeWays.Queued);
@@ -282,7 +286,9 @@ public sealed partial class LegCommander
 
     /// <summary>
     /// What a merge needs of the node's own state before anything is asked of GitHub: the flight flying with every leg done and its
-    /// review passed, and the head and method asked for. Throws <see cref="FlightException"/> with why not. Under the lock.
+    /// review passed, and the head and method asked for. The node and every session merge at the head the review read and no other
+    /// (<see cref="HeadToMerge"/>), whatever head they ask with; the person may name one they looked at. Throws
+    /// <see cref="FlightException"/> with why not. Under the lock.
     /// </summary>
     private (FlightRow Flight, string Head, string Method) Mergeable(CommandRequest command)
     {
@@ -297,6 +303,12 @@ public sealed partial class LegCommander
         if (method is not ("squash" or "rebase" or "merge"))
         {
             throw new MergeBlockedException(MergeRefusals.Unclassified, $"merge takes squash, rebase or merge, not {method}");
+        }
+        // Named short, the reviewed head is the one meant, though another may begin the same.
+        var read = HeadToMerge(flight, head);
+        if (!Standing.IsThePersons(command) && !ArmedByPersonAt(flight, head) || read.StartsWith(head, StringComparison.OrdinalIgnoreCase))
+        {
+            head = read;
         }
         if (VerbPreconditions.Merge(flight, state.Legs(flight.Code), state.Cards(openOnly: true)) is { } refused)
         {
@@ -322,6 +334,11 @@ public sealed partial class LegCommander
     {
         var pr = await github.PullRequestAsync(flight.RepoPath, flight.Branch, cancellationToken)
             ?? throw new MergeBlockedException(MergeRefusals.Unpushed, $"{flight.Branch} has no PR");
+        if (flight.PullRequest is { } own && pr.Number != own && string.Equals(pr.State, "OPEN", StringComparison.OrdinalIgnoreCase))
+        {
+            // More than one PR may come from one branch (into another base, or opened by somebody else): the flight's is the one it opened.
+            throw new MergeBlockedException(MergeRefusals.Unpushed, $"{flight.Branch} has PR #{pr.Number} open, and {flight.Code}'s is #{own}: close the one that is not the flight's, or open the flight's PR again (flight pr)");
+        }
         if (!string.Equals(pr.State, "OPEN", StringComparison.OrdinalIgnoreCase))
         {
             var said = $"#{pr.Number} is {pr.State.ToLowerInvariant()}, not open";
@@ -362,93 +379,18 @@ public sealed partial class LegCommander
                 // (pilot #507 and #509, 2026-10-30). A PR GitHub has queued is left as it is too: a push would drop it from the queue.
                 if (await github.MergeQueueAsync(flight.RepoPath, pr.Number, cancellationToken) is not null)
                 {
-                    return pr;
+                    return IntoTheBaseRead(flight, pr);
                 }
                 throw new MergeBlockedException(MergeRefusals.Passing, BehindText(pr.Number, await HeadWords.BehindAsync(git, flight.Worktree, flight.Base, $"origin/{BaseBranch(flight)}", tip, cancellationToken)));
             }
         }
-        return pr;
+        return IntoTheBaseRead(flight, pr);
     }
 
-    private const string HeadMovedMarker = "look again before it lands";
-
-    /// <summary>True for the head-moved refusal of <see cref="RepinMovedHeadAsync"/> (a PR head past the reviewed one, in words).</summary>
-    private static bool HeadMoved(string error) => error.EndsWith(HeadMovedMarker, StringComparison.Ordinal) && error.Contains("head is ", StringComparison.Ordinal);
-
-    /// <summary>
-    /// A merge refused because the PR's head moved past the reviewed head: when the head has commits of its own past it (not only
-    /// the base), the merge row is dropped saying a review of the new head starts and the merge is offered again once it passes, and
-    /// that review is started the way the sweep starts an unread-head review. Returns the error the command answers. Outside the lock.
-    /// </summary>
-    private async Task<string> HeadMovedAsync(CommandRequest command, string error, CancellationToken cancellationToken)
-    {
-        var flight = FlightOf(command.Target);
-        var reviewed = flight.Review?.ReviewedHead;
-        var pr = await github.PullRequestAsync(flight.RepoPath, flight.Branch, cancellationToken);
-        var own = true;
-        if (reviewed is { Length: > 0 } && pr is not null && Directory.Exists(flight.Worktree))
-        {
-            await git.RunAsync(["fetch", "--quiet", "origin"], flight.Worktree, cancellationToken);
-            var count = await git.RunAsync(["rev-list", "--first-parent", "--no-merges", "--count", $"{reviewed}..{pr.Head}"], flight.Worktree, cancellationToken);
-            own = !(count.Ok && count.Output.Trim() == "0");
-        }
-        if (!own || reviewed is not { Length: > 0 } || pr is null)
-        {
-            DropMerge(flight.Code, error);
-            return error;
-        }
-        // The unread-head review reads the plane: a head pushed from outside it leaves the plane at the reviewed head, and the start
-        // would quietly do nothing, so that case says so instead of promising a review.
-        var plane = await git.RunAsync(["rev-parse", "HEAD"], flight.Worktree, cancellationToken);
-        if (plane.Ok && string.Equals(plane.Output.Trim(), reviewed, StringComparison.OrdinalIgnoreCase))
-        {
-            var outside = $"the head moved to {CommitRefs.Short(pr.Head)} past the reviewed {CommitRefs.Short(reviewed)} from outside the plane, which still holds the reviewed head: no review starts until the plane has the new head";
-            DropMerge(flight.Code, outside);
-            return $"{error}; {outside}";
-        }
-        var reason = $"the head moved to {CommitRefs.Short(pr.Head)} past the reviewed {CommitRefs.Short(reviewed)}: a review of it starts, and the merge is offered again once it passes";
-        DropMerge(flight.Code, reason);
-        var started = await RunAsync(new CommandRequest { Verb = Verbs.StartReview, Target = Verbs.FlightTarget(flight.Code), Args = [UnreadHeadArg], Who = "node" }, cancellationToken).ToEndAsync(cancellationToken);
-        return started.Ok ? $"{error}; {reason}" : $"{error}; {reason}, but the review did not start: {started.Error ?? "no reason given"}";
-    }
-
-    /// <summary>A moved head in words (<see cref="HeadWords"/>, shas after them); the plain form when the plane cannot say.</summary>
-    internal async Task<string> MovedHeadWordsAsync(FlightRow flight, string reviewed, string head, CancellationToken cancellationToken)
-    {
-        if (Directory.Exists(flight.Worktree))
-        {
-            await git.RunAsync(["fetch", "--quiet", "origin"], flight.Worktree, cancellationToken);
-            return (await HeadWords.DescribeAsync(git, flight.Worktree, flight.Base, $"origin/{BaseBranch(flight)}", reviewed, head, cancellationToken)).Text;
-        }
-        return $"newer than the review ({CommitRefs.Short(head)} · reviewed {CommitRefs.Short(reviewed)})";
-    }
-
-    private static string BehindText(int number, string? words = null) => words is null ? $"#{number} is behind its base" : $"#{number} is behind its base ({words})";
-
-    /// <summary>
-    /// The PR's head is not the one the card named. A head moved only by its base, by whitespace or by documentation (.md) changes is
-    /// re-pinned: the review's head and marks move to it and the landing goes on with it. A real code change throws, in words
-    /// (<see cref="HeadWords"/>), asking for a re-review.
-    /// </summary>
-    private async Task<PullRequest> RepinMovedHeadAsync(FlightRow flight, PullRequest pr, string head, CancellationToken cancellationToken)
-    {
-        if (flight.Review is { State: ReviewState.Passed, ReviewedHead: { Length: > 0 } reviewed } && Directory.Exists(flight.Worktree)
-            && reviewed.StartsWith(head, StringComparison.OrdinalIgnoreCase))
-        {
-            await git.RunAsync(["fetch", "--quiet", "origin"], flight.Worktree, cancellationToken);
-            var words = await HeadWords.DescribeAsync(git, flight.Worktree, flight.Base, $"origin/{BaseBranch(flight)}", reviewed, pr.Head, cancellationToken);
-            if (words.Repinnable && words.Relation != HeadRelation.Unknown)
-            {
-                Record(flight.Code, f => f with { Review = f.Review is { } held ? held with { ReviewedHead = pr.Head, StatusState = null } : null });
-                await _marks.ApplyAsync(flight.Code, cancellationToken);
-                state.CloseCardsAbout(Verbs.FlightTarget(flight.Code), $"{flight.Code}'s head moved by {flight.Base} or by whitespace or documentation only; its review carries to {CommitRefs.Short(pr.Head)}", PrReady, MergeFailed, PrChecks.NodeMergeRefused);
-                return pr;
-            }
-            // The node starts a review of the new head (HeadMovedAsync): it waits on that.
-            throw new MergeBlockedException(MergeRefusals.NodeWait, $"#{pr.Number}'s head is {words.Text}: look again before it lands");
-        }
-        throw new MergeBlockedException(MergeRefusals.NodeWait, $"#{pr.Number}'s head is newer than the one you reviewed ({CommitRefs.Short(pr.Head)} · reviewed {CommitRefs.Short(head)}): look again before it lands");
-    }
+    // The review read what the branch brings into the flight's base. Into another it brings what lies between the two as well, which it did not.
+    private static PullRequest IntoTheBaseRead(FlightRow flight, PullRequest pr) =>
+        pr.Base.Length == 0 || string.Equals(pr.Base, BaseBranch(flight), StringComparison.Ordinal) ? pr
+            : throw new MergeBlockedException(MergeRefusals.Unclassified, $"#{pr.Number} goes into {pr.Base} now, and {flight.Code}'s review read it against {BaseBranch(flight)}: point it back there on GitHub, or open the flight's PR again (flight pr), which is reviewed afresh");
 
     private static bool Behind(string error) => error.Contains("is behind its base", StringComparison.OrdinalIgnoreCase);
 

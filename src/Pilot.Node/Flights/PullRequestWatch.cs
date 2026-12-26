@@ -769,10 +769,10 @@ public sealed class PullRequestWatch(NodeState state, RepoCatalog repos, IGitHub
         }
     }
 
-    // The flight whose plane's branch is the PR's head, in the clone of the repo the PR is in.
+    // The flight whose plane's branch is the PR's head, in the clone of the repo the PR is in. A fork's branch is no plane's, whatever its name.
     private static string? FlightOf(PullRequestRow pr, RepoInfo[] catalog, FlightRow[] flights)
     {
-        if (pr.Head is not { Length: > 0 } head
+        if (pr.Fork == true || pr.Head is not { Length: > 0 } head
             || catalog.FirstOrDefault(r => string.Equals(r.GitHub, pr.Repo, StringComparison.OrdinalIgnoreCase)) is not { } repo)
         {
             return null;

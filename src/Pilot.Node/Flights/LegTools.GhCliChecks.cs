@@ -7,7 +7,11 @@ namespace Pilot.Node.Flights;
 
 public sealed partial class GhCli
 {
-    public async Task<PullRequest?> PullRequestAsync(string repoPath, string branch, CancellationToken cancellationToken)
+    public async Task<PullRequest?> PullRequestAsync(string repoPath, string branch, CancellationToken cancellationToken) =>
+        // The PR of the repo's own branch: a fork's branch may have the same name, and its PR is not an answer, by whichever route it came.
+        await ReadByBranchAsync(repoPath, branch, cancellationToken) is { Fork: false } pr ? pr : null;
+
+    private async Task<PullRequest?> ReadByBranchAsync(string repoPath, string branch, CancellationToken cancellationToken)
     {
         var (exit, output, error) = await GhAsync(["pr", "view", branch, "--json", PullRequestByBranchFields], repoPath, cancellationToken);
         if (exit != 0)
@@ -31,7 +35,7 @@ public sealed partial class GhCli
     }
 
     /// <summary>The <c>--json</c> list of <c>gh pr view &lt;branch&gt;</c> (<see cref="PullRequestAsync"/>).</summary>
-    internal const string PullRequestByBranchFields = "number,state,headRefOid,url,mergeable,labels,mergeCommit,mergedAt,isDraft,baseRefName";
+    internal const string PullRequestByBranchFields = "number,state,headRefOid,url,mergeable,labels,mergeCommit,mergedAt,isDraft,isCrossRepository,baseRefName";
 
     /// <summary><see cref="PullRequestByBranchFields"/>' answer as a <see cref="PullRequest"/>.</summary>
     internal static PullRequest ParsePullRequestByBranch(string json)
@@ -47,7 +51,8 @@ public sealed partial class GhCli
             MergeCommit: root.TryGetProperty("mergeCommit", out var merge) ? TextOf(merge, "oid") ?? "" : "",
             MergedAt: TextOf(root, "mergedAt") is { } mergedAt && DateTimeOffset.TryParse(mergedAt, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var merged) ? merged : null,
             Draft: root.TryGetProperty("isDraft", out var draft) && draft.ValueKind == JsonValueKind.True,
-            Base: TextOf(root, "baseRefName") ?? "");
+            Base: TextOf(root, "baseRefName") ?? "",
+            Fork: root.TryGetProperty("isCrossRepository", out var cross) && cross.ValueKind == JsonValueKind.True);
     }
 
     public async Task<WorkflowRun[]> WorkflowRunsAsync(string repoPath, string commit, CancellationToken cancellationToken)

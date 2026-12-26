@@ -11,7 +11,7 @@ namespace Pilot.Node.Flights;
 public sealed partial class PrChecks(NodeState state, IGitHub gitHub, TimeProvider time, FlightCommander? flights = null, LegCommander? legs = null) : BackgroundService
 {
     // Reads of a flight's PR inside a look are answered from one read per repo (LookSnapshot); outside a look they go to GitHub as ever.
-    private readonly IGitHub github = LookGitHub.Of(gitHub, state.PrPolls);
+    private readonly IGitHub github = LookGitHub.Of(gitHub, state.PrPolls, state.PullRequestOf);
 
     /// <summary>Where this says what it would have said on stderr: the node's log (pilot #416), nothing for one built without.</summary>
     public TextWriter Error { get; set; } = TextWriter.Null;
@@ -445,7 +445,11 @@ public sealed partial class PrChecks(NodeState state, IGitHub gitHub, TimeProvid
             // Dropped for the queue's check timeout: no check failed, so there is nothing to investigate (#867).
             if (queue.RemovedAt is { } timedOut && IsCheckTimeout(queue.RemovedReason))
             {
-                await QueueAgainAfterTimeoutAsync(flight, number, queue.Head, timedOut, subject, cancellationToken);
+                // Only at the head a passed review read: one pushed since, or in review again, is offered once it passes.
+                if (LegCommander.PassedAt(flight, queue.Head))
+                {
+                    await QueueAgainAfterTimeoutAsync(flight, number, queue.Head, timedOut, subject, cancellationToken);
+                }
                 continue;
             }
             // Taken out on a failed queue run: a failing test the PR does not touch is an investigation, filed whether or not a card says so.
@@ -461,7 +465,8 @@ public sealed partial class PrChecks(NodeState state, IGitHub gitHub, TimeProvid
                 continue;
             }
             // A first failure in a test the PR does not touch is queued again once at the same head, so the PR is not blocked.
-            if (failure is { Answer: FailureAnswer.Retry, Finding: { } retry } && Alerts is { } alerts && await RequeueOnceAsync(alerts, flight, number, queue.Head, retry, cancellationToken))
+            if (failure is { Answer: FailureAnswer.Retry, Finding: { } retry } && Alerts is { } alerts && LegCommander.PassedAt(flight, queue.Head)
+                && await RequeueOnceAsync(alerts, flight, number, queue.Head, retry, cancellationToken))
             {
                 continue;
             }
@@ -1024,7 +1029,7 @@ public sealed partial class PrChecks(NodeState state, IGitHub gitHub, TimeProvid
                 continue;
             }
             legs?.DropMerge(flight.Code, failed && checks is { FailedName: { } failedName } ? $"check {failedName} failed on {CommitRefs.Short(head)}" : dropped);
-            var headNow = pr?.Head ?? head;
+            var headNow = LegCommander.HeadToMerge(flight, pr?.Head ?? head);
             var (title, detail, link) = failed && checks is { FailedName: { } name }
                 ? ($"{flight.Code}'s PR #{number}: check {name} failed", $"The merge waited for the checks to pass, and {name} failed on {CommitRefs.Short(head)}. Redo the leg to fix it, re-run the checks, or merge again.{autoMergeNote}", checks.FailedLink)
                 : ($"{flight.Code}'s merge did not go through: {(dropped.Split('\n')[0].Length > 70 ? dropped.Split('\n')[0][..67].TrimEnd() + "..." : dropped.Split('\n')[0])}", dropped + autoMergeNote, null);
@@ -1093,9 +1098,10 @@ public sealed partial class PrChecks(NodeState state, IGitHub gitHub, TimeProvid
             MergeKinds.Behind => "it is behind its base: the base is merged in, and the merge offered again once that stands",
             _ => $"GitHub shows it as {merge.Kind}",
         });
+        var offered = LegCommander.HeadToMerge(flight, pr.Head);
         if (legs is not null && ShowingMerge(subject) is { } card)
         {
-            legs.ShowMergeState(card, merge, pr.Head);
+            legs.ShowMergeState(card, merge, offered);
         }
         else if (merge.Kind is not (MergeKinds.Conflicts or MergeKinds.Behind))
         {
@@ -1108,7 +1114,7 @@ public sealed partial class PrChecks(NodeState state, IGitHub gitHub, TimeProvid
                 _ => $"GitHub shows it as {merge.Kind}",
             };
             state.RaiseCard(CardBin.ForYou, MergeDropped, subject, $"{flight.Code}'s merge did not go through: {LegCommander.OneLine(why)}", $"{why}. Merge again once that is dealt with.",
-                [new CardChoice { Label = $"Merge {flight.Code}'s PR again", Note = $"at {CommitRefs.Short(pr.Head)}", Verb = Verbs.Merge, Target = subject, Args = [pr.Head] }], link: flight.PullRequestUrl);
+                [new CardChoice { Label = $"Merge {flight.Code}'s PR again", Note = $"at {CommitRefs.Short(offered)}", Verb = Verbs.Merge, Target = subject, Args = [offered] }], link: flight.PullRequestUrl);
         }
         return true;
     }
@@ -1892,7 +1898,7 @@ public sealed partial class PrChecks(NodeState state, IGitHub gitHub, TimeProvid
             }
             // What GitHub says of the PR's merge, which the card's Merge mirrors; null while GitHub works it out.
             var merge = await github.MergeStateAsync(flight.RepoPath, number, cancellationToken);
-            var head = pr?.Head ?? card.Choices.FirstOrDefault(c => c.Verb == Verbs.Merge)?.Args.FirstOrDefault() ?? "";
+            var head = LegCommander.HeadToMerge(flight, (pr?.Number == number ? pr.Head : null) ?? card.Choices.FirstOrDefault(c => c.Verb == Verbs.Merge)?.Args.FirstOrDefault() ?? "");
             if (card.Kind == LegCommander.MergeFailed)
             {
                 // A failed check is said until GitHub says otherwise: re-run green on the PR page, or the PR made ready again, turns the

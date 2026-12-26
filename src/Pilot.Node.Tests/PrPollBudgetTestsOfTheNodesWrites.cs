@@ -79,7 +79,7 @@ public sealed class PrPollBudgetTestsOfTheNodesWrites : ReviewTestsBase
         Commit(plane, "mine 2");
         Git(plane, "push", "-q", "origin", flight.Branch);
         var old = Git(plane, "rev-parse", "HEAD");
-        _state.UpdateFlight(flight.Code, f => f with { Review = f.Review is { } r ? r with { ReviewedHead = old } : null });
+        ReadAsPushed(flight);
         OnTheLongWait(flight);
         var seen = NextReadAtTheFirstWriteAfterThePush(flight, old);
 
@@ -110,7 +110,7 @@ public sealed class PrPollBudgetTestsOfTheNodesWrites : ReviewTestsBase
         Git(plane, "-c", "user.email=t@example.com", "-c", "user.name=t", "merge", "--no-ff", "-q", "-m", "take main", "origin/main");
         Git(plane, "push", "-q", "origin", flight.Branch);
         var old = Git(plane, "rev-parse", "HEAD");
-        _state.UpdateFlight(flight.Code, f => f with { Review = f.Review is { } r ? r with { ReviewedHead = old } : null });
+        ReadAsPushed(flight);
         OnTheLongWait(flight);
         var seen = NextReadAtTheFirstWriteAfterThePush(flight, old);
 

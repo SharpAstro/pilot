@@ -926,6 +926,10 @@ public sealed class NodeSetup(NodeOptions options, string nodePath, string profi
         try
         {
             var text = File.Exists(SettingsFile) ? File.ReadAllText(SettingsFile) : "";
+            if (options.Shared && text.Length > 0 && HasHttpGuard(text))
+            {
+                return new SetupCheck { Key = MergeGuardKey, Title = Title, Ok = false, Line = $"others have an account on this computer, so the merge guard goes by the node's socket, not by a port as in {SettingsFile}: any of them can hold it while the node is down", Fix = "Install merge guard" };
+            }
             if (HttpPort > 0 && MergeGuard.HasCommand(text))
             {
                 return new SetupCheck { Key = MergeGuardKey, Title = Title, Ok = false, Line = $"{SettingsFile} runs the merge guard as a pilot-node command: it starts pilot-node on every Bash call", Fix = "Install merge guard" };
