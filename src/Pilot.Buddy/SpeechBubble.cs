@@ -1,4 +1,5 @@
 using DIR.Lib;
+using Pilot.Ui;
 
 namespace Pilot.Buddy;
 
@@ -223,7 +224,10 @@ public sealed class SpeechBubble
     public BubbleButton? ButtonAt(float x, float y) => Buttons.FirstOrDefault(b => x >= b.X && x < b.X + b.Width && y >= b.Y && y < b.Y + b.Height);
 }
 
-/// <summary>Word wrapping for the bubble: words at spaces, a word wider than the line broken by character, an ellipsis when the lines run out.</summary>
+/// <summary>
+/// Word wrapping for the bubble: words at spaces (Chinese and Japanese, which have none, where their lines may break: <see cref="UnspacedText"/>), a word wider
+/// than the line broken by character, an ellipsis when the lines run out.
+/// </summary>
 public static class TextWrap
 {
     /// <summary>The ellipsis that ends a cut text.</summary>
@@ -237,12 +241,13 @@ public static class TextWrap
     {
         var lines = new List<string>();
         var current = string.Empty;
-        foreach (var raw in text.Replace('\n', ' ').Split(' ', StringSplitOptions.RemoveEmptyEntries))
+        foreach (var (raw, space) in text.Replace('\n', ' ').Split(' ', StringSplitOptions.RemoveEmptyEntries).SelectMany(w =>
+            UnspacedText.In(w) ? UnspacedText.Pieces(w).Select((piece, i) => (piece, i == 0 ? " " : "")) : [(w, " ")]))
         {
             var word = raw;
             while (true)
             {
-                var candidate = current.Length == 0 ? word : current + " " + word;
+                var candidate = current.Length == 0 ? word : current + space + word;
                 if (measure(candidate) <= width)
                 {
                     current = candidate;

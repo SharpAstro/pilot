@@ -118,11 +118,11 @@ internal static class WrappedProse
     /// <summary>
     /// A word as the leaves that draw it, each ending in its space as Markdown's paragraphs are, except that a long one is
     /// broken after its separators (<c>, + / \ . : _ - | ~</c>), the leaves of a piece running on without a space, so a long check
-    /// name or path wraps instead of running past the box (ui-changes.md section 3).
+    /// name or path wraps instead of running past the box (ui-changes.md section 3). Chinese and Japanese of any length are broken too (<see cref="UnspacedText"/>).
     /// </summary>
     private static IEnumerable<string> Pieces(string word)
     {
-        if (word.Length < LongWord)
+        if (word.Length < LongWord && !UnspacedText.In(word))
         {
             yield return word + " ";
             yield break;
@@ -140,8 +140,14 @@ internal static class WrappedProse
     /// <see cref="LongWord"/> (a type's name, a long identifier) is cut again at its humps (<c>fooBar</c> into <c>foo</c> and
     /// <c>Bar</c>), and one with none every <see cref="LongWord"/> characters: a piece wider than the page is a line cut by the clip.
     /// <paramref name="longWord"/> is that length for a narrower box than a line of the page (a table's cell, #1441).
+    /// Chinese and Japanese are cut where their lines may break (<see cref="UnspacedText"/>), and a long name or path among them as it would be alone.
     /// </summary>
-    internal static IEnumerable<string> Break(string word, int longWord = LongWord)
+    internal static IEnumerable<string> Break(string word, int longWord = LongWord) =>
+        UnspacedText.In(word)
+            ? UnspacedText.Pieces(word).SelectMany(piece => piece.Length < longWord ? [piece] : AtSeparators(piece, longWord))
+            : AtSeparators(word, longWord);
+
+    private static IEnumerable<string> AtSeparators(string word, int longWord)
     {
         var start = 0;
         for (var i = 0; i + 1 < word.Length; i++)

@@ -1,4 +1,5 @@
 using DIR.Lib;
+using Pilot.Ui;
 
 namespace Pilot.Buddy;
 
@@ -14,6 +15,9 @@ public sealed class Pen<TSurface>(Renderer<TSurface> renderer, string fontPath, 
 
     /// <summary>The UI face's path, as the renderer takes a family.</summary>
     public string FontPath { get; } = fontPath;
+
+    // What the UI face lacks (Chinese, an emoji) is drawn from the face that has it, as in the GUI; null where the machine has no other face.
+    private readonly FontFallbackResolver? _fonts = WindowFonts.For(fontPath);
 
     /// <summary>Device pixels per design pixel.</summary>
     public float Scale { get; } = scale;
@@ -178,13 +182,18 @@ public sealed class Pen<TSurface>(Renderer<TSurface> renderer, string fontPath, 
     private void DrawText(string text, float size, RGBAColor32 color, RectInt rect, TextAlign align, TextAlign vertical)
     {
         TextSeen?.Invoke(text);
-        Renderer.DrawText(text, FontPath, size * Scale, color, rect, align, vertical);
+        if (_fonts is null || _fonts.PrimaryCoversAll(text))
+        {
+            Renderer.DrawText(text, FontPath, size * Scale, color, rect, align, vertical);
+            return;
+        }
+        _fonts.Draw(Renderer, text, size * Scale, color, rect, align, vertical);
     }
 
     /// <summary>The width and line height of <paramref name="text"/> at <paramref name="size"/>, in design pixels.</summary>
     public (float Width, float Height) Measure(string text, float size)
     {
-        var (w, h) = Renderer.MeasureText(text, FontPath, size * Scale);
+        var (w, h) = _fonts?.Measure(Renderer, text, size * Scale) ?? Renderer.MeasureText(text, FontPath, size * Scale);
         return (w / Scale, h / Scale);
     }
 }

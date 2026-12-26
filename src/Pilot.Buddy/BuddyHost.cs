@@ -228,6 +228,8 @@ internal sealed class BuddyHost : IBuddyWindow, IBuddySurface, IDisposable
             Volatile.Write(ref _fromDisk, changed);
             Wake();
         });
+        // The faces for Chinese, other scripts and symbols are looked for while SDL and the device come up, so the first measure below has them without waiting.
+        _ = Task.Run(WindowFonts.Find);
         _app = SdlVulkanApp.Create(appMetadata: new SdlAppMetadata(Name: "pilot-buddy", Version: null, Identifier: "com.sharpastro.pilot.buddy"));
         // No ordinary hidden window first (the probe makes one): CreateTransparentWindow makes the shared device from its own surface, so the extra window,
         // its swapchain and its context are memory the cat never needed (#1381 section 11).
@@ -237,6 +239,7 @@ internal sealed class BuddyHost : IBuddyWindow, IBuddySurface, IDisposable
         // The scale drawn is Windows' text size, cut only as far as the tallest card needs to fit above the cat on its display (decided below, once the
         // window says how many window units a design pixel is). The window first opens at the plain 1.0 measure.
         DesktopTextScale.LogOnce(_log);
+        _log($"pilot-buddy: {WindowFonts.Find()}");
         var largestCat = BuddySettings.SizeScales.Max();
         var (designWidth, designHeight) = BuddyWindowSize.Measure(_font, largestCat);
         var window = _app.CreateTransparentWindow("pilot-buddy", (int)designWidth, (int)designHeight, borderless: true, alwaysOnTop: true, focusable: true, hidden: true);
@@ -346,9 +349,10 @@ internal sealed class BuddyHost : IBuddyWindow, IBuddySurface, IDisposable
     private BuddyGlyphWarmer? _warmer;
 
     // The renderer's atlas as the warmer sees it; an SDF glyph is rasterised at one size and scaled, so the size passed is only the key's.
+    // Each glyph in the face Pen draws it from: one the UI face lacks would be warmed as nothing and come a frame late.
     private sealed class RendererAtlas(VkRenderer renderer, string font) : IBuddyAtlas
     {
-        public void PreWarm(System.Text.Rune glyph) => renderer.PreWarmSdfGlyph(font, 14, glyph);
+        public void PreWarm(System.Text.Rune glyph) => renderer.PreWarmSdfGlyph(WindowFonts.For(font)?.TryResolveFont(glyph) ?? font, 14, glyph);
     }
 
     /// <summary>The memory report the cat's MCP tool serves (read under the gate, so the window and the mirror are not changing).</summary>

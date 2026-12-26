@@ -409,7 +409,7 @@ internal sealed partial class IdeasView<TSurface>
         if (!_markdown.TryGetValue(key, out var document))
         {
             var start = System.Diagnostics.Stopwatch.GetTimestamp();
-            _markdown[key] = document = SelectableTree.Of(Layout.Builder.Markdown(Soften(WithoutImages(idea.Body)), Style with { OnLink = OnOpen is null ? null : (url => OnOpen(url)) }));
+            _markdown[key] = document = SelectableTree.Of(Layout.Builder.Markdown(Soften(WithoutImages(idea.Body)), Style with { OnLink = OnOpen is null ? null : (url => OnOpen(url)) }), breakLongWords: true);
             BodyParses++;
             BodyParseTime += System.Diagnostics.Stopwatch.GetElapsedTime(start);
         }
@@ -451,6 +451,7 @@ internal sealed partial class IdeasView<TSurface>
     // A word this long may not fit a narrow line and Markdown does not break one (a bare URL, a path): it is broken after its
     // separators (and a piece with none at its humps) with a space, as WrappedProse breaks the other pages' long words. Code (fenced or in backticks) and links are left whole,
     // and no space goes beside a ~, so a struck-through run (~~word~~) keeps its markup; a table row's cells still break after their |.
+    // Chinese and Japanese are left whole too, since a space would show in them: the tree's own cut breaks those, and what else is left whole here.
     private const int LongWord = 24;
 
     internal static string Soften(string markdown)
@@ -468,7 +469,7 @@ internal sealed partial class IdeasView<TSurface>
 
         static string Break(string word)
         {
-            if (word.Length < LongWord || word.Contains('`') || word.Contains("](", StringComparison.Ordinal) || word.StartsWith('<')
+            if (word.Length < LongWord || UnspacedText.In(word) || word.Contains('`') || word.Contains("](", StringComparison.Ordinal) || word.StartsWith('<')
                 || word.All(c => c is '-' or '=' or '_' or '*'))
             {
                 return word;

@@ -2049,7 +2049,7 @@ internal sealed class PilotChrome<TSurface>
     }
 
     /// <summary>
-    /// A seam for the frame cost test (PIL1966): leaves the emoji fallback resolver off the rail and the Flights page on every frame, since each
+    /// A seam for the frame cost test (PIL1966): leaves the fallback resolver off the rail and the Flights page on every frame, since each
     /// <c>Render</c> applies it again, so a chrome can be timed without it. The window never sets it.
     /// </summary>
     internal bool FallbackOff { get; set; }
