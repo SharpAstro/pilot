@@ -171,7 +171,8 @@ public sealed partial class NodeLan
             pairing.BothWays ? $"It {OneFleet(called, who.Peer.ToString())}."
                 : $"It may then run any command here as {called}/… until you revoke it (pilot grants), and everything between the two is encrypted.",
             CodeChoices(id, called, $"Refuse {called}", pairing.BothWays, takesPlace),
-            summary: takesPlace ? HeldGrants.TakesPlace(called, bothWays: true) : null, thisMachineOnly: true,
+            // Each ask rings by itself: a card that was dismissed was that ask's.
+            summary: takesPlace ? HeldGrants.TakesPlace(called, bothWays: true) : null, cause: id, thisMachineOnly: true,
             pairing: new PairingRow { Name = called, Waits = true, Warning = takesPlace ? HeldGrants.TakesPlace(called, bothWays: true) : null });
         pairing.Shown = new Shown(who, card.Id, time.GetUtcNow());
         return ResponseEnvelope<GrantTicket>.Ok(new GrantTicket { Id = id, Outcome = "pending", Reveal = reveal });
@@ -238,6 +239,15 @@ public sealed partial class NodeLan
             return (NotWaiting, null, true);
         }
         EndCard(shown.Card, "the code was right");
+        // One that was not finished on the other machine is left for this one: there is one card for the code to type over there.
+        foreach (var (key, earlier) in _agreed)
+        {
+            if (earlier.Done is null && _agreed.TryRemove(new(key, earlier)))
+            {
+                EndCard(earlier.Card, $"a newer pairing came, with {pairing.Name}, and nothing was let in");
+            }
+        }
+        state.CloseCardsAbout(Verbs.NodeTarget, "a newer pairing came", CardKinds.PairReply);
         var card = state.RaiseCard(CardBin.Ring, CardKinds.PairReply, Verbs.NodeTarget, $"Type {shown.Reply} on {pairing.Name}",
             $"{pairing.Name} asks for it now. Once it was typed there the two are paired; nothing is let in before that.",
             [new CardChoice { Label = "Stop the pairing", Verb = Verbs.AnswerGrant, Target = Verbs.NodeTarget, Args = [id, "deny"] }],
@@ -247,6 +257,8 @@ public sealed partial class NodeLan
     }
 
     private const string NotWaiting = "that pairing is not waiting any more: it ended, or the code was typed";
+
+    private const string NotAgreed = "it was stopped here, or nobody here has just typed that machine's code";
 
     private const string WrongTooOften = "that was the third wrong code, so the pairing is over";
 
@@ -282,9 +294,10 @@ public sealed partial class NodeLan
     /// <param name="from">Where the machine comes from, which is where its node is looked for.</param>
     public async Task<ResponseEnvelope<PairedBack>> FinishAsync(LanPeerKey? peer, IPAddress? from, PairBack back, CancellationToken cancellationToken)
     {
+        EndPairing();
         if (peer is null || from is null || !_agreed.TryGetValue(peer.ToString(), out var agreed) || agreed.Id != back.Id || time.GetUtcNow() - agreed.At > CodeLifetime)
         {
-            return ResponseEnvelope<PairedBack>.Fail("nobody here has just typed that machine's code", 409);
+            return ResponseEnvelope<PairedBack>.Fail(NotAgreed, 409);
         }
         if (!Same(agreed.Name, back.Name) || agreed.BothWays && back.Port is not (>= 1 and <= 65535))
         {
@@ -295,32 +308,48 @@ public sealed partial class NodeLan
         {
             return _grants.TryFind(peer, out _) ? ResponseEnvelope<PairedBack>.Ok(done) : ResponseEnvelope<PairedBack>.Fail($"{agreed.Name} was taken out here since", 409);
         }
+        var (at, pairing, held) = ("", PairedNode.Held(peer, time.GetUtcNow()), new HeldGrants(_heldFile));
         string? unreached = null;
         if (agreed.BothWays && back.Port is { } listens)
         {
-            var at = new IPEndPoint(from.IsIPv4MappedToIPv6 ? from.MapToIPv4() : from, listens).ToString();
-            var pairing = PairedNode.Held(peer, time.GetUtcNow());
-            var held = new HeldGrants(_heldFile);
+            at = new IPEndPoint(from.IsIPv4MappedToIPv6 ? from.MapToIPv4() : from, listens).ToString();
             (var another, unreached) = await ReachAsync(held, at, agreed.Name, pairing, cancellationToken);
             // A machine that comes over a forward of SSH seems to be at this machine's own loopback, where its node is not.
             if (another || unreached is not null && IPAddress.IsLoopback(from))
             {
                 return ResponseEnvelope<PairedBack>.Fail($"its node is not at {at}, where it comes from ({unreached})", 409);
             }
-            await LetInBothWaysAsync(held, agreed.Name, at, pairing, back.Host, peer, cancellationToken);
-            logger?.LogInformation("lan: paired with {Node} at {Address}, both ways{Unreached}", agreed.Name, at, unreached is null ? "" : $"; not reached there yet: {unreached}");
         }
-        else
+        // Reaching it takes seconds, in which it can be stopped here. From here on it cannot: whoever tries is told that it is over.
+        var letIn = agreed with { Done = new PairedBack { Unreached = unreached } };
+        EndPairing();
+        if (!_agreed.TryUpdate(peer.ToString(), letIn, agreed))
         {
-            // What it had here from the time when it was in the fleet has not to end any more.
-            _fleet.Ended(peer.ToString());
-            await _grants.GrantAsync(agreed.Name, peer, cancellationToken);
-            logger?.LogInformation("lan: paired with {Node}, which commands this one", agreed.Name);
+            return ResponseEnvelope<PairedBack>.Fail(NotAgreed, 409);
+        }
+        try
+        {
+            if (agreed.BothWays)
+            {
+                await LetInBothWaysAsync(held, agreed.Name, at, pairing, back.Host, peer, cancellationToken);
+                logger?.LogInformation("lan: paired with {Node} at {Address}, both ways{Unreached}", agreed.Name, at, unreached is null ? "" : $"; not reached there yet: {unreached}");
+            }
+            else
+            {
+                // What it had here from the time when it was in the fleet has not to end any more.
+                _fleet.Ended(peer.ToString());
+                await _grants.GrantAsync(agreed.Name, peer, cancellationToken);
+                logger?.LogInformation("lan: paired with {Node}, which commands this one", agreed.Name);
+            }
+        }
+        catch
+        {
+            // Not let in after all: it may say so again.
+            _agreed.TryUpdate(peer.ToString(), agreed, letIn);
+            throw;
         }
         EndCard(agreed.Card, $"{agreed.Name} is paired with this machine");
-        var said = new PairedBack { Unreached = unreached };
-        _agreed[peer.ToString()] = agreed with { Done = said };
-        return ResponseEnvelope<PairedBack>.Ok(said);
+        return ResponseEnvelope<PairedBack>.Ok(letIn.Done);
     }
 
     // Whether the node just paired answers at the address its machine comes from: why not, and whether something else does.
@@ -346,7 +375,7 @@ public sealed partial class NodeLan
 
     private static bool Same(string? a, string? b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
 
-    // An ask is over when its card is dismissed, which is a no, when its asker does not show a key, and when its codes are too old; so is a pairing that waits for the other machine.
+    // An ask is over when its card is dismissed, which is a no, when its asker does not show a key, and when its codes are too old. So is a pairing that waits for the other machine, by a dismissal of its card or by its age.
     private void EndPairing()
     {
         var now = time.GetUtcNow();
@@ -367,7 +396,11 @@ public sealed partial class NodeLan
         }
         foreach (var (key, agreed) in _agreed)
         {
-            if (now - agreed.At > CodeLifetime && _agreed.TryRemove(new(key, agreed)))
+            if (agreed.Done is null && Dismissed(agreed.Card))
+            {
+                _agreed.TryRemove(new(key, agreed));
+            }
+            else if (now - agreed.At > CodeLifetime && _agreed.TryRemove(new(key, agreed)))
             {
                 // Closed already, with what came of it, when the pairing was finished.
                 state.CloseCard(agreed.Card, $"nobody typed the code on {agreed.Name} in time, so nothing was let in", "node");

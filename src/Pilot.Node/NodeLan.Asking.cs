@@ -44,7 +44,7 @@ public sealed partial class NodeLan
 
         public DateTimeOffset At => at;
 
-        /// <summary>Set once the right code was typed: the other machine's ask has done its part, and is watched no more.</summary>
+        /// <summary>Set once the right code was typed: the other machine's ask has done its part, and is not read any more.</summary>
         public volatile bool Typed;
 
         public volatile bool Over;
@@ -201,11 +201,11 @@ public sealed partial class NodeLan
         using var client = plain;
         try
         {
-            while (!asking.Over && !asking.Typed)
+            while (!asking.Over)
             {
                 await Task.Delay(LanAsk.DefaultInterval, time, _ends.Token);
                 EndPairing();
-                if (asking.Over || asking.Typed)
+                if (asking.Over)
                 {
                     return;
                 }
@@ -213,6 +213,11 @@ public sealed partial class NodeLan
                 {
                     End(asking, "stopped here, and nothing was let in");
                     return;
+                }
+                // From then on it ends here only: with the connection that comes about, or as whoever sits here stops it when none does.
+                if (asking.Typed)
+                {
+                    continue;
                 }
                 string? outcome = null;
                 try
@@ -225,7 +230,7 @@ public sealed partial class NodeLan
                 }
                 if (asking.Typed)
                 {
-                    return;
+                    continue;
                 }
                 switch (outcome)
                 {
@@ -290,6 +295,10 @@ public sealed partial class NodeLan
             {
                 End(asking, $"over the encrypted connection {name} says that it is called {says ?? "nothing that is a name"}, so nothing was kept");
                 return ($"the code is right, but over the encrypted connection {name} says that it is called {says ?? "nothing that is a name"}: nothing was kept", null, true);
+            }
+            if (asking.Over)
+            {
+                return (NotWaiting, null, true);
             }
             var ended = await paired.PairBackAsync(new PairBack { Id = asking.Id, Name = options.Machine, Host = Environment.MachineName, Port = asking.BothWays ? Port : null }, limit.Token);
             if (ended is not { Success: true, Response: { } back })
