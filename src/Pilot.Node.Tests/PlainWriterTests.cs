@@ -8,7 +8,9 @@ namespace Pilot.Node.Tests;
 /// <summary>Whatever pilot prints goes through one writer that leaves out what a terminal would act on: no command has to think of who wrote what is in its lines.</summary>
 public sealed class PlainWriterTests
 {
-    private const string Theirs = "one\u001b[2J two\u001b]0;three\u0007\u202e";
+    private const string Escape = "\u001b";
+
+    private const string Theirs = $"one{Escape}[2J two{Escape}]0;three\u0007\u202e";
 
     private const string Shown = "one two ]0;three  ";
 
@@ -63,7 +65,7 @@ public sealed class PlainWriterTests
         }
 
         (await RunAsync(null, "cards")).ShouldSatisfyAllConditions(s => s.ShouldContain($"A title {Shown.TrimEnd()}"), s => s.ShouldNotContain("\u001b"), s => s.ShouldNotContain("\u202e"));
-        (await RunAsync(null, "dismiss", card.Id)).ShouldContain($"\u001b]8;;{ToastLink.ForCard(card.Id, null)}\u0007{card.Id}\u001b]8;;\u0007");
+        (await RunAsync(null, "dismiss", card.Id)).ShouldContain($"{Escape}]8;;{ToastLink.ForCard(card.Id, null)}\u0007{card.Id}{Escape}]8;;\u0007");
 
         var drawn = "";
         (await RunAsync(async (_, markdown, to, _) =>
