@@ -463,7 +463,11 @@ public static partial class PilotCommand
             });
             var removeName = Arg("name", "The node's name, from pilot nodes");
             var nodesRemove = new Command("remove", "Drop a node added over SSH: its tunnel ends and the pairing with it is forgotten here") { Arguments = { removeName } };
-            nodesRemove.SetAction((p, ct) => NodesRemoveAsync(p.GetRequiredValue(removeName), ct));
+            nodesRemove.SetAction((p, ct) =>
+            {
+                hereSocket = p.GetValue(socket);
+                return NodesRemoveAsync(p.GetRequiredValue(removeName), ct);
+            });
             nodes.Subcommands.Add(nodesAdd);
             nodes.Subcommands.Add(nodesRemove);
 
