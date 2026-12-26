@@ -54,18 +54,22 @@ const string Who = "tui";
 
 // A command for another machine says there who this machine's node saw at this window.
 NodeClient.WindowSocket = NodeSocket.Resolve(parsed.GetValue(socketOption));
+// What the terminal hears of the nodes on the LAN, once it listens: where its connections to paired machines look for one that has moved.
+LanWatch? lanWatch = null;
+var heard = LanWatch.Heard(() => Volatile.Read(ref lanWatch));
 // No remote is this machine's socket: PILOT_NODE is folded into nodeTarget already, so it is not read again.
-using var client = NodeTargets.Connect(remoteTarget, parsed.GetValue(socketOption), here: remoteTarget is null);
+using var client = NodeTargets.Connect(remoteTarget, parsed.GetValue(socketOption), here: remoteTarget is null, discover: heard);
 await using var feed = NodeFeed.For(client, ClientKinds.Tui);
 // The fleet beyond this node: every node paired with or granted to this user, watched on its own stream, its rows merged into
 // every page; the Fleet page also has a row for each one heard on the LAN that is not.
-await using var fleetWatch = new FleetWatch();
+var whereabouts = Whereabouts.Of(NodeTargets.Held(), heard);
+await using var fleetWatch = new FleetWatch(whereabouts);
 var fleetKnownAt = DateTimeOffset.MinValue;
 // The grants held, found by a node's machine name (its address only for an old entry), so a node on a new network keeps its grant.
 var held = HeldView.None;
 bool CanCommand(string where, string? name) => string.Equals(where, remote, StringComparison.OrdinalIgnoreCase) || held.Holds(where, name);
 // A row's command goes to the node it came from: this terminal's client for its own, the grant's for another's.
-using var clients = new FleetClients(client, where => CanCommand(where, null), grantedByName: CanCommand);
+using var clients = new FleetClients(client, where => CanCommand(where, null), grantedByName: CanCommand, whereabouts: whereabouts);
 var nodeWhere = remote ?? client.SocketPath;
 
 // The views are the GUI's, generic over the surface; their renderer is never painted with here (the trees are arranged
@@ -135,6 +139,7 @@ _ = Task.Run(async () =>
     try
     {
         flights.Lan = await LanWatch.StartAsync(stop.Token);
+        Volatile.Write(ref lanWatch, flights.Lan);
         Redraw();
     }
     catch (Exception ex) when (ex is System.Net.Sockets.SocketException or InvalidOperationException)

@@ -1405,7 +1405,7 @@ pilot flight create <issue> [title…] [--repo <path>] [--anyway] [--unblocks <c
 # The node label's life: put on the item just after a create's reply (off the reply, one repo setup at a time; a create also writes a `timing: create-flight <code> (<total> ms: checkout, item, needs, peers, plane, ...)` node-log line), added to the flight's PR when it opens (never swapped with the `pilot:` state
 # labels), taken off the item when the flight lands, lands after its merge or is folded (a failure is said on the landed card), and
 # swept off any open GitHub issue no flying or held flight of this node is on (in any clone of the repo) at the next repo look (Shortcut stories: landing only).
-# A flight is flown by one node: besides the label, create-flight asks the fleet's reachable peers (matched by the repo's GitHub
+# A flight is flown by one node: besides the label, create-flight asks the reachable machines of the fleet (matched by the repo's GitHub
 # remote), and one with a not-landed flight on the same issue or branch refuses it naming the peer and its flight ("PIL294 flies #294
 # on DE1: fly it there"); --anyway overrides a stale label, never a peer's live flight. plan-flight and start-leg are refused the same
 # way, with a Ring card, when a peer flies the flight's branch. An unreachable peer (3 s to answer) or a landed flight does not block.
@@ -1604,6 +1604,10 @@ standard output is a terminal, `NO_COLOR` is unset and the terminal answers that
 a script, an agent's shell) is plain, and the terminal is not asked. Only the CLI renders, through the `RichOutput` it
 hands the command tree, so the tree takes no Console.Lib; the GUI and `pilot mcp` write plain for auto
 and the source for rich.
+
+Whatever a command prints goes through one writer (`PlainWriter`): a line may hold what another machine wrote, an issue's title or a job's log, and
+what a terminal would act on in place of showing it (control characters, colours, the ones that turn the writing direction) is left out. The links on card ids and
+what `rich` draws are pilot's own and go past it.
 
 ### Say to all
 
@@ -2628,8 +2632,8 @@ over SSH too, and after that all they say to each other is encrypted (below).
 
 **A card's button gives another machine no more than the command behind it.** The person there answers this node's cards from their window,
 but for a button that runs what stays this machine's (`Standing.IsForThisMachineOnly`): who may command it, its setup, and every setting but
-maintenance. So **Trust** a folder, **Lower the disk alert**, the first run of the idle disk sweep, **Turn toasts off** and the answer to an ask
-for a token are pressed here. The refusal names this machine, and the card stays open.
+maintenance. So **Trust** a folder, **Lower the disk alert**, the first run of the idle disk sweep and **Turn toasts off** are pressed here. The refusal names this
+machine, and the card stays open.
 
 **An assistant on another machine is an assistant here** (Who may do what, below). It is refused what one here is refused, in the same words, and
 what it does of the person's leaves the same Handled line. The other machine says that it is one.
@@ -2684,10 +2688,26 @@ computer's own name and 1, or what `pilot settings set machine` says. Cards, lis
 else that a machine says of itself stands beside a pairing's code. A name says where to look, never who it is.
 
 - **What has not the form of a name is not taken for one:** an ask that says anything else rings no card, and `pilot connect` pairs with no node that gives
-  another. Any other text of a node that is not paired is printed without control characters (`PlainText`).
+  another.
+- **Until both codes are right, nothing else that the other machine writes is shown.** Any machine may be what answers at an address, and a person does what pilot
+  says while they pair. So every sentence is this machine's own: why the other one does not go on is said by the status it answers with (`NodeLan.NotBegun`, `NotShown`),
+  and why no answer came by its kind (`NodeClient.WhyNot`), as an exception may quote what did come. What a node says of itself is its name, the computer's own when it
+  has fewer digits than a code, and how it is paired with (`NodeClient.OpenPart`). No more than 64 KB of an answer are read, and none is waited for longer than 30 seconds.
 - **Two machines of one name are not paired.** Give one of them another first. When it is the same machine set up anew, see below.
 - **A node is called here what it is held under,** whatever it says of itself (`NodeClient.GetNodeAsync`): the name was given when a person paired it, and its key
   proves that it is that machine. Which node is this machine's own that one says itself, and no announcement on the network.
+- **A paired node is found by its key, wherever it is** (`Whereabouts`, `PairedSearch`). Anybody on the network can announce any name at any address, so an address
+  says where to look and never who is there. A connection tries the address at which the node was proved last, and its SSH forward when it has one. Half a second
+  later, or once those have failed, it tries beside them what is announced under the node's name or its computer's. The first at which the node proves its key is
+  taken, and kept as the address it was proved at last. Where it was before stays on record beside that (`HeldGrant.Before`) and is tried at the same time, until the
+  node answers there again or a person pairs with it anew: what was announced can be a machine that passes on what goes to the node, and may stop doing so.
+  An address is the one machine's that was proved there last, so it goes from the record of any other.
+  Eight are tried at most, those on record always among them, and when more are announced chance says which.
+  An announcement that is not the node's costs one attempt and changes nothing else: the others do not wait for it, and a node that is away is said to be not
+  reached, whoever has its name. The node's calls to the others, their event streams, `--node`, `pilot mcp` and the windows all find a node so. One that is given by
+  its address alone is asked for there and nowhere else, but for a window, which asks it its name as it starts and goes by that.
+- **An address is a host and a port from 1 to 65535** (`NodeClient.IsAddress`). What is none is dropped where it comes in, be it from a file, from another machine
+  or typed. A paired node with no address on record is looked for where it is announced.
 
 - **Only the person at a machine types a code there.** An assistant may ask for a pairing, and cannot end it well, nor can the watchtower at the person's word
   (`NodeLan.CodesAreThePersons`): neither sees the other screen. The code that is waited for is on no card and in no answer, as every program here can read those. A no is taken from either.
@@ -2705,7 +2725,9 @@ else that a machine says of itself stands beside a pairing's code. A name says w
   address too: the name travels with the address, as `SE1@host:port`. So does a paired node given by its host's name
   (`--node DESKTOP-…`), which the pairing keeps, and a window (`pilot-gui`, `pilot-tui`, `pilot-buddy`) given only a `host:port`
   asks the node its name as it starts. A bare `host:port` that is not a paired node's last address is taken for what answers there
-  says it is, and for a window that starts while nothing answers it stays unknown, so give the node's name.
+  says it is, and for a window that starts while nothing answers it stays unknown, so give the node's name. A node that was set up
+  anew and is somewhere else as well is paired again there: `pilot nodes` lists that address under its name, and what a command for
+  it says names it too.
 - **Nothing that is sent lets a machine in.** It proves its key on every connection, and what a request says of itself counts for nothing
   (`NodeLan.VerifyAsync`). What an older pilot has left of the tokens there were before ends as the node starts, both those it gave
   (`grants.json`) and those this user held (`client-grants.json`). For each there is one Handled line, `VM1 and this machine have to be
@@ -2751,7 +2773,8 @@ four machines take three pairings (`NodeLan.Fleet.cs`).
 - **The machines of a fleet share what they read from GitHub** (the open PRs, the issues, the Ideas), so one of them reads a repo and the others take it.
   A shared list saves the reading and decides nothing: before a node starts, stops or merges anything because of a label or a state in one, it reads
   that one PR or issue itself. No list is taken from a machine outside the fleet, and what one that is only commanded from here says of its own flights
-  starts nothing here.
+  starts nothing here and holds nothing up: no flight, no review and no ring waits for it. What GitHub says does count: a follow-up whose issue has the label of
+  such a machine rings three days later than others.
 - **They keep one count** of the Opus sessions, with one cap and one flight per repo where that is set, and of the CI jobs, on the machine with the lowest name
   that answers. A machine outside the fleet keeps no count and is asked for no slot, what it says of a cap is not taken, and when it asks itself it is refused. A flight
   is taken over from a machine of the fleet too, and from no other (**Handing a flight to another node**).
@@ -2831,7 +2854,7 @@ and `pilot --node <wsl-ip>:47731`. WSL mirrored networking (`networkingMode=mirr
 beacon too; the address route works either way.
 
 ```bash
-pilot nodes                                    # the nodes announcing themselves on the LAN, by host:port
+pilot nodes                                    # the nodes announcing themselves on the LAN, by host:port; a paired one where it was proved, or that it was not reached
 pilot connect 192.168.1.20:47731               # pairs this machine with that node: each shows a code to type on the other
 pilot connect --code 123456                    # on the machine that was asked: types the code the other one shows
 pilot --node 192.168.1.20:47731 status         # any command, against that node (or PILOT_NODE=...)
@@ -2841,7 +2864,8 @@ pilot grants / pilot grants revoke <id>        # on the node: which machines may
 
 An ask lives while its asker keeps reading its ticket (LAN.Lib's `LanInvites`: one at a time, gone when the asker
 goes). What it brought lives in this user's `<data>/client-grants.json`, under the node's name (for a pairing both ways in that of the
-node's own user too): the key the node proved, which is no secret. The node keeps the asker's key (`LanGrants`).
+node's own user too), with the address it was proved at last: the key the node proved, which is no secret. The node keeps the asker's key
+(`LanGrants`).
 
 ### Another machine in the fleet
 
@@ -2872,11 +2896,15 @@ sessions, flights and jobs, and never speaks for another. To bring a second mach
 
 **The Fleet page** (Ctrl+7 in the GUI, 7 in the TUI) is every node at once: this window's first, then every node this user
 is paired with, each on a feed of its own (its event stream), then those that are not paired. A
-row says the node's machine and where it is reached, whose account it runs on and its usage, its live
-sessions and how many wait on you, its flights and jobs, and its rings; a node not reached says what its connection is
-doing instead. **A node that the LAN announces, or an entry of `ssh-nodes.json`, for which nothing is held is a short row at the end**
+row says the node's machine and where it is reached (a paired one where it proved its key, above), whose account it runs on and
+its usage, its live sessions and how many wait on you, its flights and jobs, and its rings; a node not reached says what its
+connection is doing instead. One that went without a word, as a machine does that leaves the network, is noticed within half a
+minute (`NodeFeed.KeepAlive`), and looked for again. **A node that the LAN announces, or an entry of `ssh-nodes.json`, for which nothing is held is a short row at the end**
 (`FleetLine.Unpaired`): its name, where it is, `not paired`, and **Pair**, which pairs this machine with it as `pilot connect` does. It has
-no feed, is on no other page, and goes when it is not announced any more; this machine's own node never is one. A paired
+no feed, is on no other page, and goes when it is not announced any more; this machine's own node never is one. **What is announced under a paired
+node's name somewhere else, or as another node at its address, changes nothing about that node's row.** It gets a short row of its
+own, `not the SE1 that is paired here`, when it says that it is another computer, or when the paired one was not reached for some
+looks (`FleetWatch.LooksForItself`), as that one may have been set up anew. A paired
 node also says `encrypted`, over SSH too. A paired node that did not
 prove itself, or no longer lets this machine in, says so in its state and offers **Pair again** (`FleetLine.ConnectWord`; both are `fleet:<where>:connect`).
 A node is on every page from the next look on after the pairing (`FleetWatch.KnowHeld`), also in a window that was open before it. The page is the per-node summary (account, usage, connection state, Pair); it has no Open
@@ -3512,7 +3540,7 @@ terminal and is yours, but not on Windows, which does not say so.
 
 **A command to another machine** is looked at by the node of the machine it is sent from: the CLI and pilot's windows ask it who is speaking
 (`GET /api/v1/caller`) and say that to the other one, which cannot see a process here. So a window that a session opened is the session's there too.
-With no node here the mark is all there is.
+When no node answers here nobody has seen who it is: the command goes out as an assistant's, and the CLI says so.
 
 ### An assistant's your-only request
 

@@ -80,16 +80,16 @@ public sealed class HeldGrants(string path)
         return Keep(entries, name, endpoint, pairing, host);
     });
 
-    private static bool Keep(List<HeldGrant> entries, string name, string endpoint, string pairing, string? host)
+    private static bool Keep(List<HeldGrant> entries, string name, string endpoint, string pairing, string? host, string before = "")
     {
         var address = endpoint.ToLowerInvariant();
         entries.RemoveAll(e => Same(e.Name, name));
-        // The machine that had this address before is found by its name from now on: what is held for it must not be sent to this one.
+        // An address is the machine's that was proved there last. One that had it is looked for where it was before that, and else where it is announced: what is held for it must not be sent to this one, and no two have one address.
         for (var i = 0; i < entries.Count; i++)
         {
-            if (address.Length > 0 && Same(entries[i].Address, address))
+            if (address.Length > 0 && (Same(entries[i].Address, address) || Same(entries[i].Before, address)))
             {
-                entries[i] = entries[i] with { Address = "" };
+                entries[i] = Same(entries[i].Before, address) ? entries[i] with { Before = "" } : entries[i] with { Address = entries[i].Before, Before = "" };
             }
             // A host is one node's: the one paired last.
             if (Same(entries[i].Host, host))
@@ -97,7 +97,7 @@ public sealed class HeldGrants(string path)
                 entries[i] = entries[i] with { Host = null };
             }
         }
-        entries.Add(new HeldGrant(name, address, pairing) { Host = host });
+        entries.Add(new HeldGrant(name, address, pairing) { Host = host, Before = before });
         return true;
     }
 
@@ -207,7 +207,7 @@ public sealed class HeldGrants(string path)
         if (PairedAs(entries, name) is { } asked)
         {
             // The pairing goes with the name whatever answers there; the address becomes the hint only once it has proved its key.
-            if (!Same(asked.Address, address) && await ProvesItselfAsync(address, asked, cancellationToken).ConfigureAwait(false))
+            if (!Same(asked.Address, address) && !IsForward(address) && await ProvesItselfAsync(address, asked, cancellationToken).ConfigureAwait(false))
             {
                 KeepProved(asked, address);
             }
@@ -222,19 +222,24 @@ public sealed class HeldGrants(string path)
         {
             return new HeldLookup(said, null);
         }
-        if (await ProvesItselfAsync(address, named, cancellationToken).ConfigureAwait(false))
+        if (!IsForward(address) && await ProvesItselfAsync(address, named, cancellationToken).ConfigureAwait(false))
         {
             KeepProved(named, address);
         }
         return new HeldLookup(named.Name, named.Token);
     }
 
+    // Whether an SSH forward starts there. It is on record by itself (Whereabouts), and starts on this machine: what is kept is where the other machine is.
+    private bool IsForward(string address) => SshNodeFile.In(Path.GetDirectoryName(Path.GetFullPath(_file.Path)) ?? NodeSocket.DefaultDataFolder).AtForward(address) is not null;
+
     /// <summary>
-    /// Makes <paramref name="address"/> the hint of <paramref name="proved"/>, a paired node that proved its key there, as long as that entry is still the one held:
-    /// proving takes seconds, and a pairing made or forgotten meanwhile is not written over or brought back.
+    /// Makes <paramref name="address"/> the hint of <paramref name="proved"/>, a paired node that proved its key there, as long as that pairing is still the one held:
+    /// proving takes seconds, and a pairing made or forgotten meanwhile is not written over or brought back. The file is written only when the node was somewhere else before, and where that was stays
+    /// on record beside it (<see cref="HeldGrant.Before"/>).
     /// </summary>
     internal void KeepProved(HeldGrant proved, string address) => _file.Update(current =>
-        current.Any(e => Same(e.Name, proved.Name) && e.Token == proved.Token) && Keep(current, proved.Name, address, proved.Token, proved.Host));
+        current.FirstOrDefault(e => e.Token == proved.Token) is { } now && !Same(now.Address, address)
+        && Keep(current, now.Name, address, now.Token, now.Host, Same(now.Before, address) ? "" : now.Before is { Length: > 0 } before ? before : now.Address));
 
     private async Task<bool> ProvesItselfAsync(string address, HeldGrant paired, CancellationToken cancellationToken)
     {

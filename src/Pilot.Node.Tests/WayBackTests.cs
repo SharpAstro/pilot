@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Sockets;
 using LAN.Lib;
 using Pilot.Commands;
 using Pilot.Contracts;
@@ -142,9 +143,10 @@ public sealed class WayBackTests : IDisposable
     public async Task ANodeThatDoesNotAnswerIsKeptAllTheSameAndSaidSo()
     {
         await TypeAsync();
-        _lan.AskBack = (_, _) => throw new HttpRequestException("no route to it");
+        var noRoute = new SocketException((int)SocketError.HostUnreachable);
+        _lan.AskBack = (_, _) => throw new HttpRequestException(HttpRequestError.ConnectionError, "what a request says of it", noRoute);
 
-        (await KeepAsync()).Response.ShouldNotBeNull().Unreached.ShouldBe("no route to it");
+        (await KeepAsync()).Response.ShouldNotBeNull().Unreached.ShouldBe(noRoute.Message);
         Held.ShouldHaveSingleItem().Address.ShouldBe("10.0.0.7:47731");
     }
 

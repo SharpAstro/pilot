@@ -19,11 +19,14 @@ public static partial class PilotCommand
         private readonly DesignPeerSource designPeers;
         // Where a person at this terminal answers a question; null when the host has none.
         private readonly TextReader? prompt;
-        private readonly TextWriter output;
-        private readonly TextWriter replyOutput;
+        // Everything a command prints goes through these, which leave out what a terminal would act on: a line may hold what another machine wrote, or anybody on GitHub.
+        private readonly PlainWriter output;
+        private readonly PlainWriter replyOutput;
+        // The host's own, for what its renderer draws.
+        private readonly TextWriter drawn;
         // The other node a command targets (for ?node= in the reply lines' card links); set by the action that runs, null for this node.
         private string? replyNode;
-        private readonly TextWriter error;
+        private readonly PlainWriter error;
         private readonly string who;
         private readonly bool bySession;
         // Whether an assistant sends the commands, as the environment or the host says it, or as this machine's node saw it (SeeWhoSpeaksAsync).
@@ -58,10 +61,11 @@ public static partial class PilotCommand
             clock = nodeClock ?? TimeProvider.System;
             waitingSaid = waiting is null ? line => error.WriteLineAsync(line) : line => waiting(line);
             this.cwd = cwd;
-            this.output = output;
-            // Where the node's reply lines go: card ids in them are OSC 8 links when the host says its terminal takes them, else the output itself.
-            replyOutput = terminalLinks ? new CardLinkWriter(output, () => replyNode) : output;
-            this.error = error;
+            drawn = output;
+            this.output = new PlainWriter(output);
+            // Where the node's reply lines go: card ids in them are OSC 8 links when the host says its terminal takes them, else the output itself. The links are pilot's own, so they are made of the plain line.
+            replyOutput = terminalLinks ? new PlainWriter(new CardLinkWriter(output, () => replyNode)) : this.output;
+            this.error = new PlainWriter(error);
             this.who = who;
             this.bySession = bySession;
             this.rich = rich;
@@ -127,7 +131,7 @@ public static partial class PilotCommand
                 }
                 catch (Exception ex) when (SealedRefusedException.In(ex) is { } refused)
                 {
-                    await error.WriteLineAsync($"pilot: {refused.Message.TrimEnd('.')}. To pair again: pilot connect {client.SocketPath}");
+                    await error.WriteLineAsync($"pilot: {refused.Message.TrimEnd('.')}{(refused.NamesAnother ? " (pilot connect <address>)" : $". To pair again: pilot connect {refused.At ?? client.SocketPath}")}");
                     return 3;
                 }
                 catch (Exception ex) when (NotPairedException.In(ex) is { } unpaired)
@@ -144,21 +148,33 @@ public static partial class PilotCommand
             return command;
         }
 
-        // Another machine's node cannot see who sends it a command, so it goes by what the command says. This machine's node can look at this very process, as it does for its own commands, and is asked. Where none answers, or an
-        // older one, what the environment says is all there is.
+        // Another machine's node cannot see who sends it a command, so it goes by what the command says. This machine's node can look at this very process, as it does for its own commands, and is asked. Where it does not say (none
+        // answers, or an older one) the command goes out as an assistant's: an assistant can leave out what the environment says of it, and could see to it that no node answers here.
         private async Task SeeWhoSpeaksAsync(NodeClient client, CancellationToken ct)
         {
             if (!client.IsRemote || !bySession || byAgent)
             {
                 return;
             }
-            byAgent = await NodeClient.SaysAssistantAsync(NodeSocket.Resolve(hereSocket), ct);
+            var seen = await NodeClient.SeesAssistantAsync(NodeSocket.Resolve(hereSocket), ct);
+            (byAgent, speakerUnknown) = (seen != false, seen is null);
         }
+
+        // Said after the first command that went out so, as its answer may be a card on the other machine where a person expected it done.
+        private bool speakerUnknown;
 
         // Who a command is from: the Claude session running this host when it may be one, else the host; a leg's worker
         // or a flight's reviewer when the plane says so, as they are named already.
-        Task<int> Send(NodeClient client, string verb, string target, string[] args, string sender, CancellationToken ct, string? why = null, string? attachment = null, TimeSpan? deadline = null) =>
-            SendAsync(client, hereSocket, verb, target, args, sender, bySession && sender == who, byAgent, why, cwd, sessionId, replyOutput, requestId, deadline ?? this.deadline, ct, attachment);
+        async Task<int> Send(NodeClient client, string verb, string target, string[] args, string sender, CancellationToken ct, string? why = null, string? attachment = null, TimeSpan? deadline = null)
+        {
+            var exit = await SendAsync(client, hereSocket, verb, target, args, sender, bySession && sender == who, byAgent, why, cwd, sessionId, replyOutput, requestId, deadline ?? this.deadline, ct, attachment);
+            if (speakerUnknown)
+            {
+                speakerUnknown = false;
+                await error.WriteLineAsync("pilot: this machine's node did not say who is at this terminal, so the command went out as an assistant's, and what only a person may do is asked on a card there (start the node here: pilot-node)");
+            }
+            return exit;
+        }
 
         // A dry run that runs to the end can take minutes on a large cache (PIL1114), so node maintenance waits longer than the default; a longer
         // deadline given to the whole CLI (commandTimeout) still wins.
@@ -197,7 +213,7 @@ public static partial class PilotCommand
                     await output.WriteAsync(markdown(false));
                     return;
             }
-            if (rich is null || !await rich(format ?? "auto", markdown(true), output, error))
+            if (rich is null || !await rich(format ?? "auto", PlainText.Of(markdown(true)), drawn, error))
             {
                 await output.WriteAsync(plain());
             }

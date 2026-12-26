@@ -16,12 +16,12 @@ public static class DesignPeers
     /// <summary>How long one peer has to answer before it counts as not answering.</summary>
     public static readonly TimeSpan AskTimeout = TimeSpan.FromSeconds(8);
 
-    /// <summary>The nodes the client's grant file holds an entry for (<see cref="NodeTargets.TokenFile"/>), each reached at the address held for it.</summary>
+    /// <summary>The nodes the client's grant file holds an entry for (<see cref="NodeTargets.TokenFile"/>), each reached wherever it is (<see cref="Whereabouts"/>).</summary>
     public static Task<IReadOnlyList<DesignPeer>> Held(CancellationToken cancellationToken)
     {
         var held = NodeTargets.Held();
-        IReadOnlyList<DesignPeer> peers = [.. held.Entries.Where(e => e.Address.Length > 0)
-            .Select(e => new DesignPeer(e.Name, () => held.Connect(e)))];
+        var whereabouts = Whereabouts.Of(held);
+        IReadOnlyList<DesignPeer> peers = [.. held.Entries.Select(e => new DesignPeer(e.Name, () => whereabouts.Connect(e)))];
         return Task.FromResult(peers);
     }
 

@@ -136,6 +136,23 @@ public sealed class OneNodePerFlightTests : IDisposable
         _state.Legs(flight.Code).Single().State.ShouldBe(LegState.Planned);
     }
 
+    /// <summary>One that is only commanded from here says what it flies, and holds up nothing by that: what it says starts and stops nothing on this node.</summary>
+    [Fact]
+    public async Task AMachineOutsideTheFleetHoldsUpNeitherACreateNorAPlan()
+    {
+        var flight = await OwnFlight(7);
+        var peer = Peer("DE1", PeerFlight("PIL294", 294, "flight/pil294"), PeerFlight("PEER7", 99, flight.Branch));
+        peer.InFleet = false;
+        _fleet.Peers.Add(peer);
+
+        (await Create("294")).Ok.ShouldBeTrue();
+        ((await Leg(Verbs.PlanFlight, Verbs.FlightTarget(flight.Code))).Error ?? "").ShouldNotContain("DE1");
+        _state.Cards().ShouldNotContain(c => c.Kind == LegCommander.FlownElsewhereKind);
+
+        peer.InFleet = true;
+        (await Leg(Verbs.PlanFlight, Verbs.FlightTarget(flight.Code))).Error.ShouldNotBeNull().ShouldContain("on DE1");
+    }
+
     [Fact]
     public async Task AnUnreachablePeerDoesNotBlockACreate()
     {
@@ -211,6 +228,8 @@ public sealed class OneNodePerFlightTests : IDisposable
         public string Endpoint => $"{name.ToLowerInvariant()}.local:47731";
 
         public bool HasGrant => true;
+
+        public bool InFleet { get; set; } = true;
 
         public bool Granted { get; set; } = true;
 

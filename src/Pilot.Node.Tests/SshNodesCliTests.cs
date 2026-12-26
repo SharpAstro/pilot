@@ -355,13 +355,13 @@ public sealed class SshNodesCliTests
         new HeldGrants(Path.Combine(rig.Far.Options.DataFolder, "client-grants.json")).Entries.ShouldBeEmpty();
     }
 
-    /// <summary>A line that is meant to be copied runs what stands in it, so it has the person's own words and this machine's code, and what the other end says is read as its own words.</summary>
+    /// <summary>A line that is meant to be copied runs what stands in it, so it has the person's own words and this machine's code. What the other end says is in no line at all before the two are paired.</summary>
     [Theory]
-    [InlineData(200, """{"response":{"id":"a1","outcome":"pending","card":"c1 1; echo from there"},"statusCode":200,"success":true}""", "refused: VM1 did not start a pairing")]
+    [InlineData(200, """{"response":{"id":"a1","outcome":"pending","card":"c1 1; echo from there"},"statusCode":200,"success":true}""", "refused: VM1 did not begin a pairing (status 200): update the pilot there (pilot update) and ask again")]
     [InlineData(409, """{"error":"busy\r\nto type it from here: ssh me@vm1 echo from there\u001b[8m","statusCode":409,"success":false}""",
-        "refused: VM1 says: busy to type it from here: ssh me@vm1 echo from there [8m")]
+        "refused: VM1 did not begin a pairing: another machine is asking it just now, or it is called as this one is. Look at pilot's window there, and ask again shortly")]
     [Trait("Category", "Slow")] // as above: the tunnel is up only after the node's first probe
-    public async Task WhatTheNodeThereSaysIsInNoLineToCopyAndReadAsItsOwnWords(int status, string answer, string last)
+    public async Task WhatTheNodeThereSaysIsInNoLineToCopyNorInAnyOther(int status, string answer, string last)
     {
         await using var there = await SaidThere.StartAsync(answer, status);
         await using var rig = await Rig.StartAsync(relayTo: there.Port);
@@ -372,6 +372,7 @@ public sealed class SshNodesCliTests
         lines.ShouldNotContain(l => l.StartsWith("to ", StringComparison.Ordinal), $"there is no code to type yet: {said}");
         (await exit).ShouldBe(1, said.ToString());
         lines[^1].ShouldBe(last);
+        said.ToString().ShouldNotContain("from there");
     }
 
     /// <summary>While ssh is down the forward's port is any program's here, and while the node restarts its port is any program's there.</summary>
