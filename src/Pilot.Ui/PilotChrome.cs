@@ -719,7 +719,7 @@ internal sealed class PilotChrome<TSurface>
     /// <summary>Posts the events the pages' changes since the last call make (a null page is skipped); the terminal's frame calls it as the window's does.</summary>
     public void ObserveEvents(JobsScreen? jobs, FlightsScreen? flights, DesignsScreen? designs, DateTimeOffset now)
     {
-        PostFileSays(now);
+        PostMissed(now);
         _flightsNow = flights ?? _flightsNow;
         if (flights is not null)
         {
@@ -1123,10 +1123,10 @@ internal sealed class PilotChrome<TSurface>
 
     /// <summary>
     /// What the render thread hands the off-thread part of a file link's click (PIL1860, <see cref="FileOpening"/>): the file, the node whose chat it was
-    /// read in when that is not this window's own, and the distinct repo checkouts of this window's own node's flights (the nodes' flights this window
+    /// read in when that node is on another machine, and the distinct repo checkouts of this window's own node's flights (the nodes' flights this window
     /// shows with no other node's mark), which a relative path is looked for in.
     /// </summary>
-    internal FileRequest FileRequest(FileRef file) => new(file, Chat.Node is { Here: false } other ? other.Name : null,
+    internal FileRequest FileRequest(FileRef file) => new(file, Chat.Node is { Here: false } other ? other.Name : _ownMachine ? null : Nodes.Choices.FirstOrDefault(c => c.Here)?.Name ?? "another node",
         [.. (_flightsNow?.Lines ?? []).Where(l => l.Node is null || l.Node.Here).Select(l => l.Row.RepoPath).Where(p => p.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase)]);
 
     // The flights as the last frame (or the events' look) was given them, whatever page is shown: a click in the chat does not wait for a visit to Flights.
@@ -1139,21 +1139,48 @@ internal sealed class PilotChrome<TSurface>
     internal string? OpenChatLink(PilotLink link) =>
         link is { Node: null, Kind: PilotLinkKind.Card, CardId: not null } && Chat.Node is { Here: false } other ? OpenLink(link with { Node = other.Name }) : OpenLink(link);
 
-    // What a file link's off-thread work said, to be posted as a toast on the render thread at the next frame's look (the toasts are not thread-safe).
-    private readonly System.Collections.Concurrent.ConcurrentQueue<(string Title, string Said)> _fileSays = new();
-
-    /// <summary>Says <paramref name="said"/> in a toast, as a missed link is said; callable from any thread, posted at the next <see cref="ObserveEvents"/>.</summary>
-    internal void SayFile(string said) => _fileSays.Enqueue((FileOpening.Title, said));
+    // Whether the window's own node runs on this machine, as LinkAway was told: the paths it names are here then.
+    private bool _ownMachine = true;
 
     /// <summary>
-    /// Says in a toast that <paramref name="location"/> (a plane's folder or a PR's link, from the Repos page's one opener) did not open, titled by
-    /// <see cref="FileOpening.MissedTitle"/>; callable from any thread, as <see cref="SayFile"/>.
+    /// Gives every page its ways out of the app, the same ones in the window and in the terminal: a link opens in the browser when it is a web address, and a file or a folder in the program it belongs to
+    /// when the window's own node names it (<see cref="SystemOpen"/>). What did not open is said in a toast.
     /// </summary>
-    internal void SayOpenMissed(string location) => _fileSays.Enqueue((FileOpening.MissedTitle(location), $"{location} did not open."));
-
-    private void PostFileSays(DateTimeOffset now)
+    /// <param name="ownMachine">Whether the window's own node runs on this machine. In a window on one that does not (<c>--node</c>) every path is on the other machine, so none is offered.</param>
+    /// <param name="off">Runs the opening off the render thread, as a browser can take seconds to start, and draws a frame after it; the text says what it is.</param>
+    /// <param name="opened">Told what the Flights page opened: the terminal says it there, as what opened may stand behind it.</param>
+    /// <param name="start">As in <see cref="SystemOpen.Link"/>.</param>
+    public void LinkAway(bool ownMachine, Action<Action, string> off, Action<string>? opened = null, Func<string, bool>? start = null)
     {
-        while (_fileSays.TryDequeue(out var missed))
+        void Open(Func<OpenMissed?> open, string what, Action<string>? done) => off(() =>
+        {
+            if (open() is { } missed)
+            {
+                _missed.Enqueue(missed);
+            }
+            else
+            {
+                done?.Invoke(what);
+            }
+        }, $"open {what}");
+        Action<string> Link(Action<string>? done) => link => Open(() => SystemOpen.Link(link, start), link, done);
+        Action<OwnPath>? Path(Action<string>? done) => ownMachine ? path => Open(() => SystemOpen.Path(path, start), path.Path, done) : null;
+
+        _ownMachine = ownMachine;
+        Cards.OnOpen = Ideas.OnOpen = PullRequests.OnOpen = Sessions.OnOpen = Jobs.OnOpen = Repos.OnOpen = Chat.OpenLink = Designs.Chat.OpenLink = Link(null);
+        Sessions.OnOpenPath = Jobs.OnOpenPath = Repos.OnOpenPath = Path(null);
+        (Flights.OnOpen, Flights.OnOpenPath) = (Link(opened), Path(opened));
+    }
+
+    // What did not open, said by the work off the render thread, to be posted as a toast on it at the next frame's look (the toasts are not thread-safe).
+    private readonly System.Collections.Concurrent.ConcurrentQueue<OpenMissed> _missed = new();
+
+    /// <summary>Says <paramref name="said"/> of a file in a toast, as a missed link is said; callable from any thread, posted at the next <see cref="ObserveEvents"/>.</summary>
+    internal void SayFile(string said) => _missed.Enqueue(new OpenMissed(FileOpening.Title, said));
+
+    private void PostMissed(DateTimeOffset now)
+    {
+        while (_missed.TryDequeue(out var missed))
         {
             Notifications.Open = false;
             Notifications.PostEvent(new PilotEvent(PilotEventKind.FileLinkMissed, "file", missed.Title, missed.Said, NotificationSeverity.Warn, null), null, now);

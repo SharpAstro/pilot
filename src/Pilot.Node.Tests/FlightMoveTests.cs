@@ -364,6 +364,18 @@ public abstract class FlightMoveTestsBase : IAsyncDisposable
 public sealed class FlightMoveTests1 : FlightMoveTestsBase
 {
     [Fact]
+    public async Task WhatWasMadeForAHandedFlightNamesTheMachineItIsOnUnlessThatIsThisOne()
+    {
+        var move = Sent();
+        Artifact Made(string title, string? on) => new() { Title = title, Location = $"/caps/{title}.png", At = DateTimeOffset.UtcNow, MadeOn = on };
+        var parser = move.Legs.Single(l => l.Name == "parser") with { Artifacts = [Made("there", null), Made("further", "LE1"), Made("back", "DE1")] };
+
+        (await Receive(move with { Legs = [parser, .. move.Legs.Where(l => l.Name != "parser")] })).Ok.ShouldBeTrue();
+
+        _state.Legs(Code).Single(l => l.Name == "parser").Artifacts.Select(a => (a.Title, a.MadeOn)).ShouldBe([("there", "SE1"), ("further", "LE1"), ("back", null)]);
+    }
+
+    [Fact]
     public async Task AHandedFlightArrivesWithItsLegsReportsPrReviewAndOpenCardsOnAPlaneAtThePushedHead()
     {
         var move = Sent();

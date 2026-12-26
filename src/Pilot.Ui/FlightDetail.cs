@@ -6,10 +6,10 @@ namespace Pilot.Ui;
 internal sealed record StepLine(string Text, bool Done);
 
 /// <summary>
-/// One artifact a leg's sessions recorded, in words, with what opening it means: a URL opens the browser, a path opens the
-/// file (its viewer) and its folder.
+/// One artifact a leg's sessions recorded, in words, with what opening it means: a web address opens the browser, a path opens the
+/// file (its viewer) and its folder, on the machine it is on (<see cref="Artifact.MadeOn"/>).
 /// </summary>
-internal sealed record ArtifactLine(string Title, string Location, string Leg, string When, bool IsUrl, string? Folder, string? Attachment = null, string? AttachmentExt = null);
+internal sealed record ArtifactLine(string Title, string Location, string Leg, string When, bool IsUrl, string? Folder, string? Attachment = null, string? AttachmentExt = null, string? MadeOn = null);
 
 /// <summary>
 /// One line of the flight's checklist, a leg at a glance: ticked when done, its state in words otherwise, its steps count, and
@@ -160,8 +160,8 @@ internal sealed record LegDetail
             .OrderByDescending(a => a.At)
             .Select(a =>
             {
-                var isUrl = Uri.TryCreate(a.Location, UriKind.Absolute, out var uri) && uri.Scheme is "http" or "https";
-                return new ArtifactLine(a.Title, a.Location, leg.Name, SessionLine.Ago(now - a.At), isUrl, isUrl ? null : FolderOf(a.Location), a.Attachment, a.AttachmentExt);
+                var isUrl = WebLink.Of(a.Location) is not null;
+                return new ArtifactLine(a.Title, a.Location, leg.Name, SessionLine.Ago(now - a.At), isUrl, isUrl ? null : FolderOf(a.Location), a.Attachment, a.AttachmentExt, a.MadeOn);
             }),
     ];
 

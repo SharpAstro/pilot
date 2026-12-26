@@ -157,6 +157,21 @@ public sealed class AdoptTests : IDisposable
     }
 
     [Fact]
+    public async Task WhatWasMadeForAnAdoptedFlightIsOnTheMachineItComesFromWhateverTheCopySays()
+    {
+        Artifact Made(string title, string? on) => new() { Title = title, Location = $"/caps/{title}.png", At = Start, MadeOn = on };
+        var legs = ThreeLegs();
+        HeardOnce(legs: [legs[0] with { Artifacts = [Made("there", null), Made("here", "SE1")] }, .. legs[1..]]);
+        _github.SetIssueLabels(900, "pilot node: DE1");
+        _clock.Now = Start.AddHours(2);
+
+        (await Adopt()).Ok.ShouldBeTrue();
+        await _flights.WhenAdvancedAsync();
+
+        _state.Legs(Code).Single(l => l.Name == "parser").Artifacts.Select(a => (a.Title, a.MadeOn)).ShouldBe([("there", "DE1"), ("here", "DE1")]);
+    }
+
+    [Fact]
     public async Task AFlightAdoptedOntoAnIssueALiveFlightHereAlreadyFliesRaisesTheDuplicateCard()
     {
         // #1130: create --anyway raised the duplicate card, adopt-flight and receive-flight said nothing of a second live flight.

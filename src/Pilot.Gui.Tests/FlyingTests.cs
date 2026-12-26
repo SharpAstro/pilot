@@ -68,7 +68,7 @@ public sealed class FlyingTests
         var chrome = new PilotChrome<RgbaImage>(renderer, new SessionsView<RgbaImage>(renderer)) { FontPath = SessionsCapture.FontPath };
         chrome.Flights.CanCommand = true;
         var opened = new List<string>();
-        chrome.Flights.OnOpen = opened.Add;
+        chrome.Flights.OnOpenPath = path => opened.Add(path.Path);
         var capture = new Artifact { Title = "The planets", Location = "/r/capture.png", At = Live.At };
         var screen = new FlightsScreen([Line(Flight(), Leg("parser", 1, LegState.Done, capture), Leg("render", 2, LegState.Planned))], "test", Live.At);
 

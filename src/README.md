@@ -349,7 +349,7 @@ default branch: every leg flies on it in order and it lands as one PR. A session
 to its flight, however it was started; a worker's name says it too (`du1-tia1611-parser`, with the machine's
 prefix, `--machine` or `PILOT_MACHINE`, else from its name).
 
-A flight's page and its row's panel show its plane (`plane <folder name>`, the same `PlaneLink` as the Repos page), and a click opens the folder in the file manager; a landed flight shows none, and a plane of another node is dim with that node in its tooltip, its menu entry "Open its plane's folder" disabled with the same words.
+A flight's page and its row's panel show its plane (`plane <folder name>`, the same `PlaneLink` as the Repos page), and a click opens the folder in the file manager; a landed flight shows none, and a plane of another node is dim with that node in its tooltip, its menu entries "Open its plane's folder" and "Open its repo's folder" disabled with the same words (**What a click opens**, under The GUI).
 
 | Command | What it does |
 | --- | --- |
@@ -1035,7 +1035,7 @@ for which), legs (how many done, which flying), branch and sessions. As the wind
 in the header. It shows what was asked, what the assistant said, and each tool call in a line with what it gave back
 folded under it to its first lines (**+N lines** opens the rest). What the assistant wrote, its thinking and a
 subagent's report read as Markdown (DIR.Lib's `Layout.Builder.Markdown`): headings, lists, tables, code and links,
-wrapped at the pane's width; a link opens in the browser, and only a web link opens. A dot gives the call's state: green done, red failed
+wrapped at the pane's width; a web link opens in the browser, and of any other the window says that nothing was opened. A dot gives the call's state: green done, red failed
 or refused, amber running, grey cut off by the session ending. A refused call says what refused it (auto mode and its
 reason, a safety check, don't-ask mode, a permission rule, or you) with the command and **Copy the command**. Prompts
 read as a person says them: Claude Code's reminders left out, a background task finishing or a command's output as a
@@ -1967,6 +1967,12 @@ Resume sessions on a Fleet row, and the Cancel or Resume button of the reboot ba
 reboot…, Resuming sessions…), dimmed with no hit and never the done mark, until the row shows a different state, and the wait is capped by
 the taken window (`TakenFor`, 2 minutes) so a lost read leaves no dead button. A refusal is still marked refused, with the node's words.
 
+**What a click opens.** A link opens in the browser when it is a web address: an absolute `https` or `http` one with a host. Any other is not opened, whether it
+came from GitHub, a session or another node, and a toast says so (the cat says it in its card). A file or a folder (a log, a plane, a repo, an artifact) opens when a
+row of this machine's node names it. One that a row of another node names is dim or disabled, with that machine in its tooltip, and a window on a node of another machine
+(`--node`) offers none. One place decides it for the window, the terminal and the cat (`SystemOpen` in `Pilot.Ui`; both hosts take it from `PilotChrome.LinkAway`), and a test
+(`SystemOpenTests`) names the files that have the system open anything.
+
 `pilot-gui` flies a flight on its own. The rail has **Sessions** (every Claude session on the machine: model, effort,
 context against its window, last response, state, spend, usage in the header; a bar to say something to the selected
 one) and **Flights**. On Flights the selected flight shows its legs (steps, go-arounds), its review, its PR and
@@ -1986,7 +1992,8 @@ are ticked and its go-arounds, then its **Goal**, **Done when** (and the **Check
 every checklist step as `[x]` or `[ ]`, the worker's **Report** (**Why it failed** on a failed leg) and the artifacts
 its sessions recorded (`pilot artifact`), each at its latest (a title recorded again replaces the earlier one), newest
 first. An artifact's title opens it: a URL in the browser, a path in its viewer, and a path also has **folder**, which
-opens the folder it is in. The pictures among them (png, jpg, gif, webp) also show in the flight's PR, in a **Captures** section
+opens the folder it is in. A path opens on the machine it is on: for a flight of another node, and for what came with a flight that moved here
+(`Artifact.MadeOn`), the title is dim and its tooltip names that machine. The pictures among them (png, jpg, gif, webp) also show in the flight's PR, in a **Captures** section
 the node writes when it opens or updates the PR, each uploaded once (`gh pr edit --attach`, gh 2.99 or newer: `pilot-node setup` says when it is older). 
 All of it is the node's own leg rows (`LegRow.Checklist`, `.DoneWhen`, `.Artifacts`), so the
 page needs nothing the node does not already send, and pilot-tui shows the same page (the view model is
@@ -2692,6 +2699,10 @@ four machines take three pairings (`NodeLan.Fleet.cs`).
   pairs it again, with any of them. To take *this* machine out, do it on another one.
 - **Pairings from before there was a fleet count:** two machines that were paired in both directions are one once both have this version.
   A machine that is paired one way, or reached over SSH, is in no fleet: it is told nothing, and what it says is not read.
+- **The machines of a fleet share what they read from GitHub** (the open PRs, the issues, the Ideas), so one of them reads a repo and the others take it.
+  A shared list saves the reading and decides nothing: before a node starts, stops or merges anything because of a label or a state in one, it reads
+  that one PR or issue itself. No list is taken from a machine outside the fleet, and what one that is only commanded from here says of its own flights
+  starts nothing here.
 - **A machine that was set up anew has a new key,** so it is paired again; under the same name it takes the place of the one before, which is taken
   out of the fleet. It may also be a second machine of that name, so whoever pairs the two is told this before the yes, on the card of either and at
   the terminal. Then the answer is no, and one of the two is given another name first. One that was given another name
@@ -2699,10 +2710,6 @@ four machines take three pairings (`NodeLan.Fleet.cs`).
   that it cannot be commanded from there until one of the two is renamed.
 
 Who is in the fleet, and who was taken out, each node keeps in `<data>/fleet.json` (`FleetBook`). Of two words on one machine the later
-- **The machines of a fleet share what they read from GitHub** (the open PRs, the issues, the Ideas), so one of them reads a repo and the others take it.
-  A shared list saves the reading and decides nothing: before a node starts, stops or merges anything because of a label or a state in one, it reads
-  that one PR or issue itself. No list is taken from a machine outside the fleet, and what one that is only commanded from here says of its own flights
-  starts nothing here.
 counts, so all come to the same whatever the order they hear it in, and a file that is lost is filled again by the others.
 
 ### Nodes over SSH
