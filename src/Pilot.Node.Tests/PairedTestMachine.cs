@@ -29,12 +29,12 @@ internal sealed class PairedTestMachine : IDisposable
     public void Dispose() => TestDirs.DeleteTree(Folder);
 
     /// <summary>
-    /// Pairs it with <paramref name="node"/> as <paramref name="label"/>, over the node's own routes and with its person pressing Allow on the card; what it then holds
+    /// Pairs it with <paramref name="node"/> called <paramref name="name"/>, over the node's own routes and with its person pressing Allow on the card; what it then holds
     /// for that node (<see cref="PairedNode"/>).
     /// </summary>
-    public async Task<string> PairWithAsync(NodeHarness node, string label)
+    public async Task<string> PairWithAsync(NodeHarness node, string name)
     {
-        var (id, peer) = await AskAsync(node, label);
+        var (id, peer) = await AskAsync(node, name);
         await AllowAsync(node);
         using var plain = NodeClient.Remote($"127.0.0.1:{node.Options.LanPort}");
         (await plain.GrantTicketAsync(id, Ct)).Response.ShouldNotBeNull().Outcome.ShouldBe("accepted");
@@ -42,10 +42,10 @@ internal sealed class PairedTestMachine : IDisposable
     }
 
     /// <summary>Asks <paramref name="node"/> to pair with it, up to where that one's card shows the code: the ask, and the node's key.</summary>
-    public async Task<(string Id, LanPeerKey Peer)> AskAsync(NodeHarness node, string label)
+    public async Task<(string Id, LanPeerKey Peer)> AskAsync(NodeHarness node, string name)
     {
         using var plain = NodeClient.Remote($"127.0.0.1:{node.Options.LanPort}");
-        var ticket = (await plain.AskPairingAsync(label, Ct)).Response.ShouldNotBeNull();
+        var ticket = (await plain.AskPairingAsync(name, bothWays: false, Ct)).Response.ShouldNotBeNull();
         var asker = new LanPairingAsker(await Keys.ReadOrMakeAsync(Ct), new LanPairingLimit(TimeProvider.System));
         asker.TryShowKey(ticket.Commitment.ShouldNotBeNull(), out var key, out _).ShouldBeTrue();
         var shown = (await plain.ShowPairingKeyAsync(ticket.Id, key.ShouldNotBeNull(), Ct)).Response.ShouldNotBeNull();
@@ -60,11 +60,11 @@ internal sealed class PairedTestMachine : IDisposable
         return PairedNode.Held(key.Public, DateTimeOffset.UnixEpoch);
     }
 
-    /// <summary>A token of <paramref name="node"/>'s for <paramref name="label"/>, as a machine gets one that reaches it over SSH: asked for, and allowed by its person on the card.</summary>
-    public static async Task<string> TokenAsync(NodeHarness node, string label)
+    /// <summary>A token of <paramref name="node"/>'s for the machine called <paramref name="name"/>, as one gets one that reaches it over SSH: asked for, and allowed by its person on the card.</summary>
+    public static async Task<string> TokenAsync(NodeHarness node, string name)
     {
         using var asking = NodeClient.Remote($"127.0.0.1:{node.Options.LanPort}");
-        var ticket = (await asking.AskGrantAsync(label, Ct)).Response.ShouldNotBeNull();
+        var ticket = (await asking.AskGrantAsync(name, Ct)).Response.ShouldNotBeNull();
         await AllowAsync(node, NodeLan.AskedKind);
         return (await asking.GrantTicketAsync(ticket.Id, Ct)).Response.ShouldNotBeNull().Token.ShouldNotBeNull();
     }
@@ -92,7 +92,7 @@ internal sealed class OlderPilot : IAsyncDisposable
 {
     private readonly WebApplication _app;
 
-    private OlderPilot(string name)
+    private OlderPilot(string name, int wire)
     {
         var builder = WebApplication.CreateSlimBuilder(new WebApplicationOptions { Args = [] });
         builder.Logging.ClearProviders();
@@ -100,7 +100,7 @@ internal sealed class OlderPilot : IAsyncDisposable
         _app = builder.Build();
         var info = new NodeInfo
         {
-            WireVersion = NodeWire.Version, Version = "2.0.1", MachineName = name, MachinePrefix = name, ProcessId = 1, StartedAt = DateTimeOffset.UnixEpoch, DataFolder = "/d", SocketPath = "/s", Stream = "s",
+            WireVersion = wire, Version = "2.0.1", MachineName = name, MachinePrefix = name, ProcessId = 1, StartedAt = DateTimeOffset.UnixEpoch, DataFolder = "/d", SocketPath = "/s", Stream = "s",
         };
         _app.Run(async http =>
         {
@@ -115,9 +115,9 @@ internal sealed class OlderPilot : IAsyncDisposable
         });
     }
 
-    public static async Task<OlderPilot> StartAsync(string name)
+    public static async Task<OlderPilot> StartAsync(string name, int wire = NodeWire.Version)
     {
-        var older = new OlderPilot(name);
+        var older = new OlderPilot(name, wire);
         await older._app.StartAsync(TestContext.Current.CancellationToken);
         return older;
     }

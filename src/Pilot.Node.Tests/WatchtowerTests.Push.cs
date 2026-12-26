@@ -241,7 +241,7 @@ public sealed partial class WatchtowerTests
     public async Task ACardThatIsShownOnThisMachineOnlyIsNotPushedWhoeverRangIt()
     {
         await UpAsync();
-        var card = _state.RaiseCard(CardBin.Ring, CardKinds.PairAsked, Verbs.NodeTarget, "SE1 asks to pair with this node: code 123 456", thisMachineOnly: true);
+        var card = _state.RaiseCard(CardBin.Ring, CardKinds.PairAsked, Verbs.NodeTarget, "Code 123 456: SE1 asks to pair with this node", thisMachineOnly: true);
 
         _tower.TakePush(card.Id).ShouldBeFalse();
         _tower.NoteRung(card.Id);

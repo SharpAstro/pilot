@@ -36,10 +36,15 @@ public sealed record NodeInfo
     public required string MachineName { get; init; }
 
     /// <summary>
-    /// The machine's prefix in session names: two letters and a number (<c>DU1</c>), so its watchtower is
-    /// <c>du1-watchtower</c> and a worker <c>du1-tia1611-parser</c>.
+    /// What the machine is called (<see cref="MachinePrefixes"/>): two letters and a number (<c>DU1</c>), so its watchtower is
+    /// <c>du1-watchtower</c> and a worker <c>du1-tia1611-parser</c>. Of a node that this machine holds something for, the name it is held under, whatever it says
+    /// (<see cref="NodeClient.GetNodeAsync"/>, <see cref="CallsItself"/>): it is known by its key, and the name was given when a person let it in.
     /// </summary>
     public string MachinePrefix { get; init => field = value ?? ""; } = "";
+
+    /// <summary>What a node on another machine says itself that it is called; empty when that has not the form of a name, null for this machine's own. Never on the wire.</summary>
+    [JsonIgnore]
+    public string? CallsItself { get; init; }
 
     public required int ProcessId { get; init; }
 
@@ -138,7 +143,7 @@ public sealed record NodeInfo
     public bool? GivesTokens { get; init; }
 
     /// <summary>
-    /// The TCP port other machines reach this node on. Two nodes that say it are paired both ways at once (<see cref="GrantRequest.Node"/>). Null for a node that only its own
+    /// The TCP port other machines reach this node on. Two nodes that say it are paired both ways at once (<see cref="GrantRequest.BothWays"/>). Null for a node that only its own
     /// machine reaches, as one over SSH, and from an older one: a pairing with it goes one way.
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

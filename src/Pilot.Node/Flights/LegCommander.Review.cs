@@ -285,7 +285,7 @@ public sealed partial class LegCommander
         {
             throw new FlightException($"{flight.Code} has no review; flight pr starts one");
         }
-        var fromReviewer = string.Equals(command.Who, review.Reviewer, StringComparison.Ordinal);
+        var fromReviewer = review.IsReviewer(command.Who);
         if (fromReviewer && review.State != ReviewState.Reviewing)
         {
             throw new FlightException($"{flight.Code}'s review is {review.State.ToString().ToLowerInvariant()} already");

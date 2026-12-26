@@ -53,8 +53,8 @@ public sealed class SteerByNodeTests : IAsyncDisposable
     [Fact]
     public async Task ASayToAnLe1RowFromSe1sWindowGoesToLe1sClientAndNotSe1s()
     {
-        using var here = NodeClient.Remote(_se1.Endpoint);
-        using var clients = new FleetClients(here, where => where == _le1.Endpoint, e => NodeClient.Remote(e));
+        using var here = NodeClient.Remote(_se1.Endpoint, "tok");
+        using var clients = new FleetClients(here, where => where == _le1.Endpoint, e => NodeClient.Remote(e, "tok"));
         using var vessel = new RgbaImageRenderer(1, 1);
         var view = new SessionsView<RgbaImage>(vessel) { CanSay = true, CanSteer = clients.CanSteer };
         view.OnSay = async (line, text) =>
@@ -78,8 +78,8 @@ public sealed class SteerByNodeTests : IAsyncDisposable
     [Fact]
     public async Task WithoutAGrantTheSayBarAndRowActionsAreDisabledWithTheHintToPairAndAPill()
     {
-        using var here = NodeClient.Remote(_se1.Endpoint);
-        using var clients = new FleetClients(here, _ => false, e => NodeClient.Remote(e));
+        using var here = NodeClient.Remote(_se1.Endpoint, "tok");
+        using var clients = new FleetClients(here, _ => false, e => NodeClient.Remote(e, "tok"));
         using var vessel = new RgbaImageRenderer(1, 1);
         var asked = new List<string>();
         var said = new List<string>();
@@ -108,8 +108,8 @@ public sealed class SteerByNodeTests : IAsyncDisposable
     [Fact]
     public void AnEndedRowOnANodeWithNoGrantOffersNeitherArchiveNorRestore()
     {
-        using var here = NodeClient.Remote(_se1.Endpoint);
-        using var clients = new FleetClients(here, _ => false, e => NodeClient.Remote(e));
+        using var here = NodeClient.Remote(_se1.Endpoint, "tok");
+        using var clients = new FleetClients(here, _ => false, e => NodeClient.Remote(e, "tok"));
         using var vessel = new RgbaImageRenderer(1, 1);
         var view = new SessionsView<RgbaImage>(vessel) { CanSteer = clients.CanSteer, OnAction = _ => Task.FromResult<string?>(null), OnConnect = _ => Task.FromResult<string?>(null) };
         var screen = new SessionsScreen(SessionLine.Order([
@@ -138,8 +138,8 @@ public sealed class SteerByNodeTests : IAsyncDisposable
     [Fact]
     public void AFlightRowAndACardOnANodeWithNoGrantAreWatchOnlyWithTheHintAndAPairPill()
     {
-        using var here = NodeClient.Remote(_se1.Endpoint);
-        using var clients = new FleetClients(here, _ => false, e => NodeClient.Remote(e));
+        using var here = NodeClient.Remote(_se1.Endpoint, "tok");
+        using var clients = new FleetClients(here, _ => false, e => NodeClient.Remote(e, "tok"));
         using var vessel = new RgbaImageRenderer(1280, 800);
         var asked = new List<string>();
         var chrome = new PilotChrome<RgbaImage>(vessel, new SessionsView<RgbaImage>(vessel)) { FontPath = SessionsCapture.FontPath };
@@ -200,8 +200,8 @@ public sealed class SteerByNodeTests : IAsyncDisposable
     [Fact]
     public async Task AWhyAskedOnAnLe1FlightRowGoesWithItsVerbToLe1sEndpointNotThisWindowsNodeAndPlanALegGoesToTheChat()
     {
-        using var here = NodeClient.Remote(_se1.Endpoint);
-        using var clients = new FleetClients(here, where => where == _le1.Endpoint, e => NodeClient.Remote(e));
+        using var here = NodeClient.Remote(_se1.Endpoint, "tok");
+        using var clients = new FleetClients(here, where => where == _le1.Endpoint, e => NodeClient.Remote(e, "tok"));
         using var vessel = new RgbaImageRenderer(1280, 800);
         var chrome = new PilotChrome<RgbaImage>(vessel, new SessionsView<RgbaImage>(vessel)) { FontPath = SessionsCapture.FontPath };
         chrome.Play.ShowEverything();
@@ -255,7 +255,7 @@ public sealed class SteerByNodeTests : IAsyncDisposable
         using var refusing = new RecordingNode(HttpStatusCode.Forbidden);
         _others.Add(refusing);
         var token = "old";
-        using var here = NodeClient.Remote(_se1.Endpoint);
+        using var here = NodeClient.Remote(_se1.Endpoint, "tok");
         using var clients = new FleetClients(here, where => where == refusing.Endpoint, e => NodeClient.Remote(e, token), _ => token);
         var node = new NodeMark(refusing.Endpoint, refusing.Endpoint, "LE1", Here: false);
 
@@ -285,7 +285,7 @@ public sealed class SteerByNodeTests : IAsyncDisposable
     {
         string? token = null;
         var held = false;
-        using var here = NodeClient.Remote(_se1.Endpoint);
+        using var here = NodeClient.Remote(_se1.Endpoint, "tok");
         using var clients = new FleetClients(here, _ => held, e => NodeClient.Remote(e, token), _ => token);
         var node = new NodeMark(_le1.Endpoint, _le1.Endpoint, "LE1", Here: false);
 
@@ -316,7 +316,7 @@ public sealed class SteerByNodeTests : IAsyncDisposable
     [Fact]
     public async Task AFleetRowsMaintenanceToggleIsSetNodeMaintenanceOnThatNodeUnderItsGrant()
     {
-        using var here = NodeClient.Remote(_se1.Endpoint);
+        using var here = NodeClient.Remote(_se1.Endpoint, "tok");
         using var clients = new FleetClients(here, where => where == _le1.Endpoint, e => NodeClient.Remote(e, "tok-le1"), _ => "tok-le1");
         var le1 = FleetLine.From(_le1.Endpoint, here: false, canCommand: true, null, Summary());
         var se2 = FleetLine.From("10.0.0.9:47731", here: false, canCommand: false, null, Summary());
@@ -339,7 +339,7 @@ public sealed class SteerByNodeTests : IAsyncDisposable
     [Fact]
     public async Task TheAutopilotSwitchSendsSetAutopilotToThisNodeAsGui()
     {
-        using var here = NodeClient.Remote(_se1.Endpoint);
+        using var here = NodeClient.Remote(_se1.Endpoint, "tok");
 
         var on = await AutopilotCommands.SetAsync(here, on: true, GuiSay.Who, Ct);
         var off = await AutopilotCommands.SetAsync(here, on: false, GuiSay.Who, Ct);

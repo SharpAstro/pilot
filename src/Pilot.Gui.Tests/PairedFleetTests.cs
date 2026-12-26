@@ -213,6 +213,30 @@ public sealed class PairedFleetTests : IDisposable
         Sessions().ShouldBeEmpty();
     }
 
+    /// <summary>Every retry of a node that lets this machine in no more says so anew, and whoever looks in the middle of that finds it said still.</summary>
+    [Fact]
+    public async Task ANodeThatLetsThisMachineInNoMoreIsAtNoTimeShownWithoutSayingSo()
+    {
+        var node = new FakeNode { Refuse = new System.Net.WebSockets.WebSocketException("the server refused", new NotPairedException("SE1 no longer lets this machine in: pair the two again")) };
+        var seen = new System.Collections.Concurrent.ConcurrentQueue<string?>();
+        NodeFeed? feed = null;
+        // The feed reads its clock while it says that it was refused.
+        await using var own = new NodeFeed(node.Open, There, TimeSpan.FromMilliseconds(1), clock: () =>
+        {
+            seen.Enqueue(Volatile.Read(ref feed)?.Summary(Live.At).Refused);
+            return Live.At;
+        });
+        Volatile.Write(ref feed, own);
+        own.Start();
+
+        await node.Opened(4).WaitAsync(TimeSpan.FromSeconds(10), Ct);
+
+        // The first time it had nothing to say yet.
+        var said = seen.Skip(1).ToArray();
+        said.Length.ShouldBeGreaterThanOrEqualTo(2);
+        said.ShouldAllBe(refused => refused == "SE1 no longer lets this machine in: pair the two again");
+    }
+
     [Fact]
     public void WhatIsHeldForOneNodeIsNotAskedOfAnotherThatHasItsAddressNow()
     {

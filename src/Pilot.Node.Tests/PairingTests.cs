@@ -81,7 +81,7 @@ public sealed partial class PairingTests : IAsyncLifetime
     private async Task<Connecting> ConnectToAsync(string endpoint, Person? person = null, bool agent = false, params string[] more)
     {
         var (output, error) = (new StringWriter(), new StringWriter());
-        string[] args = ["connect", endpoint, "--as", "de1-person", "--node-socket", De1.SocketPath, .. more];
+        string[] args = ["connect", endpoint, "--node-socket", De1.SocketPath, .. more];
         var exit = Task.Run(() => PilotCommand.InvokeCoreAsync(args, Path.GetTempPath(), output, error, "cli", bySession: true, console: false, Ct, agent: agent, nodeClock: _time, prompt: person), Ct);
         // One wait for SE1's answer, and one for the card's here when there is no terminal to ask at.
         await Task.WhenAny(exit, _time.WhenWaiting(person is null || agent ? 2 : 1));
@@ -107,7 +107,7 @@ public sealed partial class PairingTests : IAsyncLifetime
     /// <summary>Has DE1 hold a token of SE1's, as <c>pilot nodes add</c> gets one for a node over SSH; the token.</summary>
     private async Task<string> HoldTokenAsync(string? at = null)
     {
-        var token = await PairedTestMachine.TokenAsync(Se1, "de1-person");
+        var token = await PairedTestMachine.TokenAsync(Se1, "DE1");
         NodeTargets.Held().SaveNamed("SE1", at ?? There, token);
         return token;
     }
@@ -136,7 +136,7 @@ public sealed partial class PairingTests : IAsyncLifetime
         var (asked, asking) = (Card(Se1, CardKinds.PairAsked), Card(De1, CardKinds.PairCode));
         (asked.Bin, asking.Bin).ShouldBe((CardBin.Ring, CardBin.Ring));
         var code = Code().Match(asked.Title).Value;
-        asked.Title.ShouldBe($"de1-person asks to pair with this node: code {code}");
+        asked.Title.ShouldBe($"Code {code}: DE1 asks to pair with this node");
         asking.Title.ShouldBe($"Pairing with SE1: does its card show {code}?");
         connecting.Said.ShouldContain(code);
         NodeTargets.Held().Entries.ShouldBeEmpty("nothing is kept before both have said yes");
@@ -151,7 +151,7 @@ public sealed partial class PairingTests : IAsyncLifetime
         var held = NodeTargets.Held().Entries.ShouldHaveSingleItem();
         (held.Name, held.Address, held.Paired).ShouldBe(("SE1", There, true));
         (await NoteThereAsync("over the pairing")).Ok.ShouldBeTrue();
-        Se1.State.Snapshot().Notes.ShouldHaveSingleItem().Who.ShouldBe("de1-person/tests");
+        Se1.State.Snapshot().Notes.ShouldHaveSingleItem().Who.ShouldBe("DE1/tests");
         (await GrantsThereAsync()).ShouldHaveSingleItem().Paired.ShouldBe(true);
         (Asks(Se1, CardKinds.PairAsked), Asks(De1, CardKinds.PairCode)).ShouldBe((false, false));
     }
@@ -237,7 +237,7 @@ public sealed partial class PairingTests : IAsyncLifetime
     {
         // SE2 may command SE1 already, as another machine of the fleet does.
         using var se2 = new PairedTestMachine();
-        using var fromSe2 = NodeClient.Remote(There, await se2.PairWithAsync(Se1, "se2"), "SE1", se2.Keys);
+        using var fromSe2 = NodeClient.Remote(There, await se2.PairWithAsync(Se1, "SE2"), "SE1", se2.Keys);
         var connecting = await ConnectAsync();
         var allow = Card(Se1, CardKinds.PairAsked);
 
@@ -255,7 +255,7 @@ public sealed partial class PairingTests : IAsyncLifetime
         }
         (await fromSe2.SendAsync(new CommandRequest { Verb = Verbs.Answer, Target = Verbs.CardTarget(allow.Id), Args = [allow.Choices[0].Label], Who = "gui" }, Ct)).Success.ShouldBeFalse();
 
-        (await GrantsThereAsync()).ShouldHaveSingleItem().Label.ShouldBe("se2");
+        (await GrantsThereAsync()).ShouldHaveSingleItem().Name.ShouldBe("SE2");
         // The cards still ask, and the person's own answers count.
         await PairedTestMachine.AllowAsync(Se1);
         await PairedTestMachine.AllowAsync(De1, CardKinds.PairCode);
@@ -382,7 +382,7 @@ public sealed partial class PairingTests : IAsyncLifetime
     {
         var first = PairedTestMachine.PairingWithSomebody();
         NodeTargets.Held().SavePaired("SE1", "192.168.1.20:47731", first);
-        var asking = new PairingAsk(There, "SE9", NodeTargets.Held(), _time, (_, _, _) => Task.FromResult<string?>(null)).RunAsync("de1-person", _ => Task.CompletedTask, Ct);
+        var asking = new PairingAsk(There, "SE9", NodeTargets.Held(), _time, (_, _, _) => Task.FromResult<string?>(null)).RunAsync("DE1", _ => Task.CompletedTask, Ct);
         await Task.WhenAny(asking, _time.WhenWaiting(1));
         await PairedTestMachine.AllowAsync(Se1);
         _time.Advance(LanAsk.DefaultInterval);
@@ -390,7 +390,7 @@ public sealed partial class PairingTests : IAsyncLifetime
         var result = await asking.WaitAsync(TimeSpan.FromSeconds(20), Ct);
 
         result.Paired.ShouldBeFalse(result.Said);
-        result.Said.ShouldContain("SE9 says over the encrypted connection that it is called SE1, and another machine is paired here under that name; what was held before is kept");
+        result.Said.ShouldContain("over the encrypted connection SE9 says that it is called SE1, so what was held before is kept");
         NodeTargets.Held().Entries.ShouldHaveSingleItem().Token.ShouldBe(first);
     }
 
@@ -402,7 +402,7 @@ public sealed partial class PairingTests : IAsyncLifetime
         var pairing = await ConnectToAsync(older.Endpoint);
 
         (await pairing.Exit).ShouldBe(1);
-        pairing.Said.ShouldContain("the pilot on SE0 is older than the pairing, so nothing said to it would be encrypted: update it there");
+        pairing.Said.ShouldContain("refused: the pilot on SE0 is older than this one's way of pairing: update it there");
         older.Asked.ShouldBeEmpty();
         NodeTargets.Held().Entries.ShouldBeEmpty();
     }
@@ -426,13 +426,72 @@ public sealed partial class PairingTests : IAsyncLifetime
     }
 
     /// <summary><paramref name="name"/> announces itself at <paramref name="at"/>, which is not the address held for it, and is asked for by that name; no socket listens for it.</summary>
-    private static async Task<string> ByNameAsync(string at, string name = "SE1")
+    private async Task<string> ByNameAsync(string at, string name = "SE1")
     {
         var parsed = IPEndPoint.Parse(at);
         var announced = new LanPeer($"p-{name}", NodeWire.LanService, $"{name} HOST", parsed, $"n-{name}", "HOST", 1, new Dictionary<string, string> { ["machine"] = name }, DateTimeOffset.UnixEpoch);
-        var (node, here, why) = await NodeTargets.ResolveAsync(name, Ct, discover: (_, _, _) => Task.FromResult<IReadOnlyList<LanPeer>>([announced]));
+        var (node, here, why) = await NodeTargets.ResolveAsync(name, Ct, discover: (_, _, _) => Task.FromResult<IReadOnlyList<LanPeer>>([announced]), socket: De1.SocketPath);
         (here, why).ShouldBe((false, null));
         return node.ShouldNotBeNull();
+    }
+
+    /// <summary>Anybody can announce any name on any computer: it says where to look, and neither which machine that is nor that it is this one.</summary>
+    [Fact]
+    public async Task WhichNodeIsThisMachinesItsOwnNodeSaysAndNoAnnouncement()
+    {
+        await PairAsync();
+        LanPeer OnThisComputer(string name) =>
+            new($"p-{name}", NodeWire.LanService, "x", IPEndPoint.Parse("10.9.9.9:47731"), $"n-{name}", Environment.MachineName, 1, new Dictionary<string, string> { ["machine"] = name }, DateTimeOffset.UnixEpoch);
+        Task<(string? Node, bool Here, string? Why)> AskedForAsync(string name) =>
+            NodeTargets.ResolveAsync(name, Ct, discover: (_, _, _) => Task.FromResult<IReadOnlyList<LanPeer>>([OnThisComputer(name)]), socket: De1.SocketPath);
+
+        (await AskedForAsync("SE1")).ShouldBe(("SE1@10.9.9.9:47731", false, null));
+        (await AskedForAsync("XY9")).ShouldBe(("XY9@10.9.9.9:47731", false, null));
+        (await AskedForAsync("de1")).ShouldBe((null, true, null));
+        (await NodeTargets.ResolveAsync("DE1", Ct, discover: (_, _, _) => throw new InvalidOperationException("the network was listened to for this machine's own node"), socket: De1.SocketPath)).Here.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task ANodeIsCalledWhatItIsHeldUnderHereWhateverItSays()
+    {
+        await PairAsync();
+        PairedNode.TryRead(NodeTargets.Held().Entries.ShouldHaveSingleItem().Token, out var se1).ShouldBeTrue();
+        NodeTargets.Held().Rename(se1.ShouldNotBeNull(), "SE7").ShouldBeTrue();
+
+        using var client = await NodeTargets.ConnectAsync($"SE7@{There}", null, Ct);
+        var info = await client.GetNodeAsync(Ct);
+
+        (info.MachinePrefix, info.CallsItself, HeldGrants.NameOf(info)).ShouldBe(("SE7", "SE1", "SE1"));
+        // What it is called over there it says to its own machine.
+        (await Se1.Client.GetNodeAsync(Ct)).ShouldSatisfyAllConditions(i => i.MachinePrefix.ShouldBe("SE1"), i => i.CallsItself.ShouldBeNull());
+    }
+
+    [Theory]
+    [InlineData("""{"label":"DE1) asks to pair with this node: code 111 222","pair":true,"node":"DE1"}""")]
+    [InlineData("""{"name":"DE1 code 111 222","pair":true,"bothWays":true}""")]
+    [InlineData("""{"name":"DE111222"}""")]
+    [InlineData("""{"pair":true}""")]
+    public async Task AnAskThatSaysMoreThanAMachinesNameRingsNoCard(string body)
+    {
+        using var http = new HttpClient();
+
+        var refused = await http.PostAsync($"http://{There}{NodeWire.GrantsRoute}", new StringContent(body, System.Text.Encoding.UTF8, "application/json"), Ct);
+
+        refused.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        (await refused.Content.ReadAsStringAsync(Ct)).ShouldContain("two letters and a number of up to three digits");
+        Se1.State.Cards().ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task AMachineTakesNoNameThatAnotherOneHasHere()
+    {
+        await PairAsync();
+
+        var refused = await De1.Client.SendAsync(new CommandRequest { Verb = Verbs.Set, Target = Verbs.NodeTarget, Args = [NodeSettings.MachineKey, "se1"], Who = "cli" }, Ct);
+
+        refused.Response.ShouldNotBeNull().Error.ShouldNotBeNull().ShouldStartWith("another machine is called SE1 here already");
+        (await De1.Client.SendAsync(new CommandRequest { Verb = Verbs.Set, Target = Verbs.NodeTarget, Args = [NodeSettings.MachineKey, "DE1234"], Who = "cli" }, Ct))
+            .Response.ShouldNotBeNull().Error.ShouldBe("machine takes two letters and a number of up to three digits, as in DE1");
     }
 
     [Theory]
@@ -507,13 +566,13 @@ public sealed partial class PairingTests : IAsyncLifetime
         // It announces SE1's host name and whole name, and another node's name.
         var announced = new LanPeer("p-x", NodeWire.LanService, "SE1 DESKTOP-SE1", IPEndPoint.Parse(relay.Endpoint), "n-x", "DESKTOP-SE1", 1, new Dictionary<string, string> { ["machine"] = "SE9" }, DateTimeOffset.UnixEpoch);
 
-        var (endpoint, here, why) = await NodeTargets.ResolveAsync(asked, Ct, discover: (_, _, _) => Task.FromResult<IReadOnlyList<LanPeer>>([announced]));
+        var (endpoint, here, why) = await NodeTargets.ResolveAsync(asked, Ct, discover: (_, _, _) => Task.FromResult<IReadOnlyList<LanPeer>>([announced]), socket: De1.SocketPath);
 
         (endpoint, here, why).ShouldBe(($"SE1@{There}", false, null));
         // Found at a new address, it keeps the host's name, and is asked for by it as before.
         held.KeepProved(held.Entries.ShouldHaveSingleItem(), "10.0.0.9:47731");
         held.Entries.ShouldHaveSingleItem().Host.ShouldBe("DESKTOP-SE1");
-        (await NodeTargets.ResolveAsync(asked, Ct, discover: (_, _, _) => Task.FromResult<IReadOnlyList<LanPeer>>([announced]))).Node.ShouldBe("SE1@10.0.0.9:47731");
+        (await NodeTargets.ResolveAsync(asked, Ct, discover: (_, _, _) => Task.FromResult<IReadOnlyList<LanPeer>>([announced]), socket: De1.SocketPath)).Node.ShouldBe("SE1@10.0.0.9:47731");
         held.KeepProved(held.Entries.ShouldHaveSingleItem(), There);
         using var client = waiting ? await NodeTargets.ConnectAsync(endpoint, null, Ct) : NodeTargets.Connect(endpoint, null);
         (await client.SendAsync(Note("by host name"), Ct)).Response.ShouldNotBeNull().Ok.ShouldBeTrue();
@@ -765,7 +824,7 @@ public sealed partial class PairingTests : IAsyncLifetime
         await PairAsync();
         using (var older = NodeClient.Remote(There))
         {
-            (await older.AskGrantAsync("over-ssh", Ct)).Success.ShouldBeTrue();
+            (await older.AskGrantAsync("DE1", Ct)).Success.ShouldBeTrue();
             await PairedTestMachine.AllowAsync(Se1, NodeLan.AskedKind);
         }
 
@@ -774,8 +833,9 @@ public sealed partial class PairingTests : IAsyncLifetime
         exit.ShouldBe(0, said);
         var lines = said.Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries);
         lines.Length.ShouldBe(2, said);
-        lines.Single(l => l.Contains("de1-person", StringComparison.Ordinal)).ShouldEndWith("  paired one way, encrypted");
-        lines.Single(l => l.Contains("over-ssh", StringComparison.Ordinal)).ShouldEndWith("  a token, for SSH only");
+        lines.ShouldAllBe(l => l.Contains("  DE1  ", StringComparison.Ordinal));
+        lines.Count(l => l.EndsWith("  paired one way, encrypted", StringComparison.Ordinal)).ShouldBe(1, said);
+        lines.Count(l => l.EndsWith("  a token, for SSH only", StringComparison.Ordinal)).ShouldBe(1, said);
     }
 
     [Fact]
@@ -840,9 +900,9 @@ public sealed class PairingAskedTests : IDisposable
         TestDirs.DeleteTree(_data);
     }
 
-    private async Task<(string Id, string Code)> AskAsync(string label = "laptop")
+    private async Task<(string Id, string Code)> AskAsync(string name = "LE2")
     {
-        var ticket = (await _lan.AskPairingAsync(label, Ct)).Response.ShouldNotBeNull();
+        var ticket = (await _lan.AskPairingAsync(name, bothWays: false, Ct)).Response.ShouldNotBeNull();
         var asker = new LanPairingAsker(_asker, new LanPairingLimit(_time));
         asker.TryShowKey(ticket.Commitment.ShouldNotBeNull(), out var key, out _).ShouldBeTrue();
         var reveal = _lan.ShowKey(ticket.Id, key.ShouldNotBeNull()).Response.ShouldNotBeNull().Reveal.ShouldNotBeNull();
@@ -855,7 +915,7 @@ public sealed class PairingAskedTests : IDisposable
     [Fact]
     public async Task NoCardRingsBeforeThereIsACodeToCompare()
     {
-        var ticket = (await _lan.AskPairingAsync("laptop", Ct)).Response.ShouldNotBeNull();
+        var ticket = (await _lan.AskPairingAsync("LE2", bothWays: false, Ct)).Response.ShouldNotBeNull();
 
         Open.ShouldBeEmpty();
         (await _lan.AnswerAsync(ticket.Id, allow: true, byPerson: true, Ct)).ShouldNotBeNull().ShouldContain("no code to compare");
@@ -866,7 +926,7 @@ public sealed class PairingAskedTests : IDisposable
     public async Task ACodeIsGoodForFiveMinutesAndNotLongerHoweverLongItsAskerWaits()
     {
         var (id, code) = await AskAsync();
-        Open.ShouldHaveSingleItem().Title.ShouldEndWith(code);
+        Open.ShouldHaveSingleItem().Title.ShouldStartWith($"Code {code}: ");
 
         for (var waited = TimeSpan.Zero; waited < NodeLan.CodeLifetime; waited += TimeSpan.FromSeconds(20))
         {
@@ -905,13 +965,13 @@ public sealed class PairingAskedTests : IDisposable
         var asker = new LanPairingAsker(other, new LanPairingLimit(_time));
         asker.TryShowKey(new LanPairingAnswerer(_asker, new LanPairingLimit(_time)).Commitment, out var key, out _).ShouldBeTrue();
         _lan.ShowKey(id, key.ShouldNotBeNull()).StatusCode.ShouldBe(400);
-        (await _lan.AskPairingAsync("somebody", Ct)).StatusCode.ShouldBe(409);
-        _lan.Ask("somebody").StatusCode.ShouldBe(409);
+        (await _lan.AskPairingAsync("SO2", bothWays: false, Ct)).StatusCode.ShouldBe(409);
+        _lan.Ask("SO2").StatusCode.ShouldBe(409);
 
-        Open.ShouldHaveSingleItem().Title.ShouldEndWith(code);
+        Open.ShouldHaveSingleItem().Title.ShouldStartWith($"Code {code}: ");
         (await _lan.AnswerAsync(id, allow: true, byPerson: true, Ct)).ShouldBeNull();
         _lan.Ticket(id).ShouldSatisfyAllConditions(t => t.Outcome.ShouldBe("accepted"), t => t.Token.ShouldBeNull());
-        (await _lan.GrantsAsync(Ct)).ShouldHaveSingleItem().ShouldSatisfyAllConditions(g => g.Label.ShouldBe("laptop"), g => g.Paired.ShouldBe(true));
+        (await _lan.GrantsAsync(Ct)).ShouldHaveSingleItem().ShouldSatisfyAllConditions(g => g.Name.ShouldBe("LE2"), g => g.Paired.ShouldBe(true));
     }
 
     [Fact]
@@ -922,7 +982,7 @@ public sealed class PairingAskedTests : IDisposable
             var (id, _) = await AskAsync();
             (await _lan.AnswerAsync(id, allow: false, byPerson: true, Ct)).ShouldBeNull();
         }
-        var ticket = (await _lan.AskPairingAsync("laptop", Ct)).Response.ShouldNotBeNull();
+        var ticket = (await _lan.AskPairingAsync("LE2", bothWays: false, Ct)).Response.ShouldNotBeNull();
         var asker = new LanPairingAsker(_asker, new LanPairingLimit(_time));
         asker.TryShowKey(ticket.Commitment.ShouldNotBeNull(), out var key, out _).ShouldBeTrue();
 

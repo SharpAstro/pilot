@@ -29,7 +29,7 @@ internal sealed class GrantsAtStart(NodeLan lan, ILogger<GrantsAtStart> logger) 
 /// The node on the LAN (<c>--lan</c>): to see what goes on here and to command it, another machine needs a grant. A client there asks
 /// (<c>POST /api/v1/grants</c>), which rings a card here with Allow and Deny. An Allow grants it by its key: the two are paired, and
 /// everything between them is encrypted (NodeLan.Pairing.cs). Only a node that listens on loopback alone, to be reached over SSH, grants by a bearer token instead,
-/// which its asker reads back once and sends with every command (<see cref="GivesTokens"/>). What a machine sends goes out under its grant's label. The rules are
+/// which its asker reads back once and sends with every command (<see cref="GivesTokens"/>). What a machine sends goes out under what it is called here (<see cref="NameOf"/>). The rules are
 /// LAN.Lib's (<see cref="LanInvites{T}"/>: one ask at a time, alive only while its asker polls; <see cref="LanGrants"/>:
 /// tokens kept as hashes, checked in constant time, revoked), lifted out of the chess lobby so pilot keeps them rather
 /// than a copy.
@@ -38,8 +38,8 @@ public sealed partial class NodeLan(NodeState state, NodeOptions options, TimePr
 {
     public const string AskedKind = "grant-asked";
 
-    /// <summary>Where a request from the LAN keeps the label of the grant it came with, for the commands route.</summary>
-    public const string GrantLabelKey = "pilot.grant";
+    /// <summary>Where a request from the LAN keeps what the machine is called whose grant it came with, for the commands route.</summary>
+    public const string GrantNameKey = "pilot.grant";
 
     /// <summary>How long an ask lives without its asker reading its ticket: a client polls every second or two.</summary>
     public static readonly TimeSpan PresenceLapse = TimeSpan.FromSeconds(30);
@@ -91,6 +91,9 @@ public sealed partial class NodeLan(NodeState state, NodeOptions options, TimePr
     /// <summary>What a machine is told that asks this node for a token, or comes with one, while it is on the network.</summary>
     public const string PairInstead = "this node is on the network, where anybody could read a token, so it gives none and takes none: pair the two machines instead "
         + "(pilot connect <host:port>, or Pair on its Fleet row), after an update of the pilot that is too old for it";
+
+    /// <summary>What a machine is told that asks this node without saying what it is called.</summary>
+    public const string SaysNoName = $"An ask says what its machine is called, {MachinePrefixes.Form}. A pilot that says something else is older than this one: update it there (pilot update) and ask again";
 
     /// <summary>Whether a request came over TCP, from the LAN (or this machine's loopback), rather than the node's socket.</summary>
     public static bool IsRemote(HttpContext context) => context.Connection.RemoteIpAddress is not null;
@@ -165,6 +168,13 @@ public sealed partial class NodeLan(NodeState state, NodeOptions options, TimePr
     /// </summary>
     public async Task<LanGrant?> VerifyAsync(HttpContext context)
     {
+        var grant = await FindAsync(context);
+        context.Features.Get<LanPlaces.Place>()?.LetIn(grant is not null);
+        return grant;
+    }
+
+    private async Task<LanGrant?> FindAsync(HttpContext context)
+    {
         await EnsureLoadedAsync(context.RequestAborted);
         if (context.Features.Get<SealedPeer>() is { } peer)
         {
@@ -221,26 +231,30 @@ public sealed partial class NodeLan(NodeState state, NodeOptions options, TimePr
         return true;
     }
 
-    /// <summary>An ask for control with a token, as <paramref name="label"/>: its ticket. Refused on the network (<see cref="GivesTokens"/>), and while another ask waits.</summary>
-    public ResponseEnvelope<GrantTicket> Ask(string label)
+    /// <summary>An ask for control with a token, from the machine called <paramref name="name"/>: its ticket. Refused on the network (<see cref="GivesTokens"/>), and while another ask waits.</summary>
+    public ResponseEnvelope<GrantTicket> Ask(string? name)
     {
         if (!GivesTokens)
         {
             return ResponseEnvelope<GrantTicket>.Fail(PairInstead, 403);
         }
-        label = label.Trim();
-        if (!_asks.TryOffer(label, label, out var invite))
+        name = MachinePrefixes.Normalise(name);
+        if (name is null)
+        {
+            return ResponseEnvelope<GrantTicket>.Fail(SaysNoName);
+        }
+        if (!_asks.TryOffer(name, name, out var invite))
         {
             return AnotherWaits();
         }
         // A card of an earlier ask is the earlier ask's: its Allow names that ask. Closed, so this one gets its own.
         state.CloseCardsAbout(Verbs.NodeTarget, "a newer ask came", AskedKind, CardKinds.PairAsked);
         StartSweeping();
-        var card = state.RaiseCard(CardBin.Ring, AskedKind, Verbs.NodeTarget, $"{label} asks to fly flights on this node",
-            $"It asks over SSH (pilot nodes add), which encrypts what it sends. Allowing lets it run any command here as {label}/… until you revoke it (pilot grants); refusing turns it away.",
+        var card = state.RaiseCard(CardBin.Ring, AskedKind, Verbs.NodeTarget, $"{name} asks to fly flights on this node",
+            $"It asks over SSH (pilot nodes add), which encrypts what it sends. Allowing lets it run any command here as {name}/… until you revoke it (pilot grants); refusing turns it away.",
             [
-                new CardChoice { Label = $"Allow {label} to run commands", Verb = Verbs.AnswerGrant, Target = Verbs.NodeTarget, Args = [invite.Id, "allow"] },
-                new CardChoice { Label = $"Refuse {label}", Verb = Verbs.AnswerGrant, Target = Verbs.NodeTarget, Args = [invite.Id, "deny"] },
+                new CardChoice { Label = $"Allow {name} to run commands", Verb = Verbs.AnswerGrant, Target = Verbs.NodeTarget, Args = [invite.Id, "allow"] },
+                new CardChoice { Label = $"Refuse {name}", Verb = Verbs.AnswerGrant, Target = Verbs.NodeTarget, Args = [invite.Id, "deny"] },
             ]);
         return ResponseEnvelope<GrantTicket>.Ok(new GrantTicket { Id = invite.Id, Outcome = "pending", Card = card.Id });
     }
@@ -288,7 +302,7 @@ public sealed partial class NodeLan(NodeState state, NodeOptions options, TimePr
         }
         if (allow && pairing?.Shown is { } shown)
         {
-            await GrantAsync(pairing, shown, invite.Payload, cancellationToken);
+            await GrantAsync(pairing, shown, cancellationToken);
         }
         else if (allow)
         {
@@ -313,11 +327,36 @@ public sealed partial class NodeLan(NodeState state, NodeOptions options, TimePr
         return (await EndGrantAsync(id, cancellationToken) ? null : $"there is no grant {id}", null);
     }
 
+    /// <summary>
+    /// What the machine is called that a grant is of: as the fleet has it, else as it asked. One that asked before machines were called by one name only is found by its key, and for one that nothing else is known
+    /// of the name is made of its computer's (it asked as <c>user@computer</c>).
+    /// </summary>
+    /// <param name="held">What is held for other machines, for a caller that has read it already.</param>
+    public string NameOf(LanGrant grant, IReadOnlyList<HeldGrant>? held = null)
+    {
+        if (grant.PeerKey is { } peer)
+        {
+            try
+            {
+                if (_fleet.Of(peer.ToString()) is { Out: not true } member)
+                {
+                    return member.Name;
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // What it asked as does as well.
+            }
+        }
+        return MachinePrefixes.Normalise(grant.Label) ?? (grant.PeerKey is { } key ? HeldFor(key, held ?? new HeldGrantFile(_heldFile).Read())?.Name : null)
+            ?? MachinePrefixes.FromName(grant.Label[(grant.Label.LastIndexOf('@') + 1)..]);
+    }
+
     public async Task<GrantInfo[]> GrantsAsync(CancellationToken cancellationToken)
     {
         await EnsureLoadedAsync(cancellationToken);
         var held = new HeldGrantFile(_heldFile).Read();
-        return [.. _grants.All.Select(g => new GrantInfo { Id = g.Id, Label = g.Label, GrantedAt = g.GrantedAt, Paired = g.PeerKey is not null, Key = g.PeerKey?.ToString(), Fleet = FleetOf(g.PeerKey, held) })];
+        return [.. _grants.All.Select(g => new GrantInfo { Id = g.Id, Name = NameOf(g, held), GrantedAt = g.GrantedAt, Paired = g.PeerKey is not null, Key = g.PeerKey?.ToString(), Fleet = FleetOf(g.PeerKey, held) })];
     }
 
     public void Dispose()

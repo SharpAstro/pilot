@@ -78,7 +78,7 @@ public sealed class CardChatTests
     {
         await using var node = await NodeHarness.StartAsync(Ct);
         await Watchtower(node);
-        var card = node.State.RaiseCard(CardBin.Ring, CardKinds.PairAsked, Verbs.NodeTarget, "SE2 asks to pair with this node: code 123 456", thisMachineOnly: true);
+        var card = node.State.RaiseCard(CardBin.Ring, CardKinds.PairAsked, Verbs.NodeTarget, "Code 123 456: SE2 asks to pair with this node", thisMachineOnly: true);
 
         var told = (await node.Client.SendAsync(Tell(Verbs.CardTarget(card.Id), "gui", "is", "this", "right?"), Ct)).Response.ShouldNotBeNull();
 

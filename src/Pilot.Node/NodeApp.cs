@@ -120,11 +120,14 @@ public static partial class NodeApp
         }
         app.UseWebSockets();
         app.RestrictNodeSocketToItsOwner(held);
+        // Around the gate, as it is mostly a refusal of the gate that leaves a body unread.
+        app.UseNoReadingOn();
         app.UseNodeAccessGate(LanPolicy);
         // Every request that got past the gate, counted by its caller before any route runs (commands, GETs, hooks, the stream's connect).
         app.UseCommandCallers();
         // Every gh call a route makes names the route as its outer caller (#1403).
         UseGhRouteScope(app);
+        app.UseBodyRefusals();
         MapRoutes(app);
         return app;
     }
@@ -134,22 +137,22 @@ public static partial class NodeApp
 
     /// <summary>
     /// What a request from the LAN may do: ask who the node is (<see cref="NodeInfo.Unpaired"/>), ask for a grant and read its
-    /// ticket; and, with a grant, see everything (the sessions, the event stream and the rest) and send commands, which go out under the grant's label. Hooks and the list of
+    /// ticket; and, with a grant, see everything (the sessions, the event stream and the rest) and send commands, which go out under what its machine is called. Hooks and the list of
     /// grants are this machine's alone. A request on the socket passes untouched: its owner is this machine's person.
     /// Node.Lib's gate applies it.
+    /// <para>Which route is whose is said where the routes are mapped (<see cref="OpenRoutes"/>).</para>
     /// </summary>
     private static readonly NodeAccessPolicy LanPolicy = new NodeAccessPolicy
     {
-        Classify = context => Classify(context.Request.Path.Value ?? "", context.Request.Method, context.Connection.LocalPort, context.Connection.RemoteIpAddress,
-            context.RequestServices.GetRequiredService<NodeOptions>().McpPort, context.RequestServices.GetRequiredService<NodeOptions>().HooksPort),
+        Classify = context => OpenRoutes.AccessOf(context.GetEndpoint(), context.Connection.LocalPort, context.Connection.RemoteIpAddress, context.RequestServices.GetRequiredService<NodeOptions>()),
         MayCommand = async context =>
         {
             var lan = context.RequestServices.GetRequiredService<NodeLan>();
             if (await (HttpMethods.IsGet(context.Request.Method) ? lan.VerifyReadAsync(context) : lan.VerifyAsync(context)) is not { } grant)
             {
-                return false;
+                return OpenRoutes.ToWhom(context.GetEndpoint()) is Callers.Proven && context.Features.Get<SealedPeer>() is not null;
             }
-            context.Items[NodeLan.GrantLabelKey] = grant.Label;
+            context.Items[NodeLan.GrantNameKey] = lan.NameOf(grant);
             return true;
         },
         RefuseAsync = (context, access) =>
@@ -163,66 +166,40 @@ public static partial class NodeApp
         },
     };
 
-    /// <summary>
-    /// What a request may do, by its path and where it came in. The MCP loopback port (#1385) carries <c>/mcp</c> and nothing
-    /// else: there <c>/mcp</c> from loopback is open (the route checks the session's token itself) and every other path is this
-    /// machine's only, which a TCP request never is. Off that port <c>/mcp</c> is this machine's only too.
-    /// </summary>
-    internal static NodeRouteAccess Classify(string path, string method, int localPort, System.Net.IPAddress? remote, int mcpPort, int hooksPort = 0)
-    {
-        // The hooks loopback port (#1811) carries the hooks routes and nothing else; the route checks the bearer token itself.
-        if (hooksPort > 0 && localPort == hooksPort)
-        {
-            return HookHttp.Routes.Contains(path) && HttpMethods.IsPost(method) && remote is not null && System.Net.IPAddress.IsLoopback(remote) ? NodeRouteAccess.Open : NodeRouteAccess.ThisMachineOnly;
-        }
-        if (mcpPort > 0 && localPort == mcpPort)
-        {
-            return path is NodeWire.McpRoute or NodeWire.McpBuddyRoute && remote is not null && System.Net.IPAddress.IsLoopback(remote) ? NodeRouteAccess.Open : NodeRouteAccess.ThisMachineOnly;
-        }
-        var get = HttpMethods.IsGet(method);
-        var post = HttpMethods.IsPost(method);
-        // Who the node is, for whoever wants to pair with it (its route says no more than that without a grant), and where an ask stands.
-        var meeting = get && (path is NodeWire.NodeRoute || path.StartsWith(NodeWire.GrantsRoute + "/", StringComparison.Ordinal));
-        // Everything that goes on here is read for a grant, as a command is made with one: the sessions and the stream say what is worked on, the repos and their issues name this
-        // machine's folders, and a transcript is a session's words.
-        var granted = get && (path is NodeWire.SessionsRoute or NodeWire.EventsRoute
-            or NodeWire.ReposRoute or NodeWire.RepoStatusRoute or NodeWire.RepoGitHubReadsRoute or NodeWire.IssuesRoute or NodeWire.ChatRoute
-            || path.StartsWith(NodeWire.SessionsRoute + "/", StringComparison.Ordinal) && path.EndsWith("/transcript", StringComparison.Ordinal)
-            || path.StartsWith(NodeWire.AttachmentsRoute + "/", StringComparison.Ordinal)
-            || path.StartsWith(NodeWire.JobsRoute + "/", StringComparison.Ordinal) && (path.EndsWith("/log", StringComparison.Ordinal) || path.Contains("/artifacts/", StringComparison.Ordinal)));
-        // To ask is open, and so is the asker's half of a pairing, which comes to nothing without this node's person. So is the fleet's talk: it answers only a machine whose key it
-        // knows, and one that was taken out, which has no grant any more, is told so there.
-        var asking = post && (path is NodeWire.GrantsRoute or NodeWire.FleetRoute || path.StartsWith(NodeWire.GrantsRoute + "/", StringComparison.Ordinal) && path.EndsWith("/key", StringComparison.Ordinal));
-        return meeting || asking ? NodeRouteAccess.Open
-            : (post && path is NodeWire.CommandsRoute or NodeWire.AttachmentsRoute or NodeWire.PairBackRoute) || granted ? NodeRouteAccess.Command
-            : NodeRouteAccess.ThisMachineOnly;
-    }
-
     /// <summary>How long <c>GET /api/v1/sessions</c> waits for the tracker's first poll.</summary>
     private static readonly TimeSpan FirstPollBudget = TimeSpan.FromSeconds(10);
 
+    // What is mapped on the app itself is this machine's alone. Everything that goes on here is read for a grant, as a command is made with one: the sessions and the stream say what is worked on, the
+    // repos and their issues name this machine's folders, and a transcript is a session's words.
     private static void MapRoutes(WebApplication app)
     {
+        var (toAnybody, toGranted, toHooks, toMcp) = (app.OpenTo(Callers.Anybody), app.OpenTo(Callers.Granted), app.OpenTo(Callers.Hooks), app.OpenTo(Callers.Mcp));
+
         // pilot's MCP server for the sessions the node starts (#1385): one JSON-RPC message a POST; a GET is the session's notice stream, held open until the client goes or the node stops.
-        app.MapPost(NodeWire.McpRoute, (HttpContext context, McpHttp mcp) => mcp.AnswerAsync(context, context.RequestAborted));
-        app.MapGet(NodeWire.McpRoute, async (HttpContext context, McpHttp mcp, IHostApplicationLifetime lifetime) =>
+        toMcp.MapPost(NodeWire.McpRoute, (HttpContext context, McpHttp mcp) => mcp.AnswerAsync(context, context.RequestAborted));
+        toMcp.MapGet(NodeWire.McpRoute, async (HttpContext context, McpHttp mcp, IHostApplicationLifetime lifetime) =>
         {
             using var ends = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted, lifetime.ApplicationStopping);
             return await mcp.StreamAsync(context, ends.Token);
         });
 
         // The desktop cat's tools for the watchtower (PIL1385): one JSON-RPC message a POST, served to the watchtower's token alone; a GET is refused (405), the cat's tools send no notices.
-        app.MapPost(NodeWire.McpBuddyRoute, (HttpContext context, McpHttp mcp) => mcp.AnswerBuddyAsync(context, context.RequestAborted));
+        toMcp.MapPost(NodeWire.McpBuddyRoute, (HttpContext context, McpHttp mcp) => mcp.AnswerBuddyAsync(context, context.RequestAborted));
+        toMcp.MapGet(NodeWire.McpBuddyRoute, () => Results.StatusCode(StatusCodes.Status405MethodNotAllowed));
+        // Nor does a client end its session here, which MCP has a DELETE for, and a 405 where there is none.
+        toMcp.MapDelete(NodeWire.McpRoute, () => Results.StatusCode(StatusCodes.Status405MethodNotAllowed));
+        toMcp.MapDelete(NodeWire.McpBuddyRoute, () => Results.StatusCode(StatusCodes.Status405MethodNotAllowed));
 
         // A hook's stdin, forwarded by `pilot-node hook` over the socket, or posted by Claude Code's HTTP hook on the hooks port (#1811).
-        app.MapPost(NodeWire.HooksRoute, (HttpContext context, HookHttp hooks) => hooks.AnswerAsync(context, context.RequestAborted));
+        toHooks.MapPost(NodeWire.HooksRoute, (HttpContext context, HookHttp hooks) => hooks.AnswerAsync(context, context.RequestAborted));
 
-        app.MapPost(NodeWire.HooksGuardRoute, (HttpContext context, HookHttp hooks) => hooks.GuardAsync(context, context.RequestAborted));
+        toHooks.MapPost(NodeWire.HooksGuardRoute, (HttpContext context, HookHttp hooks) => hooks.GuardAsync(context, context.RequestAborted));
 
         var startedAt = DateTimeOffset.UtcNow;
         var version = typeof(NodeApp).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "0.0.0";
 
-        app.MapGet(NodeWire.NodeRoute, async (HttpContext context, NodeOptions options, NodeLan lan, NodeState state, RoleModels models, Watchtower watchtower, AdmissionGate slots, NodeTraffic traffic, SendTimings timings, CommandTimings commandTimings, Func<NodeHeapRow> heap, RebootPrep reboot, JobRunner jobRunner, CiCountReader ciReader, CiReservations ciReservations, TimeProvider timeProvider, IServiceProvider services) => Results.Json(
+        // For whoever wants to pair with it: without a grant it says no more than that takes.
+        toAnybody.MapGet(NodeWire.NodeRoute, async (HttpContext context, NodeOptions options, NodeLan lan, NodeState state, RoleModels models, Watchtower watchtower, AdmissionGate slots, NodeTraffic traffic, SendTimings timings, CommandTimings commandTimings, Func<NodeHeapRow> heap, RebootPrep reboot, JobRunner jobRunner, CiCountReader ciReader, CiReservations ciReservations, TimeProvider timeProvider, IServiceProvider services) => Results.Json(
             ResponseEnvelope<NodeInfo>.Ok(NodeLan.IsRemote(context) && await lan.VerifyAsync(context) is null ? lan.OpenInfo() : new NodeInfo
             {
                 WireVersion = NodeWire.Version,
@@ -266,7 +243,7 @@ public static partial class NodeApp
 
         // Answers once the tracker's first poll is done, so a client asking right after starting the node gets every
         // session, not the first few a poll had put; a poll that never ends leaves it the rows there are after 10 s.
-        app.MapGet(NodeWire.SessionsRoute, async (NodeState state, SessionTracker tracker, CancellationToken cancellationToken) =>
+        toGranted.MapGet(NodeWire.SessionsRoute, async (NodeState state, SessionTracker tracker, CancellationToken cancellationToken) =>
         {
             try
             {
@@ -278,7 +255,7 @@ public static partial class NodeApp
             return Results.Json(ResponseEnvelope<SessionRow[]>.Ok(state.Sessions()), PilotJsonContext.Default.ResponseEnvelopeSessionRowArray);
         });
 
-        app.MapGet(NodeWire.EventsRoute, async (HttpContext context, EventHub hub, IHostApplicationLifetime lifetime) =>
+        toGranted.MapGet(NodeWire.EventsRoute, async (HttpContext context, EventHub hub, IHostApplicationLifetime lifetime) =>
         {
             if (!context.WebSockets.IsWebSocketRequest)
             {
@@ -311,7 +288,7 @@ public static partial class NodeApp
 
         // A session's transcript, for the transcript page: by its row, read on from where the last read stopped; with
         // ?agent=, one of its subagents', named only as the row lists them.
-        app.MapGet(NodeWire.TranscriptPattern, (string id, int? after, string? agent, NodeState state, TranscriptBook transcripts) =>
+        toGranted.MapGet(NodeWire.TranscriptPattern, (string id, int? after, string? agent, NodeState state, TranscriptBook transcripts) =>
             state.Sessions().FirstOrDefault(r => r.Id == id) is not { } row
                 ? Results.Json(ResponseEnvelope<TranscriptPage>.Fail($"There is no session {id}", 404), PilotJsonContext.Default.ResponseEnvelopeTranscriptPage, statusCode: 404)
                 : agent is not null && row.Subagents?.Any(s => s.Id == agent) != true
@@ -321,8 +298,8 @@ public static partial class NodeApp
                     : Results.Json(ResponseEnvelope<TranscriptPage>.Fail($"{row.Name} has no transcript yet", 404), PilotJsonContext.Default.ResponseEnvelopeTranscriptPage, statusCode: 404));
 
         // The copy of an image an artifact names, as the file; the artifact (a leg's or a session's) says whose it is.
-        IdeaImageRoutes.Map(app);
-        app.MapGet(NodeWire.AttachmentPattern, async (string id, NodeState state, Attachments attachments, RepoCatalog repos, IGitHub github, CancellationToken cancellationToken) =>
+        IdeaImageRoutes.Map(toGranted);
+        toGranted.MapGet(NodeWire.AttachmentPattern, async (string id, NodeState state, Attachments attachments, RepoCatalog repos, IGitHub github, CancellationToken cancellationToken) =>
         {
             using var ghScope = Pilot.Node.Flights.GhCallCounter.Scope("NodeApp.Attachment");
             var found = state.Flights().SelectMany(f => state.Legs(f.Code).SelectMany(l => l.Artifacts).Select(a => (Owner: f.Code, Artifact: a)))
@@ -336,7 +313,7 @@ public static partial class NodeApp
         });
 
         // The conversation with the watchtower as one feed, across every watchtower there has been, read on from where the last read stopped.
-        app.MapGet(NodeWire.ChatRoute, (int? after, WatchtowerChat chat) =>
+        toGranted.MapGet(NodeWire.ChatRoute, (int? after, WatchtowerChat chat) =>
             Results.Json(ResponseEnvelope<ChatPage>.Ok(chat.Page(after ?? -1)), PilotJsonContext.Default.ResponseEnvelopeChatPage));
 
         // What the token ledger says was spent over a window (5h, today, week): pilot spend. This machine only.
@@ -378,7 +355,7 @@ public static partial class NodeApp
             state.FindJob(id) is { } job
                 ? Results.Json(ResponseEnvelope<JobRow>.Ok(job), PilotJsonContext.Default.ResponseEnvelopeJobRow)
                 : Results.Json(ResponseEnvelope<JobRow>.Fail($"There is no job {id}", 404), PilotJsonContext.Default.ResponseEnvelopeJobRow, statusCode: 404));
-        app.MapGet(NodeWire.JobLogPattern, (string id, string? all, string? grep, int? context, NodeState state, JobRunner jobs) =>
+        toGranted.MapGet(NodeWire.JobLogPattern, (string id, string? all, string? grep, int? context, NodeState state, JobRunner jobs) =>
         {
             if (state.FindJob(id) is not { } job)
             {
@@ -416,7 +393,7 @@ public static partial class NodeApp
         });
 
         // One file a job left in its artifacts directory; a name that is not a plain file of that folder is refused.
-        app.MapGet(NodeWire.JobArtifactPattern, (string id, string name, NodeState state) =>
+        toGranted.MapGet(NodeWire.JobArtifactPattern, (string id, string name, NodeState state) =>
         {
             if (state.FindJob(id) is not { } job)
             {
@@ -427,21 +404,20 @@ public static partial class NodeApp
                 : Results.BadRequest();
         });
 
-        // The new-flight wizard's reads: the repos a flight can be made in, and a repo's open issues (through gh).
-        // This machine only: the LAN policy lets no route through it does not name.
+        // The new-flight wizard's reads: the repos a flight can be made in, and a repo's open issues (through gh). The settings are this machine's only.
         app.MapGet(NodeWire.SettingsRoute, async (NodeSettingsCommands settings, CancellationToken cancellationToken) =>
             Results.Json(ResponseEnvelope<SettingsPage>.Ok(await settings.PageAsync(cancellationToken)), PilotJsonContext.Default.ResponseEnvelopeSettingsPage));
         // The setup checks run programs (netsh, gh): their own route, cached with the time they were measured.
         app.MapGet(NodeWire.SettingsChecksRoute, async (NodeSettingsCommands settings, bool? refresh, CancellationToken cancellationToken) =>
             Results.Json(ResponseEnvelope<SetupChecks>.Ok(await settings.SetupChecksAsync(refresh ?? false, cancellationToken)), PilotJsonContext.Default.ResponseEnvelopeSetupChecks));
-        app.MapGet(NodeWire.ReposRoute, (RepoCatalog repos) =>
+        toGranted.MapGet(NodeWire.ReposRoute, (RepoCatalog repos) =>
             Results.Json(ResponseEnvelope<RepoInfo[]>.Ok(repos.Repos()), PilotJsonContext.Default.ResponseEnvelopeRepoInfoArray));
-        app.MapGet(NodeWire.RepoStatusRoute, async (RepoWatch watch, bool? refresh, CancellationToken cancellationToken) =>
+        toGranted.MapGet(NodeWire.RepoStatusRoute, async (RepoWatch watch, bool? refresh, CancellationToken cancellationToken) =>
             Results.Json(ResponseEnvelope<RepoStatus[]>.Ok(await watch.StatusAsync(refresh ?? false, cancellationToken)), PilotJsonContext.Default.ResponseEnvelopeRepoStatusArray));
         // This node's last whole GitHub read of the repos asked, for a granted peer to take instead of reading them again (#1503); changes and journals nothing.
-        app.MapGet(NodeWire.RepoGitHubReadsRoute, (RepoWatch watch, string? repos) =>
+        toGranted.MapGet(NodeWire.RepoGitHubReadsRoute, (RepoWatch watch, string? repos) =>
             Results.Json(ResponseEnvelope<RepoGitHubRead[]>.Ok(watch.RawReadsOf((repos ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries))), PilotJsonContext.Default.ResponseEnvelopeRepoGitHubReadArray));
-        app.MapGet(NodeWire.IssuesRoute, async (string? path, IGitHub github, CancellationToken cancellationToken) =>
+        toGranted.MapGet(NodeWire.IssuesRoute, async (string? path, IGitHub github, CancellationToken cancellationToken) =>
         {
             using var ghScope = Pilot.Node.Flights.GhCallCounter.Scope("NodeApp.Issues");
             if (path is not { Length: > 0 } || !Directory.Exists(path))
@@ -459,7 +435,7 @@ public static partial class NodeApp
         });
 
         // Read by hand rather than bound, so a body that is not a command gets the envelope like any other refusal.
-        app.MapPost(NodeWire.CommandsRoute, async (HttpContext context, NodeState state, NodeCommands commands, RunningCommands running, IHostApplicationLifetime lifetime, ILogger<NodeCommands> logger) =>
+        toGranted.MapPost(NodeWire.CommandsRoute, async (HttpContext context, NodeState state, NodeCommands commands, RunningCommands running, IHostApplicationLifetime lifetime, ILogger<NodeCommands> logger) =>
         {
             CommandRequest? command;
             try
@@ -480,7 +456,7 @@ public static partial class NodeApp
             // handing out or taking away grants, nor changing the node's settings or setup, which this machine's person does:
             // but for maintenance, which the Fleet row menu puts a node in or out of from anywhere; label-node and taint-node (#255) are not
             // on this list, so a person labels a peer from any machine under its grant.
-            if (context.Items[NodeLan.GrantLabelKey] is string grant)
+            if (context.Items[NodeLan.GrantNameKey] is string grant)
             {
                 if (command.Verb is Verbs.AnswerGrant or Verbs.GrantPaired or Verbs.RevokeGrant or Verbs.Set or Verbs.Setup or Verbs.SetupRepo && !MaintenanceSwitch(command))
                 {
@@ -559,7 +535,8 @@ public static partial class NodeApp
 
     private static void MapGrantRoutes(WebApplication app)
     {
-        app.MapPost(NodeWire.GrantsRoute, async (HttpContext context, NodeLan lan) =>
+        var (toAnybody, toGranted) = (app.OpenTo(Callers.Anybody), app.OpenTo(Callers.Granted));
+        toAnybody.MapPost(NodeWire.GrantsRoute, async (HttpContext context, NodeLan lan) =>
         {
             GrantRequest? ask;
             try
@@ -570,29 +547,26 @@ public static partial class NodeApp
             {
                 return Results.Json(ResponseEnvelope<GrantTicket>.Fail($"The body is not an ask: {ex.Message}"), PilotJsonContext.Default.ResponseEnvelopeGrantTicket, statusCode: 400);
             }
-            if (ask is not { Label.Length: > 0 and <= 60 })
-            {
-                return Results.Json(ResponseEnvelope<GrantTicket>.Fail("An ask needs a label of 1 to 60 characters"), PilotJsonContext.Default.ResponseEnvelopeGrantTicket, statusCode: 400);
-            }
-            return Ticket(ask.Pair == true ? await lan.AskPairingAsync(ask.Label, context.RequestAborted, ask.Node) : lan.Ask(ask.Label));
+            return Ticket(ask?.Pair == true ? await lan.AskPairingAsync(ask.Name, ask.BothWays == true, context.RequestAborted) : lan.Ask(ask?.Name));
         });
-        app.MapPost(NodeWire.GrantKeyPattern, async (string id, HttpContext context, NodeLan lan) =>
-            Ticket(await ReadAsync(context, PilotJsonContext.Default.PairingKey) is { } shown ? lan.ShowKey(id, shown.Key) : ResponseEnvelope<GrantTicket>.Fail("The body is no key")));
-        app.MapGet(NodeWire.GrantsRoute + "/{id}", async (string id, HttpContext context, NodeLan lan) =>
+        toAnybody.MapPost(NodeWire.GrantKeyPattern, async (string id, HttpContext context, NodeLan lan) =>
+            Ticket(await ReadAsync(context, PilotJsonContext.Default.PairingKey) is { } shown ? await OneAtATimeAsync(() => lan.ShowKey(id, shown.Key), context.RequestAborted)
+                : ResponseEnvelope<GrantTicket>.Fail("The body is no key")));
+        toAnybody.MapGet(NodeWire.GrantsRoute + "/{id}", async (string id, HttpContext context, NodeLan lan) =>
         {
-            // A machine just paired reads its ticket once more, encrypted, and hands back the token it had, which this ends. It is told who commands it from here.
-            var paired = await lan.VerifyAsync(context) is { PeerKey: not null };
-            var ticket = lan.Ticket(id);
-            return Ticket(ResponseEnvelope<GrantTicket>.Ok(paired ? ticket with { As = NodeTargets.OwnLabel } : ticket));
+            // A machine just paired reads its ticket once more, encrypted, and hands back the token it had, which looking at it ends.
+            await lan.VerifyAsync(context);
+            return Ticket(ResponseEnvelope<GrantTicket>.Ok(lan.Ticket(id)));
         });
-        app.MapPost(NodeWire.PairBackRoute, async (HttpContext context, NodeLan lan) =>
+        toGranted.MapPost(NodeWire.PairBackRoute, async (HttpContext context, NodeLan lan) =>
         {
             var kept = await ReadAsync(context, PilotJsonContext.Default.PairBack) is { } back
                 ? await lan.KeepWayBackAsync(context.Features.Get<SealedPeer>()?.Key, context.Connection.RemoteIpAddress, back, context.RequestAborted)
                 : ResponseEnvelope<PairedBack>.Fail("The way back needs a node's name, its machine's and its port");
             return Results.Json(kept, PilotJsonContext.Default.ResponseEnvelopePairedBack, statusCode: kept.Success ? StatusCodes.Status200OK : kept.StatusCode);
         });
-        app.MapPost(NodeWire.FleetRoute, async (HttpContext context, NodeLan lan) =>
+        // Not only for those that are let in: one that was taken out has no grant any more, and is told so here.
+        app.OpenTo(Callers.Proven).MapPost(NodeWire.FleetRoute, async (HttpContext context, NodeLan lan) =>
         {
             var word = await lan.AnswerFleetAsync(context.Features.Get<SealedPeer>()?.Key, context.Connection.RemoteIpAddress is { } from && System.Net.IPAddress.IsLoopback(from),
                 () => ReadAsync(context, PilotJsonContext.Default.FleetWord), context.RequestAborted);
@@ -609,6 +583,22 @@ public static partial class NodeApp
         });
         app.MapGet(NodeWire.GrantsRoute, async (NodeLan lan, CancellationToken cancellationToken) =>
             Results.Json(ResponseEnvelope<GrantInfo[]>.Ok(await lan.GrantsAsync(cancellationToken)), PilotJsonContext.Default.ResponseEnvelopeGrantInfoArray));
+    }
+
+    private static readonly SemaphoreSlim OneKey = new(1, 1);
+
+    // To check a key costs a few milliseconds of a core, for whoever sends one, and one ask waits at a time: so its key has no need of more than one core.
+    private static async Task<ResponseEnvelope<GrantTicket>> OneAtATimeAsync(Func<ResponseEnvelope<GrantTicket>> check, CancellationToken cancellationToken)
+    {
+        await OneKey.WaitAsync(cancellationToken);
+        try
+        {
+            return check();
+        }
+        finally
+        {
+            OneKey.Release();
+        }
     }
 
     private static IResult Ticket(ResponseEnvelope<GrantTicket> ticket) =>

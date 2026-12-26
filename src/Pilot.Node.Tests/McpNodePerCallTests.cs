@@ -45,7 +45,7 @@ public sealed class McpNodePerCallTests : IAsyncLifetime
         var second = await NodeHarness.StartAsync(Ct, lanPort: port);
         var tokens = Path.Combine(second.Options.DataFolder, "client-grants.json");
         using var asking = NodeClient.Remote($"127.0.0.1:{port}");
-        var ticket = (await asking.AskGrantAsync("tests@mcp", Ct)).Response.ShouldNotBeNull();
+        var ticket = (await asking.AskGrantAsync("TE2", Ct)).Response.ShouldNotBeNull();
         var card = second.State.Cards(openOnly: true).First(c => c.Kind == NodeLan.AskedKind);
         (await second.Client.SendAsync(new CommandRequest { Verb = Verbs.Answer, Target = Verbs.CardTarget(card.Id), Args = [card.Choices[0].Label], Who = "controller" }, Ct)).Success.ShouldBeTrue();
         var token = (await asking.GrantTicketAsync(ticket.Id, Ct)).Response.ShouldNotBeNull().Token;

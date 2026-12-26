@@ -649,7 +649,7 @@ internal sealed partial class McpServer(string cwd, string? node, string? socket
     private async Task<(string? Node, bool Here, string? Why)> ResolvedAsync(CancellationToken cancellationToken)
     {
         // _time also drives the default discovery's listen window when no discover is given (TimeProvider.System live).
-        _resolved ??= await NodeTargets.ResolveAsync(node, cancellationToken, listen, _time, discover);
+        _resolved ??= await NodeTargets.ResolveAsync(node, cancellationToken, listen, _time, discover, socket: socket);
         var resolved = _resolved.Value;
         if (resolved.Why is not null)
         {
@@ -663,7 +663,7 @@ internal sealed partial class McpServer(string cwd, string? node, string? socket
     {
         if (!_resolvedNamed.TryGetValue(name, out var resolved))
         {
-            resolved = await NodeTargets.ResolveAsync(name, cancellationToken, listen, _time, discover);
+            resolved = await NodeTargets.ResolveAsync(name, cancellationToken, listen, _time, discover, socket: socket);
             if (resolved.Why is null)
             {
                 _resolvedNamed[name] = resolved;

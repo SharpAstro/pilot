@@ -646,7 +646,7 @@ public sealed class NodeSettingsCommands(NodeOptions options, NodeState state, N
                 () => NodeWire.DefaultLanPort.ToString(CultureInfo.InvariantCulture), when: SettingCondition.On(NodeSettings.LanKey, "on")),
             Row(NodeSettings.LanLoopbackKey, SettingGroups.Machine, () => ("LAN loopback only", "Listen on this machine's loopback only and announce nothing, for a node reached over SSH (pilot nodes add --ssh), as on a cloud VM", ["on", "off"]),
                 () => "off", when: SettingCondition.On(NodeSettings.LanKey, "on")),
-            Row(NodeSettings.MachineKey, SettingGroups.Machine, () => ("Machine prefix", "Two letters and a number, at the front of this machine's session names (DE1-watchtower)", []),
+            Row(NodeSettings.MachineKey, SettingGroups.Machine, () => ("Machine name", "What this machine is called on other nodes and at the front of its session names (DE1-watchtower): two letters and a number. The machines of its fleet take a new one from it by themselves", []),
                 () => (MachinePrefixes.Normalise(Environment.GetEnvironmentVariable("PILOT_MACHINE")) ?? MachinePrefixes.FromName(Environment.MachineName))),
             Row(NodeSettings.RepoRootsKey, SettingGroups.Machine, () => ("Repo roots", "Folders of git clones the new-flight wizard offers, beside the flights' own repos", []),
                 () => "", many: true),

@@ -3,6 +3,7 @@ using System.Net.Sockets;
 using Microsoft.Extensions.DependencyInjection;
 using Pilot.Commands;
 using Pilot.Contracts;
+using Pilot.Node.Flights;
 using Pilot.Node.Tests.Sessions;
 using Shouldly;
 using Xunit;
@@ -195,6 +196,70 @@ public sealed class StandingTests
         // An install is still the person's: the lookout and a flight's session are refused.
         (await Error(node, Command(Verbs.Update, Verbs.NodeTarget, Lookout(node), true, "install"))).ShouldNotBeNull().ShouldContain("controller's");
         (await Error(node, Command(Verbs.Update, Verbs.NodeTarget, worker, true, "install"))).ShouldNotBeNull().ShouldContain("controller's");
+    }
+
+    private static ReviewRow ChecksFailed() => new() { State = ReviewState.Changes, Reviewer = "node", StartedAt = DateTimeOffset.UnixEpoch };
+
+    [Fact]
+    public async Task TheNodesOwnCompactIsNoFlightSessionsThoughAStoredReviewReadsNode()
+    {
+        await using var node = await NodeHarness.StartAsync(Ct);
+        const string worker = "du1-tia2-parser";
+        node.State.PutFlight(Flight("TIA1", ChecksFailed()));
+        Fly(node, "TIA2", worker);
+        node.State.PutSession(Session(worker, "b1b2b3b4-0000-4000-8000-000000000002") with { Flight = "TIA2", Cwd = "/r/TIA2" });
+        node.State.PutSession(Session(Lookout(node), "c1c2c3c4-0000-4000-8000-000000000003") with { Flight = null, Role = SessionRole.Watchtower, Cwd = "/r" });
+        var commands = node.App.Services.GetRequiredService<NodeCommands>();
+
+        foreach (var id in new[] { "b1b2b3b4", "c1c2c3c4" })
+        {
+            var result = await commands.RunAsync(new CommandRequest { Verb = Verbs.Compact, Target = Verbs.SessionTarget(id), Args = ["keep the task"], Who = LegWatch.Who }, Ct);
+            (result.Error ?? "").ShouldNotContain("'s session");
+        }
+    }
+
+    [Theory]
+    [InlineData(Verbs.Compact, "session/a1b2c3d4")]
+    [InlineData(Verbs.Stop, "session/a1b2c3d4")]
+    [InlineData(Verbs.EndSession, "session/a1b2c3d4")]
+    [InlineData(Verbs.CancelJob, "job/j1")]
+    public async Task TheNodesOwnCommandIsThePersonsWhateverALegOrReviewRowSays(string verb, string target)
+    {
+        await using var node = await NodeHarness.StartAsync(Ct);
+        var command = Command(verb, target, LegWatch.Who);
+
+        Fly(node, "TIA1", LegWatch.Who);
+        Standing.Of(command, node.State, Lookout(node)).ShouldBe(Standing.Person);
+
+        node.State.PutLeg(node.State.Legs("TIA1").Single() with { Worker = "du1-tia1-parser", Validator = LegWatch.Who });
+        Standing.Of(command, node.State, Lookout(node)).ShouldBe(Standing.Person);
+
+        node.State.PutLeg(node.State.Legs("TIA1").Single() with { Validator = null });
+        node.State.PutFlight(Flight("TIA1", ChecksFailed()));
+        Standing.Of(command, node.State, Lookout(node)).ShouldBe(Standing.Person);
+    }
+
+    [Fact]
+    public async Task AStoredReviewerThatReadsNodeIsNoSendersAndAnAgentCalledNodeIsNotThePerson()
+    {
+        await using var node = await NodeHarness.StartAsync(Ct);
+        node.State.PutFlight(Flight("TIA1", ChecksFailed()));
+
+        ChecksFailed().IsReviewer("node").ShouldBeFalse();
+        (ChecksFailed() with { Reviewer = "du1-tia1-review" }).IsReviewer("du1-tia1-review").ShouldBeTrue();
+        Standing.Of(Command(Verbs.Stop, "session/a1b2c3d4", LegWatch.Who, true), node.State, Lookout(node)).Kind.ShouldBe(StandingKind.Assistant);
+    }
+
+    [Theory]
+    [InlineData(Verbs.Run, "session/a1b2c3d4")]
+    [InlineData(Verbs.Merge, "flight/TIA1")]
+    public async Task AnAgentThatCallsItselfNodeIsRefused(string verb, string target)
+    {
+        await using var node = await NodeHarness.StartAsync(Ct);
+        node.State.PutFlight(Flight("TIA1"));
+
+        (await Error(node, Command(verb, target, LegWatch.Who, true, "cafe0000"))).ShouldNotBeNull()
+            .ShouldContain("'node' is the node's own name");
     }
 
     private static async Task<SessionRow> Listed(NodeHarness node, string name)
@@ -425,7 +490,7 @@ public sealed class StandingTests
         await using var node = await NodeHarness.StartAsync(Ct, lanPort: port);
         node.State.PutFlight(Flight("TIA1"));
         using var remote = NodeClient.Remote($"127.0.0.1:{port}");
-        var ticket = (await remote.AskGrantAsync("se2-gui", Ct)).Response.ShouldNotBeNull();
+        var ticket = (await remote.AskGrantAsync("SE2", Ct)).Response.ShouldNotBeNull();
         var card = node.State.Cards(openOnly: true).ShouldHaveSingleItem();
         (await node.Client.SendAsync(Command(Verbs.Answer, Verbs.CardTarget(card.Id), "gui", false, card.Choices[0].Label), Ct)).Success.ShouldBeTrue();
         using var granted = NodeClient.Remote($"127.0.0.1:{port}", (await remote.GrantTicketAsync(ticket.Id, Ct)).Response.ShouldNotBeNull().Token);
@@ -434,7 +499,7 @@ public sealed class StandingTests
         (await granted.SendAsync(Command(Verbs.Merge, "flight/TIA1", "tests", false, "cafe0000"), Ct)).Response.ShouldNotBeNull().Error.ShouldNotBeNull().ShouldContain(PastTheFence);
         var named = await granted.SendAsync(Command(Verbs.Merge, "flight/TIA1", Lookout(node), false, "cafe0000"), Ct);
         named.Response.ShouldNotBeNull().Error.ShouldNotBeNull().ShouldContain(PastTheFence);
-        named.Response.Who.ShouldBe($"se2-gui/{Lookout(node)}");
+        named.Response.Who.ShouldBe($"SE2/{Lookout(node)}");
         // Never this machine's settings or grants, as before.
         (await granted.SendAsync(Command(Verbs.Set, Verbs.NodeTarget, "tests", false, "max-jobs", "3"), Ct)).Error.ShouldBe("set is for this machine only");
         (await granted.SendAsync(Command(Verbs.AnswerGrant, Verbs.NodeTarget, "tests", false, "x", "allow"), Ct)).Error.ShouldBe("answer-grant is for this machine only");

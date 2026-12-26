@@ -236,6 +236,11 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
 
     private async Task<CommandResult> RunCoreAsync(CommandRequest command, CancellationToken cancellationToken, Mark mark)
     {
+        // The node's own name skips the script review, the override reason and the decision's by-kind, so no session may send under it.
+        if (command.Who == LegWatch.Who && command.Agent)
+        {
+            return state.Complete(command, $"'{LegWatch.Who}' is the node's own name: a session sends under its own");
+        }
         // Who sends it decides what it may do (Standing): the lookout and a flight's session are fenced from what is the
         // person's alone (a merge or a landing by any route, a card's included; the node's settings and setup; a review posted to
         // GitHub in the person's name; the answer to an overlap), a flight's session from other flights too, and the node
@@ -416,10 +421,12 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
         return command.Who == Get<Watchtower>().Name ? DecisionByKinds.Watchtower : DecisionByKinds.Node;
     }
 
-    // The reviewer of the flight a command targets, or null when the target is no flight or it has no review.
+    // For DecisionSources.IsOverride: the sender's name when it is the reviewer of the flight the command targets, "" (nobody's) when
+    // that review is another's, and null when the target is no flight or it has no review.
     private string? ReviewerOfTarget(CommandRequest command) =>
         command.Verb == Verbs.Review
-            ? state.Flights().FirstOrDefault(f => Verbs.FlightTarget(f.Code) == command.Target)?.Review?.Reviewer
+            && state.Flights().FirstOrDefault(f => Verbs.FlightTarget(f.Code) == command.Target)?.Review is { } review
+            ? review.IsReviewer(command.Who) ? command.Who : ""
             : null;
 
     private string ByKindOf(CommandRequest command) =>
@@ -644,9 +651,9 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
         }
         if (command.Verb == Verbs.GrantPaired)
         {
-            return state.Complete(command, command.Args is [{ } key, { } label]
-                ? await Get<NodeLan>().GrantPairedAsync(key, label, FromPersonHere(command), cancellationToken)
-                : "grant-paired takes the key of a machine that was just paired with this one, and who its commands are from");
+            return state.Complete(command, command.Args is [{ } key, { } name]
+                ? await Get<NodeLan>().GrantPairedAsync(key, name, FromPersonHere(command), cancellationToken)
+                : "grant-paired takes the key of a machine that was just paired with this one, and what that machine is called");
         }
         if (command.Verb == Verbs.RevokeGrant)
         {
@@ -813,6 +820,10 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
         }
         if (command.Verb == Verbs.Set)
         {
+            if (await NameIsAnothersAsync(command, cancellationToken) is { } another)
+            {
+                return state.Complete(command, another);
+            }
             return Get<NodeSettingsCommands>().Set(command);
         }
         if (command.Verb == Verbs.LabelNode)
@@ -985,6 +996,11 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
     /// </summary>
     private bool FromPersonHere(CommandRequest command) =>
         command is { PersonsWord: null, Autopilot: false } && Standing.Of(command, state, Get<Watchtower>().Name, Get<Watchtower>().ActingForPerson).Kind == StandingKind.Person;
+
+    // Why the name that a setting would give this machine is not for it: a machine is known by its name, so it is one machine's. Null when nothing speaks against it.
+    private async Task<string?> NameIsAnothersAsync(CommandRequest command, CancellationToken cancellationToken) =>
+        command.Args is [{ } key, { } value] && key.Trim().Equals(NodeSettings.MachineKey, StringComparison.OrdinalIgnoreCase) && MachinePrefixes.Normalise(value.Trim()) is { } name
+        && await Get<NodeLan>().IsAnothersAsync(name, cancellationToken) ? $"another machine is called {name} here already (pilot nodes, pilot grants), and a machine is known by its name: give this one another" : null;
 
     private void NoteWork(CommandRequest command)
     {
