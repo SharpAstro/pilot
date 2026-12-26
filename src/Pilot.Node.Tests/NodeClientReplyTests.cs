@@ -61,7 +61,7 @@ public sealed class NodeClientReplyTests
                 await stream.FlushAsync(Ct);
             }, Ct);
 
-            using var client = NodeClient.Remote($"127.0.0.1:{port}");
+            using var client = NodeClient.Remote($"127.0.0.1:{port}", "tok");
             var envelope = await client.SendAsync(new CommandRequest { Verb = Verbs.Say, Target = Verbs.NodeTarget, Args = ["hi"], Who = "test" }, Ct);
             await server;
             return envelope;
