@@ -2,6 +2,7 @@ using System.Net;
 using LAN.Lib;
 using Pilot.Commands;
 using Pilot.Contracts;
+using Pilot.Node.Flights;
 using Shouldly;
 using Xunit;
 
@@ -18,6 +19,7 @@ public sealed class WayBackTests : IDisposable
     private readonly MovedTime _time = new();
     private readonly NodeLan _lan;
     private readonly LanDeviceKey _asker = LanDeviceKey.Create();
+    private readonly NodeState _state;
 
     private sealed class MovedTime : TimeProvider
     {
@@ -34,7 +36,8 @@ public sealed class WayBackTests : IDisposable
 
     public WayBackTests()
     {
-        _lan = new NodeLan(new NodeState(new InMemoryJournal(), _time), new NodeOptions("/s", _data, MachinePrefix: "SE1"), _time);
+        _state = new NodeState(new InMemoryJournal(), _time);
+        _lan = new NodeLan(_state, new NodeOptions("/s", _data, MachinePrefix: "SE1"), _time);
         Answers("DE1");
     }
 
@@ -113,6 +116,15 @@ public sealed class WayBackTests : IDisposable
 
         (await GrantedAsync()).ShouldBeEmpty();
         Held.ShouldBeEmpty();
+        await ShouldBeOverAsync(why);
+    }
+
+    /// <summary>DE1 ends the pairing with a refusal, so it is over on this machine too, and the card with the code for DE1 says why.</summary>
+    private async Task ShouldBeOverAsync(string why)
+    {
+        var card = _state.Cards().Where(c => c.Kind == CardKinds.PairReply).MaxBy(c => c.At).ShouldNotBeNull();
+        (card.State, card.Outcome).ShouldBe((CardState.Closed, $"the codes were right, and this machine let nobody in: {why}. Start it again from DE1"));
+        (await KeepAsync()).Error.ShouldBe("it was stopped here, or nobody here has just typed that machine's code");
     }
 
     [Fact]
@@ -156,19 +168,40 @@ public sealed class WayBackTests : IDisposable
         Held.ShouldBeEmpty();
     }
 
-    /// <summary>What is wrong on this machine as the other one is let in is no refusal: it may say again that the code was right.</summary>
+    /// <summary>The two are paired once the fleet's book has it, and the other machine is told so. What cannot be written beside that is with the next round.</summary>
     [Fact]
-    public async Task AMachineThatCouldNotBeKeptMaySaySoAgain()
+    public async Task AMachineThatCouldNotBeKeptAtOnceIsWithTheNextRound()
     {
         await TypeAsync();
         var file = Path.Combine(_data, "client-grants.json");
         Directory.CreateDirectory(file);
 
-        await Should.ThrowAsync<Exception>(() => KeepAsync());
-        Directory.Delete(file);
-
         (await KeepAsync()).Success.ShouldBeTrue();
+        Directory.Delete(file);
+        Held.ShouldBeEmpty();
+        _lan.Fleet = new NobodyThere();
+        await _lan.TellFleetAsync(Ct);
+
         Held.ShouldHaveSingleItem().Name.ShouldBe("DE1");
+        (await GrantedAsync()).ShouldBe(["DE1"]);
+    }
+
+    private sealed class NobodyThere : IFleet
+    {
+        public IReadOnlyList<IFleetPeer> Peers() => [];
+    }
+
+    [Fact]
+    public async Task OneThatOnlyCommandsAndCouldNotBeWrittenIsRefusedAndTheCardSaysWhy()
+    {
+        await TypeAsync(bothWays: false);
+        Directory.CreateDirectory(Path.Combine(_data, "grants.json"));
+
+        var refused = await KeepAsync(port: null);
+
+        refused.StatusCode.ShouldBe(409);
+        refused.Error.ShouldNotBeNull().ShouldStartWith("that could not be written here (");
+        await ShouldBeOverAsync(refused.Error);
     }
 
     [Fact]
@@ -177,8 +210,10 @@ public sealed class WayBackTests : IDisposable
         await TypeAsync();
         Answers("LE1");
         (await KeepAsync()).Error.ShouldBe("its node is not at 10.0.0.7:47731, where it comes from (the one there is called LE1)");
+        await ShouldBeOverAsync("its node is not at 10.0.0.7:47731, where it comes from (the one there is called LE1)");
 
         // As over a forward of SSH, which ends on this machine.
+        _time.Advance(TimeSpan.FromMinutes(1));
         await TypeAsync();
         _lan.AskBack = (_, _) => throw new HttpRequestException("refused");
         (await KeepAsync(from: "127.0.0.1")).StatusCode.ShouldBe(409);

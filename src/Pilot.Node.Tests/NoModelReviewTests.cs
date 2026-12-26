@@ -12,6 +12,8 @@ namespace Pilot.Node.Tests;
 /// </summary>
 public sealed class NoModelReviewTests : ReviewTestsBase
 {
+    private protected override bool ShowsThePush => true;
+
     private const long ReviewRun = 45029777689;
     private const long BuildRun = 45029777690;
 
