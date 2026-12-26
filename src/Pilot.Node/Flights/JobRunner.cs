@@ -1467,6 +1467,7 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
             Cwd = cwd,
             Owner = owner?.Id,
             OwnerName = owner?.Name,
+            Machine = command.Machine,
             Flight = owner?.Flight,
             Leg = owner?.Leg,
             Kind = alone ? JobKind.Bench : JobKind.Run,
@@ -1778,8 +1779,9 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
     /// completes with the ended row when the job ends however it ends. <paramref name="owner"/>, when given, is woken as for any job.
     /// <paramref name="local"/> keeps the benchmark on this machine (<c>--local</c>) and is kept on the row as <see cref="JobRow.Local"/>.
     /// <paramref name="cloud"/> is what a spot VM needs to run it instead, when the settings send it there (#823); without it the bench runs here.
+    /// <paramref name="machine"/> is the key of the machine that asked for it (<see cref="JobRow.Machine"/>).
     /// </summary>
-    public (string Id, Task<JobRow> Ended) QueueBench(string command, string cwd, TimeSpan timeout, SessionRow? owner, bool local = false, CloudBenchPlan? cloud = null)
+    public (string Id, Task<JobRow> Ended) QueueBench(string command, string cwd, TimeSpan timeout, SessionRow? owner, bool local = false, CloudBenchPlan? cloud = null, string? machine = null)
     {
         var jobId = state.NextJobId();
         var folder = Path.Combine(options.DataFolder, "jobs");
@@ -1793,6 +1795,7 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
             Cwd = cwd,
             Owner = owner?.Id,
             OwnerName = owner?.Name,
+            Machine = machine,
             Flight = owner?.Flight,
             Leg = owner?.Leg,
             Kind = JobKind.Bench,
@@ -3590,6 +3593,12 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
         }
         return count;
     }
+
+    /// <summary>
+    /// Cancels every queued or running job that the machine with the key <paramref name="machine"/> asked for (<see cref="JobRow.Machine"/>), a kept one too: that machine may not command this node any more. Returns their ids.
+    /// </summary>
+    public IReadOnlyList<string> CancelFrom(string machine, string who) =>
+        [.. state.LocalJobs().Where(j => j.Machine == machine && j.State is JobState.Running or JobState.Queued).Where(j => j.Machine == machine && CancelJob(j.Id, who, force: false) is null).Select(j => j.Id)];
 
     /// <summary>
     /// Takes the queued (not running) jobs owned by any of <paramref name="owners"/> (a session's row id, session id or earlier ids)

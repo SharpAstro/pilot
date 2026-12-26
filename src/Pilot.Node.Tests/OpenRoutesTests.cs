@@ -86,11 +86,11 @@ public sealed class OpenRoutesTests
             Those(NodeRouteAccess.ThisMachineOnly, port, here, new NodeOptions("/s", "/d", LanPort: port)).Length.ShouldBe(routes.Count);
             OpenRoutes.AccessOf(null, port, here, options).ShouldBe(NodeRouteAccess.ThisMachineOnly);
         }
-        // Whatever is read before it is known who asks is short, and so is the end of a pairing, of which a key that anybody can make is all that is known.
+        // Whatever is read before it is known who asks is short, and so is the end of a pairing, of which a key that anybody can make is all that is known. The fleet's word is read from a machine that is out as well.
         foreach (var (method, path, route) in routes)
         {
             var most = route.Metadata.GetMetadata<IRequestSizeLimitMetadata>()?.MaxRequestBodySize;
-            most.ShouldBe(Anybody.Contains($"{method} {path}") || path == NodeWire.PairBackRoute ? 4096 : null, $"{method} {path}");
+            most.ShouldBe(Anybody.Contains($"{method} {path}") || path == NodeWire.PairBackRoute ? 4096 : path == NodeWire.FleetRoute ? FleetRoll.MostInWord : null, $"{method} {path}");
         }
     }
 
@@ -113,7 +113,7 @@ public sealed class OpenRoutesTests
         await using var node = await NodeHarness.StartAsync(Ct, lanPort: PairedTestMachine.FreePort(), machine: "SE1", onTheNetwork: true);
         using var laptop = new PairedTestMachine();
         var at = $"127.0.0.1:{node.Options.LanPort}";
-        var word = new FleetWord { Members = [] };
+        var word = new FleetWord { Paired = [], TakenOut = [] };
 
         using var plain = new HttpClient { BaseAddress = new Uri($"http://{at}") };
         using var refused = await plain.PostAsJsonAsync(NodeWire.FleetRoute, word, PilotJsonContext.Default.FleetWord, Ct);

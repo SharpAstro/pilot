@@ -154,6 +154,7 @@ public static partial class NodeApp
                 return OpenRoutes.ToWhom(context.GetEndpoint()) is Callers.Proven && context.Features.Get<SealedPeer>() is not null;
             }
             context.Items[NodeLan.GrantNameKey] = lan.NameOf(grant);
+            context.Items[NodeLan.GrantMachineKey] = grant.PeerKey?.ToString();
             return true;
         },
         RefuseAsync = (context, access) =>
@@ -461,7 +462,7 @@ public static partial class NodeApp
             // (Standing.Of). What no other machine may do is refused where the command runs, by hand and by a card's button alike (Standing.IsForThisMachineOnly).
             if (context.Items[NodeLan.GrantNameKey] is string grant)
             {
-                command = command with { Who = $"{grant}/{command.Who}", Grant = grant };
+                command = command with { Who = $"{grant}/{command.Who}", Grant = grant, Machine = context.Items[NodeLan.GrantMachineKey] as string };
             }
             // From this machine: before anybody counts as its person, the process is looked at.
             else if (Standing.AsksWhoSpeaks(command))
@@ -572,7 +573,7 @@ public static partial class NodeApp
             var word = await lan.AnswerFleetAsync(context.Features.Get<SealedPeer>()?.Key, context.Connection.RemoteIpAddress is { } from && System.Net.IPAddress.IsLoopback(from),
                 () => ReadAsync(context, PilotJsonContext.Default.FleetWord), context.RequestAborted);
             return Results.Json(word, PilotJsonContext.Default.ResponseEnvelopeFleetWord, statusCode: word.Success ? StatusCodes.Status200OK : word.StatusCode);
-        });
+        }).ReadsAtMost(FleetRoll.MostInWord);
         app.MapGet(NodeWire.GrantsRoute, async (NodeLan lan, CancellationToken cancellationToken) =>
             Results.Json(ResponseEnvelope<GrantInfo[]>.Ok(await lan.GrantsAsync(cancellationToken)), PilotJsonContext.Default.ResponseEnvelopeGrantInfoArray));
     }
