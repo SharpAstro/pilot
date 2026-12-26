@@ -239,7 +239,7 @@ public sealed class DesignFilesCommandTests : IAsyncLifetime
         await File.WriteAllTextAsync(Path.Combine(draft, "DESIGN.md"), Document, Ct);
 
         var request = new CommandRequest { Verb = Verbs.DesignFiles, Target = Verbs.DesignTarget("DSN-1"), Args = ["draft", ""], Who = "tests" };
-        using (var anonymous = NodeClient.Remote($"127.0.0.1:{port}"))
+        using (var anonymous = NodeClient.Remote($"127.0.0.1:{port}", "a token it does not know"))
         {
             (await anonymous.SendAsync(request, Ct)).Error.ShouldNotBeNull().ShouldContain("needs a grant");
         }

@@ -308,8 +308,10 @@ public sealed class SshNodesCliTests
         var (exit, text) = await rig.CliAsync("nodes", "add", "VM1", "--ssh", "me@vm1", "--local-port", $"{rig.LocalPort}");
 
         exit.ShouldBe(1, text);
-        text.ShouldContain("refused: the pilot on VM1 is older than this one's way of asking: update it there (ssh me@vm1 pilot update) and ask again");
+        text.ShouldContain("refused: the pilot on VM1 is older than this one's way of asking: update it there (ssh me@vm1 pilot update) and ask again; VM1 is not added");
         older.Asked.ShouldBeEmpty();
+        // So the same command does once that one is updated.
+        new SshNodeFile(rig.Entries).Read().ShouldBeEmpty();
     }
 
     [Fact]

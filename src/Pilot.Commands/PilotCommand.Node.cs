@@ -332,9 +332,16 @@ public static partial class PilotCommand
                     : $"refused: the node behind ssh {sshTarget} is called {given}, not {name}; {name} is not added (pilot nodes add {given} --ssh {sshTarget})");
                 return 1;
             }
-            await output.WriteLineAsync($"{name} added: ssh {sshTarget}, forward {forward}");
             var held = new HeldGrants(NodeTargets.TokenFile);
-            if (held.ByName(name) is { Paired: true })
+            var paired = held.ByName(name) is { Paired: true };
+            if (!paired && !(far?.WireVersion >= (far?.GivesTokens == false ? NodeWire.PairsByTyping : NodeWire.AsksByName)))
+            {
+                file.Update(list => list.RemoveAll(e => string.Equals(e.Name, name, StringComparison.OrdinalIgnoreCase)) > 0);
+                await output.WriteLineAsync($"refused: the pilot on {name} is older than this one's way of asking: update it there (ssh {sshTarget} pilot update) and ask again; {name} is not added");
+                return 1;
+            }
+            await output.WriteLineAsync($"{name} added: ssh {sshTarget}, forward {forward}");
+            if (paired)
             {
                 await output.WriteLineAsync($"this machine is paired with {name} already: commands go there with --node {name}, encrypted");
                 return 0;
@@ -343,11 +350,6 @@ public static partial class PilotCommand
             if (far is { GivesTokens: false })
             {
                 return await PairAsync(forward, ct, sshTarget);
-            }
-            if (far is not { WireVersion: >= NodeWire.AsksByName })
-            {
-                await output.WriteLineAsync($"refused: the pilot on {name} is older than this one's way of asking: update it there (ssh {sshTarget} pilot update) and ask again");
-                return 1;
             }
             using var remote = NodeClient.Remote(forward);
             return await AskForGrantAsync(remote, forward, name, sshTarget, held, ct);
