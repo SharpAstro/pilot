@@ -176,6 +176,23 @@ public sealed class HeldGrants(string path) : ILanHeldTokens
         $"This one takes the place of the {name} that is paired here now, which {(bothWays ? "leaves the fleet" : "this machine then commands no more")}. That is right when {name} was set up anew. "
         + "When they are two machines, say no, and give one of them another name first (pilot settings set machine).";
 
+    /// <summary>Holds the machine with the key <paramref name="peer"/> under <paramref name="name"/> from now on, as it calls itself; false when none is held, or another is under that name.</summary>
+    public bool Rename(LanPeerKey peer, string name)
+    {
+        var renamed = false;
+        _file.Update(entries =>
+        {
+            var at = entries.FindIndex(e => IsOf(e, peer));
+            renamed = at >= 0 && !entries.Any(e => Same(e.Name, name));
+            if (renamed)
+            {
+                entries[at] = entries[at] with { Name = name };
+            }
+            return renamed;
+        });
+        return renamed;
+    }
+
     /// <summary>Drops the pairing with the machine that has the key <paramref name="peer"/>, whatever it is called here; false when none was held.</summary>
     public bool ForgetPeer(LanPeerKey peer)
     {
@@ -201,8 +218,8 @@ public sealed class HeldGrants(string path) : ILanHeldTokens
         public bool Forget(string endpoint) => grants.Forget(name);
     }
 
-    /// <summary>What the node that said <paramref name="info"/> is called: its prefix, else its machine's name; null when it gave neither.</summary>
-    public static string? NameOf(NodeInfo info) => info.MachinePrefix is { Length: > 0 } prefix ? prefix : info.MachineName is { Length: > 0 } machine ? machine : null;
+    /// <summary>What the node that said <paramref name="info"/> calls itself (<see cref="MachinePrefixes"/>), whatever it is held under here; null when it gave no name of that form.</summary>
+    public static string? NameOf(NodeInfo info) => MachinePrefixes.Normalise(info.CallsItself ?? info.MachinePrefix);
 
     /// <summary>
     /// What the node at <paramref name="endpoint"/> is called, from <c>GET /api/v1/node</c> (it says that much without a grant); null when it does not answer in

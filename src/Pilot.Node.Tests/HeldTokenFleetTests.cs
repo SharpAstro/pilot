@@ -39,7 +39,7 @@ public sealed class HeldTokenFleetTests : IDisposable
     private static async Task<string> GrantTokenAsync(NodeHarness node, int port)
     {
         using var asking = NodeClient.Remote($"127.0.0.1:{port}");
-        var ticket = (await asking.AskGrantAsync("tests@fleet", Ct)).Response.ShouldNotBeNull();
+        var ticket = (await asking.AskGrantAsync("TE2", Ct)).Response.ShouldNotBeNull();
         var card = node.State.Cards(openOnly: true).First(c => c.Kind == NodeLan.AskedKind);
         (await node.Client.SendAsync(new CommandRequest { Verb = Verbs.Answer, Target = Verbs.CardTarget(card.Id), Args = [card.Choices[0].Label], Who = "controller" }, Ct)).Success.ShouldBeTrue();
         var token = (await asking.GrantTicketAsync(ticket.Id, Ct)).Response.ShouldNotBeNull().Token;
@@ -55,7 +55,7 @@ public sealed class HeldTokenFleetTests : IDisposable
         var (stale, now) = (FreePort(), FreePort());
         await using var node = await NodeHarness.StartAsync(Ct, lanPort: now, machine: "SE7");
         using var machine = new PairedTestMachine();
-        var pairing = await machine.PairWithAsync(node, "tests@fleet");
+        var pairing = await machine.PairWithAsync(node, "TE2");
         new HeldGrantFile(machine.Held).Update(e => { e.Add(new HeldGrant("SE7", $"127.0.0.1:{stale}", pairing)); return true; });
 
         var peer = new HeldTokenFleet(machine.Held, () => [Heard("SE7", now)]).Peers().ShouldHaveSingleItem();

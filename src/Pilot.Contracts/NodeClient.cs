@@ -16,6 +16,8 @@ namespace Pilot.Contracts;
 public sealed class NodeClient : IDisposable
 {
     private readonly SocketsHttpHandler _handler;
+    // What the requests go through: the handler itself, or for a node that nothing is held for what lets only the pairing's by.
+    private readonly HttpMessageHandler _sends;
     private readonly HttpClient _http;
     private readonly Uri _events;
     private readonly string? _token;
@@ -29,9 +31,9 @@ public sealed class NodeClient : IDisposable
     public NodeClient(string socketPath)
     {
         SocketPath = socketPath;
-        _handler = NodeSocket.CreateHandler(socketPath);
+        _sends = _handler = NodeSocket.CreateHandler(socketPath);
         // A command may run for minutes on the node (finish reruns the leg's check), so HttpClient's 100 s default is off.
-        _http = new HttpClient(_handler, disposeHandler: false) { BaseAddress = NodeSocket.BaseAddress, Timeout = Timeout.InfiniteTimeSpan };
+        _http = new HttpClient(_sends, disposeHandler: false) { BaseAddress = NodeSocket.BaseAddress, Timeout = Timeout.InfiniteTimeSpan };
         _events = new Uri("ws://localhost" + NodeWire.EventsRoute);
     }
 
@@ -51,7 +53,8 @@ public sealed class NodeClient : IDisposable
             _held = _token is not null;
             _handler = new SocketsHttpHandler { ConnectTimeout = ConnectLimit };
         }
-        _http = new HttpClient(_handler, disposeHandler: false) { BaseAddress = baseAddress, Timeout = Timeout.InfiniteTimeSpan };
+        _sends = _held ? _handler : new PairingOnly(_handler, NothingSent(endpoint));
+        _http = new HttpClient(_sends, disposeHandler: false) { BaseAddress = baseAddress, Timeout = Timeout.InfiniteTimeSpan };
         if (_token is not null)
         {
             _http.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", _token);
@@ -124,6 +127,25 @@ public sealed class NodeClient : IDisposable
         }
     }
 
+    // What is said in the place of a node that nothing is held for, of anything but the pairing with it.
+    private static string NothingSent(string endpoint) => $"this machine is not paired with the node at {endpoint}, so nothing was sent to it: "
+        + (IsLoopback(endpoint) ? "pilot nodes add <name> --ssh <user@host> asks a node over SSH to let this machine in" : $"pilot connect {endpoint} pairs the two");
+
+    /// <summary>
+    /// What goes to a node that nothing is held for: the question who it is, and the pairing, which are said in the clear as neither knows the other yet. The rest is refused here, in the way that node would
+    /// refuse it. It would be read on the way, and anybody can answer to a node's name and address.
+    /// </summary>
+    private sealed class PairingOnly(HttpMessageHandler inner, string why) : DelegatingHandler(inner)
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            NodeWire.IsOfPairing(request.Method, request.RequestUri?.AbsolutePath ?? "") ? base.SendAsync(request, cancellationToken)
+                : Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.Forbidden)
+                {
+                    RequestMessage = request,
+                    Content = JsonContent.Create(ResponseEnvelope<CommandResult>.Fail(why, 403), PilotJsonContext.Default.ResponseEnvelopeCommandResult),
+                });
+    }
+
     /// <summary>What a refusal of the grant held under <paramref name="name"/> says: it was taken back there.</summary>
     public static string RefusedHeldGrant(string name) => $"{name} no longer lets this machine in: pair the two again";
 
@@ -173,18 +195,19 @@ public sealed class NodeClient : IDisposable
     /// <summary>Whether a token goes along with every request.</summary>
     internal bool SendsToken => _token is not null;
 
-    /// <summary><c>POST /api/v1/grants</c>: asks a node on the LAN for control, as <paramref name="label"/>; its ticket, pending.</summary>
-    public async Task<ResponseEnvelope<GrantTicket>> AskGrantAsync(string label, CancellationToken cancellationToken)
+    /// <summary><c>POST /api/v1/grants</c>: asks a node over SSH for control, for this machine, called <paramref name="name"/>; its ticket, pending.</summary>
+    public async Task<ResponseEnvelope<GrantTicket>> AskGrantAsync(string name, CancellationToken cancellationToken)
     {
-        using var response = await _http.PostAsJsonAsync(NodeWire.GrantsRoute, new GrantRequest { Label = label }, PilotJsonContext.Default.GrantRequest, cancellationToken).ConfigureAwait(false);
+        using var response = await _http.PostAsJsonAsync(NodeWire.GrantsRoute, new GrantRequest { Name = name }, PilotJsonContext.Default.GrantRequest, cancellationToken).ConfigureAwait(false);
         return await ReadEnvelopeAsync(response, PilotJsonContext.Default.ResponseEnvelopeGrantTicket, cancellationToken).ConfigureAwait(false);
     }
 
-    /// <summary><c>POST /api/v1/grants</c>: asks a node on the LAN to be paired with this machine, as <paramref name="label"/>; its ticket has the node's first message.</summary>
-    /// <param name="node">What this machine's own node is called when the pairing is to go both ways (<see cref="GrantRequest.Node"/>); null for one way.</param>
-    public async Task<ResponseEnvelope<GrantTicket>> AskPairingAsync(string label, CancellationToken cancellationToken, string? node = null)
+    /// <summary><c>POST /api/v1/grants</c>: asks a node on the LAN to be paired with this machine, called <paramref name="name"/>; its ticket has the node's first message.</summary>
+    /// <param name="bothWays">Whether that node is to be let in here as well (<see cref="GrantRequest.BothWays"/>).</param>
+    public async Task<ResponseEnvelope<GrantTicket>> AskPairingAsync(string name, bool bothWays, CancellationToken cancellationToken)
     {
-        using var response = await _http.PostAsJsonAsync(NodeWire.GrantsRoute, new GrantRequest { Label = label, Pair = true, Node = node }, PilotJsonContext.Default.GrantRequest, cancellationToken).ConfigureAwait(false);
+        using var response = await _http.PostAsJsonAsync(NodeWire.GrantsRoute, new GrantRequest { Name = name, Pair = true, BothWays = bothWays ? true : null }, PilotJsonContext.Default.GrantRequest, cancellationToken)
+            .ConfigureAwait(false);
         return await ReadEnvelopeAsync(response, PilotJsonContext.Default.ResponseEnvelopeGrantTicket, cancellationToken).ConfigureAwait(false);
     }
 
@@ -276,13 +299,13 @@ public sealed class NodeClient : IDisposable
                 {
                     return !envelope.Success && envelope.StatusCode is 401 or 403 && _heldName is not null && _held && envelope.Error != NodeWire.HereOnly
                         ? envelope with { Error = RefusedHeldGrant(_heldName) }
+                        : IsRemote && envelope.Error is { } error ? envelope with { Error = _held ? PlainText.Of(error) : PlainText.Line(error) }
                         : envelope;
                 }
             }
             catch (JsonException)
             {
-                var text = body.Trim();
-                excerpt = ": " + (text.Length > 200 ? text[..200] + "..." : text);
+                excerpt = ": " + PlainText.Line(body, 200);
             }
         }
         return ResponseEnvelope<T>.Fail($"status {status}: the node sent no answer; the command may have run: check pilot status{excerpt}", status);
@@ -316,13 +339,23 @@ public sealed class NodeClient : IDisposable
         return await ReadEnvelopeAsync(response, PilotJsonContext.Default.ResponseEnvelopeString, cancellationToken).ConfigureAwait(false);
     }
 
-    /// <summary><c>GET /api/v1/node</c>: which node this is; only its open part when it does not let this machine in (<see cref="NodeInfo.Unpaired"/>).</summary>
+    /// <summary>
+    /// <c>GET /api/v1/node</c>: which node this is; only its open part when it does not let this machine in (<see cref="NodeInfo.Unpaired"/>). One on another machine is called what it is held under here, and
+    /// until something is held for it what it says of itself, in the form of a name or not at all.
+    /// </summary>
     public async Task<NodeInfo> GetNodeAsync(CancellationToken cancellationToken)
     {
         var envelope = await _http.GetFromJsonAsync(NodeWire.NodeRoute, PilotJsonContext.Default.ResponseEnvelopeNodeInfo, cancellationToken).ConfigureAwait(false);
-        return envelope is { Success: true, Response: { } info }
-            ? info
-            : throw new HttpRequestException($"The node did not say what it is: {envelope?.Error}");
+        if (envelope is not { Success: true, Response: { } info })
+        {
+            throw new HttpRequestException($"The node did not say what it is: {PlainText.Line(envelope?.Error ?? "")}");
+        }
+        if (!IsRemote)
+        {
+            return info;
+        }
+        var says = MachinePrefixes.Normalise(info.MachinePrefix) ?? "";
+        return info with { MachinePrefix = (_held ? _heldName : null) ?? says, CallsItself = says, MachineName = PlainText.Line(info.MachineName, 80) };
     }
 
     /// <summary>A session's transcript: the entries after <paramref name="after"/>, or its last ones for a negative one.</summary>
@@ -516,7 +549,7 @@ public sealed class NodeClient : IDisposable
         }
         try
         {
-            using var invoker = new HttpMessageInvoker(_handler, disposeHandler: false);
+            using var invoker = new HttpMessageInvoker(_sends, disposeHandler: false);
             await socket.ConnectAsync(new Uri(_events + query), invoker, cancellationToken).ConfigureAwait(false);
             return new NodeEventStream(socket);
         }

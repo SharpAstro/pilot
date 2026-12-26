@@ -1106,7 +1106,7 @@ public sealed record NodeSettings
                 }
                 return MachinePrefixes.Normalise(One()) is { } prefix
                     ? (settings with { Machine = prefix }, null)
-                    : (null, "machine takes two letters and a number, as in DE1");
+                    : (null, $"machine takes {MachinePrefixes.Form}");
             case RepoRootsKey:
                 if (clear)
                 {

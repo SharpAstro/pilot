@@ -60,7 +60,7 @@ public static class NodeCommandLine
             Recursive = true,
         };
         var data = new Option<string?>("--data") { Description = "Where the node keeps its state; else this user's pilot2 folder" };
-        var machine = new Option<string?>("--machine") { Description = "The machine's prefix in session names, two letters and a number (DU1); else PILOT_MACHINE, else from its name" };
+        var machine = new Option<string?>("--machine") { Description = "What the machine is called, two letters and a number (DU1): on other nodes, and at the front of its session names; else PILOT_MACHINE, else from its name" };
         var noWatchtower = new Option<bool>("--no-watchtower") { Description = "Keep no watchtower session" };
         var lan = new Option<bool>("--lan") { Description = "Listen on the LAN too, and announce it: only a machine paired with this one, which this machine's person allows, sees anything there or commands it" };
         var maxJobs = new Option<JobLimit>("--max-jobs")
@@ -112,7 +112,7 @@ public static class NodeCommandLine
         {
             if (result.GetValueOrDefault<string?>() is { } value && MachinePrefixes.Normalise(value) is null)
             {
-                result.AddError($"--machine takes two letters and a number, as in DU1, not {value}");
+                result.AddError($"--machine takes {MachinePrefixes.Form}, not {value}");
             }
         });
 
@@ -196,12 +196,12 @@ public static class NodeCommandLine
         });
 
         // setup: everything a command line can do to put this machine's node in the fleet, then the checklist.
-        var setupMachine = new Option<string?>("--machine") { Description = "The machine's prefix in session names, two letters and a number (DE1); else from its name" };
+        var setupMachine = new Option<string?>("--machine") { Description = "What the machine is called, two letters and a number (DE1): on other nodes, and at the front of its session names; else from its name" };
         setupMachine.Validators.Add(result =>
         {
             if (result.GetValueOrDefault<string?>() is { } value && MachinePrefixes.Normalise(value) is null)
             {
-                result.AddError($"--machine takes two letters and a number, as in DE1, not {value}");
+                result.AddError($"--machine takes {MachinePrefixes.Form}, not {value}");
             }
         });
         var setupRepoRoot = new Option<string[]>("--repo-root") { Description = "A folder of git clones the new-flight wizard offers (an org root); may be given more than once", AllowMultipleArgumentsPerToken = false };

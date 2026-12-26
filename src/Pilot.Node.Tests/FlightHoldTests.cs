@@ -602,7 +602,7 @@ public sealed class FlightHoldTests : ReviewTestsBase
         [Fact]
         public void AHoldByAPersonsChannelSaysTheOwnerAndANameIsKept()
         {
-            foreach (var channel in new[] { "cli", "gui", "tui", "mcp", "", " ", null })
+            foreach (var channel in new[] { "cli", "gui", "tui", "mcp", "SE1/gui", "SE1/cli", "", " ", null })
             {
                 LegCommander.HeldBy(channel).ShouldBe(LegCommander.TheOwner);
             }
