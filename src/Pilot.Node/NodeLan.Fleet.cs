@@ -398,8 +398,24 @@ public sealed partial class NodeLan
     private bool IsAnothersInForce(string name, LanPeerKey key) =>
         Same(name, options.Machine) || new HeldGrants(_heldFile).Entries.Any(e => Same(e.Name, name) && !HeldGrants.IsOf(e, key)) || IsCommander(name, key);
 
-    // Whether another machine than the one with the key but that may command this node, paired one way too, is called name.
-    private bool IsCommander(string name, LanPeerKey? but) => _grants.All.Any(g => g.PeerKey is { } other && other != but && Same(NameOf(g), name));
+    // The grants of other machines than the one with the key but that may command this node under that name, those that are paired one way too.
+    private LanGrant[] Commanders(string name, LanPeerKey? but) => [.. _grants.All.Where(g => g.PeerKey is { } other && other != but && Same(NameOf(g), name))];
+
+    private bool IsCommander(string name, LanPeerKey? but) => Commanders(name, but).Length > 0;
+
+    // One that only commands this machine gives up its name to the one with the key peer, which this machine was paired with one way (LetInBothWaysAsync has it for both).
+    private async Task EndCommandersAsync(string name, LanPeerKey peer, CancellationToken cancellationToken)
+    {
+        foreach (var commander in Commanders(name, peer))
+        {
+            await EndGrantAsync(commander.Id, cancellationToken);
+            SayCommandsNoMore(name);
+        }
+    }
+
+    private void SayCommandsNoMore(string name) =>
+        state.RaiseCard(CardBin.Handled, CardKinds.FleetChanged, Verbs.NodeTarget, $"The {name} that was paired before may command this machine no more",
+            $"The {name} that is paired now has another key, and a name can be one machine's only. If they are two machines, give one of them another name (pilot settings set machine), and pair the one before again ({PairItWays}).");
 
     /// <summary>Whether a machine of the fleet, one that something is held for, or one that may command this node is called <paramref name="name"/>: this one may not be then.</summary>
     public async Task<bool> IsAnothersAsync(string name, CancellationToken cancellationToken)
@@ -455,7 +471,7 @@ public sealed partial class NodeLan
             var key = peer.ToString();
             var named = own is null ? [] : before.Reach(own).Where(m => m.Key != own && m.Key != key && Same(before.NameOf(m.Key), name)).ToArray();
             // One that only commands this machine under that name is in no fleet to go from, and gives its place up all the same.
-            var commanders = _grants.All.Where(g => g.PeerKey is { } theirs && theirs != peer && Same(NameOf(g), name)).ToArray();
+            var commanders = Commanders(name, peer);
             if (own is not null)
             {
                 foreach (var one in named)
@@ -501,8 +517,7 @@ public sealed partial class NodeLan
                 }
                 foreach (var _ in commanders.Where(g => !named.Any(m => m.Key == $"{g.PeerKey}")))
                 {
-                    state.RaiseCard(CardBin.Handled, CardKinds.FleetChanged, Verbs.NodeTarget, $"The {name} that was paired before may command this machine no more",
-                        $"The {name} that is paired now has another key, and a name can be one machine's only. If they are two machines, give one of them another name (pilot settings set machine), and pair the one before again ({PairItWays}).");
+                    SayCommandsNoMore(name);
                 }
                 foreach (var along in WentAlong(own, before, after, named.Select(m => m.Key)))
                 {
@@ -537,7 +552,7 @@ public sealed partial class NodeLan
             var after = named.Aggregate(roll, (left, key) => left.TakeOut(own, key, options.Machine, time.GetUtcNow())).Pair(own, new FleetMachine { Key = peer.ToString(), Name = name }, time.GetUtcNow());
             return (HeldGrants.LeavesTheFleet, HeldGrants.TakesPlace(name, HeldGrants.LeavesTheFleet, WentAlong(own, roll, after, named)));
         }
-        var goes = bothWays && IsCommander(name, peer) ? HeldGrants.CommandsNoMore : HeldGrants.IsCommandedNoMore;
+        var goes = IsCommander(name, peer) ? HeldGrants.CommandsNoMore : HeldGrants.IsCommandedNoMore;
         return (goes, HeldGrants.TakesPlace(name, goes));
     }
 

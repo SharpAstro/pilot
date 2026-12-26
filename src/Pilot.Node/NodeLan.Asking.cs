@@ -138,6 +138,11 @@ public sealed partial class NodeLan
             {
                 return ($"{name} at {target} is this machine's own node", null);
             }
+            // Paired one way it is in no fleet, so it cannot have the place of one that is: that one keeps its name on all of them.
+            if (oneWay is not null && FleetNames(key: who.Peer.ToString()).Contains(name, StringComparer.OrdinalIgnoreCase))
+            {
+                return ($"another machine of the fleet is called {name}: give one of the two another name (pilot settings set machine), or take that one out first (pilot grants)", null);
+            }
             var code = PairedNode.ShowCode(who.Code);
             var takesPlace = PlaceTakenBy(name, who.Peer, oneWay is null);
             var warning = takesPlace?.Warning;
@@ -313,6 +318,7 @@ public sealed partial class NodeLan
             }
             else
             {
+                await EndCommandersAsync(name, asking.Peer, cancellationToken);
                 held.SavePaired(name, endpoint, pairing, NodeTargets.IsHostName(info.MachineName) ? info.MachineName : null);
             }
             var said = $"paired{(asking.BothWays ? " both ways" : "")}: commands go to {name} ({endpoint}) with --node {name}, and everything between the two machines is encrypted"
