@@ -207,14 +207,22 @@ public sealed class PairedSearchTests : IAsyncLifetime
     [Fact]
     public async Task WhatIsSaidWhenItIsNotFoundIsWhatCameOfItsOwnAddresses()
     {
-        var (nobody, other) = (Nobody(), Start());
+        var (nobody, other, third) = (Nobody(), Start(), Start());
         // All asked at once: Windows takes two seconds to say that nobody is there.
         Task Find(string[] recorded, params string[] announced) => FindAsync(new Places(recorded, announced));
         var (taken, off, alsoOff, offAndOther) = (Find([nobody, other.At]), Find([nobody]), Find([nobody], Nobody()), Find([nobody], other.At));
+        var takenAndOther = Find([other.At], third.At);
         var (unknown, unknownAndOff, unknownAndOther) = (Find([]), Find([], Nobody()), Find([], other.At));
 
         // Another machine has its address, or it was set up anew: the two are paired again there.
-        (await Should.ThrowAsync<SealedRefusedException>(taken)).Message.ShouldStartWith("SE1 did not prove the key it was paired with");
+        var there = await Should.ThrowAsync<SealedRefusedException>(taken);
+        there.Message.ShouldStartWith("SE1 did not prove the key it was paired with");
+        there.At.ShouldBe(other.At);
+        // Or where it is announced, which is said as well, whoever announces it.
+        var both = await Should.ThrowAsync<SealedRefusedException>(takenAndOther);
+        both.Message.ShouldStartWith(there.Message.TrimEnd('.'));
+        both.Message.ShouldEndWith($". Nor did what is announced as SE1 at {third.At}: when that is SE1 now, set up anew, it is the one to pair with");
+        both.At.ShouldBe(other.At);
         // Nobody there: it is off, and whoever is announced as it changes nothing about that.
         await Should.ThrowAsync<SocketException>(off);
         await Should.ThrowAsync<SocketException>(alsoOff);

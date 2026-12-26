@@ -146,7 +146,11 @@ internal static class PairedSearch
     {
         var here = failed.Where(f => f.Recorded).OrderBy(f => f.Failure is not SealedRefusedException).ThenBy(f => Array.IndexOf(recorded, f.Address)).FirstOrDefault()?.Failure;
         var elsewhere = failed.FirstOrDefault(f => f is { Recorded: false, Failure: SealedRefusedException })?.Address;
-        if (here is SealedRefusedException || here is not null && elsewhere is null)
+        if (here is SealedRefusedException refused && elsewhere is not null)
+        {
+            return new SealedRefusedException($"{refused.Message.TrimEnd('.')}. Nor did what is announced as {name} at {elsewhere}: when that is {name} now, set up anew, it is the one to pair with", refused) { At = refused.At };
+        }
+        if (here is not null && elsewhere is null)
         {
             return here;
         }
