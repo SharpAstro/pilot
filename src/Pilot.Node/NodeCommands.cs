@@ -241,6 +241,11 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
         {
             return state.Complete(command, $"'{LegWatch.Who}' is the node's own name: a session sends under its own");
         }
+        // Asked here and nowhere else, since what a card's button runs comes through here as a command by hand does: a machine that may not send one may not press it either. The card stays open, for the person here.
+        if (command.Grant is not null && Standing.IsForThisMachineOnly(command))
+        {
+            return state.Complete(command, Standing.OnlyAt(Get<NodeOptions>().Machine, command.Verb));
+        }
         // Who sends it decides what it may do (Standing): the lookout and a flight's session are fenced from what is the
         // person's alone (a merge or a landing by any route, a card's included; the node's settings and setup; a review posted to
         // GitHub in the person's name; the answer to an overlap), a flight's session from other flights too, and the node

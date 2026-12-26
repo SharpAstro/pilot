@@ -2356,7 +2356,7 @@ The watchtower's reach against a dev session's, as three lists, each item a line
 2. git and gh: no shell tool is disallowed. Correction to the plan's wording: the merge guard (`MergeGuard`) refuses a merge or a push to a default branch only to a session the node started (a plane's, the watchtower's). The person's own checkout is not guarded, so a dev session there merges as the person says. Test: `Item02_GitAndGhRunAndTheMergeGuardRefusesAMergeToANodeStartedSession`.
 3. dotnet through `mcp__pilot__run`: `TestGuard` refuses a direct `dotnet test` or build and names `pilot run`, and the rules name the tool. Test: `Item03_DotnetGoesThroughThePilotRunTool`.
 4. Issues, flights and a merge at the person's word (the assistant standing) against the lookout on its own, which is refused them. Test: `Item04_AtThePersonsWordItIsTheirAssistantAndOnItsOwnTheLookout`.
-5. Any node by the `node` argument, and a grant's standing may answer, dismiss and tell. Test: `Item05_AnyNodeByTheNodeArgumentAndAGrantMayAnswerAndDismiss`.
+5. Any node by the `node` argument, where it is an assistant of that node's and may answer, dismiss and tell. Test: `Item05_AnyNodeByTheNodeArgumentAndThereItMayAnswerAndDismissAsAnAssistant`.
 
 **Closed by this flight**
 6. A tool a user-settings deny removed is named with its deny, and never lifted by the node (leg missing-tools). Test: `Item06_AToolAUserDenyRemovedIsNamedWithItsDenyAndNeverLiftedByTheNode`.
@@ -2603,6 +2603,14 @@ under the grant's label (`se2-gui/gui`), so it passes for nobody here, the watch
 grants stay this machine's, and so does answering or revoking a grant. A grant is given by **pairing** the two machines,
 after which all they say to each other is encrypted (below). Only a node that is reached over SSH alone gives a token instead.
 **Taking a grant back ends what that machine is reading at once** (`NodeLan.EndGrantAsync`), an event stream it has open too.
+
+**A card's button gives another machine no more than the command behind it.** The person there answers this node's cards from their window,
+but for a button that runs what stays this machine's (`Standing.IsForThisMachineOnly`): who may command it, its setup, and every setting but
+maintenance. So **Trust** a folder, **Lower the disk alert**, the first run of the idle disk sweep, **Turn toasts off** and the answer to an ask
+for a token are pressed here. The refusal names this machine, and the card stays open.
+
+**An assistant on another machine is an assistant here** (Who may do what, below). It is refused what one here is refused, in the same words, and
+what it does of the person's leaves the same Handled line. The other machine says that it is one.
 
 **lan-loopback** (setting, or `pilot-node --lan --lan-loopback`; off by default, shown only while `lan` is on) makes the node
 listen on `lan-port` on this machine's loopback only (127.0.0.1 and ::1, never every address) and announce nothing: no
@@ -3330,10 +3338,10 @@ session); the GUI and the TUI never set it. One place, `Standing.Of` on the node
 
 | Standing | Known by | May do |
 |---|---|---|
-| **Grant** | the grant of the paired machine that made the connection, or the LAN token's (never read from the wire) | as before: never the settings, setup or grants of this machine (but `maintenance`) |
+| **Grant** | the grant of the paired machine that made the connection, or the LAN token's (never read from the wire), without the `Agent` flag: the person at that machine, or its node | as before: never the settings, setup or grants of this machine (but `maintenance`), neither by hand nor by the button of a card |
 | **Lookout** | `Who` is the watchtower's session name, whatever the flag, unless it is acting on the person's message (an assistant, below) | watch, ring, nudge, answer (a ring card too, with a button whose command it may send itself: a stall's Resume, Nudge or Redo leg); nothing your-only (so no dismissing a ring card) but at the person's word in its chat (below), and not a review's verdict or posting, `sync-repos`, `create-issue`, `fold`, `separate` or `connect-overlap` |
 | **Flight's session** | not the node's own command (recognised first, see Person); `Who` is a leg's worker or validator, a flight's reviewer or a PR review's reviewer, or a planner, worker or reviewer session row that names its flight | its own flight's legs, checks, artifacts and reviews, and a PR review its own PR; a `flight/` or `pr/` target that is another's is refused, as is `stop` or `compact` of a session and `cancel-job` of a job that is not its flight's (or its own); nothing your-only, nor `post-review`, `fold`, `separate`, `connect-overlap`, `create-issue`, `create-flight` or `sync-repos` |
-| **Assistant** | the `Agent` flag, from no session above; and the watchtower while it acts on a message the person sent it (the node's `tell`, the GUI or TUI chat, a human's `pilot say`) | everything asked in words; its your-only commands are run by the node, as described below |
+| **Assistant** | the `Agent` flag, on another machine too, from no session above; and the watchtower while it acts on a message the person sent it (the node's `tell`, the GUI or TUI chat, a human's `pilot say`) | everything asked in words; its your-only commands are run by the node, as described below |
 | **Person** | the node's own steps (`Who` is `node`, no `Agent` flag, no grant), recognised first, before any leg, review or session row, whatever a row says; and the rest: a GUI click, a human-run CLI (no `CLAUDECODE`). An agent that calls itself `node` is refused: the name is the node's own | everything |
 
 The **your-only** commands are `merge`, `land`, `set`, `setup`, `answer-grant`, `grant-paired`, `revoke-grant`, `update`,
@@ -3375,7 +3383,8 @@ What an assistant (a Claude session the person talks to) sends of the your-only 
   target), `<session> asks to merge #63 (TIA1)`, with two choices: **Allow**, run as whoever presses it, and **Deny**, which closes
   the ask. The asking session is told the outcome through `say` and the card closes with who answered.
 - Answering or dismissing an `assistant-ask` card is itself your-only, refused to an assistant or the lookout; a flight's session is
-  refused every your-only command; and the person, a human-run CLI and a grant are not in the rule at all.
+  refused every your-only command; and the person, here or at another machine, is not in the rule at all. An assistant on another machine is in
+  it as one here is, but that it reads the answer on the card, as this node cannot tell a session there.
 
 The message is the optional `Why` of a command (`CommandRequest.Why`), filled by `--why "<message>"` on `pilot flight merge`,
 `pilot flight land`, `pilot settings set`, `pilot settings setup`, `pilot repo setup`, `pilot repos setup`, `pilot update` and `pilot node restart` (and the matching MCP tool inputs); it is
@@ -3398,7 +3407,7 @@ second run reports every item `present` and changes nothing. Each item stands on
 - **Machine:** the `hooks`, `merge-guard`, `claude-permissions` and `mcp` checks are read one by one; one that is ok is
   `present`, else its fix runs and the item is `made` or `failed`. The Settings page's checks are then read again.
 
-It is the person's alone (`Standing.YourOnlyVerbs`) and refused from the LAN ("for this machine only"), so `pilot --node X repo
+It is the person's alone (`Standing.YourOnlyVerbs`) and refused from the LAN (`Standing.IsForThisMachineOnly`), so `pilot --node X repo
 setup` is refused.
 
 ## Cards

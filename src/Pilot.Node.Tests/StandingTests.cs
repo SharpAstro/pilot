@@ -501,8 +501,8 @@ public sealed class StandingTests
         named.Response.ShouldNotBeNull().Error.ShouldNotBeNull().ShouldContain(PastTheFence);
         named.Response.Who.ShouldBe($"se2-gui/{Lookout(node)}");
         // Never this machine's settings or grants, as before.
-        (await granted.SendAsync(Command(Verbs.Set, Verbs.NodeTarget, "tests", false, "max-jobs", "3"), Ct)).Error.ShouldBe("set is for this machine only");
-        (await granted.SendAsync(Command(Verbs.AnswerGrant, Verbs.NodeTarget, "tests", false, "x", "allow"), Ct)).Error.ShouldBe("answer-grant is for this machine only");
+        (await granted.SendAsync(Command(Verbs.Set, Verbs.NodeTarget, "tests", false, "max-jobs", "3"), Ct)).Error.ShouldBe(Standing.OnlyAt(node.Options.Machine, Verbs.Set));
+        (await granted.SendAsync(Command(Verbs.AnswerGrant, Verbs.NodeTarget, "tests", false, "x", "allow"), Ct)).Error.ShouldBe(Standing.OnlyAt(node.Options.Machine, Verbs.AnswerGrant));
         Saved(node).ShouldBeNull();
     }
 

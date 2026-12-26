@@ -46,7 +46,8 @@ public sealed class Autopilot(NodeState state, IServiceProvider services)
             // Another session asking the same thing is told what the person answers too, not only the first to ask.
             state.AddAsker(open.Id, command.Who);
         }
-        return state.Complete(command, $"{command.Verb} is the person's: it waits on their card {open.Id} ('{open.Title}'), and you are told what they answer");
+        // A session on another machine is none this node can tell (TellOneAsync).
+        return state.Complete(command, $"{command.Verb} is the person's: it waits on their card {open.Id} ('{open.Title}'), {(command.Grant is null ? "and you are told what they answer" : "which says what they answered once it is closed")}");
     }
 
     /// <summary>Says on a Handled card that <paramref name="command"/> was run by the node for its session, with the message it acted on.</summary>

@@ -476,23 +476,11 @@ public static partial class NodeApp
                 return Refuse("A command needs a verb, a target and who sends it");
             }
 
-            // From the LAN, under its grant: named by it, so it can pass for nobody here (the watchtower least), and never
-            // handing out or taking away grants, nor changing the node's settings or setup, which this machine's person does:
-            // but for maintenance, which the Fleet row menu puts a node in or out of from anywhere; label-node and taint-node (#255) are not
-            // on this list, so a person labels a peer from any machine under its grant.
+            // From the LAN, under its grant: named by it, so it can pass for nobody here (the watchtower least). Whether an assistant sent it is the other machine's to say, and stays as it says it
+            // (Standing.Of). What no other machine may do is refused where the command runs, by hand and by a card's button alike (Standing.IsForThisMachineOnly).
             if (context.Items[NodeLan.GrantLabelKey] is string grant)
             {
-                if (command.Verb is Verbs.AnswerGrant or Verbs.GrantPaired or Verbs.RevokeGrant or Verbs.Set or Verbs.Setup or Verbs.SetupRepo && !MaintenanceSwitch(command))
-                {
-                    return Refuse($"{command.Verb} is for this machine only");
-                }
-                // What the watchtower asks is the person's to answer, from any node's GUI: a session on another node is told so here,
-                // while the wire still says an agent sent it (the grant's command below carries no agent mark).
-                if (command.Agent && Standing.AnswersWatchtowerAsk(command, state))
-                {
-                    return Refuse(command.Verb == Verbs.RevokeAllow ? Standing.AllowListIsThePersons : Standing.AskIsThePersons);
-                }
-                command = command with { Who = $"{grant}/{command.Who}", Grant = grant, Agent = false };
+                command = command with { Who = $"{grant}/{command.Who}", Grant = grant };
             }
 
             // A say takes seconds and runs off the state's lock. It is not cut short when its client goes: a session
