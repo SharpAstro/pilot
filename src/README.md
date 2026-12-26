@@ -1608,7 +1608,7 @@ and the source for rich.
 
 Whatever a command prints goes through one writer (`PlainWriter`): a line may hold what another machine wrote, an issue's title or a job's log, and
 what a terminal would act on in place of showing it (control characters, colours, the ones that turn the writing direction) is left out. The links on card ids and
-what `rich` draws are pilot's own and go past it.
+what `rich` draws are pilot's own and go past it. The terminal window draws the texts of its pages in the same way (`TerminalFrame`), each on its row, and its links are its own too.
 
 For the same reason `rich` reads only the pictures that pilot itself put into the text (`RichOutput`'s `files`: a copy the node keeps, what a leg made on this machine, a
 design's renders), and a link leads to a web page, to a page of pilot's window (`pilot://`) or to one of those files (`NamedByPilot`). Anything else that the text names stays

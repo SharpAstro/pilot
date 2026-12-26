@@ -271,6 +271,33 @@ public sealed class TerminalFrameTests
         surface.HitTest(cut.Bounds.X + 3.5f, viewportBottom - 1 + 0.5f).ShouldBeOfType<HitResult.ButtonHit>().Action.ShouldBe("card");
     }
 
+    /// <summary>
+    /// What a page's texts say is drawn and never acted on: a link that somebody's words would open, here one left open, a colour, a new line and a turned direction. A link of the page's own is one still.
+    /// </summary>
+    [Fact]
+    public void ATextOfAPageIsOnlyWordsInTheTerminal()
+    {
+        const int columns = 60, rows = 8;
+        const char escape = '\u001b';
+        var page = Layout.Builder.VStack(
+                Layout.Builder.Text($"one {escape}]8;;file:///C:/x\u0007two {escape}[31mthree", 14f, Palette.Current.Bright).WStar().RowH(16f),
+                Layout.Builder.Text("four\nfive \u202esix", 14f, Palette.Current.Bright).WStar().RowH(16f),
+                Layout.Builder.Text("seven", 14f, Palette.Current.Bright).WStar().RowH(16f).Clickable(new HitResult.LinkHit("https://example.org/"), _ => { }))
+            .Bg(Palette.Current.Ground).WStar().HStar();
+
+        var arranged = TerminalFrame.Build(Layout.Builder.Text("Home", 14f, Palette.Current.Bright).WStar().RowH(16f), page, null, columns, rows, CellMeasureContext.PixelAuthored);
+
+        var buffer = new CellBuffer { ColorMode = ColorMode.TrueColor };
+        buffer.Resize(columns, rows);
+        CellLayout.Paint(new BufferedViewport(buffer, columns, rows), arranged);
+        var cells = Enumerable.Range(0, rows).Select(y => Enumerable.Range(0, columns).Select(x => buffer.BackAt(x, y)).ToArray()).ToArray();
+        cells.Select(row => string.Concat(row.Select(c => c.Glyph)).Trim()).Where(row => row.Length > 0).ShouldBe(["Home", "one  ]8;;file:///C:/x two three", "four five  six", "seven"]);
+        cells.Select(row => string.Join(' ', row.Select(c => c.Link).OfType<string>().Distinct())).Where(link => link.Length > 0).ShouldBe(["https://example.org/"]);
+        cells.SelectMany(row => row).Select(c => c.Glyph).ShouldNotContain('\u202e');
+        // The colour of the words is the page's.
+        cells.Single(row => string.Concat(row.Select(c => c.Glyph)).Contains("three", StringComparison.Ordinal)).Where(c => c.Glyph != ' ').Select(c => c.Style).Distinct().ShouldHaveSingleItem();
+    }
+
     // PIL1043: the composer (the editor's placeholder and the 'Enter sends' hint) is always on the page, whatever the transcript.
     [Theory]
     [InlineData(120, false, 160, 44)]

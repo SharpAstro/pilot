@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using DIR.Lib;
+using Pilot.Contracts;
 
 namespace Pilot.Ui;
 
@@ -66,7 +67,21 @@ internal static class TerminalFrame
         {
             frame = frame.AddRange(Layout.Engine.Arrange(viewer, window, measure));
         }
-        return tooltip is { } due ? frame.AddRange(Layout.Engine.Arrange(TooltipLayer<RgbaImage>.Tree(due), window, measure)) : frame;
+        return Plain(tooltip is { } due ? frame.AddRange(Layout.Engine.Arrange(TooltipLayer<RgbaImage>.Tree(due), window, measure)) : frame);
+    }
+
+    // The frame with only words in its texts (PlainText.Row): most of them were written elsewhere, on GitHub, by a session or on another machine, and there are characters that a terminal acts on in place of showing them.
+    private static ImmutableArray<Layout.ArrangedNode<int>> Plain(ImmutableArray<Layout.ArrangedNode<int>> frame)
+    {
+        ImmutableArray<Layout.ArrangedNode<int>>.Builder? plain = null;
+        for (var i = 0; i < frame.Length; i++)
+        {
+            if (frame[i].Node is Layout.Node.Leaf { Content: Layout.Content.Text text } leaf && PlainText.Row(text.Value) is var words && !ReferenceEquals(words, text.Value))
+            {
+                (plain ??= frame.ToBuilder())[i] = frame[i] with { Node = leaf with { Content = text with { Value = words } } };
+            }
+        }
+        return plain?.ToImmutable() ?? frame;
     }
 
     /// <summary>
