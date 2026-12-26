@@ -7,7 +7,7 @@ namespace Pilot.Node.Tests;
 /// <summary>The phone table (#1861): every Ring kind and every question kind has a verdict, and the kinds that reach the phone are pinned.</summary>
 public sealed class PhonePushTests
 {
-    private static readonly string[] QuestionKinds = ["assistant-ask", "session-waiting", "worker-waiting", "grant-asked"];
+    private static readonly string[] QuestionKinds = ["assistant-ask", "session-waiting", "worker-waiting"];
 
     [Fact]
     [Trait("Category", "Invariant")]
@@ -35,7 +35,6 @@ public sealed class PhonePushTests
     [InlineData("assistant-ask")]
     [InlineData("session-waiting")]
     [InlineData("worker-waiting")]
-    [InlineData("grant-asked")]
     [InlineData("leg-failed")]
     [InlineData("conflict-decision")]
     [InlineData("go-around-cap")]

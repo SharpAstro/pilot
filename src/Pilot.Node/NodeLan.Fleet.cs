@@ -93,7 +93,7 @@ public sealed partial class NodeLan
     {
         try
         {
-            if (!GivesTokens && OwnKey() is { } own)
+            if (!OverSshAlone && OwnKey() is { } own)
             {
                 Open(own);
             }
@@ -109,7 +109,7 @@ public sealed partial class NodeLan
     {
         try
         {
-            return !GivesTokens && OwnKey() is { } own && _fleet.Roll is var roll ? (roll, [.. roll.Reach(own).Skip(1)], own) : (FleetRoll.Empty, [], null);
+            return !OverSshAlone && OwnKey() is { } own && _fleet.Roll is var roll ? (roll, [.. roll.Reach(own).Skip(1)], own) : (FleetRoll.Empty, [], null);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -128,7 +128,7 @@ public sealed partial class NodeLan
     public async Task TellFleetAsync(CancellationToken cancellationToken)
     {
         // A node that is reached over SSH alone could not be told anything by the others.
-        if (GivesTokens || Fleet is not { } fleet || OwnKey() is not { } own)
+        if (OverSshAlone || Fleet is not { } fleet || OwnKey() is not { } own)
         {
             return;
         }
@@ -190,7 +190,7 @@ public sealed partial class NodeLan
     /// <param name="read">Reads what it says, which is not looked at before it is known who says it.</param>
     public async Task<ResponseEnvelope<FleetWord>> AnswerFleetAsync(LanPeerKey? peer, bool near, Func<Task<FleetWord?>> read, CancellationToken cancellationToken)
     {
-        if (peer is null || GivesTokens || OwnKey() is not { } own)
+        if (peer is null || OverSshAlone || OwnKey() is not { } own)
         {
             return ResponseEnvelope<FleetWord>.Fail("the machines of a fleet are paired, and say this over that connection", 409);
         }
@@ -390,8 +390,7 @@ public sealed partial class NodeLan
     }
 
     /// <summary>
-    /// Whether <paramref name="name"/> is what another machine is called here than the one with the key <paramref name="key"/>: this one, one of the fleet, or one that something is held for or that was paired. Not one that
-    /// has a token, of which nobody knows whose it is.
+    /// Whether <paramref name="name"/> is what another machine is called here than the one with the key <paramref name="key"/>: this one, one of the fleet, or one that something is held for or that was paired.
     /// </summary>
     private bool IsAnothers(string name, LanPeerKey key) =>
         Same(name, options.Machine) || Members() is var (roll, others, _) && others.Any(m => m.Key != key.ToString() && Same(roll.NameOf(m.Key), name)) || IsAnothersInForce(name, key);
@@ -399,8 +398,24 @@ public sealed partial class NodeLan
     private bool IsAnothersInForce(string name, LanPeerKey key) =>
         Same(name, options.Machine) || new HeldGrants(_heldFile).Entries.Any(e => Same(e.Name, name) && !HeldGrants.IsOf(e, key)) || IsCommander(name, key);
 
-    // Whether another machine than the one with the key but that may command this node, paired one way too, is called name.
-    private bool IsCommander(string name, LanPeerKey? but) => _grants.All.Any(g => g.PeerKey is { } other && other != but && Same(NameOf(g), name));
+    // The grants of other machines than the one with the key but that may command this node under that name, those that are paired one way too.
+    private LanGrant[] Commanders(string name, LanPeerKey? but) => [.. _grants.All.Where(g => g.PeerKey is { } other && other != but && Same(NameOf(g), name))];
+
+    private bool IsCommander(string name, LanPeerKey? but) => Commanders(name, but).Length > 0;
+
+    // One that only commands this machine gives up its name to the one with the key peer, which this machine was paired with one way (LetInBothWaysAsync has it for both).
+    private async Task EndCommandersAsync(string name, LanPeerKey peer, CancellationToken cancellationToken)
+    {
+        foreach (var commander in Commanders(name, peer))
+        {
+            await EndGrantAsync(commander.Id, cancellationToken);
+            SayCommandsNoMore(name);
+        }
+    }
+
+    private void SayCommandsNoMore(string name) =>
+        state.RaiseCard(CardBin.Handled, CardKinds.FleetChanged, Verbs.NodeTarget, $"The {name} that was paired before may command this machine no more",
+            $"The {name} that is paired now has another key, and a name can be one machine's only. If they are two machines, give one of them another name (pilot settings set machine), and pair the one before again ({PairItWays}).");
 
     /// <summary>Whether a machine of the fleet, one that something is held for, or one that may command this node is called <paramref name="name"/>: this one may not be then.</summary>
     public async Task<bool> IsAnothersAsync(string name, CancellationToken cancellationToken)
@@ -443,12 +458,10 @@ public sealed partial class NodeLan
     /// <param name="held">What this machine's user holds for other nodes.</param>
     /// <param name="at">Where its node is.</param>
     /// <param name="pairing">What is held for it.</param>
-    /// <returns>The token that was held for that node until now, if any.</returns>
-    internal async Task<string?> LetInBothWaysAsync(HeldGrants held, string name, string at, string pairing, string? host, LanPeerKey peer, CancellationToken cancellationToken)
+    internal async Task LetInBothWaysAsync(HeldGrants held, string name, string at, string pairing, string? host, LanPeerKey peer, CancellationToken cancellationToken)
     {
         host = host is not null && NodeTargets.IsHostName(host) ? host : null;
         await EnsureLoadedAsync(cancellationToken);
-        string? token;
         await _fleetGate.WaitAsync(cancellationToken);
         try
         {
@@ -458,7 +471,7 @@ public sealed partial class NodeLan
             var key = peer.ToString();
             var named = own is null ? [] : before.Reach(own).Where(m => m.Key != own && m.Key != key && Same(before.NameOf(m.Key), name)).ToArray();
             // One that only commands this machine under that name is in no fleet to go from, and gives its place up all the same.
-            var commanders = _grants.All.Where(g => g.PeerKey is { } theirs && theirs != peer && Same(NameOf(g), name)).ToArray();
+            var commanders = Commanders(name, peer);
             if (own is not null)
             {
                 foreach (var one in named)
@@ -482,7 +495,7 @@ public sealed partial class NodeLan
                     await EndGrantAsync(commander.Id, cancellationToken);
                 }
                 await _grants.GrantAsync(name, peer, cancellationToken);
-                token = held.SavePaired(name, at, pairing, host);
+                held.SavePaired(name, at, pairing, host);
                 if (own is not null)
                 {
                     await FollowAsync(own, before, after, cancellationToken, byPerson: true);
@@ -492,7 +505,6 @@ public sealed partial class NodeLan
             {
                 // The two are paired: the book has it. What could not be written beside that comes with the next round (HealAsync), as it does after a stop.
                 logger?.LogWarning(ex, "fleet: {Name} is paired, and what goes with that could not be written yet; that is tried again", name);
-                token = null;
             }
             if (own is not null)
             {
@@ -505,8 +517,7 @@ public sealed partial class NodeLan
                 }
                 foreach (var _ in commanders.Where(g => !named.Any(m => m.Key == $"{g.PeerKey}")))
                 {
-                    state.RaiseCard(CardBin.Handled, CardKinds.FleetChanged, Verbs.NodeTarget, $"The {name} that was paired before may command this machine no more",
-                        $"The {name} that is paired now has another key, and a name can be one machine's only. If they are two machines, give one of them another name (pilot settings set machine), and pair the one before again ({PairItWays}).");
+                    SayCommandsNoMore(name);
                 }
                 foreach (var along in WentAlong(own, before, after, named.Select(m => m.Key)))
                 {
@@ -519,7 +530,6 @@ public sealed partial class NodeLan
             _fleetGate.Release();
         }
         TellFleetSoon();
-        return token;
     }
 
     // Who is in the fleet no more because those that were taken out are not, by name.
@@ -542,14 +552,14 @@ public sealed partial class NodeLan
             var after = named.Aggregate(roll, (left, key) => left.TakeOut(own, key, options.Machine, time.GetUtcNow())).Pair(own, new FleetMachine { Key = peer.ToString(), Name = name }, time.GetUtcNow());
             return (HeldGrants.LeavesTheFleet, HeldGrants.TakesPlace(name, HeldGrants.LeavesTheFleet, WentAlong(own, roll, after, named)));
         }
-        var goes = bothWays && IsCommander(name, peer) ? HeldGrants.CommandsNoMore : HeldGrants.IsCommandedNoMore;
+        var goes = IsCommander(name, peer) ? HeldGrants.CommandsNoMore : HeldGrants.IsCommandedNoMore;
         return (goes, HeldGrants.TakesPlace(name, goes));
     }
 
     // Takes the machine with that key out of the fleet, as this machine's person said, and tells the others: what came of it, or null when it is in none.
     private async Task<string?> TakeOutAsync(LanPeerKey peer, CancellationToken cancellationToken)
     {
-        if (GivesTokens || OwnKey() is not { } own)
+        if (OverSshAlone || OwnKey() is not { } own)
         {
             return null;
         }

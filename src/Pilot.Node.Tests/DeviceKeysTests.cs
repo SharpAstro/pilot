@@ -141,7 +141,7 @@ public sealed class DeviceKeysTests : IDisposable
         Should.Throw<Exception>(() => DeviceKeys.For(NodeSocket.DefaultDataFolder)).ShouldNotBeOfType<DeviceKeyException>();
 
     [Fact]
-    public void WhatIsHeldForAPairedNodeSaysWhoItIsAndIsNeverTakenForAToken()
+    public void WhatIsHeldForAPairedNodeSaysWhoItIsAndNothingElseIsTakenForIt()
     {
         using var key = LanDeviceKey.Create();
         var held = PairedNode.Held(key.Public, DateTimeOffset.FromUnixTimeSeconds(1798016400));
@@ -150,13 +150,13 @@ public sealed class DeviceKeysTests : IDisposable
         PairedNode.TryRead(held, out var peer).ShouldBeTrue();
         peer.ShouldBe(key.Public);
         held.ShouldStartWith("paired.1798016400.p384.");
-        // One that a newer pilot wrote is still a paired node's: not a token to send in the clear.
+        // One that a newer pilot wrote is still a paired node's, which is not talked to in the clear.
         PairedNode.Is("paired.1798016400.p999.abc").ShouldBeTrue();
         PairedNode.TryRead("paired.1798016400.p999.abc", out _).ShouldBeFalse();
-        foreach (var token in new[] { null, "", "abc", "pairedabc" })
+        foreach (var other in new[] { null, "", "abc", "pairedabc" })
         {
-            PairedNode.Is(token).ShouldBeFalse();
-            PairedNode.TryRead(token, out _).ShouldBeFalse();
+            PairedNode.Is(other).ShouldBeFalse();
+            PairedNode.TryRead(other, out _).ShouldBeFalse();
         }
     }
 
@@ -164,13 +164,11 @@ public sealed class DeviceKeysTests : IDisposable
     public void AnAddressThatAnotherMachineHasNowIsForgottenForTheOneBefore()
     {
         var held = new HeldGrants(Path.Combine(_folder, "client-grants.json"));
-        held.SaveNamed("DE1", "127.0.0.1:50123", "de1-token");
+        held.SavePaired("DE1", "192.168.0.70:47731", "paired.1.p384.y");
 
-        held.SavePaired("SE1", "127.0.0.1:50123", "paired.1.p384.x").ShouldBeNull("what DE1 had is not SE1's");
+        held.SavePaired("SE1", "192.168.0.70:47731", "paired.1.p384.x");
 
-        held.At("127.0.0.1:50123").ShouldNotBeNull().Name.ShouldBe("SE1");
-        held.ByName("DE1").ShouldBe(new HeldGrant("DE1", "", "de1-token") { Forwarded = true });
-        held.SavePaired("DE1", "192.168.0.71:47731", "paired.2.p384.y").ShouldBe("de1-token");
-        held.SavePaired("DE1", "192.168.0.71:47731", "paired.3.p384.y").ShouldBeNull("it was paired: there is no token to end");
+        held.At("192.168.0.70:47731").ShouldNotBeNull().Name.ShouldBe("SE1");
+        held.ByName("DE1").ShouldBe(new HeldGrant("DE1", "", "paired.1.p384.y"));
     }
 }

@@ -72,10 +72,10 @@ public sealed class CardShowTests : IAsyncLifetime
     public async Task AnOlderNodeThatKnowsNoCardShowIsNotARefusalOfTheCard()
     {
         // A node from before card-show (a ?node= peer not yet updated, or this machine's node still on the last release when a newer GUI starts from a
-        // toast) answers the verb as NodeState.Execute answers any verb it does not know: a 400 envelope carrying an Ok: false result with no way. The
+        // toast, as here) answers the verb as NodeState.Execute answers any verb it does not know: a 400 envelope carrying an Ok: false result with no way. The
         // card may well be there, and its snapshot would hold it, so the link keeps waiting: NodeRefused stays false, and the panel says nothing.
         await using var older = await RawNodeAsync(StatusCodes.Status400BadRequest, _node.State.Execute);
-        using var client = NodeClient.Remote(older.Endpoint, "tok");
+        using var client = new NodeClient(older.Socket);
         var found = await client.ShowCardAsync("c7", Ct);
         older.Answered.ShouldNotBeNull().Error.ShouldBe($"The node knows no verb {Verbs.CardShow}");
         older.Answered.Ok.ShouldBeFalse();
@@ -90,7 +90,7 @@ public sealed class CardShowTests : IAsyncLifetime
         // NodeApp answers a command whose handler threw with a 500 envelope carrying an Ok: false result, as here: no answer about the card either.
         await using var broken = await RawNodeAsync(StatusCodes.Status500InternalServerError,
             command => _node.State.Complete(command, $"{command.Verb} failed on the node: InvalidOperationException: the card state was being rebuilt"));
-        using var client = NodeClient.Remote(broken.Endpoint, "tok");
+        using var client = new NodeClient(broken.Socket);
         var found = await client.ShowCardAsync("c7", Ct);
         found.Card.ShouldBeNull();
         found.NodeRefused.ShouldBeFalse();
@@ -98,16 +98,17 @@ public sealed class CardShowTests : IAsyncLifetime
     }
 
     /// <summary>
-    /// A raw handler on a loopback port in this process standing in for a node that answers every command as <paramref name="answer"/> says, in the
+    /// A raw handler on a socket of its own in this process standing in for a node that answers every command as <paramref name="answer"/> says, in the
     /// node's own envelope with <paramref name="status"/>, as NodeApp sends a refused command (no older node is started).
     /// </summary>
-    private static async Task<RawNode> RawNodeAsync(int status, Func<CommandRequest, CommandResult> answer)
+    private async Task<RawNode> RawNodeAsync(int status, Func<CommandRequest, CommandResult> answer)
     {
+        var socket = Path.Combine(_node.Folder, "raw.sock");
         var builder = WebApplication.CreateSlimBuilder(new WebApplicationOptions { Args = [] });
         builder.Logging.ClearProviders();
-        builder.WebHost.ConfigureKestrel(kestrel => kestrel.Listen(System.Net.IPAddress.Loopback, 0));
+        builder.WebHost.ConfigureKestrel(kestrel => kestrel.ListenUnixSocket(socket));
         var app = builder.Build();
-        var raw = new RawNode(app);
+        var raw = new RawNode(app, socket);
         app.Run(async http =>
         {
             var command = await http.Request.ReadFromJsonAsync(PilotJsonContext.Default.CommandRequest, http.RequestAborted);
@@ -120,10 +121,10 @@ public sealed class CardShowTests : IAsyncLifetime
         return raw;
     }
 
-    private sealed class RawNode(WebApplication app) : IAsyncDisposable
+    private sealed class RawNode(WebApplication app, string socket) : IAsyncDisposable
     {
-        /// <summary>The <c>host:port</c> it listens on.</summary>
-        public string Endpoint => new Uri(app.Urls.First()).Authority;
+        /// <summary>The socket it listens on.</summary>
+        public string Socket => socket;
 
         /// <summary>The result it last sent.</summary>
         public CommandResult? Answered { get; set; }
@@ -138,11 +139,12 @@ public sealed class CardShowTests : IAsyncLifetime
     [Fact]
     public async Task ARequestRefusedWithNoCommandResultIsNotTheNodesRefusal()
     {
-        // A LAN client with no grant gets the node's 403 envelope, which carries no CommandResult: that says nothing about the card.
+        // A machine that the node does not let in gets its 403 envelope, which carries no CommandResult: that says nothing about the card.
         var port = FreePort();
         await using var lan = await NodeHarness.StartAsync(Ct, lanPort: port);
         var card = lan.State.RaiseCard(CardBin.ForYou, "test", "node", "Look at me");
-        using var remote = NodeClient.Remote($"127.0.0.1:{port}", "a token it does not know");
+        using var machine = new PairedTestMachine();
+        using var remote = await machine.AsStrangerAsync(lan);
         var found = await remote.ShowCardAsync(card.Id, Ct);
         found.Card.ShouldBeNull();
         found.NodeRefused.ShouldBeFalse();

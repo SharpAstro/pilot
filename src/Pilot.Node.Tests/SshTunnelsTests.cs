@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Sockets;
 using LAN.Lib;
 using Pilot.Contracts;
 using Pilot.Node.Flights;
@@ -280,6 +281,75 @@ public sealed class SshTunnelsTests : IDisposable
         _launcher.Started.Count.ShouldBe(1);
     }
 
+    /// <summary>ssh has done its part when something answers, and to pair the two anew takes the forward: only what answers is wrong, and the row says what.</summary>
+    [Fact]
+    public async Task ATunnelAtWhoseEndSomethingElseAnswersSaysSoAndIsLeftAsItIs()
+    {
+        Entries(Vm1);
+        var keeper = Keeper();
+        await keeper.StepAsync(Ct);
+        var first = _launcher.Latest("VM1");
+        _answer = _ => throw new HttpRequestException("wrapped", new SealedRefusedException("VM1 did not prove the key it was paired with"));
+
+        _clock.Advance(SshTunnels.FirstProbe);
+        for (var i = 0; i < 3; i++)
+        {
+            await keeper.StepAsync(Ct);
+            _clock.Advance(SshTunnels.ProbeEvery);
+        }
+
+        var row = keeper.Rows().ShouldHaveSingleItem();
+        (row.State, row.Error).ShouldBe(("no-node", "VM1 did not prove the key it was paired with"));
+        (first.Ended, _launcher.Started.Count).ShouldBe((false, 1));
+        _answer = _ => null;
+        await keeper.StepAsync(Ct);
+        keeper.Rows().ShouldHaveSingleItem().State.ShouldBe("up");
+    }
+
+    [Fact]
+    public async Task ANodeThatThisMachineIsPairedWithProvesItToTheProbeAndNothingElseIsTakenForIt()
+    {
+        using var machine = new PairedTestMachine();
+        await using var node = await NodeHarness.StartAsync(Ct, lanPort: PairedTestMachine.FreePort(), machine: "VM1");
+        await using var other = await NodeHarness.StartAsync(Ct, lanPort: PairedTestMachine.FreePort(), machine: "VM1");
+        var held = new HeldGrantFile(machine.Held);
+        static SshNode To(NodeHarness there) => new("VM1", "me@vm1", there.Options.LanPort);
+
+        (await SshTunnels.AskNodeAsync(To(other), held, Ct)).ShouldBeNull("nothing is held for it yet, and a node answers");
+        new Pilot.Commands.HeldGrants(machine.Held).SavePaired("VM1", To(node).Local, await machine.PairWithAsync(node, "DE1"));
+
+        (await SshTunnels.AskNodeAsync(To(node), held, Ct)).ShouldBeNull();
+        SealedRefusedException.In(await Should.ThrowAsync<Exception>(() => SshTunnels.AskNodeAsync(To(other), held, Ct))).ShouldNotBeNull();
+    }
+
+    /// <summary>ssh takes a connection for a node that is not running, and ends it: the node is away, and a command waits for it as for one whose port is closed.</summary>
+    [Fact]
+    public async Task ANodeThatIsNotRunningAtTheFarEndIsAwayAndNotAnotherOne()
+    {
+        using var machine = new PairedTestMachine();
+        await machine.Keys.ReadOrMakeAsync(Ct);
+        using var ssh = new TcpListener(IPAddress.Loopback, 0);
+        ssh.Start();
+        var ends = Task.Run(async () =>
+        {
+            while (true)
+            {
+                (await ssh.AcceptTcpClientAsync(Ct)).Dispose();
+            }
+        }, Ct);
+        var node = new SshNode("VM1", "me@vm1", ((IPEndPoint)ssh.LocalEndpoint).Port);
+        var pairing = PairedTestMachine.PairingWithSomebody();
+        var held = new HeldGrantFile(machine.Held);
+        held.Update(entries => { entries.Add(new HeldGrant("VM1", node.Local, pairing)); return true; });
+
+        (await SshTunnels.AskNodeAsync(node, held, Ct)).ShouldNotBeNull().ShouldStartWith($"VM1 did not answer through {node.Local}: ");
+        using var client = NodeClient.Remote(node.Local, pairing, "VM1", machine.Keys);
+        Pilot.Commands.NodeWait.IsRefused(await Should.ThrowAsync<HttpRequestException>(() => client.GetNodeAsync(Ct))).ShouldBeTrue();
+
+        ssh.Stop();
+        await Should.ThrowAsync<Exception>(ends);
+    }
+
     [Fact]
     public async Task ARunningTunnelIsAskedEveryThirtySecondsAndNotBetween()
     {
@@ -529,10 +599,10 @@ public sealed class SshTunnelsTests : IDisposable
     }
 
     [Fact]
-    public void ATokenGoesThroughTheForwardWhateverIsAnnouncedUnderItsNodesName()
+    public void ANodeThatWasPairedThroughItsForwardIsReachedThereWhateverIsAnnouncedUnderItsName()
     {
         Directory.CreateDirectory(_folder);
-        new HeldGrantFile(Tokens).Update(e => { e.Add(new HeldGrant("VM1", "127.0.0.1:50001", "t")); return true; });
+        new HeldGrantFile(Tokens).Update(e => { e.Add(new HeldGrant("VM1", "127.0.0.1:50001", Pairing)); return true; });
         Entries(Vm1);
 
         new HeldTokenFleet(Tokens, () => [Heard("VM1", 47731)], ssh: Nodes).Peers().ShouldHaveSingleItem().Endpoint.ShouldBe("127.0.0.1:50001");
@@ -557,7 +627,7 @@ public sealed class SshTunnelsTests : IDisposable
     public void AGrantWithNoHintIsStillReachedThroughItsForward()
     {
         Directory.CreateDirectory(_folder);
-        new HeldGrantFile(Tokens).Update(e => { e.Add(new HeldGrant("VM1", "", "t") { Forwarded = true }); return true; });
+        new HeldGrantFile(Tokens).Update(e => { e.Add(new HeldGrant("VM1", "", Pairing)); return true; });
         Entries(Vm1);
 
         new HeldTokenFleet(Tokens, () => [], ssh: Nodes).Peers().ShouldHaveSingleItem().Endpoint.ShouldBe("127.0.0.1:50001");

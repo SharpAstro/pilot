@@ -27,11 +27,11 @@ public static class NodeWire
     /// the <c>/api/v1/codes</c> route and the <c>grant-paired</c> verb are gone. Two machines pair when both have it: the asker looks at the node's wire, and says its own (<see cref="GrantRequest.Wire"/>).
     /// 51: the machines of a fleet each say whom they were paired with themselves, and who is in it is worked out from that (<see cref="FleetWord"/>). Neither a machine of 50 nor one of 51 takes the other's word: each hears
     /// who came and who went once both are updated. Pairings stay as they are.
+    /// 52: no node gives a token or takes one, nor one that is reached over SSH alone, which did until now: an ask is for a pairing, and what the ticket and the node said of tokens is gone. A machine of 50 pairs with one
+    /// of 52 as before. Where it was let in by a token, or asks for one (<c>pilot nodes add</c>), it is refused and told to pair, or to update. A node of 50 that is asked to pair by one of 52 does so over SSH too.
+    /// An encrypted connection that was meant for another key is answered now (<see cref="SealedConnection"/>), and one before 52 just ends it, which reads as a node that is not there.
     /// </summary>
-    public const int Version = 51;
-
-    /// <summary>The first wire whose nodes take an ask for a token under the asker's name (<see cref="GrantRequest.Name"/>), as one over SSH is asked.</summary>
-    public const int AsksByName = 49;
+    public const int Version = 52;
 
     /// <summary>The first wire whose nodes pair as this one does.</summary>
     public const int PairsByTyping = 50;
@@ -149,12 +149,12 @@ public static class NodeWire
     public const string HooksGuardRoute = "/api/v1/hooks/guard";
 
     /// <summary>
-    /// <c>POST</c> a <see cref="GrantRequest"/> to ask for control from another machine; <c>GET /&lt;id&gt;</c> for its
+    /// <c>POST</c> a <see cref="GrantRequest"/> to be paired with this node from another machine; <c>GET /&lt;id&gt;</c> for its
     /// <see cref="GrantTicket"/>; <c>GET</c> alone, from this machine only, the grants given.
     /// </summary>
     public const string GrantsRoute = "/api/v1/grants";
 
-    /// <summary><c>POST</c> a <see cref="PairingKey"/> for the ask <paramref name="id"/>, one with <see cref="GrantRequest.Pair"/>: its <see cref="GrantTicket"/> with the node's key.</summary>
+    /// <summary><c>POST</c> a <see cref="PairingKey"/> for the ask <paramref name="id"/>: its <see cref="GrantTicket"/> with the node's key.</summary>
     public static string GrantKeyRoute(string id) => $"{GrantsRoute}/{Uri.EscapeDataString(id)}/key";
 
     /// <summary>

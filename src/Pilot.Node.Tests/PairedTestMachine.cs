@@ -17,9 +17,14 @@ internal sealed class PairedTestMachine : IDisposable
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    public PairedTestMachine() => Directory.CreateDirectory(Folder);
+    /// <param name="folder">Where it is, for a test whose own folder it goes with; by default one of its own.</param>
+    public PairedTestMachine(string? folder = null)
+    {
+        Folder = folder ?? Path.Combine(Path.GetTempPath(), "p2t", "pm-" + Guid.NewGuid().ToString("N")[..8]);
+        Directory.CreateDirectory(Folder);
+    }
 
-    public string Folder { get; } = Path.Combine(Path.GetTempPath(), "p2t", "pm-" + Guid.NewGuid().ToString("N")[..8]);
+    public string Folder { get; }
 
     /// <summary>What it holds for the nodes it was paired with, as this user's own file does.</summary>
     public string Held => Path.Combine(Folder, "client-grants.json");
@@ -62,18 +67,18 @@ internal sealed class PairedTestMachine : IDisposable
         return PairedNode.Held(key.Public, DateTimeOffset.UnixEpoch);
     }
 
-    /// <summary>A token of <paramref name="node"/>'s for the machine called <paramref name="name"/>, as one gets one that reaches it over SSH: asked for, and allowed by its person on the card.</summary>
-    public static async Task<string> TokenAsync(NodeHarness node, string name)
-    {
-        using var asking = NodeClient.Remote($"127.0.0.1:{node.Options.LanPort}");
-        var ticket = (await asking.AskGrantAsync(name, Ct)).Response.ShouldNotBeNull();
-        await AllowAsync(node, NodeLan.AskedKind);
-        return (await asking.GrantTicketAsync(ticket.Id, Ct)).Response.ShouldNotBeNull().Token.ShouldNotBeNull();
-    }
+    /// <summary>A client of <paramref name="node"/>, which lets this machine in as <paramref name="name"/> from now on.</summary>
+    /// <param name="heldAs">What the node is held under here, which a refusal is said by; with none it is said in the node's own words.</param>
+    public async Task<NodeClient> LetInAsync(NodeHarness node, string name, string? heldAs = null) =>
+        NodeClient.Remote($"127.0.0.1:{node.Options.LanPort}", await PairWithAsync(node, name), heldAs, Keys);
 
-    /// <summary>Presses the first choice of the open card of <paramref name="kind"/>, as that machine's person: yes.</summary>
-    public static async Task AllowAsync(NodeHarness node, string kind) =>
-        (await AnswerAsync(node, kind, 0)).Response.ShouldNotBeNull().Error.ShouldBeNull();
+    /// <summary>A client of <paramref name="node"/> that proves a key which the node does not know: what it sends is refused there, and not kept back here.</summary>
+    public async Task<NodeClient> AsStrangerAsync(NodeHarness node)
+    {
+        await Keys.ReadOrMakeAsync(Ct);
+        var key = (await DeviceKeys.For(node.Options.DataFolder).ReadOrMakeAsync(Ct)).Public;
+        return NodeClient.Remote($"127.0.0.1:{node.Options.LanPort}", PairedNode.Held(key, DateTimeOffset.UtcNow), heldName: null, Keys);
+    }
 
     /// <summary>The code that <paramref name="node"/> shows for the other machine, on its open card of <paramref name="kind"/>.</summary>
     public static string ShownBy(NodeHarness node, string kind) => node.State.Cards(openOnly: true).Single(c => c.Kind == kind).Pairing.ShouldNotBeNull().Show.ShouldNotBeNull();
@@ -154,19 +159,23 @@ internal sealed class OlderPilot : IAsyncDisposable
 /// <summary>A machine on the way between two others: it hands on what each says, unchanged, and keeps all of it.</summary>
 internal sealed class RecordingRelay : IAsyncDisposable
 {
-    private readonly TcpListener _listener = new(IPAddress.Loopback, 0);
+    private readonly TcpListener _listener;
     private readonly CancellationTokenSource _stop = new();
     private readonly MemoryStream _passed = new();
     private readonly Task _running;
 
-    public RecordingRelay(int to)
+    /// <param name="at">The port it listens on: any free one unless the test needs it in somebody's place.</param>
+    public RecordingRelay(int to, int at = 0)
     {
+        _listener = new TcpListener(IPAddress.Loopback, at);
         _listener.Start();
         Endpoint = _listener.LocalEndpoint.ToString() ?? "";
         _running = RunAsync(to);
     }
 
     public string Endpoint { get; }
+
+    public int Port => ((IPEndPoint)_listener.LocalEndpoint).Port;
 
     /// <summary>Everything that passed so far, in both directions, a byte a character.</summary>
     public string Passed

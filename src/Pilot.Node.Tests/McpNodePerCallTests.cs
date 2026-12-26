@@ -35,7 +35,7 @@ public sealed class McpNodePerCallTests : IAsyncLifetime
     /// <summary>A server that hears no peer on the LAN at once and binds no UDP port: a name nobody announced is refused without waiting out the listen window.</summary>
     private McpServer Server() => new(_node.Folder, node: null, socket: _node.SocketPath, discover: (_, _, _) => Task.FromResult<IReadOnlyList<LAN.Lib.LanPeer>>([]));
 
-    /// <summary>Starts a second node on a free LAN port and returns it with a granted client token file for it.</summary>
+    /// <summary>Starts a second node on a free LAN port and returns it with the file of a machine that it lets in.</summary>
     internal static async Task<(NodeHarness Second, int Port, string Tokens)> GrantedSecondNodeAsync()
     {
         using var probe = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
@@ -43,15 +43,10 @@ public sealed class McpNodePerCallTests : IAsyncLifetime
         var port = ((System.Net.IPEndPoint)probe.LocalEndpoint).Port;
         probe.Stop();
         var second = await NodeHarness.StartAsync(Ct, lanPort: port);
-        var tokens = Path.Combine(second.Options.DataFolder, "client-grants.json");
-        using var asking = NodeClient.Remote($"127.0.0.1:{port}");
-        var ticket = (await asking.AskGrantAsync("TE2", Ct)).Response.ShouldNotBeNull();
-        var card = second.State.Cards(openOnly: true).First(c => c.Kind == NodeLan.AskedKind);
-        (await second.Client.SendAsync(new CommandRequest { Verb = Verbs.Answer, Target = Verbs.CardTarget(card.Id), Args = [card.Choices[0].Label], Who = "controller" }, Ct)).Success.ShouldBeTrue();
-        var token = (await asking.GrantTicketAsync(ticket.Id, Ct)).Response.ShouldNotBeNull().Token;
-        token.ShouldNotBeNullOrEmpty();
-        NodeTargets.Save($"127.0.0.1:{port}", token.ShouldNotBeNull(), tokens);
-        return (second, port, tokens);
+        // In a folder of its own under the second node's, which goes with that: another machine has a key of its own.
+        var machine = new PairedTestMachine(Path.Combine(second.Folder, "te2"));
+        new HeldGrants(machine.Held).SavePaired(second.Options.Machine, $"127.0.0.1:{port}", await machine.PairWithAsync(second, "TE2"));
+        return (second, port, machine.Held);
     }
 
     [Fact]

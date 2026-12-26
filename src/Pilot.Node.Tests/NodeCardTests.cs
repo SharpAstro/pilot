@@ -38,21 +38,6 @@ public sealed class NodeCardTests : IDisposable
     }
 
     [Fact]
-    public void AGrantAskIsARingCardWhoseChoicesSaySoInPlainWords()
-    {
-        var time = new ManualTime(new DateTimeOffset(2026, 10, 31, 9, 0, 0, TimeSpan.Zero));
-        var state = new NodeState(new InMemoryJournal(), time);
-        using var lan = new NodeLan(state, new NodeOptions("/s", _data, LanLoopbackOnly: true), time);
-
-        lan.Ask("LE2").Success.ShouldBeTrue();
-
-        var card = state.Cards(openOnly: true).Single(c => c.Kind == NodeLan.AskedKind);
-        (card.Bin, card.Title).ShouldBe((CardBin.Ring, "LE2 asks to fly flights on this node"));
-        card.Choices.Select(c => c.Label).ShouldBe(["Allow LE2 to run commands", "Refuse LE2"]);
-        card.Detail.ShouldNotBeNull().ShouldContain("over SSH");
-    }
-
-    [Fact]
     public async Task APairingAskIsARingCardThatSaysWhoWantsToPairAndNoCode()
     {
         var time = new ManualTime(new DateTimeOffset(2026, 12, 22, 9, 0, 0, TimeSpan.Zero));

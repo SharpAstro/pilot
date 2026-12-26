@@ -15,7 +15,7 @@ namespace Pilot.Gui.Tests;
 /// node (a harness node on TCP, reached through <see cref="FleetClients"/> as the window wires it) and its lines are in the
 /// cells, a later line after the log grows, never left at "reading…".
 /// </summary>
-public sealed class RemoteJobLogTests
+public sealed class RemoteJobLogTests(PairedWindow window) : IClassFixture<PairedWindow>
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -31,7 +31,7 @@ public sealed class RemoteJobLogTests
         using var node = new LogNode("j43", ["Restore complete"]);
         var le1 = new NodeMark(node.Endpoint, node.Endpoint, "LE1", Here: false);
         using var here = NodeClient.Remote("127.0.0.1:1");
-        using var clients = new FleetClients(here, _ => false, e => NodeClient.Remote(e, "tok"));
+        using var clients = new FleetClients(here, _ => false, e => window.Connect(e, node.Pairing, "LE1"));
         using var vessel = new RgbaImageRenderer(1, 1);
         var jobs = new PilotChrome<RgbaImage>(vessel, new SessionsView<RgbaImage>(vessel)) { FontPath = SessionsCapture.FontPath }.Jobs;
         var changed = new SemaphoreSlim(0);
@@ -72,7 +72,7 @@ public sealed class RemoteJobLogTests
     {
         var le1 = new NodeMark("127.0.0.1:1", "127.0.0.1:1", "LE1", Here: false);
         using var here = NodeClient.Remote("127.0.0.1:1");
-        using var clients = new FleetClients(here, _ => false, e => NodeClient.Remote(e, "tok"));
+        using var clients = new FleetClients(here, _ => false);
         using var vessel = new RgbaImageRenderer(1, 1);
         var jobs = new PilotChrome<RgbaImage>(vessel, new SessionsView<RgbaImage>(vessel)) { FontPath = SessionsCapture.FontPath }.Jobs;
         var changed = new SemaphoreSlim(0);
@@ -93,10 +93,11 @@ public sealed class RemoteJobLogTests
         cells.ShouldNotContain("reading…");
     }
 
-    /// <summary>A node on loopback that answers <c>GET /api/v1/jobs/{id}/log</c> with the lines it holds now.</summary>
+    /// <summary>A node on loopback, paired with this window's machine, that answers <c>GET /api/v1/jobs/{id}/log</c> with the lines it holds now.</summary>
     private sealed class LogNode : IDisposable
     {
         private readonly HttpListener _listener = new();
+        private readonly PairedFront _front;
         private readonly CancellationTokenSource _stop = new();
         private readonly string _jobId;
         private readonly List<string> _lines;
@@ -109,7 +110,7 @@ public sealed class RemoteJobLogTests
             probe.Start();
             var port = ((IPEndPoint)probe.LocalEndpoint).Port;
             probe.Stop();
-            Endpoint = $"127.0.0.1:{port}";
+            _front = new PairedFront(port);
             _listener.Prefixes.Add($"http://127.0.0.1:{port}/");
             _listener.Start();
             _ = Task.Run(async () =>
@@ -143,7 +144,9 @@ public sealed class RemoteJobLogTests
             });
         }
 
-        public string Endpoint { get; }
+        public string Endpoint => _front.Endpoint;
+
+        public string Pairing => _front.PairedAt(Live.At);
 
         /// <summary>The path of each request the node was sent.</summary>
         public List<string> Requests { get; } = [];
@@ -159,6 +162,7 @@ public sealed class RemoteJobLogTests
         public void Dispose()
         {
             _stop.Cancel();
+            _front.Dispose();
             _listener.Close();
         }
     }
