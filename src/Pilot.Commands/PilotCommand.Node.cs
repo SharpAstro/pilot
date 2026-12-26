@@ -344,6 +344,11 @@ public static partial class PilotCommand
             {
                 return await PairAsync(forward, ct, sshTarget);
             }
+            if (far is not { WireVersion: >= NodeWire.AsksByName })
+            {
+                await output.WriteLineAsync($"refused: the pilot on {name} is older than this one's way of asking: update it there (ssh {sshTarget} pilot update) and ask again");
+                return 1;
+            }
             using var remote = NodeClient.Remote(forward);
             return await AskForGrantAsync(remote, forward, name, sshTarget, held, ct);
         }

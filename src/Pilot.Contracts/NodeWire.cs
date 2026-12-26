@@ -21,11 +21,15 @@ public static class NodeWire
     /// 47: the <c>decline-milestones</c> verb (<see cref="Verbs.DeclineMilestones"/>, PIL512), which an older node refuses; <see cref="IssueRow.Suggestion"/>, <see cref="IssueRow.Suggesting"/> and <see cref="MilestoneSuggestions.Node"/> are optional, so they do not raise it alone.
     /// 48: the <c>flight-order</c> verb (<see cref="Verbs.FlightOrder"/>, #260), which puts a flight at a level and in the person's place inside it and which an older node refuses. (<see cref="FlightRow.QueuePlace"/> is optional, so it does not raise it alone.) Unraised: <see cref="NodeRow.Tunnels"/> and <see cref="NodeInfo.Tunnels"/> (PIL672), the SSH tunnels a node keeps, are optional, so an older reader skips them and an older node says none.
     /// 49: a machine asks as what it is called (<see cref="GrantRequest.Name"/>, <see cref="GrantRequest.BothWays"/>) and not under a label of its own, and the machines of a fleet tell each other no label either
-    /// (<see cref="FleetMember"/>). Neither a machine of 48 nor one of 49 takes the other's ask or word: the older is updated first, and pairings stay as they are.
+    /// (<see cref="FleetMember"/>). Neither a machine of 48 nor one of 49 takes the other's ask, and the older is updated first. One of 48 does not take the word of one of 49 either, which nobody is told: it hears who is in
+    /// the fleet once it is updated. Pairings stay as they are.
     /// 50: the codes of a pairing are typed, each on the other machine, and the one that was asked lets the asker in only once both were (<see cref="PairBack"/>); the nodes do it themselves (<see cref="Verbs.Pair"/>), so
-    /// the <c>/api/v1/codes</c> route and the <c>grant-paired</c> verb are gone. Two machines pair when both have it.
+    /// the <c>/api/v1/codes</c> route and the <c>grant-paired</c> verb are gone. Two machines pair when both have it: the asker looks at the node's wire, and says its own (<see cref="GrantRequest.Wire"/>).
     /// </summary>
     public const int Version = 50;
+
+    /// <summary>The first wire whose nodes take an ask for a token under the asker's name (<see cref="GrantRequest.Name"/>), as one over SSH is asked.</summary>
+    public const int AsksByName = 49;
 
     /// <summary>The first wire whose nodes pair as this one does.</summary>
     public const int PairsByTyping = 50;

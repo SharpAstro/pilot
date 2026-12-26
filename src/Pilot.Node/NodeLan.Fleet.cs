@@ -242,12 +242,23 @@ public sealed partial class NodeLan
     /// Whether <paramref name="name"/> is what another machine is called here than the one with the key <paramref name="key"/>: this one, one of the fleet, or one that something is held for or that was paired. Not one that
     /// has a token, of which nobody knows whose it is.
     /// </summary>
-    private bool IsAnothers(string name, LanPeerKey key) =>
-        Same(name, options.Machine) || _fleet.In.Any(m => m.Key != key.ToString() && Same(m.Name, name))
-        || new HeldGrants(_heldFile).Entries.Any(e => Same(e.Name, name) && !HeldGrants.IsOf(e, key)) || _grants.All.Any(g => g.PeerKey is { } other && other != key && Same(NameOf(g), name));
+    private bool IsAnothers(string name, LanPeerKey key)
+    {
+        // What the book has for this machine itself is the name it had when that was written.
+        var own = OwnKey();
+        return Same(name, options.Machine) || _fleet.In.Any(m => m.Key != key.ToString() && m.Key != own && Same(m.Name, name))
+            || new HeldGrants(_heldFile).Entries.Any(e => Same(e.Name, name) && !HeldGrants.IsOf(e, key)) || IsCommander(name, key);
+    }
 
-    /// <summary>Whether a machine of the fleet, or one that something is held for, is called <paramref name="name"/>: this one may not be then.</summary>
-    public bool IsAnothers(string name) => FleetNames().Any(n => Same(n, name)) || new HeldGrants(_heldFile).ByName(name) is not null;
+    // Whether another machine than the one with the key but that may command this node, paired one way too, is called name.
+    private bool IsCommander(string name, LanPeerKey? but) => _grants.All.Any(g => g.PeerKey is { } other && other != but && Same(NameOf(g), name));
+
+    /// <summary>Whether a machine of the fleet, one that something is held for, or one that may command this node is called <paramref name="name"/>: this one may not be then.</summary>
+    public async Task<bool> IsAnothersAsync(string name, CancellationToken cancellationToken)
+    {
+        await EnsureLoadedAsync(cancellationToken);
+        return FleetNames().Any(n => Same(n, name)) || new HeldGrants(_heldFile).ByName(name) is not null || IsCommander(name, null);
+    }
 
     // The machine with the key from, which is in the fleet, says that it is called name. It goes by that here from now on, unless another one does: then it keeps the name it has, and this machine's person is told.
     private async Task GoesByAsync(LanPeerKey from, string? name, CancellationToken cancellationToken)

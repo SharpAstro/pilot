@@ -349,6 +349,7 @@ internal static class CardKindCatalog
         new("queued", "Handled", ["Flights/NamedLock.cs", "NodeCommands.cs"], "LockWaitTests.ALegCommandWaitingPastFiveSecondsIsAnsweredWithWhatHoldsTheLockAndRunsOnceItFrees"),
         new("session-compacted", "Handled", ["Flights/Compactor.cs"], "CompactorTests.AWorkerWaitingOnItsJobIsCompactedWithWhatItWaitsOnAndOneNotWaitingIsNot"),
         new("watchtower-still-full", "ForYou", ["Flights/Compactor.cs"], "CompactorTests.AWatchtowerStillFullAfterACompactionAndARestartIsSaidOnceAndLeftAlone"),
+        new("compactions-refused", "ForYou", ["Flights/Compactor.cs"], "CompactorTests.FiveRefusalsOfTheSameReasonOverTwoSessionsRaiseOneForYouCardAndFourRaiseNone"),
         new("digest", "ForYou", ["Flights/Digest.cs"], "SignalTests.TheDigestListsWhatLandedWhatWasHandledAndWhatIsParkedAndReplacesTheLastOne"),
         new("peer-away", "Handled", ["Flights/PeerPresence.cs"], "PeerPresenceTests.The_presence_lines_land_as_Handled_cards_on_the_node"),
         new("peer-back", "Handled", ["Flights/PeerPresence.cs"], "PeerPresenceTests.The_presence_lines_land_as_Handled_cards_on_the_node"),

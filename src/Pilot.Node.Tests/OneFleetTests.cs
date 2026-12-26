@@ -537,6 +537,55 @@ public sealed class OneFleetTests : IDisposable
     }
 
     [Fact]
+    public async Task TheNameThatAMachineGaveUpIsFreeOnItAsWellForAnotherOfTheFleet()
+    {
+        var (de1, se1, le1) = (Start("DE1"), Start("SE1"), Start("LE1"));
+        await PairAsync(de1, se1);
+        await PairAsync(le1, se1);
+        await SettleAsync();
+        de1.Restart("DE2");
+        await SettleAsync();
+
+        le1.Restart("DE1");
+        await SettleAsync();
+
+        de1.Told[^1].ShouldBe("LE1 is called DE1 now");
+        se1.Told[^1].ShouldBe("LE1 is called DE1 now");
+        await ShouldBeOneFleetAsync(de1, se1, le1);
+    }
+
+    /// <summary>Another name for this machine is the way out when it and one to be paired have the same.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task TheNameThatAMachineGaveUpIsFreeOnItAsWellForOneThatIsPaired(bool bothWays)
+    {
+        var (de1, se1, second) = (Start("DE1"), Start("SE1"), Start("DE1"));
+        await PairAsync(de1, se1);
+        await SettleAsync();
+        de1.Restart("DE2");
+        await SettleAsync();
+
+        var card = await PairAsync(second, de1, bothWays);
+
+        card.Summary.ShouldBeNull("it takes nobody's place");
+        (await de1.Lan.GrantsAsync(Ct)).Select(g => (g.Name, g.Key)).ShouldContain(("DE1", (await second.KeyAsync()).Public.ToString()));
+    }
+
+    [Fact]
+    public async Task ThisMachineMayNotBeCalledAsOneThatCommandsItWhetherOrNotItCommandsThatOne()
+    {
+        var (de1, se1, le1) = (Start("DE1"), Start("SE1"), Start("LE1"));
+        await PairAsync(de1, se1);
+        await PairAsync(le1, de1, bothWays: false);
+        await SettleAsync();
+
+        (await de1.Lan.IsAnothersAsync("SE1", Ct)).ShouldBeTrue();
+        (await de1.Lan.IsAnothersAsync("le1", Ct)).ShouldBeTrue();
+        (await de1.Lan.IsAnothersAsync("NA1", Ct)).ShouldBeFalse();
+    }
+
+    [Fact]
     public async Task ANewMachineIsNotHeldUnderThisOnesNameAndIsOnceItHasItsOwn()
     {
         var (de1, se1, second) = (Start("DE1"), Start("SE1"), Start("DE1"));

@@ -185,14 +185,15 @@ public sealed class SshNodesCliTests
 
         private static string TokensOf(NodeHarness node) => Path.Combine(node.Options.DataFolder, "client-grants.json");
 
-        public static async Task<Rig> StartAsync(string farName = "VM1", bool farOnTheNetwork = false)
+        /// <param name="relayTo">The port the tunnel leads to, when that is not the far node's.</param>
+        public static async Task<Rig> StartAsync(string farName = "VM1", bool farOnTheNetwork = false, int? relayTo = null)
         {
             var folder = Path.Combine(Path.GetTempPath(), "p2t", "ssh-" + Guid.NewGuid().ToString("N")[..8]);
             Directory.CreateDirectory(folder);
             Environment.SetEnvironmentVariable(SshNodeFile.EnvironmentVariable, Path.Combine(folder, "ssh-nodes.json"));
             var farPort = FreePort();
             var far = await NodeHarness.StartAsync(Ct, lanPort: farPort, machine: farName, onTheNetwork: farOnTheNetwork);
-            var relay = new RelayLauncher(farPort);
+            var relay = new RelayLauncher(relayTo ?? farPort);
             var home = await NodeHarness.StartAsync(Ct, tunnelLauncher: relay);
             Environment.SetEnvironmentVariable("PILOT_CLIENT_GRANTS", TokensOf(home));
             return new Rig(folder, home, far, relay, FreePort());
@@ -295,6 +296,20 @@ public sealed class SshNodesCliTests
         sent.ShouldBe(0, said);
         rig.Far.State.Snapshot().Notes.ShouldHaveSingleItem().Who.ShouldStartWith("DE2/");
         new HeldGrants(machine.Held).ByName("VM1").ShouldNotBeNull().Paired.ShouldBeTrue("it was given no token instead");
+    }
+
+    [Fact]
+    [Trait("Category", "Slow")] // as above: the tunnel is up only after the node's first probe
+    public async Task ANodeWhosePilotIsOlderIsNotAskedAndThePersonReadsWhichOneToUpdate()
+    {
+        await using var older = await OlderPilot.StartAsync("VM1", NodeWire.AsksByName - 1);
+        await using var rig = await Rig.StartAsync(relayTo: new Uri($"http://{older.Endpoint}").Port);
+
+        var (exit, text) = await rig.CliAsync("nodes", "add", "VM1", "--ssh", "me@vm1", "--local-port", $"{rig.LocalPort}");
+
+        exit.ShouldBe(1, text);
+        text.ShouldContain("refused: the pilot on VM1 is older than this one's way of asking: update it there (ssh me@vm1 pilot update) and ask again");
+        older.Asked.ShouldBeEmpty();
     }
 
     [Fact]

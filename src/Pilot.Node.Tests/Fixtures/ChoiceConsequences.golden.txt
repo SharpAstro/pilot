@@ -75,6 +75,9 @@ closed-landed [Handled]
 closed-with-work [Ring]
   land: Lands the flight now: its plane is removed and the flight is closed. You see it under landed flights.
 
+compactions-refused [ForYou]
+  dismiss: Closes this card; nothing else runs and nothing is undone.
+
 conflict-decision [Ring]
   go-around: Stops the worker and flies the leg again with a fresh one, from the leg's brief and your committed work. You see it flying.
 

@@ -1,4 +1,5 @@
 using Pilot.Contracts;
+using Pilot.Node.Flights;
 using Pilot.Node.Sessions;
 using Pilot.Node.Updates;
 
@@ -38,8 +39,9 @@ public enum StandingKind
 /// <summary>
 /// Who sends a command: the one place the node classifies a sender, from <see cref="CommandRequest.Who"/>, the
 /// <see cref="CommandRequest.Agent"/> flag, the session rows and the flights' own workers, validators and reviewers. A
-/// command from no known session that an agent ran is an assistant's; any other is the person's, which includes the node's
-/// own steps (<c>Who = "node"</c>), since the node acts for the person.
+/// command of the node's own (<see cref="IsNodesOwn"/>: <c>Who = "node"</c>, no agent mark, no grant) is the person's,
+/// since the node acts for the person, and is recognised before any leg, review or session row is read, whatever a row
+/// says. A command from no known session that an agent ran is an assistant's; any other is the person's.
 /// </summary>
 /// <param name="Flight">The flight a <see cref="StandingKind.FlightSession"/> flies; null for any other standing, and for a PR review's reviewer.</param>
 /// <param name="Pr">The PR (as a <c>pr/</c> target) a PR review's reviewer reviews; null otherwise.</param>
@@ -119,6 +121,9 @@ public sealed record Standing(StandingKind Kind, string? Flight = null, string? 
         Verbs.Investigated, Verbs.Order, Verbs.OrderDone, Verbs.Schedule, Verbs.ScheduleStop, Verbs.PostReview, Verbs.FixPr, Verbs.PushFix, Verbs.EndFix, Verbs.ClaimPr, Verbs.UnclaimPr, Verbs.KeepFixPatch, Verbs.ClosePr, Verbs.KeepPr, Verbs.Fold, Verbs.Separate, Verbs.ConnectOverlap, Verbs.DesignReplan, Verbs.CreateIssue, Verbs.CreateFlight, Verbs.WithdrawFlight, Verbs.SyncRepos, Verbs.PlanIdea, Verbs.DropIdea, Verbs.EditIdea, Verbs.TidyIdea, Verbs.BreakUpIssue, Verbs.AcceptBreakUp, Verbs.ProposeMilestone, Verbs.SaveTidyIdea, Verbs.FoldIdea, Verbs.SetMilestone, Verbs.PinIssue, Verbs.MarkDesign, Verbs.DesignFromIdea, Verbs.DesignLink, Verbs.DesignUnlink, Verbs.DesignBuild, Verbs.DesignIssue, Verbs.SetPriority, Verbs.CheckReady, Verbs.SuggestMilestones, Verbs.AcceptMilestones, Verbs.DeclineMilestones,
     };
 
+    /// <summary>Whether <paramref name="command"/> is one of the node's own steps: its name, from no agent and under no grant.</summary>
+    public static bool IsNodesOwn(CommandRequest command) => command is { Who: LegWatch.Who, Agent: false, Grant: null };
+
     /// <summary>
     /// Sorts <paramref name="command"/>'s sender; <paramref name="lookout"/> is the watchtower's session name. The watchtower
     /// is the lookout on its own and an assistant while it acts on a message the person sent it (<paramref name="lookoutForPerson"/>,
@@ -129,6 +134,10 @@ public sealed record Standing(StandingKind Kind, string? Flight = null, string? 
         if (command.Grant is not null)
         {
             return new Standing(StandingKind.Grant);
+        }
+        if (IsNodesOwn(command))
+        {
+            return Person;
         }
         if (string.Equals(command.Who, lookout, StringComparison.Ordinal))
         {
@@ -146,7 +155,7 @@ public sealed record Standing(StandingKind Kind, string? Flight = null, string? 
         {
             return new Standing(StandingKind.FlightSession, leg.Flight);
         }
-        if (state.Flights().FirstOrDefault(f => f.Review is { } review && string.Equals(review.Reviewer, who, StringComparison.Ordinal)) is { } reviewed)
+        if (state.Flights().FirstOrDefault(f => f.Review is { } review && review.IsReviewer(who)) is { } reviewed)
         {
             return new Standing(StandingKind.FlightSession, reviewed.Code);
         }

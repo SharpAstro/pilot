@@ -85,6 +85,12 @@ public sealed class Compactor(NodeState state, Watchtower watchtower, Func<Comma
     /// <summary>The card kind that says the watchtower is still past its share after a compaction and an attempt at a fresh one: raised once, not looped.</summary>
     public const string StuckKind = "watchtower-still-full";
 
+    /// <summary>The card kind that says compactions are being refused for one reason, session after session: none goes through any more.</summary>
+    public const string RefusedKind = "compactions-refused";
+
+    // As many refusals in a row, for one reason and over at least two sessions, raise the card.
+    private const int RefusalsForCard = 5;
+
     /// <summary>
     /// How a watchtower still past its share is replaced, and how it went (an error, or the way: <see cref="Watchtower.JoinedWay"/> when the
     /// restart joined a start already in flight). The watchtower's own restart unless a test gives another: one that joins or fails while
@@ -128,6 +134,13 @@ public sealed class Compactor(NodeState state, Watchtower watchtower, Func<Comma
     private sealed record WatchtowerMark(DateTimeOffset? Response, int Persons, bool Pending, long Asked, DateTimeOffset At, bool? Worked = null);
 
     private sealed record FullBound(long Asked, long? Settled = null);
+
+    // The refusals in a row for one reason, since the last compaction that went through; null when the last one did. In memory: a
+    // restarted node counts from nothing, and an open card an earlier node raised is closed by the next compaction that goes through.
+    private RefusalRun? _refusals;
+
+    // Sessions by row id, with the name each was refused under.
+    private sealed record RefusalRun(string Reason, DateTimeOffset Since, int Count, Dictionary<string, string> Sessions);
 
     protected override async Task ExecuteAsync(CancellationToken stopping)
     {
@@ -409,6 +422,11 @@ public sealed class Compactor(NodeState state, Watchtower watchtower, Func<Comma
             Gate.Taken($"{Verbs.Compact} {row.Id}");
             _compactedAt[row.Id] = row.LastResponseAt;
             _retryAt.Remove(row.Id);
+            _refusals = null;
+            if (state.CardsOf(RefusedKind, Verbs.NodeTarget).Any(c => c.State == CardState.Open))
+            {
+                state.CloseCardsAbout(Verbs.NodeTarget, "a compaction went through", RefusedKind);
+            }
             var at = time.GetUtcNow();
             _settleUntil[row.Name == watchtower.Name ? row.Name : row.Id] = at + Settle;
             if (row.Name == watchtower.Name)
@@ -427,7 +445,30 @@ public sealed class Compactor(NodeState state, Watchtower watchtower, Func<Comma
         }
         _retryAt[row.Id] = time.GetUtcNow() + RetryAfter;
         state.RaiseCard(CardBin.Handled, Kind, subject, $"Could not compact {row.Name}; trying again in {RetryAfter.TotalMinutes:0} min", $"{why}: {result.Error}");
+        Refused(row, Verbs.SessionTarget(row.Id), result.Error ?? "no reason given");
         return false;
+    }
+
+    // Each refusal has its own Handled line, which nobody reads by the hundred: a run of them for one reason over several sessions
+    // means nothing is compacted any more, and is said once on a card.
+    private void Refused(SessionRow row, string target, string error)
+    {
+        // The session's own marks taken out, so the same refusal of two sessions compares equal.
+        var reason = new[] { target, row.SessionId, row.Id, row.Name }.Where(mark => mark.Length > 0)
+            .Aggregate(error, (said, mark) => said.Replace(mark, "<session>", StringComparison.Ordinal));
+        var run = _refusals is { } held && held.Reason == reason ? held : new RefusalRun(reason, time.GetUtcNow(), 0, new(StringComparer.Ordinal));
+        run.Sessions[row.Id] = row.Name;
+        _refusals = run = run with { Count = run.Count + 1 };
+        if (run.Count < RefusalsForCard || run.Sessions.Count < 2)
+        {
+            return;
+        }
+        var since = run.Since.UtcDateTime.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
+        state.RaiseCard(CardBin.ForYou, RefusedKind, Verbs.NodeTarget, $"{run.Count} compactions refused in a row",
+            $"None has gone through since {since} UTC. Sessions refused: {string.Join(", ", run.Sessions.Values.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal))}. The reason: {run.Reason}",
+            [new CardChoice { Label = "Mark it read", Verb = Verbs.Dismiss, Target = "" }],
+            // The title's count grows with each refusal, so a dismissal is remembered by the run: a later run is said again.
+            cause: $"{run.Since:O} {run.Reason}");
     }
 
     private static string Minutes(TimeSpan span) => span.TotalHours >= 1 ? $"{(int)span.TotalHours}h {span.Minutes}m" : $"{(int)span.TotalMinutes} min";

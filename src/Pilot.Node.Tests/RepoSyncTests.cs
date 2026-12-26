@@ -357,7 +357,7 @@ public sealed class RepoSyncTests : IDisposable
         var watchtower = $"{node.Options.Machine.ToLowerInvariant()}-watchtower";
         var refused = await node.Client.SendAsync(new CommandRequest { Verb = Verbs.SyncRepos, Target = Verbs.NodeTarget, Who = watchtower }, Ct);
         refused.Response.ShouldNotBeNull().Error.ShouldNotBeNull().ShouldContain("watchtower");
-        using (var remote = NodeClient.Remote($"127.0.0.1:{port}"))
+        using (var remote = NodeClient.Remote($"127.0.0.1:{port}", "a token it does not know"))
         {
             (await remote.SendAsync(new CommandRequest { Verb = Verbs.SyncRepos, Target = Verbs.NodeTarget, Who = "se2-gui" }, Ct)).Error.ShouldNotBeNull().ShouldContain("needs a grant");
             (await remote.SendAsync(new CommandRequest { Verb = Verbs.CreateIssue, Target = Verbs.RepoTarget(repo), Args = ["x"], Who = "se2-gui" }, Ct)).Error.ShouldNotBeNull().ShouldContain("needs a grant");
