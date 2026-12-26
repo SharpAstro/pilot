@@ -109,28 +109,30 @@ public sealed class NodeClientReplyTests
     [Fact]
     public async Task APictureIsOfferedBeforeItIsSent()
     {
-        var listener = new TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
+        var path = Path.Combine(Path.GetTempPath(), $"nr-{Guid.NewGuid().ToString("N")[..8]}.sock");
+        using var listener = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
+        listener.Bind(new UnixDomainSocketEndPoint(path));
+        listener.Listen();
         try
         {
-            using var client = NodeClient.Remote($"127.0.0.1:{((IPEndPoint)listener.LocalEndpoint).Port}", "tok");
+            using var client = new NodeClient(path);
             var upload = client.UploadAttachmentAsync(new byte[10_000], "png", Ct);
-            using var node = await listener.AcceptTcpClientAsync(Ct);
-            using var said = new StreamReader(node.GetStream(), Encoding.ASCII);
+            await using var node = new NetworkStream(await listener.AcceptAsync(Ct), ownsSocket: true);
+            using var said = new StreamReader(node, Encoding.ASCII, leaveOpen: true);
             var head = new List<string>();
             while (await said.ReadLineAsync(Ct) is { Length: > 0 } line)
             {
                 head.Add(line);
             }
 
-            await node.GetStream().WriteAsync("HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n"u8.ToArray(), Ct);
+            await node.WriteAsync("HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n"u8.ToArray(), Ct);
 
             (await upload).StatusCode.ShouldBe(403);
             head.ShouldContain("Expect: 100-continue");
         }
         finally
         {
-            listener.Stop();
+            File.Delete(path);
         }
     }
 }

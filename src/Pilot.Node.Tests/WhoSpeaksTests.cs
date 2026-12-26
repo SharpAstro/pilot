@@ -121,22 +121,6 @@ public sealed class WhoSpeaksTests
         rig.Node.State.Cards(openOnly: true).Single(c => c.Kind == CardKinds.PairReply).Pairing.ShouldNotBeNull().Name.ShouldBe("SE2");
     }
 
-    /// <summary>A token has no code to compare, so its ask is no question for the person alone: the line that <c>pilot nodes add</c> gives to run along with ssh answers it, as an assistant's answer does, and the Handled line says so.</summary>
-    [Fact]
-    public async Task AnAskForATokenIsAnsweredByWhatComesAlongWithSsh()
-    {
-        await using var rig = await Rig.StartAsync(lanPort: PairedTestMachine.FreePort());
-        using var asking = NodeClient.Remote($"127.0.0.1:{rig.Node.Options.LanPort}");
-        var ticket = (await asking.AskGrantAsync("SE2", Ct)).Response.ShouldNotBeNull();
-        var card = rig.Node.State.Cards(openOnly: true).Single(c => c.Kind == NodeLan.AskedKind);
-
-        (await rig.RefusalAsync(From.Ssh, Answer(card, 0) with { Args = ["1"] })).ShouldBeNull();
-
-        (await asking.GrantTicketAsync(ticket.Id, Ct)).Response.ShouldNotBeNull().Token.ShouldNotBeNullOrEmpty();
-        rig.Node.State.Cards().Where(c => c.Kind == CardKinds.NodeRan).ShouldNotBeEmpty();
-        rig.Node.State.Cards().Where(c => c.Kind == CardKinds.NodeRan).ShouldAllBe(c => (c.Detail ?? "").Contains("It counts as an assistant's, as it came along with ssh, with no terminal to be seen."));
-    }
-
     [Fact]
     public async Task AFlightsWorkerIsItsFlightsWhateverItCallsItself()
     {

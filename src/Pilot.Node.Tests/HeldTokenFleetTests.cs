@@ -90,7 +90,7 @@ public sealed class HeldTokenFleetTests : IDisposable
     public void AMachineIsOfTheFleetByItsKeyAndAskedAnewEachTime()
     {
         var (one, other) = (PairedTestMachine.PairingWithSomebody(), PairedTestMachine.PairingWithSomebody());
-        new HeldGrantFile(Tokens).Update(e =>
+        new HeldGrantFile(HeldFile).Update(e =>
         {
             e.Add(new HeldGrant("SE1", "10.0.0.1:47731", one));
             e.Add(new HeldGrant("LE1", "10.0.0.2:47731", other));
@@ -99,7 +99,7 @@ public sealed class HeldTokenFleetTests : IDisposable
         });
         PairedNode.TryRead(one, out var key).ShouldBeTrue();
         var isIn = new HashSet<LanPeerKey> { key };
-        var peers = new PresenceFleet(new HeldTokenFleet(Tokens, ofFleet: isIn.Contains), new PeerPresence(TimeProvider.System, () => TimeSpan.FromHours(1))).Peers();
+        var peers = new PresenceFleet(new HeldTokenFleet(HeldFile, ofFleet: isIn.Contains), new PeerPresence(TimeProvider.System, () => TimeSpan.FromHours(1))).Peers();
 
         // LE1 is paired one way, and VM1 is reached over SSH: both are held, and neither is in the fleet.
         peers.ShouldAllBe(p => p.HasGrant);
@@ -108,7 +108,7 @@ public sealed class HeldTokenFleetTests : IDisposable
         // Taken out, it is out for whoever has it at hand already.
         isIn.Clear();
         peers.ShouldAllBe(p => !p.InFleet);
-        new HeldTokenFleet(Tokens).Peers().ShouldAllBe(p => !p.InFleet);
+        new HeldTokenFleet(HeldFile).Peers().ShouldAllBe(p => !p.InFleet);
     }
 
     [Fact]
