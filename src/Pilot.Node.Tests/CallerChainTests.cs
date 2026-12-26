@@ -63,7 +63,7 @@ public sealed class CallerChainTests
         { "the terminal of an editor, whose shell was given something first", [Pilot, ("pwsh.exe", @"pwsh.exe -noexit -command ""try { . \""C:\code\shellIntegration.ps1\"" } catch {}"""), ("Code.exe", "Code.exe")] },
         { "a script they run in their shell", [Pilot, ("pwsh.exe", "pwsh -File C:/w/answer.ps1"), OpenPwsh] },
         { "a shell that is not known, in a terminal", [Pilot, ("nu.exe", "nu.exe"), Terminal] },
-        { "a login over SSH that gave the command along", [Pilot, ("bash", "bash -c \"pilot answer c1 1\""), ("sshd", "sshd: me@notty"), ("sshd", "sshd: me [priv]"), ("systemd", "/sbin/init")] },
+        { "a login over SSH, whose shell is given nothing to run", [Pilot, ("cmd.exe", @"""c:\windows\system32\cmd.exe"""), ("sshd-session.exe", null), ("sshd.exe", null)] },
         { "the desktop", [Pilot, Desktop] },
     };
 
@@ -83,6 +83,28 @@ public sealed class CallerChainTests
         // One that was left behind is init's child there, and has no terminal; a shell that was given nothing to run says nothing then.
         Look(Chain(("pilot", "pilot answer c1 1"), ("bash", "bash"), ("systemd", "/sbin/init")).WithTerminal(Caller, false).WithTerminal(Caller + 1, false).WithTerminal(Caller + 2, false)).ShouldNotBeNull();
     }
+
+    /// <summary>Whoever sends something along with ssh is on another machine, where this one sees nobody. A login is a shell as any other, and what is sent along is typed at a terminal when it was given one (<c>ssh -t</c>), where the system says so.</summary>
+    [Theory]
+    [InlineData("-bash", true, true)]
+    [InlineData("bash -c \"pilot answer c1 1\"", true, true)]
+    [InlineData("bash -c \"pilot answer c1 1\"", false, false)]
+    [InlineData("-bash", false, false)] // what the login is to run is read from a file or a pipe
+    public void OverSshItIsTheTerminalToo(string shell, bool terminal, bool persons)
+    {
+        var seen = Look(Chain(("pilot", "pilot answer c1 1"), ("bash", shell), ("sshd-session", "sshd-session: me"), ("sshd-session", "sshd-session: me [priv]"), ("sshd", "sshd: /usr/sbin/sshd -D"), ("systemd", "/sbin/init"))
+            .WithTerminal(Caller, terminal).WithTerminal(Caller + 1, terminal).WithTerminal(Caller + 2, false).WithTerminal(Caller + 3, false).WithTerminal(Caller + 4, false).WithTerminal(Caller + 5, false));
+
+        seen?.Why.ShouldBe("it came along with ssh, with no terminal to be seen");
+        (seen is null).ShouldBe(persons);
+    }
+
+    /// <summary>Windows does not say whether there is a terminal, so there only the login's own shell tells: a command that came along is in its line, with <c>-t</c> too.</summary>
+    [Theory]
+    [InlineData("cmd.exe", @"""c:\windows\system32\cmd.exe"" /c ""pilot answer c1 1""")]
+    [InlineData("pwsh.exe", @"""C:\Program Files\PowerShell\7\pwsh.exe"" -c ""pilot answer c1 1""")]
+    public void WhatCameAlongWithSshIsInTheShellsLineOnWindows(string shell, string line) =>
+        Look(Chain(Pilot, (shell, line), ("sshd-session.exe", null), ("sshd.exe", null))).ShouldNotBeNull().Why.ShouldBe("it came along with ssh, with no terminal to be seen");
 
     [Theory]
     [InlineData("pilot-gui.exe", @"C:\pilot\pilot-gui.exe")]
@@ -119,10 +141,11 @@ public sealed class CallerChainTests
     }
 
     [Theory]
-    [InlineData("claude.exe.old.1766740000", null)]
-    [InlineData("node", "node /usr/lib/node_modules/@anthropic-ai/claude-code/cli.js -p x")]
-    [InlineData("2.1.354", "/home/me/.local/share/claude/versions/2.1.354 --resume a")]
-    public void ClaudeCodeIsKnownByWhatItRuns(string name, string? line) => Look(Chain(Pilot, ("bash", "bash -c x"), (name, line), OpenPwsh, Terminal)).ShouldNotBeNull().Why.ShouldStartWith("it comes from Claude Code");
+    [InlineData("claude.exe.old.1766740000.4", null, "claude")] // an update renamed it while it ran
+    [InlineData("node", "node /usr/lib/node_modules/@anthropic-ai/claude-code/cli.js -p x", "node")]
+    [InlineData("2.1.354", "/home/me/.local/share/claude/versions/2.1.354 --resume a", "2.1.354")]
+    public void ClaudeCodeIsKnownByWhatItRuns(string name, string? line, string said) =>
+        Look(Chain(Pilot, ("bash", "bash -c x"), (name, line), OpenPwsh, Terminal)).ShouldNotBeNull().Why.ShouldBe($"it comes from Claude Code ({said} 102)");
 
     [Fact]
     public void WhatOnlyNamesClaudeCodeIsNotIt() =>
@@ -177,7 +200,7 @@ public sealed class CallerChainTests
     [Fact]
     public void AndWhereTheCallerHasEndedOrNothingCanBeRead()
     {
-        Look(Chain(Pilot, OpenPwsh), peer: 5000).ShouldNotBeNull().Why.ShouldBe("the program it came from has ended");
+        Look(Chain(Pilot, OpenPwsh), peer: 5000).ShouldNotBeNull().Why.ShouldBe("the program it came from has ended, or is another user's");
         Look(Chain(Pilot, OpenPwsh), peer: null).ShouldNotBeNull();
         var broken = Chain(Pilot, OpenPwsh);
         broken.Broken = true;
@@ -225,7 +248,7 @@ public sealed class CallerChainTests
 
         Look(table, peer: Node).ShouldBeNull();
         new CallerChain(table) { PeerOf = _ => null, CanLook = false }.Look(new DefaultHttpContext()).ShouldBeNull();
-        table.Snapshots.ShouldBe(0);
+        table.EntryReads.ShouldBe(0);
     }
 
     private static CommandRequest Command(string who, bool agent) => new() { Verb = Verbs.Answer, Target = Verbs.CardTarget("c1"), Args = ["1"], Who = who, Agent = agent };
@@ -252,7 +275,7 @@ public sealed class CallerChainTests
         var context = new DefaultHttpContext();
         var said = Command("se1-other", agent: true);
         On(table, sessions: [(Caller + 2, "se1-helper")], watchtower: "se1-watchtower").AsSeen(said, context).ShouldBeSameAs(said);
-        table.Snapshots.ShouldBe(0);
+        table.EntryReads.ShouldBe(0);
 
         // What the watchtower says at the person's word is the person's, so its name is only its own.
         var asTower = Command("se1-watchtower", agent: true);

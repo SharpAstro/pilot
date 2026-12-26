@@ -61,21 +61,20 @@ public sealed record Standing(StandingKind Kind, string? Flight = null, string? 
     };
 
     /// <summary>
-    /// What is no <see cref="YourOnlyVerbs"/> verb, and yet is taken otherwise from the person than from anybody else: the answer to a card, whose choice runs as the answerer's; what the watchtower asks leave for; words to a session and
-    /// a standing order, which are the person's to be followed; a line to run, which is reviewed unless it is theirs; and what a flight's own cap or hold gives way to when they ask it.
+    /// What only reads what the node holds, and is answered alike to everybody. With every other verb it makes a difference who sends it: it is kept from somebody, is taken otherwise from the person, or says who did it.
     /// </summary>
-    private static readonly IReadOnlySet<string> HeardAsThePersons = new HashSet<string>(StringComparer.Ordinal)
+    private static readonly IReadOnlySet<string> AnybodysReads = new HashSet<string>(StringComparer.Ordinal)
     {
-        Verbs.Answer, Verbs.Dismiss, Verbs.AnswerAsk, Verbs.RevokeAllow, Verbs.Tell, Verbs.Say, Verbs.Order, Verbs.OrderDone, Verbs.Run, Verbs.Bench,
-        Verbs.PlanLeg, Verbs.GoAround, Verbs.StartReview, Verbs.AllowRound, Verbs.CiBudget, Verbs.Clear,
+        Verbs.CardShow, Verbs.Records, Verbs.Orders, Verbs.Schedules, Verbs.ReviewCost, Verbs.ArchivedFlights, Verbs.Designs, Verbs.DesignShow, Verbs.DesignFiles, Verbs.DesignRenders, Verbs.DesignChat,
     };
 
     /// <summary>
-    /// Whether it makes a difference to <paramref name="command"/> that the person sends it, so that the node looks at who does (<see cref="CallerChain"/>) before it takes them for the person: what is theirs alone, what is heard as
-    /// theirs (<see cref="HeardAsThePersons"/>), and an override, for which anybody else gives a reason.
+    /// Whether the node looks at who sends <paramref name="command"/> (<see cref="CallerChain"/>) before it takes them for the person. It does for every verb but <see cref="AnybodysReads"/> and <c>update --check</c>, and so for a new one
+    /// until somebody puts it there; and for those too where they are about a flight or a PR, as a flight's session is kept to its own.
     /// </summary>
     public static bool AsksWhoSpeaks(CommandRequest command) =>
-        YourOnlyVerbs.Contains(command.Verb) && !OnlyReads(command) || HeardAsThePersons.Contains(command.Verb) || DecisionSources.IsOverride(command, reviewer: "");
+        !AnybodysReads.Contains(command.Verb) && !OnlyReads(command)
+        || command.Target.StartsWith(Verbs.FlightTargetPrefix, StringComparison.Ordinal) || command.Target.StartsWith(Verbs.PrTargetPrefix, StringComparison.Ordinal);
 
     /// <summary>
     /// What this machine's person alone gives, whatever another machine was granted: who else may command it, its settings and its setup.

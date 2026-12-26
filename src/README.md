@@ -2726,7 +2726,8 @@ A node on a machine that is not on the LAN, such as a cloud VM, is reached throu
    encrypted the way there and proved who is at both ends. The token goes to the forward and nowhere else, whatever the LAN
    announces under that node's name. A node this machine is paired with already keeps its pairing, over the forward too, and is
    not asked. A far node that is on a network of its own as well (step 1 left out) gives no tokens, so `nodes add` pairs the
-   two through the forward (above), and says how to read that node's card and answer it over ssh.
+   two through the forward (above), and says how to read that node's card and answer it. That takes a login there (`ssh me@vm`): a
+   code is the person's to compare, and what is sent along with `ssh` is not seen to be theirs (Who is speaking, below).
 
 `ssh` itself is yours: it needs a **key or an agent** (BatchMode asks no password), and the **host key accepted once by hand**
 (run `ssh me@vm` once). A failure says ssh's own line with what to do for a known one.
@@ -3375,16 +3376,16 @@ included), so the brief tells it to press only the choice the person asked for a
 ### Who is speaking
 
 A job, or a shell of its own, need not have the mark that Claude Code puts into the environment. So the mark says that an assistant speaks, and
-its absence says nothing. For what is the person's, or is heard as theirs (`Standing.AsksWhoSpeaks`), the node reads the program at the other
-end of its socket and what stands above it (`CallerChain`). That is the your-only commands, the answer to any card and its dismissal,
-`answer-ask` and `revoke-allow`, a `tell`, a `say` and an `order`, a `run` and a `bench` (reviewed unless they are the person's), what a flight's
-own cap or hold gives way to at their word (`plan-leg`, `go-around`, `start-review`, `allow-round`, `ci-budget`, `clear`), and an override. Any
-other command is not looked at. The first of these that holds decides:
+its absence says nothing. The node then reads the program at the other end of its socket and what stands above it (`CallerChain`), for every
+command but a few that only read and are answered alike to everybody (`Standing.AsksWhoSpeaks`): `card-show`, `records`, `orders`, `schedules`,
+`review-cost`, `archived-flights`, the reads of designs and `update --check`. What is about a flight or a PR is looked at even then, as a
+flight's session is kept to its own. A new verb is looked at until it is put on that list. Only the caller's own chain is read, which takes
+about a millisecond. The first of these that holds decides:
 
 1. **Above it is a session, a running job or any Claude Code process:** an assistant's, whatever the command says. It goes out under that
    session's name, or that of the job's owner, so a flight's worker stays its flight's.
 2. **Somebody can be seen there:** the person's. That is one of pilot's own windows, or above it a shell that was given nothing to run, a
-   terminal, an editor with one in it, a login over SSH or the desktop.
+   terminal, an editor with one in it or the desktop.
 3. **Neither:** it counts as an assistant's. The program that started it has ended, or a timer started it. Whoever types a command has a
    shell that waits for it, or that stays, so this is not how a person's looks, and a yes that is theirs is not taken on a guess. Little is
    lost where the guess is wrong: most of what is asked runs all the same, with a Handled line.
@@ -3395,6 +3396,11 @@ again, so a parent that started after its child is none; and where a parent has 
 shell and `env`, `nohup` or a script. On Linux the terminal says that somebody is there. macOS, which no release of pilot is for, is not
 asked, and there the mark is all there is. This is no sandbox: what runs as you has your rights. It is so that a yes of yours is one that you
 gave.
+
+**Over SSH** it is the same. Log in (`ssh me@vm`) and type it there: the login has a terminal, or on Windows a shell that was given nothing to
+run. What is sent along (`ssh me@vm pilot answer <card> 1`) has neither, and who sent it is on another machine, so it counts as an
+assistant's, which is enough to allow a node a token (Nodes over SSH, above) and not to say that two codes are the same. With `ssh -t` it has a
+terminal and is yours, but not on Windows, which does not say so.
 
 **A command to another machine** is looked at by the node of the machine it is sent from: the CLI asks it who is speaking (`GET /api/v1/caller`)
 and says that to the other one, which cannot see a process here. With no node here the mark is all there is.

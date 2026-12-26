@@ -1,8 +1,10 @@
+using System.Reflection;
 using Microsoft.Extensions.DependencyInjection;
 using Pilot.Commands;
 using Pilot.Contracts;
 using Pilot.Node.Flights;
 using Pilot.Node.Tests.Sessions;
+using Pilot.Node.Updates;
 using Shouldly;
 using Xunit;
 
@@ -19,8 +21,8 @@ public sealed class WhoSpeaksTests
 
     private static readonly DateTimeOffset T0 = new(2026, 12, 26, 9, 0, 0, TimeSpan.Zero);
 
-    /// <summary>The callers a command can come from: a shell the person types in, a session the node knows, Claude Code that it does not know, a job, and nobody.</summary>
-    private enum From { Terminal = 100, Session = 200, ClaudeCode = 300, Job = 400, Nobody = 500 }
+    /// <summary>The callers a command can come from: a shell the person types in, a session the node knows, Claude Code that it does not know, a job of that session's, nobody, what came along with ssh, and a login over it.</summary>
+    private enum From { Terminal = 100, Session = 200, ClaudeCode = 300, Job = 400, Nobody = 500, Ssh = 600, Login = 700 }
 
     /// <summary>A node, and the process at the other end of its socket, which the test sets.</summary>
     private sealed class Rig : IAsyncDisposable
@@ -37,21 +39,24 @@ public sealed class WhoSpeaksTests
             .Add(200, 201, "pilot.exe", T0, "pilot").Add(201, 202, "bash.exe", T0.AddMinutes(-1), "bash.exe -c x").Add(202, 101, "claude.exe", T0.AddMinutes(-2), "claude.exe")
             .Add(300, 301, "pilot.exe", T0, "pilot").Add(301, 302, "bash.exe", T0.AddMinutes(-1), "bash.exe -c x").Add(302, 101, "claude.exe", T0.AddMinutes(-2), "claude.exe")
             .Add(400, 401, "pilot.exe", T0, "pilot").Add(401, 9, "pwsh.exe", T0.AddMinutes(-1), "pwsh -File j1.ps1")
-            .Add(500, 9, "pilot.exe", T0, "pilot");
+            .Add(500, 9, "pilot.exe", T0, "pilot")
+            .Add(600, 601, "pilot.exe", T0, "pilot").Add(601, 602, "cmd.exe", T0.AddMinutes(-1), "cmd.exe /c x").Add(602, 9, "sshd-session.exe", T0.AddMinutes(-2))
+            .Add(700, 701, "pilot.exe", T0, "pilot").Add(701, 602, "cmd.exe", T0.AddMinutes(-1), "cmd.exe");
 
         public static async Task<Rig> StartAsync(string session = "du1-helper", int? lanPort = null)
         {
             var rig = new Rig { Session = session };
             rig._node = await NodeHarness.StartAsync(Ct, lanPort: lanPort, machine: "DU1", services: services => services.AddSingleton(new CallerChain(rig.Table)
             {
-                PeerOf = _ => rig._caller, CanLook = true, Sessions = () => [(202, rig.Session)], Jobs = () => [Job], Watchtower = () => "du1-watchtower",
+                PeerOf = _ => rig._caller, CanLook = true, Sessions = () => [(202, rig.Session)], Jobs = () => [rig.Job], Watchtower = () => "du1-watchtower",
             }));
             return rig;
         }
 
-        private static JobRow Job => new()
+        private JobRow Job => new()
         {
             Id = "j1", Command = "x", Cwd = "/w", LogPath = "/l", Timeout = TimeSpan.FromMinutes(5), State = JobState.Running, StartedAt = T0.AddMinutes(-1), Pid = 401, ProcessStartedAt = T0.AddMinutes(-1),
+            OwnerName = Session,
         };
 
         /// <summary>Sends <paramref name="command"/> as that caller; why it was refused, or null.</summary>
@@ -79,7 +84,7 @@ public sealed class WhoSpeaksTests
         foreach (var (from, seen) in new[]
         {
             (From.Session, "it comes from the session du1-helper"), (From.ClaudeCode, "it comes from Claude Code (claude 302)"), (From.Job, "it comes from job j1"),
-            (From.Nobody, "neither a window of pilot's nor a shell that somebody types in is seen above pilot 500"),
+            (From.Nobody, "neither a window of pilot's nor a shell that somebody types in is seen above pilot 500"), (From.Ssh, "it came along with ssh, with no terminal to be seen"),
         })
         {
             (await rig.RefusalAsync(from, Answer(ask, 0))).ShouldBe("answering an assistant's ask is the person's: Allow and Deny are theirs to press, on the card. "
@@ -100,14 +105,31 @@ public sealed class WhoSpeaksTests
         await se2.AskAsync(rig.Node, "me@se2");
         var card = rig.Node.State.Cards(openOnly: true).Single(c => c.Kind == CardKinds.PairAsked);
 
-        foreach (var from in new[] { From.Session, From.ClaudeCode, From.Job, From.Nobody })
+        foreach (var from in new[] { From.Session, From.ClaudeCode, From.Job, From.Nobody, From.Ssh })
         {
             (await rig.RefusalAsync(from, Answer(card, 0))).ShouldNotBeNull().ShouldContain(NodeLan.CodesAreThePersons + ". This counts as an assistant's");
         }
         (await rig.Node.Client.GrantsAsync(Ct)).Response.ShouldBeEmpty();
 
-        (await rig.RefusalAsync(From.Terminal, Answer(card, 0))).ShouldBeNull();
+        // On a machine where nobody sits, the person logs in and types it.
+        (await rig.RefusalAsync(From.Login, Answer(card, 0))).ShouldBeNull();
         (await rig.Node.Client.GrantsAsync(Ct)).Response.ShouldNotBeNull().ShouldHaveSingleItem().Label.ShouldBe("me@se2");
+    }
+
+    /// <summary>A token has no code to compare, so its ask is no question for the person alone: the line that <c>pilot nodes add</c> gives to run along with ssh answers it, as an assistant's answer does, and the Handled line says so.</summary>
+    [Fact]
+    public async Task AnAskForATokenIsAnsweredByWhatComesAlongWithSsh()
+    {
+        await using var rig = await Rig.StartAsync(lanPort: PairedTestMachine.FreePort());
+        using var asking = NodeClient.Remote($"127.0.0.1:{rig.Node.Options.LanPort}");
+        var ticket = (await asking.AskGrantAsync("me@se2", Ct)).Response.ShouldNotBeNull();
+        var card = rig.Node.State.Cards(openOnly: true).Single(c => c.Kind == NodeLan.AskedKind);
+
+        (await rig.RefusalAsync(From.Ssh, Answer(card, 0) with { Args = ["1"] })).ShouldBeNull();
+
+        (await asking.GrantTicketAsync(ticket.Id, Ct)).Response.ShouldNotBeNull().Token.ShouldNotBeNullOrEmpty();
+        rig.Node.State.Cards().Where(c => c.Kind == CardKinds.NodeRan).ShouldNotBeEmpty();
+        rig.Node.State.Cards().Where(c => c.Kind == CardKinds.NodeRan).ShouldAllBe(c => (c.Detail ?? "").Contains("It counts as an assistant's, as it came along with ssh, with no terminal to be seen."));
     }
 
     [Fact]
@@ -130,6 +152,35 @@ public sealed class WhoSpeaksTests
         var goOn = Command(Verbs.CiBudget, "flight/TIA1", Verbs.CiContinue);
         (await rig.RefusalAsync(From.Session, goOn)).ShouldNotBeNull().ShouldContain("only the person may answer a CI stop");
         (await rig.RefusalAsync(From.Terminal, goOn)).ShouldNotBeNull().ShouldContain("TIA1's CI is not capped");
+    }
+
+    /// <summary>A flight's session is kept from more than what is the person's alone, and what a job of its sends is kept from the same, whatever the verb.</summary>
+    [Fact]
+    public async Task WhatAJobSendsIsRefusedAsItsOwnerIs()
+    {
+        await using var rig = await Rig.StartAsync(session: "du1-tia1-parser");
+        foreach (var (code, issue) in new[] { ("TIA1", 1), ("TIA2", 2) })
+        {
+            rig.Node.State.PutFlight(new FlightRow
+            {
+                Code = code, Repo = "tianwen", RepoPath = "/r", Issue = issue, Branch = $"flight/{code.ToLowerInvariant()}", Worktree = $"/r/{code}", Base = "main", State = FlightState.Flying, CreatedAt = T0,
+            });
+            rig.Node.State.PutLeg(new LegRow { Flight = code, Name = "parser", Order = 1, Goal = "g", DoneWhen = "d", State = LegState.Flying, Worker = $"du1-{code.ToLowerInvariant()}-parser" });
+        }
+        var schedule = Command(Verbs.Schedule, Verbs.NodeTarget, "1h", "look at the queue");
+
+        foreach (var command in new[]
+        {
+            Command(Verbs.Separate, "flight/TIA1", "TIA2"), Command(Verbs.ConnectOverlap, "flight/TIA1", "TIA2"), Command(Verbs.Disconnect, "flight/TIA1", "TIA2", Verbs.AnywayFlag),
+            Command(Verbs.Hold, "flight/TIA2", "later"), Command(Verbs.Compact, "session/x"), Command(Verbs.CancelJob, "job/j9"), schedule,
+        })
+        {
+            var itself = (await rig.RefusalAsync(From.Session, command with { Agent = true, Who = rig.Session })).ShouldNotBeNull($"{command.Verb} {command.Target}");
+            (await rig.RefusalAsync(From.Job, command)).ShouldBe($"{itself}. This counts as an assistant's, as it comes from job j1; it is yours from pilot's window or a terminal, opened by yourself");
+        }
+
+        // The person's gets through to what the node itself has to say of it.
+        (await rig.RefusalAsync(From.Terminal, schedule)).ShouldNotBeNull().ShouldContain("--no-watchtower");
     }
 
     /// <summary>What an assistant may do of the person's is done, so little is lost where the person is not recognised; the Handled line says what the node went by.</summary>
@@ -166,34 +217,54 @@ public sealed class WhoSpeaksTests
     }
 
     [Fact]
-    public async Task OnlyACommandToWhichItMattersIsLookedAt()
+    public async Task AReadIsNotLookedAtAndAllElseIsByTheCallersOwnChain()
     {
         await using var rig = await Rig.StartAsync();
 
-        (await rig.RefusalAsync(From.Session, Command(Verbs.Note, Verbs.NodeTarget, "n"))).ShouldBeNull();
+        (await rig.RefusalAsync(From.Session, Command(Verbs.Orders, Verbs.NodeTarget))).ShouldBeNull();
         (await rig.RefusalAsync(From.Session, Command(Verbs.Dismiss, "card/none") with { Agent = true, Who = "du1-other" })).ShouldNotBeNull();
-        rig.Table.Snapshots.ShouldBe(0, "a note is anybody's, and what says that an assistant sends it is taken at its word");
-        (await rig.RefusalAsync(From.Terminal, Command(Verbs.Dismiss, "card/none"))).ShouldNotBeNull();
-        rig.Table.Snapshots.ShouldBe(1);
+        rig.Table.EntryReads.ShouldBe(0, "a read is answered alike to everybody, and what says that an assistant sends it is taken at its word");
+
+        // A note is refused to nobody, and is still its writer's.
+        (await rig.RefusalAsync(From.Session, Command(Verbs.Note, Verbs.NodeTarget, "n"))).ShouldBeNull();
+        rig.Node.State.Snapshot().Notes.ShouldHaveSingleItem().Who.ShouldBe("du1-helper");
+        (rig.Table.EntryReads, rig.Table.Snapshots).ShouldBe((3, 0), "the caller, its shell and the session above it, and nothing of the rest");
     }
 
+    /// <summary>
+    /// Every verb there is, about everything that a command can be about: what is not looked at is refused to nobody, by any standing. So a verb that is somebody's, or becomes so, is looked at, and a new one is until it is put on the list.
+    /// </summary>
     [Fact]
-    public void WhatIsThePersonsOrHeardAsTheirsAsksWhoSpeaks()
+    public void EveryVerbIsLookedAtButTheReadsThatAreRefusedToNobody()
     {
-        static bool Asks(string verb, params string[] args) => Standing.AsksWhoSpeaks(Command(verb, Verbs.NodeTarget, args));
-
-        string[] heard =
+        var state = new NodeState(new InMemoryJournal(), TimeProvider.System);
+        CardRow Card(CardBin bin, string kind, params CardChoice[] choices) => state.RaiseCard(bin, kind, Verbs.NodeTarget, $"a card of {kind}", null, choices);
+        CardRow[] cards =
         [
-            Verbs.Answer, Verbs.Dismiss, Verbs.AnswerAsk, Verbs.RevokeAllow, Verbs.Tell, Verbs.Say, Verbs.Order, Verbs.OrderDone, Verbs.Run, Verbs.Bench,
-            Verbs.PlanLeg, Verbs.GoAround, Verbs.StartReview, Verbs.AllowRound, Verbs.CiBudget, Verbs.Clear,
+            Card(CardBin.Ring, "stalled"), Card(CardBin.ForYou, "landed"), Card(CardBin.ForYou, CardKinds.AssistantAsk), Card(CardBin.ForYou, CardKinds.WatchtowerAsk),
+            Card(CardBin.ForYou, Watchtower.RefusedKind, new CardChoice { Label = $"{Watchtower.RunLabelPrefix}it", Verb = Verbs.Note, Target = Verbs.NodeTarget }),
+            Card(CardBin.ForYou, CardKinds.ScriptRefused, new CardChoice { Label = "Run anyway", Verb = Verbs.RunAnyway, Target = "job/j1" }),
         ];
-        Standing.YourOnlyVerbs.Concat(heard).Where(verb => !Asks(verb)).ShouldBeEmpty();
-        // An override, which anybody else gives a reason for.
-        (Asks(Verbs.FinishLeg, "accepted"), Asks(Verbs.Review, "pass"), Asks(Verbs.CreateFlight, "7", Verbs.AnywayFlag)).ShouldBe((true, true, true));
+        string[] targets =
+        [
+            Verbs.NodeTarget, Verbs.WatchtowerTarget, "flight/TIA1", "flight/TIA2", "flight/TIA2/parser", Verbs.PrTarget("acme/widget", 7), "session/s1", "job/j1", "repo/tianwen", "issue/tianwen/#7", "idea/tianwen/I7",
+            "section/tianwen/unsorted", "design/DSN-1", .. cards.Select(c => Verbs.CardTarget(c.Id)),
+        ];
+        string[][] given = [[], ["1"], ["ring", "x"], ["accepted"], ["pass"], [Verbs.AnywayFlag], [NodeSettings.AutopilotKey, "on"]];
+        Standing[] others = [.. Enum.GetValues<StandingKind>().Where(k => k != StandingKind.Person).SelectMany(k => new[] { new Standing(k, "TIA1"), new Standing(k, Pr: Verbs.PrTarget("acme/widget", 8)) })];
+        // Every name in Verbs, the arguments' and the targets' too, which are no verbs and are looked at.
+        var verbs = typeof(Verbs).GetFields(BindingFlags.Public | BindingFlags.Static).Where(f => f.IsLiteral && f.FieldType == typeof(string)).Select(f => (string)f.GetRawConstantValue().ShouldNotBeNull()).Append("a verb of tomorrow");
 
-        (Asks(Verbs.FinishLeg, "done"), Asks(Verbs.Review, "changes"), Asks(Verbs.CreateFlight, "7"), Asks(Verbs.Update, "check")).ShouldBe((false, false, false, false));
-        string[] anybodys = [Verbs.Note, Verbs.CardShow, Verbs.Check, Verbs.AddArtifact, Verbs.Raise, Verbs.Designs, Verbs.Records, Verbs.Summarise];
-        anybodys.Where(verb => Asks(verb)).ShouldBeEmpty();
+        var unseen = verbs.Distinct().SelectMany(verb => targets.SelectMany(target => given.Select(args => Command(verb, target, args)))).Where(command => !Standing.AsksWhoSpeaks(command)).ToList();
+
+        unseen.Where(command => Standing.YourOnly(command, state) || DecisionSources.IsOverride(command, reviewer: "") || others.Any(standing => standing.Refusal(command, state) is not null))
+            .Select(command => $"{command.Verb} {command.Target} {string.Join(' ', command.Args)}").ShouldBeEmpty("this is somebody's, so the node has to look at who sends it");
+        unseen.Select(command => command.Verb).Distinct().ShouldBe(
+        [
+            Verbs.CardShow, Verbs.Records, Verbs.Orders, Verbs.Schedules, Verbs.ReviewCost, Verbs.ArchivedFlights, Verbs.Designs, Verbs.DesignShow, Verbs.DesignFiles, Verbs.DesignRenders, Verbs.DesignChat,
+        ], ignoreOrder: true);
+        // Whether a release is out may be asked by anybody; putting it in is the person's.
+        (Standing.AsksWhoSpeaks(Command(Verbs.Update, Verbs.NodeTarget, UpdateArgs.Check)), Standing.AsksWhoSpeaks(Command(Verbs.Update, Verbs.NodeTarget, "install"))).ShouldBe((false, true));
     }
 
     // ---- A command that goes to another machine ----
