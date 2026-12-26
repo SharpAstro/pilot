@@ -83,6 +83,11 @@ internal sealed class LinkMenu
                 link = link.Bg(FocusBg);
             }
         }
+        // Plain text takes a hit of its own with nothing to do on a press: DIR.Lib registers no menu for a node without one, only its tooltip.
+        if (link.Hit is null)
+        {
+            link = link.Clickable(new HitResult.ChromeHit());
+        }
         return link.WithContextMenu(at => Open(url, at, copyLabel));
     }
 

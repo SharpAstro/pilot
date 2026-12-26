@@ -29,9 +29,9 @@ public sealed class AutoJobsTests : JobTestsBase
         return path;
     }
 
-    private (JobRunner Jobs, Func<string, Task> Gone) Auto(long free, int cores = 16, bool perRepo = true, int maxRunning = 4, int jobsPerRepo = 3, bool machine = true)
+    private (JobRunner Jobs, Func<string, Task> Gone) Auto(long free, int cores = 16, bool perRepo = true, int maxRunning = 4, int jobsPerRepo = 3, bool machine = true, bool hook = true)
     {
-        var (jobs, _, _, gone) = Idle(outsideCpu: () => _outside, freeMemory: () => free);
+        var (jobs, _, _, gone) = Idle(outsideCpu: hook ? () => _outside : null, freeMemory: () => free);
         jobs.MaxRunning = maxRunning;
         jobs.JobsPerRepo = jobsPerRepo;
         jobs.SiblingsOf = _ => [];
@@ -142,6 +142,87 @@ public sealed class AutoJobsTests : JobTestsBase
         await Until(second, j => j.State == JobState.Running);
         await gone(first);
         await gone(second);
+    }
+
+    /// <summary>A sample with 9 of 16 cores used outside pilot, so much of it at each lower priority (percent of the machine).</summary>
+    private void Outside(double? idle, double? belowNormal) => _state.PutMachine(new MachineRow
+    {
+        SampledAt = DateTimeOffset.UtcNow, CpuPercent = 56.25, OwnedCpuPercent = 0, Cores = 16, MemoryUsed = 4 * Gb, MemoryTotal = 32 * Gb,
+        OutsideIdleCpuPercent = idle, OutsideBelowNormalCpuPercent = belowNormal,
+    });
+
+    [Theory]
+    [InlineData(JobPriority.Normal, 56.25, 0.0, true)]
+    [InlineData(JobPriority.Normal, 0.0, 56.25, true)]
+    [InlineData(JobPriority.Normal, 0.0, 0.0, false)]
+    [InlineData(JobPriority.BelowNormal, 56.25, 0.0, true)]
+    [InlineData(JobPriority.BelowNormal, 0.0, 56.25, false)]
+    [InlineData(JobPriority.Idle, 56.25, 0.0, false)]
+    // A row without the shares: an older node's, or Linux.
+    [InlineData(JobPriority.Normal, null, null, false)]
+    public async Task OutsideLoadAtALowerPriorityThanTheJobRunsAtHoldsNothingBack(JobPriority priority, double? idle, double? belowNormal, bool starts)
+    {
+        var repo = Repo("pilot");
+        var (jobs, gone) = Auto(free: 40 * Gb, hook: false);
+        jobs.Priority = priority;
+        History(repo, Test, 3 * Gb, 6);
+        Outside(idle, belowNormal);
+
+        var first = HandIn(jobs, repo, Test);
+        var second = HandIn(jobs, repo, Test);
+
+        await Until(first, j => j.State == JobState.Running);
+        if (starts)
+        {
+            await Until(second, j => j.State == JobState.Running);
+            await gone(second);
+        }
+        else
+        {
+            Row(second).State.ShouldBe(JobState.Queued);
+            Row(second).Step.ShouldNotBeNull().ShouldContain("work outside pilot uses ~9 cores");
+        }
+        await gone(first);
+    }
+
+    [Fact]
+    public async Task AGuiJobIsJudgedAtNormalWhateverJobPrioritySays()
+    {
+        var repo = Repo("pilot");
+        var (jobs, gone) = Auto(free: 40 * Gb, hook: false);
+        jobs.Priority = JobPriority.Idle;
+        jobs.GuiSlots = 1;
+        jobs.DesktopProbe = () => null;
+        History(repo, Test, 3 * Gb, 6);
+        Outside(idle: 56.25, belowNormal: 0);
+
+        var first = HandIn(jobs, repo, Test);
+        var gui = jobs.Run(new CommandRequest { Verb = Verbs.Run, Target = "session/a1b2c3d4", Args = [Verbs.GuiArg, repo, "0", Test], Who = "se1-tia1-parser" }).Made.ShouldNotBeNull();
+        jobs.Dispatch(new JobRunner.HandedOver(Row(gui)));
+
+        await Until(first, j => j.State == JobState.Running);
+        await Until(gui, j => j.State == JobState.Running);
+        await gone(gui);
+        await gone(first);
+    }
+
+    [Fact]
+    public async Task AJobShortOfMemoryStillWaitsBesideIdleLoad()
+    {
+        var repo = Repo("pilot");
+        var (jobs, gone) = Auto(free: 5 * Gb, hook: false);
+        jobs.Priority = JobPriority.Normal;
+        History(repo, Test, 3 * Gb, 6);
+        Outside(idle: 56.25, belowNormal: 0);
+
+        var first = HandIn(jobs, repo, Test);
+        var second = HandIn(jobs, repo, Test);
+
+        await Until(first, j => j.State == JobState.Running);
+        Row(second).State.ShouldBe(JobState.Queued);
+        Row(second).Step.ShouldNotBeNull().ShouldContain("GB free");
+
+        await gone(first);
     }
 
     [Fact]

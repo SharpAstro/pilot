@@ -111,7 +111,7 @@ public sealed class PlaneLinkTests
     private static string Key(ReposScreen screen, string name) => $"repo:{screen.Lines.Single().Key}:plane:{name}";
 
     private static ClickableRegion? Link(PilotChrome<RgbaImage> chrome, ReposScreen screen, string name) =>
-        Regions(chrome).SingleOrDefault(r => r.Result is HitResult.ButtonHit b && b.Action == Key(screen, name));
+        Regions(chrome).Where(r => r.Result is HitResult.ButtonHit b && b.Action == Key(screen, name)).Cast<ClickableRegion?>().SingleOrDefault();
 
     private static System.Collections.Immutable.ImmutableArray<Layout.ArrangedNode<float>> Arranged(PilotChrome<RgbaImage> chrome, ReposScreen screen, RgbaImageRenderer renderer, float width)
     {
@@ -153,6 +153,33 @@ public sealed class PlaneLinkTests
         Draw(chrome, screen, 1600f, 500f);
 
         Link(chrome, screen, "pil1").ShouldNotBeNull().OnContextMenu.ShouldNotBeNull().Invoke(new PointerPress(40f, 90f, MouseButton.Right, InputModifier.None, 1));
+
+        chrome.Repos.Links.MenuItems.Select(i => i.Label).ShouldBe([PlaneLink.CopyPathLabel]);
+        chrome.Repos.Links.MenuItems[0].OnChoose.ShouldNotBeNull()();
+        copied.ShouldBe([Here]);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AHostWithNoOpenerStillOffersCopyPathAndNamesTheNodeOfAnothersPlane(bool ownNode)
+    {
+        // A window on a node of another machine (--node): LinkAway gives its Repos page no opener.
+        using var renderer = new RgbaImageRenderer(1600, 500);
+        var (chrome, screen, _) = Open(renderer, ownNode ? null : new NodeMark("de1", "de1", "DE1", Here: false));
+        var copied = new List<string>();
+        chrome.Repos.OnOpenPath = null;
+        chrome.Repos.CopyText = copied.Add;
+        Draw(chrome, screen, 1600f, 500f);
+
+        Link(chrome, screen, "pil1").ShouldBeNull("nothing to click");
+        var text = Arranged(chrome, screen, renderer, 1600f).Single(a => a.Node.Tooltip is { } tip && tip.Contains(Here, StringComparison.Ordinal));
+        text.Node.Tooltip.ShouldBe(ownNode ? Here : PlaneLink.ElsewhereTip("DE1", Here));
+        var (x, y) = (text.Bounds.X + text.Bounds.Width / 2f, text.Bounds.Y + text.Bounds.Height / 2f);
+        var region = Regions(chrome)
+            .Where(r => r.OnContextMenu is not null && x >= r.X && x < r.X + r.Width && y >= r.Y && y < r.Y + r.Height)
+            .OrderBy(r => r.Width * r.Height).First();
+        region.OnContextMenu.ShouldNotBeNull().Invoke(new PointerPress(x, y, MouseButton.Right, InputModifier.None, 1));
 
         chrome.Repos.Links.MenuItems.Select(i => i.Label).ShouldBe([PlaneLink.CopyPathLabel]);
         chrome.Repos.Links.MenuItems[0].OnChoose.ShouldNotBeNull()();

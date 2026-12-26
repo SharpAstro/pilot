@@ -6,7 +6,7 @@ namespace Pilot.Commands;
 /// <summary>
 /// Which node a command goes to, and with what: this machine's over its socket, or one on the LAN by <c>host:port</c>
 /// (<c>--node</c>, else <c>PILOT_NODE</c>) with what <c>pilot connect</c> saved for it: the pairing of the two machines, which
-/// makes every connection an encrypted one, or a grant's token. They are kept per node in this user's own data folder, beside the node's, and nowhere else.
+/// makes every connection an encrypted one. They are kept per node in this user's own data folder, beside the node's, and nowhere else.
 /// </summary>
 public static class NodeTargets
 {
@@ -111,14 +111,9 @@ public static class NodeTargets
         var grant = Held().ByName(target) ?? Held().ByHost(target);
         if (grant is { } held)
         {
-            // A token goes to the end of an SSH forward on this machine and nowhere else, whatever the LAN announces under its node's name.
-            if (held is { Paired: false, Address.Length: > 0 })
-            {
-                return Found((held.Address, null), held.Name);
-            }
             var announced = await discover(window, cancellationToken,
                 peers => peers.Any(p => string.Equals(p.Properties.GetValueOrDefault("machine"), held.Name, StringComparison.OrdinalIgnoreCase)));
-            var now = Match(announced, held.Name ?? throw new InvalidOperationException($"the grant found by the name {target} has no name"), window);
+            var now = Match(announced, held.Name, window);
             if (now.Why is null)
             {
                 return Found(now, held.Name);
@@ -231,15 +226,6 @@ public static class NodeTargets
     /// <summary>This user's held grants: by machine name, with the last address as a hint, over <paramref name="tokenFile"/> or <see cref="TokenFile"/>.</summary>
     public static HeldGrants Held(string? tokenFile = null) => new(tokenFile ?? TokenFile);
 
-    /// <summary>The token held for <paramref name="endpoint"/> by its hint, or null; no request is made (<see cref="HeldGrants.FindAsync(string, CancellationToken)"/> asks the node).</summary>
-    public static string? TokenFor(string endpoint, string? tokenFile = null) => Held(tokenFile).TokenFor(endpoint);
-
-    /// <summary>The nodes on the LAN this user holds a grant for, by the <c>host:port</c> each last answered at: the fleet beyond this machine.</summary>
-    public static IReadOnlyList<string> Granted(string? tokenFile = null) => Held(tokenFile).Endpoints;
-
-    /// <summary>Saves <paramref name="token"/> for <paramref name="endpoint"/>, whose node's name is not known here, over any earlier one at that address.</summary>
-    public static void Save(string endpoint, string token, string? tokenFile = null) => Held(tokenFile).Save(endpoint, token);
-
     /// <summary>Drops the grant held for <paramref name="endpoint"/> (or the name): that node shows this machine nothing until the two are paired again. False when none was held.</summary>
     public static bool Forget(string endpoint, string? tokenFile = null) => Held(tokenFile).Forget(endpoint);
 
@@ -249,7 +235,12 @@ public static class NodeTargets
     /// </summary>
     public static async Task<(bool Forgotten, string Said)> ForgetAsync(string endpoint, NodeClient own, string who, CancellationToken cancellationToken, string? tokenFile = null)
     {
-        if (await FleetGrantAsync(endpoint, own, cancellationToken, tokenFile) is { } grant)
+        var (asked, found) = await FleetGrantAsync(endpoint, own, cancellationToken, tokenFile);
+        if (!asked)
+        {
+            return (false, $"{endpoint} is held as before: this machine's node does not answer, which knows whether {endpoint} is in the fleet and takes it out of it. Start it, then try again");
+        }
+        if (found is { } grant)
         {
             try
             {
@@ -265,21 +256,24 @@ public static class NodeTargets
         return (true, $"forgot {endpoint}");
     }
 
-    /// <summary>What this machine's node (<paramref name="own"/>) grants the machine held as <paramref name="endpoint"/> (its name, or its address), when that is one of the fleet; else null, and when no node answers here.</summary>
-    internal static async Task<GrantInfo?> FleetGrantAsync(string endpoint, NodeClient own, CancellationToken cancellationToken, string? tokenFile = null)
+    /// <summary>
+    /// What this machine's node (<paramref name="own"/>) grants the machine held as <paramref name="endpoint"/> (its name, or its address), when that is one of the fleet; else null. <c>Asked</c> is false when no node answers
+    /// here, and then nothing is known of it.
+    /// </summary>
+    internal static async Task<(bool Asked, GrantInfo? Grant)> FleetGrantAsync(string endpoint, NodeClient own, CancellationToken cancellationToken, string? tokenFile = null)
     {
         var held = Held(tokenFile);
         if (!PairedNode.TryRead((held.ByName(endpoint) ?? held.At(endpoint))?.Token, out var peer))
         {
-            return null;
+            return (true, null);
         }
         try
         {
-            return (await own.GrantsAsync(cancellationToken)).Response?.FirstOrDefault(g => g.Fleet is not null && g.Key == peer.ToString());
+            return (await own.GrantsAsync(cancellationToken)).Response is { } grants ? (true, grants.FirstOrDefault(g => g.Fleet is not null && g.Key == peer.ToString())) : (false, null);
         }
         catch (Exception ex) when (ex is HttpRequestException or IOException)
         {
-            return null;
+            return (false, null);
         }
     }
 
@@ -317,10 +311,16 @@ public static class NodeTargets
         {
             return null;
         }
+        var held = Held();
+        using var remote = held.At(target, name) is { } own ? held.Connect(target, new HeldLookup(own.Name, own.Token)) : NodeClient.Remote(target);
+        return await InfoAsync(remote, timeout, cancellationToken);
+    }
+
+    /// <summary>What the node of <paramref name="remote"/> says it is, asked with <paramref name="timeout"/>; null when it does not answer.</summary>
+    internal static async Task<NodeInfo?> InfoAsync(NodeClient remote, TimeSpan timeout, CancellationToken cancellationToken)
+    {
         try
         {
-            var held = Held();
-            using var remote = held.At(target, name) is { } own ? held.Connect(target, new HeldLookup(own.Name, own.Token)) : NodeClient.Remote(target);
             using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             limit.CancelAfter(timeout);
             return await remote.GetNodeAsync(limit.Token);

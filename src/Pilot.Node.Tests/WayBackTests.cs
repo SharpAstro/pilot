@@ -2,6 +2,7 @@ using System.Net;
 using LAN.Lib;
 using Pilot.Commands;
 using Pilot.Contracts;
+using Pilot.Node.Flights;
 using Shouldly;
 using Xunit;
 
@@ -156,7 +157,7 @@ public sealed class WayBackTests : IDisposable
         string? stopped = "not yet";
         _lan.AskBack = async (client, ct) =>
         {
-            stopped = await _lan.AnswerAsync(_ask, allow: false, ct);
+            stopped = _lan.Refuse(_ask);
             return await there(client, ct);
         };
 
@@ -167,19 +168,40 @@ public sealed class WayBackTests : IDisposable
         Held.ShouldBeEmpty();
     }
 
-    /// <summary>What is wrong on this machine as the other one is let in is no refusal: it may say again that the code was right.</summary>
+    /// <summary>The two are paired once the fleet's book has it, and the other machine is told so. What cannot be written beside that is with the next round.</summary>
     [Fact]
-    public async Task AMachineThatCouldNotBeKeptMaySaySoAgain()
+    public async Task AMachineThatCouldNotBeKeptAtOnceIsWithTheNextRound()
     {
         await TypeAsync();
         var file = Path.Combine(_data, "client-grants.json");
         Directory.CreateDirectory(file);
 
-        await Should.ThrowAsync<Exception>(() => KeepAsync());
-        Directory.Delete(file);
-
         (await KeepAsync()).Success.ShouldBeTrue();
+        Directory.Delete(file);
+        Held.ShouldBeEmpty();
+        _lan.Fleet = new NobodyThere();
+        await _lan.TellFleetAsync(Ct);
+
         Held.ShouldHaveSingleItem().Name.ShouldBe("DE1");
+        (await GrantedAsync()).ShouldBe(["DE1"]);
+    }
+
+    private sealed class NobodyThere : IFleet
+    {
+        public IReadOnlyList<IFleetPeer> Peers() => [];
+    }
+
+    [Fact]
+    public async Task OneThatOnlyCommandsAndCouldNotBeWrittenIsRefusedAndTheCardSaysWhy()
+    {
+        await TypeAsync(bothWays: false);
+        Directory.CreateDirectory(Path.Combine(_data, "grants.json"));
+
+        var refused = await KeepAsync(port: null);
+
+        refused.StatusCode.ShouldBe(409);
+        refused.Error.ShouldNotBeNull().ShouldStartWith("that could not be written here (");
+        await ShouldBeOverAsync(refused.Error);
     }
 
     [Fact]

@@ -17,7 +17,7 @@ namespace Pilot.Ui;
 /// <param name="Here">Whether it is the node this window flies.</param>
 internal sealed record NodeMark(string Key, string Where, string Name, bool Here)
 {
-    /// <summary>The node's machine name (<c>SE1</c>) when known: what its held token is found by, so a node heard at a new address keeps its grant.</summary>
+    /// <summary>The node's machine name (<c>SE1</c>) when known: what is held for it is found by that, so a node heard at a new address keeps its pairing.</summary>
     public string? HeldName { get; init; }
 
     /// <summary>The mark for a node as its feed knows it: its prefix, else its machine, else the name it announced, else where it is.</summary>
@@ -539,7 +539,7 @@ internal sealed record FleetPages(SessionsScreen Sessions, FlightsScreen Flights
 
 /// <summary>
 /// The client a row's command goes through: this window's own for its node's rows, and for another node's a client of
-/// its own, with the grant saved for it. A node without a grant is never commanded, and shows this machine nothing either.
+/// its own, encrypted to the machine this one was paired with. A node that nothing is held for is never commanded, and shows this machine nothing either.
 /// </summary>
 internal sealed class FleetClients(NodeClient here, Func<string, bool> granted, Func<string, NodeClient>? remote = null, Func<string, string?>? tokenOf = null, Func<string, string?, bool>? grantedByName = null,
     Pilot.Commands.HeldGrants? store = null) : IDisposable
@@ -551,15 +551,15 @@ internal sealed class FleetClients(NodeClient here, Func<string, bool> granted, 
     // and on the pool at once, and nothing here makes either wait.
     private System.Collections.Immutable.ImmutableDictionary<string, (NodeClient Client, string? Token)> _remote = System.Collections.Immutable.ImmutableDictionary.Create<string, (NodeClient Client, string? Token)>(StringComparer.OrdinalIgnoreCase);
     private readonly Func<string, NodeClient>? _connect = remote;
-    // Nodes that refused the grant as unauthorized, with the token that was refused.
+    // Nodes that let this machine in no more, with what was held for them then.
     private System.Collections.Immutable.ImmutableDictionary<string, string?> _revoked = System.Collections.Immutable.ImmutableDictionary.Create<string, string?>(StringComparer.OrdinalIgnoreCase);
     private readonly Func<string, string?>? _tokenOf = tokenOf;
 
-    // The tokens held, as the token file last read: For runs on the render thread (a transcript or a log opened, a click),
+    // What is held, as the file was last read: For runs on the render thread (a transcript or a log opened, a click),
     // and it read the file on every call. Read again by Refresh, off the render thread (pilot-gui's page builder, every 5 s).
     private HeldView _held = ReadHeld(store ?? Pilot.Commands.NodeTargets.Held());
 
-    // By the node's machine name when it is known, else by the address (an old entry, or a node that has not said its name yet).
+    // By the node's machine name when it is known, else by the address, for a node that has not said its name yet.
     private string? TokenOf(string where, string? name) => _tokenOf is { } given ? given(where) : Volatile.Read(ref _held).TokenFor(where, name);
 
     private static string KeyOf(NodeMark node) => node.HeldName ?? node.Where;
@@ -578,7 +578,7 @@ internal sealed class FleetClients(NodeClient here, Func<string, bool> granted, 
 
     /// <summary>
     /// Whether this user may command <paramref name="node"/>: its own node always, another by a grant held and not since
-    /// refused as unauthorized (a revoked token), until a new grant is saved.
+    /// refused as unauthorized (a pairing taken back), until the two are paired anew.
     /// </summary>
     public bool CanSteer(NodeMark? node)
     {
@@ -601,7 +601,7 @@ internal sealed class FleetClients(NodeClient here, Func<string, bool> granted, 
         return true;
     }
 
-    /// <summary>A new grant (a token other than the one refused) lifts a refusal; called with the fleet tick.</summary>
+    /// <summary>A new pairing (another than the one refused) lifts a refusal; called with the fleet tick.</summary>
     public void Refresh()
     {
         if (_tokenOf is null)
@@ -627,8 +627,8 @@ internal sealed class FleetClients(NodeClient here, Func<string, bool> granted, 
         {
             return null;
         }
-        // A remote client fixes its token for life, so one built under another token (none before Connect, the old one
-        // after Forget or over a refusal) is replaced by one with the token held now. Two callers racing to make one: the
+        // A remote client is of one pairing for life, so one built under another (none before Connect, the old one
+        // after Forget or over a refusal) is replaced by one of the pairing held now. Two callers racing to make one: the
         // swap that lands keeps its client, the other disposes its own and takes the kept one.
         var token = TokenOf(node.Where, node.HeldName);
         while (true)

@@ -37,6 +37,10 @@ public sealed record CommandRequest
     [JsonIgnore]
     public string? Grant { get; init; }
 
+    /// <summary>The key of the machine that <see cref="Grant"/> is of, set by the node's route as well: what it has the node go on with ends when the machine may not command this one any more. Null as that is.</summary>
+    [JsonIgnore]
+    public string? Machine { get; init; }
+
     /// <summary>
     /// Whether the machine whose <see cref="Grant"/> it is belongs to this one's fleet (<c>NodeLan.IsOfFleet</c>), set by the node's route as that is and never read from the wire. A grant lets a machine
     /// command this node. What the machines of a fleet do together, keeping one count and handing flights over, is for those of the fleet.
@@ -720,8 +724,8 @@ public static class Verbs
     public static string JobTarget(string id) => JobTargetPrefix + id;
 
     /// <summary>
-    /// <c>answer-grant node &lt;ask id&gt; allow|deny</c>: answers a LAN client's ask for control. For a pairing it is <c>code &lt;six digits&gt;</c>, the code that the other machine shows, on either of the two, or
-    /// <c>deny</c>. This machine only, and the code is the person's alone to type.
+    /// <c>answer-grant node &lt;ask id&gt; code &lt;six digits&gt;</c>: types the code that the other machine shows into a pairing, on either of the two; <c>deny</c> in its place refuses or stops the pairing.
+    /// This machine only, and the code is the person's alone to type.
     /// </summary>
     public const string AnswerGrant = "answer-grant";
 

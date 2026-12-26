@@ -3,43 +3,28 @@ using System.Text.Json;
 namespace Pilot.Contracts;
 
 /// <summary>
-/// One grant this user holds: the node's machine name (its <c>MachinePrefix</c>, <c>SE1</c>), what stands for the pairing with it (<see cref="PairedNode"/>) or, for one
-/// reached over SSH, the token, and the address the node last answered at, as a hint. An entry read from the old flat file has no name yet: <see cref="Name"/> is null and
-/// <see cref="Address"/> is the key it was saved under, until the address answers and the entry is re-keyed by name.
+/// A node that this user may command from here: what it is called (its <c>MachinePrefix</c>, <c>SE1</c>), what stands for the pairing with it (<see cref="PairedNode"/>), and the address it last
+/// answered at, as a hint. The pairing has the place, and in the file the name, that a token had before there was one.
 /// </summary>
-public sealed record HeldGrant(string? Name, string Address, string Token)
+public sealed record HeldGrant(string Name, string Address, string Token)
 {
     /// <summary>
     /// The host name a paired node said over the encrypted connection, so that asking for it by that name (<c>--node DESKTOP-…</c>) finds the pairing, whatever
-    /// is announced under it. Null for a node held by a token, and in a file from before it was kept.
+    /// is announced under it. Null in a file from before it was kept.
     /// </summary>
     public string? Host { get; init; }
-
-    /// <summary>
-    /// A token's entry whose address was blanked because another node is at its SSH forward's port now: it is found by its name, and is still a token for over SSH.
-    /// Without this, an entry with no address is not known to be one, so its token is out of use.
-    /// </summary>
-    public bool Forwarded { get; init; }
-
-    /// <summary>The name, else the address: how the entry is shown and forgotten.</summary>
-    public string Key => Name ?? Address;
-
-    /// <summary>
-    /// Whether the machines were paired: everything between them is encrypted, and no token is held or sent. The others are held by a token, over SSH, which encrypts what goes
-    /// through it by itself.
-    /// </summary>
-    public bool Paired => PairedNode.Is(Token);
-
-    /// <summary>Whether this may be used at <paramref name="endpoint"/>: a pairing wherever its node is, a token at this machine's loopback only, where an SSH forward starts.</summary>
-    public bool GoesTo(string endpoint) => Paired || NodeClient.IsLoopback(endpoint);
 }
 
 /// <summary>
-/// <c>client-grants.json</c>: an object of <c>name: { "token": ..., "address": ... }</c>. The old shape, <c>host:port: token</c>, is
-/// read as it stands (an entry with no name) and written back as it was until it is re-keyed. Each call reads the file afresh, and a
+/// What an older pilot held a token for, which no node takes any more: the node by its name, or by its address alone where the file is from before names were kept.
+/// </summary>
+public sealed record HeldToken(string? Name, string Address);
+
+/// <summary>
+/// <c>client-grants.json</c>: an object of <c>name: { "token": ..., "address": ... }</c>. Each call reads the file afresh, and a
 /// write goes to a sibling temporary file moved over the old one, so a reader sees the old file or the new, never half.
-/// <para>A token for a node on the network, from before two machines had to be paired, is out of use: it went there in the clear with every command, so it is neither read
-/// nor sent again, over SSH neither. It stays in the file until the two are paired, which hands it back to its node: one whose pilot still takes tokens ends it then.</para>
+/// <para>What is no pairing in it is a token that an older pilot kept there, under the node's name or, in the oldest shape, as <c>host:port: token</c>. Nobody is given it (<see cref="Read"/>), and it stays where it
+/// is until this machine's node takes it out and says so (<see cref="DropTokens"/>).</para>
 /// </summary>
 public sealed class HeldGrantFile(string path, Action<TimeSpan>? wait = null)
 {
@@ -62,13 +47,13 @@ public sealed class HeldGrantFile(string path, Action<TimeSpan>? wait = null)
     public string Path { get; } = path;
 
     /// <summary>
-    /// A client of the node at <paramref name="endpoint"/> with what this file holds for it, <paramref name="token"/> under <paramref name="name"/>: encrypted when the two were paired,
+    /// A client of the node at <paramref name="endpoint"/> with what this file holds for it, <paramref name="pairing"/> under <paramref name="name"/>: encrypted when the two were paired,
     /// with the key that goes with this file.
     /// </summary>
-    public NodeClient Connect(string endpoint, string? token, string? name) =>
-        NodeClient.Remote(endpoint, token, name, PairedNode.Is(token) ? DeviceKeys.Beside(Path) : null);
+    public NodeClient Connect(string endpoint, string? pairing, string? name) =>
+        NodeClient.Remote(endpoint, pairing, name, PairedNode.Is(pairing) ? DeviceKeys.Beside(Path) : null);
 
-    /// <summary>Every entry: named ones first by name, then the old address-keyed ones by address.</summary>
+    /// <summary>Every node this user is paired with, as the file has them.</summary>
     public IReadOnlyList<HeldGrant> Read()
     {
         lock (Gate)
@@ -100,74 +85,75 @@ public sealed class HeldGrantFile(string path, Action<TimeSpan>? wait = null)
         }
     }
 
-    /// <summary>The tokens that are out of use (see the class): never sent, their nodes to be paired with instead.</summary>
-    public IReadOnlyList<HeldGrant> ReadOutOfUse()
-    {
-        lock (Gate)
-        {
-            return ReadUnlocked().OutOfUse;
-        }
-    }
-
     /// <summary>Changes the entries under one lock: <paramref name="change"/> gets the list and edits it, and says whether it did; the file is written when it did.</summary>
-    public void Update(Func<List<HeldGrant>, bool> change) => Update((entries, _) => change(entries));
-
-    /// <summary>As the other, for a pairing: <paramref name="change"/> also gets the tokens that are out of use, to take out its node's.</summary>
-    public void Update(Func<List<HeldGrant>, List<HeldGrant>, bool> change)
+    public void Update(Func<List<HeldGrant>, bool> change)
     {
         lock (Gate)
         {
-            var (entries, outOfUse) = ReadUnlocked();
-            if (change(entries, outOfUse))
+            var (entries, tokens) = ReadUnlocked();
+            if (change(entries))
             {
-                // What is held now under the key of one of them has its place in the file.
-                WriteUnlocked([.. entries, .. outOfUse.Where(o => !entries.Any(e => string.Equals(e.Key, o.Key, StringComparison.OrdinalIgnoreCase)))]);
+                WriteUnlocked(entries, tokens);
             }
         }
     }
 
-    private (List<HeldGrant> Entries, List<HeldGrant> OutOfUse) ReadUnlocked()
+    /// <summary>Takes out the tokens that an older pilot left in the file, and says what they were held for. None when there are none, or while the file cannot be read.</summary>
+    public IReadOnlyList<HeldToken> DropTokens()
     {
-        var (entries, outOfUse) = (new List<HeldGrant>(), new List<HeldGrant>());
+        lock (Gate)
+        {
+            var (entries, tokens) = ReadUnlocked();
+            if (tokens.Count > 0)
+            {
+                WriteUnlocked(entries, []);
+            }
+            return [.. tokens.Select(t => t.Held)];
+        }
+    }
+
+    private (List<HeldGrant> Entries, List<(HeldToken Held, string Token)> Tokens) ReadUnlocked()
+    {
+        var (entries, tokens) = (new List<HeldGrant>(), new List<(HeldToken Held, string Token)>());
         try
         {
             if (!File.Exists(Path))
             {
-                return (entries, outOfUse);
+                return (entries, tokens);
             }
             using var doc = JsonDocument.Parse(ReadBytes());
             if (doc.RootElement.ValueKind != JsonValueKind.Object)
             {
-                return (entries, outOfUse);
+                return (entries, tokens);
             }
             foreach (var property in doc.RootElement.EnumerateObject())
             {
-                HeldGrant? entry = null;
                 if (property.Value.ValueKind == JsonValueKind.String && property.Value.GetString() is { Length: > 0 } old)
                 {
-                    entry = new HeldGrant(null, property.Name.ToLowerInvariant(), old);
+                    tokens.Add((new HeldToken(null, property.Name.ToLowerInvariant()), old));
                 }
                 else if (property.Value.ValueKind == JsonValueKind.Object
                     && property.Value.TryGetProperty("token", out var token) && token.ValueKind == JsonValueKind.String && token.GetString() is { Length: > 0 } text)
                 {
-                    var address = property.Value.TryGetProperty("address", out var a) && a.ValueKind == JsonValueKind.String ? a.GetString() ?? "" : "";
-                    var host = property.Value.TryGetProperty("host", out var h) && h.ValueKind == JsonValueKind.String ? h.GetString() : null;
-                    var forwarded = property.Value.TryGetProperty("forwarded", out var f) && f.ValueKind == JsonValueKind.True;
-                    entry = new HeldGrant(property.Name, address.ToLowerInvariant(), text) { Host = host, Forwarded = forwarded };
-                }
-                if (entry is not null)
-                {
-                    var inUse = entry.Address.Length == 0 ? entry.Paired || entry.Forwarded : entry.GoesTo(entry.Address);
-                    (inUse ? entries : outOfUse).Add(entry);
+                    var address = (property.Value.TryGetProperty("address", out var a) && a.ValueKind == JsonValueKind.String ? a.GetString() ?? "" : "").ToLowerInvariant();
+                    if (PairedNode.Is(text))
+                    {
+                        var host = property.Value.TryGetProperty("host", out var h) && h.ValueKind == JsonValueKind.String ? h.GetString() : null;
+                        entries.Add(new HeldGrant(property.Name, address, text) { Host = host });
+                    }
+                    else
+                    {
+                        tokens.Add((new HeldToken(property.Name, address), text));
+                    }
                 }
             }
         }
         catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
         {
-            // A file that cannot be read holds nothing: a token that cannot be read grants nothing, and the next save writes a good one.
+            // A file that cannot be read holds nothing, and the next save writes a good one.
             return ([], []);
         }
-        return (entries, outOfUse);
+        return (entries, tokens);
     }
 
     // A read can fail for a moment while another program replaces the file, and for a paired node an empty list means a plain connection: tried again first.
@@ -191,32 +177,26 @@ public sealed class HeldGrantFile(string path, Action<TimeSpan>? wait = null)
         }
     }
 
-    private void WriteUnlocked(List<HeldGrant> entries)
+    private void WriteUnlocked(List<HeldGrant> entries, List<(HeldToken Held, string Token)> tokens)
     {
         using var stream = new MemoryStream();
         using (var writer = new Utf8JsonWriter(stream, new JsonWriterOptions { Indented = true }))
         {
             writer.WriteStartObject();
-            foreach (var entry in entries.OrderBy(e => e.Name is null).ThenBy(e => e.Key, StringComparer.OrdinalIgnoreCase))
+            foreach (var entry in entries.OrderBy(e => e.Name, StringComparer.OrdinalIgnoreCase))
             {
-                if (entry.Name is null)
+                WriteEntry(writer, entry.Name, entry.Token, entry.Address, entry.Host);
+            }
+            // What is held now under the name of one of them has its place in the file.
+            foreach (var (held, token) in tokens.Where(t => !entries.Any(e => string.Equals(e.Name, t.Held.Name, StringComparison.OrdinalIgnoreCase))))
+            {
+                if (held.Name is { } name)
                 {
-                    writer.WriteString(entry.Address, entry.Token);
+                    WriteEntry(writer, name, token, held.Address, host: null);
                 }
                 else
                 {
-                    writer.WriteStartObject(entry.Name);
-                    writer.WriteString("token", entry.Token);
-                    writer.WriteString("address", entry.Address);
-                    if (entry.Host is { } host)
-                    {
-                        writer.WriteString("host", host);
-                    }
-                    if (entry.Forwarded && entry.Address.Length == 0)
-                    {
-                        writer.WriteBoolean("forwarded", true);
-                    }
-                    writer.WriteEndObject();
+                    writer.WriteString(held.Address, token);
                 }
             }
             writer.WriteEndObject();
@@ -238,5 +218,17 @@ public sealed class HeldGrantFile(string path, Action<TimeSpan>? wait = null)
         // Under Gate on purpose: the grants are a few bytes and a hold is a moment, so waiting out a refused rename (up to AtomicFile.Deadline) keeps a
         // second writer from reading the old file and saving over this change. A log is different (RollingLog): it takes a lock for every line.
         AtomicFile.Replace(temp, Path);
+    }
+
+    private static void WriteEntry(Utf8JsonWriter writer, string name, string token, string address, string? host)
+    {
+        writer.WriteStartObject(name);
+        writer.WriteString("token", token);
+        writer.WriteString("address", address);
+        if (host is not null)
+        {
+            writer.WriteString("host", host);
+        }
+        writer.WriteEndObject();
     }
 }

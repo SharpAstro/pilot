@@ -154,14 +154,14 @@ public static partial class NodeApp
                 return OpenRoutes.ToWhom(context.GetEndpoint()) is Callers.Proven && context.Features.Get<SealedPeer>() is not null;
             }
             context.Items[NodeLan.GrantNameKey] = lan.NameOf(grant);
+            context.Items[NodeLan.GrantMachineKey] = grant.PeerKey?.ToString();
             return true;
         },
         RefuseAsync = (context, access) =>
         {
-            var overSsh = context.RequestServices.GetRequiredService<NodeLan>().GivesTokens;
+            var overSsh = context.RequestServices.GetRequiredService<NodeLan>().OverSshAlone;
             var why = access is not NodeRouteAccess.Command ? NodeWire.HereOnly
                 : overSsh ? "another machine needs a grant to see this node and to command it: pilot nodes add <name> --ssh <user@host> asks this node's person for one"
-                : NodeAccessGate.BearerToken(context) is not null ? NodeLan.PairInstead
                 : "another machine needs a grant to see this node and to command it: pilot connect <host:port> asks this node's person for one";
             return Results.Json(ResponseEnvelope<CommandResult>.Fail(why, 403), PilotJsonContext.Default.ResponseEnvelopeCommandResult, statusCode: 403).ExecuteAsync(context);
         },
@@ -237,7 +237,6 @@ public static partial class NodeApp
                 Heap = heap(),
                 Tunnels = services.GetService<SshTunnels>()?.Rows(),
                 CanPair = options.Lan,
-                GivesTokens = options.Lan && lan.GivesTokens,
                 LanPort = lan.Port,
             }),
             PilotJsonContext.Default.ResponseEnvelopeNodeInfo));
@@ -461,7 +460,7 @@ public static partial class NodeApp
             // (Standing.Of). What no other machine may do is refused where the command runs, by hand and by a card's button alike (Standing.IsForThisMachineOnly).
             if (context.Items[NodeLan.GrantNameKey] is string grant)
             {
-                command = command with { Who = $"{grant}/{command.Who}", Grant = grant };
+                command = command with { Who = $"{grant}/{command.Who}", Grant = grant, Machine = context.Items[NodeLan.GrantMachineKey] as string };
             }
             // From this machine: before anybody counts as its person, the process is looked at.
             else if (Standing.AsksWhoSpeaks(command))
@@ -545,19 +544,14 @@ public static partial class NodeApp
             {
                 return Results.Json(ResponseEnvelope<GrantTicket>.Fail($"The body is not an ask: {ex.Message}"), PilotJsonContext.Default.ResponseEnvelopeGrantTicket, statusCode: 400);
             }
-            return Ticket(ask?.Pair != true ? lan.Ask(ask?.Name)
-                : ask.Wire >= NodeWire.PairsByTyping ? await lan.AskPairingAsync(ask.Name, ask.BothWays == true, context.RequestAborted)
+            // An ask is for a pairing. One from an older pilot, which may be for a token, is told the same whatever it is for.
+            return Ticket(ask?.Wire >= NodeWire.PairsByTyping ? await lan.AskPairingAsync(ask.Name, ask.BothWays == true, context.RequestAborted)
                 : ResponseEnvelope<GrantTicket>.Fail(NodeLan.PairsByTyping, 409));
         });
         toAnybody.MapPost(NodeWire.GrantKeyPattern, async (string id, HttpContext context, NodeLan lan) =>
             Ticket(await ReadAsync(context, PilotJsonContext.Default.PairingKey) is { } shown ? await OneAtATimeAsync(() => lan.ShowKey(id, shown.Key), context.RequestAborted)
                 : ResponseEnvelope<GrantTicket>.Fail("The body is no key")));
-        toAnybody.MapGet(NodeWire.GrantsRoute + "/{id}", async (string id, HttpContext context, NodeLan lan) =>
-        {
-            // A machine just paired reads its ticket once more, encrypted, and hands back the token it had, which looking at it ends.
-            await lan.VerifyAsync(context);
-            return Ticket(ResponseEnvelope<GrantTicket>.Ok(lan.Ticket(id)));
-        });
+        toAnybody.MapGet(NodeWire.GrantsRoute + "/{id}", (string id, NodeLan lan) => Ticket(ResponseEnvelope<GrantTicket>.Ok(lan.Ticket(id))));
         // It has no grant yet: this is what gives it one, when its code was typed here.
         app.OpenTo(Callers.Proven).MapPost(NodeWire.PairBackRoute, async (HttpContext context, NodeLan lan) =>
         {
@@ -572,7 +566,7 @@ public static partial class NodeApp
             var word = await lan.AnswerFleetAsync(context.Features.Get<SealedPeer>()?.Key, context.Connection.RemoteIpAddress is { } from && System.Net.IPAddress.IsLoopback(from),
                 () => ReadAsync(context, PilotJsonContext.Default.FleetWord), context.RequestAborted);
             return Results.Json(word, PilotJsonContext.Default.ResponseEnvelopeFleetWord, statusCode: word.Success ? StatusCodes.Status200OK : word.StatusCode);
-        });
+        }).ReadsAtMost(FleetRoll.MostInWord);
         app.MapGet(NodeWire.GrantsRoute, async (NodeLan lan, CancellationToken cancellationToken) =>
             Results.Json(ResponseEnvelope<GrantInfo[]>.Ok(await lan.GrantsAsync(cancellationToken)), PilotJsonContext.Default.ResponseEnvelopeGrantInfoArray));
     }

@@ -239,12 +239,13 @@ public sealed class DesignFilesCommandTests : IAsyncLifetime
         await File.WriteAllTextAsync(Path.Combine(draft, "DESIGN.md"), Document, Ct);
 
         var request = new CommandRequest { Verb = Verbs.DesignFiles, Target = Verbs.DesignTarget("DSN-1"), Args = ["draft", ""], Who = "tests" };
-        using (var anonymous = NodeClient.Remote($"127.0.0.1:{port}", "a token it does not know"))
+        using var machine = new PairedTestMachine();
+        using (var stranger = await machine.AsStrangerAsync(node))
         {
-            (await anonymous.SendAsync(request, Ct)).Error.ShouldNotBeNull().ShouldContain("needs a grant");
+            (await stranger.SendAsync(request, Ct)).Error.ShouldNotBeNull().ShouldContain("needs a grant");
         }
 
-        using var granted = NodeClient.Remote($"127.0.0.1:{port}", await GrantTokenAsync(node, port, "SE2"));
+        using var granted = await machine.LetInAsync(node, "SE2");
         var answered = (await granted.SendAsync(request, Ct)).Response.ShouldNotBeNull();
         answered.Ok.ShouldBeTrue(answered.Error);
         answered.DesignFiles.ShouldNotBeNull().Files.Single(f => f.Path == "DESIGN.md").Bytes.ShouldBe(await File.ReadAllBytesAsync(Path.Combine(draft, "DESIGN.md"), Ct));
@@ -255,17 +256,6 @@ public sealed class DesignFilesCommandTests : IAsyncLifetime
         using var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
         return ((IPEndPoint)listener.LocalEndpoint).Port;
-    }
-
-    private static async Task<string> GrantTokenAsync(NodeHarness node, int port, string name)
-    {
-        using var asking = NodeClient.Remote($"127.0.0.1:{port}");
-        var ticket = (await asking.AskGrantAsync(name, Ct)).Response.ShouldNotBeNull();
-        var card = node.State.Cards(openOnly: true).First(c => c.Kind == NodeLan.AskedKind);
-        (await node.Client.SendAsync(new CommandRequest { Verb = Verbs.Answer, Target = Verbs.CardTarget(card.Id), Args = [card.Choices[0].Label], Who = "controller" }, Ct)).Success.ShouldBeTrue();
-        var token = (await asking.GrantTicketAsync(ticket.Id, Ct)).Response.ShouldNotBeNull().Token;
-        token.ShouldNotBeNullOrEmpty();
-        return token.ShouldNotBeNull();
     }
 
     [Fact]

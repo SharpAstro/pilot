@@ -15,7 +15,7 @@ namespace Pilot.Gui.Tests;
 /// sent. A node this user holds no grant for (or whose grant it refused) is watch-only: its actions are disabled with the
 /// hint to pair and a Pair pill, and nothing is sent.
 /// </summary>
-public sealed class SteerByNodeTests : IAsyncDisposable
+public sealed class SteerByNodeTests(PairedWindow window) : IClassFixture<PairedWindow>, IAsyncDisposable
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -33,6 +33,8 @@ public sealed class SteerByNodeTests : IAsyncDisposable
         }
         return ValueTask.CompletedTask;
     }
+
+    private NodeClient To(RecordingNode node, string name, string? pairing = null) => window.Connect(node.Endpoint, pairing ?? node.Pairing, name);
 
     private static NodeMark Se1 => new("node.sock", "node.sock", "SE1", Here: true);
 
@@ -53,8 +55,8 @@ public sealed class SteerByNodeTests : IAsyncDisposable
     [Fact]
     public async Task ASayToAnLe1RowFromSe1sWindowGoesToLe1sClientAndNotSe1s()
     {
-        using var here = NodeClient.Remote(_se1.Endpoint, "tok");
-        using var clients = new FleetClients(here, where => where == _le1.Endpoint, e => NodeClient.Remote(e, "tok"));
+        using var here = To(_se1, "SE1");
+        using var clients = new FleetClients(here, where => where == _le1.Endpoint, _ => To(_le1, "LE1"));
         using var vessel = new RgbaImageRenderer(1, 1);
         var view = new SessionsView<RgbaImage>(vessel) { CanSay = true, CanSteer = clients.CanSteer };
         view.OnSay = async (line, text) =>
@@ -78,8 +80,8 @@ public sealed class SteerByNodeTests : IAsyncDisposable
     [Fact]
     public async Task WithoutAGrantTheSayBarAndRowActionsAreDisabledWithTheHintToPairAndAPill()
     {
-        using var here = NodeClient.Remote(_se1.Endpoint, "tok");
-        using var clients = new FleetClients(here, _ => false, e => NodeClient.Remote(e, "tok"));
+        using var here = To(_se1, "SE1");
+        using var clients = new FleetClients(here, _ => false, _ => To(_le1, "LE1"));
         using var vessel = new RgbaImageRenderer(1, 1);
         var asked = new List<string>();
         var said = new List<string>();
@@ -108,8 +110,8 @@ public sealed class SteerByNodeTests : IAsyncDisposable
     [Fact]
     public void AnEndedRowOnANodeWithNoGrantOffersNeitherArchiveNorRestore()
     {
-        using var here = NodeClient.Remote(_se1.Endpoint, "tok");
-        using var clients = new FleetClients(here, _ => false, e => NodeClient.Remote(e, "tok"));
+        using var here = To(_se1, "SE1");
+        using var clients = new FleetClients(here, _ => false, _ => To(_le1, "LE1"));
         using var vessel = new RgbaImageRenderer(1, 1);
         var view = new SessionsView<RgbaImage>(vessel) { CanSteer = clients.CanSteer, OnAction = _ => Task.FromResult<string?>(null), OnConnect = _ => Task.FromResult<string?>(null) };
         var screen = new SessionsScreen(SessionLine.Order([
@@ -138,8 +140,8 @@ public sealed class SteerByNodeTests : IAsyncDisposable
     [Fact]
     public void AFlightRowAndACardOnANodeWithNoGrantAreWatchOnlyWithTheHintAndAPairPill()
     {
-        using var here = NodeClient.Remote(_se1.Endpoint, "tok");
-        using var clients = new FleetClients(here, _ => false, e => NodeClient.Remote(e, "tok"));
+        using var here = To(_se1, "SE1");
+        using var clients = new FleetClients(here, _ => false, _ => To(_le1, "LE1"));
         using var vessel = new RgbaImageRenderer(1280, 800);
         var asked = new List<string>();
         var chrome = new PilotChrome<RgbaImage>(vessel, new SessionsView<RgbaImage>(vessel)) { FontPath = SessionsCapture.FontPath };
@@ -200,8 +202,8 @@ public sealed class SteerByNodeTests : IAsyncDisposable
     [Fact]
     public async Task AWhyAskedOnAnLe1FlightRowGoesWithItsVerbToLe1sEndpointNotThisWindowsNodeAndPlanALegGoesToTheChat()
     {
-        using var here = NodeClient.Remote(_se1.Endpoint, "tok");
-        using var clients = new FleetClients(here, where => where == _le1.Endpoint, e => NodeClient.Remote(e, "tok"));
+        using var here = To(_se1, "SE1");
+        using var clients = new FleetClients(here, where => where == _le1.Endpoint, _ => To(_le1, "LE1"));
         using var vessel = new RgbaImageRenderer(1280, 800);
         var chrome = new PilotChrome<RgbaImage>(vessel, new SessionsView<RgbaImage>(vessel)) { FontPath = SessionsCapture.FontPath };
         chrome.Play.ShowEverything();
@@ -223,7 +225,7 @@ public sealed class SteerByNodeTests : IAsyncDisposable
         chrome.Flights.Tree(flights);
         await chrome.Flights.WhyInput.OnCommit.ShouldNotBeNull()("it went in circles");
 
-        // The action carries its row's node: this window's client for none, LE1's through the grant, and the why as its one argument.
+        // The action carries its row's node: this window's client for none, LE1's over its pairing, and the why as its one argument.
         var action = acted.ShouldHaveSingleItem();
         action.Node.ShouldNotBeNull().Where.ShouldBe(_le1.Endpoint);
         action.Args.ShouldBe(["it went in circles"]);
@@ -254,70 +256,70 @@ public sealed class SteerByNodeTests : IAsyncDisposable
     {
         using var refusing = new RecordingNode(HttpStatusCode.Forbidden);
         _others.Add(refusing);
-        var token = "old";
-        using var here = NodeClient.Remote(_se1.Endpoint, "tok");
-        using var clients = new FleetClients(here, where => where == refusing.Endpoint, e => NodeClient.Remote(e, token), _ => token);
+        var pairing = refusing.Pairing;
+        var used = new List<string>();
+        using var here = To(_se1, "SE1");
+        using var clients = new FleetClients(here, where => where == refusing.Endpoint, _ => { used.Add(pairing); return To(refusing, "LE1", pairing); }, _ => pairing);
         var node = new NodeMark(refusing.Endpoint, refusing.Endpoint, "LE1", Here: false);
 
         clients.CanSteer(node).ShouldBeTrue();
         var said = await GuiSay.SendAsync(clients.For(node).ShouldNotBeNull(), "aaaa0001", "hi", Ct, envelope => clients.NoteRefusal(node, envelope));
-        said.ShouldContain("needs a grant");
+        said.ShouldContain("LE1 no longer lets this machine in: pair the two again");
         clients.CanSteer(node).ShouldBeFalse();
         clients.For(node).ShouldBeNull();
 
         clients.Refresh();
         clients.CanSteer(node).ShouldBeFalse();
-        token = "new";
+        pairing = refusing.PairedAgain;
         clients.Refresh();
         clients.CanSteer(node).ShouldBeTrue();
         clients.CanSteer(Se1).ShouldBeTrue();
 
-        // The node now accepts, and the say goes out carrying the new token, not the refused one.
+        // The node now accepts, and the say goes out over the new pairing, not the refused one.
         refusing.Status = HttpStatusCode.OK;
         var sent = await GuiSay.SendAsync(clients.For(node).ShouldNotBeNull(), "aaaa0001", "again", Ct, envelope => clients.NoteRefusal(node, envelope));
-        sent.ShouldNotContain("needs a grant");
-        refusing.Auths.Last().ShouldBe("Bearer new");
+        sent.ShouldNotContain("pair the two");
+        refusing.Commands.Last().ShouldContain("again");
+        used.ShouldBe([refusing.Pairing, refusing.PairedAgain]);
         clients.CanSteer(node).ShouldBeTrue();
     }
 
     [Fact]
-    public async Task ATokenSavedAfterATranscriptWasReadIsCarriedByTheNextSay()
+    public async Task APairingMadeAfterATranscriptWasReadIsWhatTheNextSayGoesOver()
     {
-        string? token = null;
-        var held = false;
-        using var here = NodeClient.Remote(_se1.Endpoint, "tok");
-        using var clients = new FleetClients(here, _ => held, e => NodeClient.Remote(e, token), _ => token);
+        string? pairing = null;
+        var used = new List<string?>();
+        using var here = To(_se1, "SE1");
+        using var clients = new FleetClients(here, _ => pairing is not null, e => { used.Add(pairing); return window.Connect(e, pairing, "LE1"); }, _ => pairing);
         var node = new NodeMark(_le1.Endpoint, _le1.Endpoint, "LE1", Here: false);
 
-        // Reading with no grant caches a client built without a token.
+        // Reading with no grant caches a client built without a pairing.
         clients.For(node, command: false).ShouldNotBeNull();
         clients.For(node).ShouldBeNull();
 
-        // Connect saves a token; the next say must not reuse the tokenless client.
-        token = "fresh";
-        held = true;
+        // Connect saves a pairing; the next say must not reuse the client that has none.
+        pairing = _le1.Pairing;
         clients.Refresh();
         var said = await GuiSay.SendAsync(clients.For(node).ShouldNotBeNull(), "aaaa0001", "hello", Ct, envelope => clients.NoteRefusal(node, envelope));
-        said.ShouldNotContain("needs a grant");
-        _le1.Auths.Last().ShouldBe("Bearer fresh");
+        said.ShouldNotContain("not paired");
+        _le1.Commands.ShouldHaveSingleItem().ShouldContain("hello");
         clients.CanSteer(node).ShouldBeTrue();
 
-        // Forgotten, then connected again with another token: the old token is not sent.
-        token = null;
-        held = false;
+        // Forgotten, then paired anew: what was held before is used no more.
+        pairing = null;
         clients.Refresh();
-        token = "second";
-        held = true;
+        pairing = _le1.PairedAgain;
         await GuiSay.SendAsync(clients.For(node).ShouldNotBeNull(), "aaaa0001", "once more", Ct, envelope => clients.NoteRefusal(node, envelope));
-        _le1.Auths.Last().ShouldBe("Bearer second");
+        _le1.Commands.Last().ShouldContain("once more");
+        used.ShouldBe([null, _le1.Pairing, _le1.PairedAgain]);
     }
 
     /// <summary>The Fleet row's Maintenance on / off is <c>set node maintenance on|off</c> to that row's own node, under its grant; a node without a grant is sent nothing.</summary>
     [Fact]
     public async Task AFleetRowsMaintenanceToggleIsSetNodeMaintenanceOnThatNodeUnderItsGrant()
     {
-        using var here = NodeClient.Remote(_se1.Endpoint, "tok");
-        using var clients = new FleetClients(here, where => where == _le1.Endpoint, e => NodeClient.Remote(e, "tok-le1"), _ => "tok-le1");
+        using var here = To(_se1, "SE1");
+        using var clients = new FleetClients(here, where => where == _le1.Endpoint, _ => To(_le1, "LE1"), _ => _le1.Pairing);
         var le1 = FleetLine.From(_le1.Endpoint, here: false, canCommand: true, null, Summary());
         var se2 = FleetLine.From("10.0.0.9:47731", here: false, canCommand: false, null, Summary());
 
@@ -330,7 +332,7 @@ public sealed class SteerByNodeTests : IAsyncDisposable
         _le1.Commands.ShouldAllBe(c => c.Contains("\"set\"", StringComparison.Ordinal) && c.Contains("maintenance", StringComparison.Ordinal));
         _le1.Commands[0].ShouldContain("\"on\"");
         _le1.Commands[1].ShouldContain("\"off\"");
-        _le1.Auths.ShouldAllBe(a => a == "Bearer tok-le1");
+        _le1.Auths.ShouldAllBe(a => a == null, "what lets this machine in is its key, and no request carries anything that would");
         _se1.Commands.ShouldBeEmpty();
         watchOnly.ShouldContain("not paired with this machine");
     }
@@ -339,7 +341,7 @@ public sealed class SteerByNodeTests : IAsyncDisposable
     [Fact]
     public async Task TheAutopilotSwitchSendsSetAutopilotToThisNodeAsGui()
     {
-        using var here = NodeClient.Remote(_se1.Endpoint, "tok");
+        using var here = To(_se1, "SE1");
 
         var on = await AutopilotCommands.SetAsync(here, on: true, GuiSay.Who, Ct);
         var off = await AutopilotCommands.SetAsync(here, on: false, GuiSay.Who, Ct);
@@ -378,10 +380,11 @@ public sealed class SteerByNodeTests : IAsyncDisposable
         Node = new NodeInfo { WireVersion = 1, Version = "2.0.9", MachineName = "DESKTOP-7", MachinePrefix = "SE1", ProcessId = 1, StartedAt = Live.At, DataFolder = "/d", SocketPath = "/s", Stream = "s" },
     };
 
-    /// <summary>A node on loopback that records the commands posted to it and answers each with <paramref name="status"/>.</summary>
+    /// <summary>A node on loopback, paired with this window's machine, that records the commands posted to it and answers each with <paramref name="status"/>.</summary>
     private sealed class RecordingNode : IDisposable
     {
         private readonly HttpListener _listener = new();
+        private readonly PairedFront _front;
         private readonly CancellationTokenSource _stop = new();
 
         public RecordingNode(HttpStatusCode status)
@@ -391,7 +394,7 @@ public sealed class SteerByNodeTests : IAsyncDisposable
             probe.Start();
             var port = ((IPEndPoint)probe.LocalEndpoint).Port;
             probe.Stop();
-            Endpoint = $"127.0.0.1:{port}";
+            _front = new PairedFront(port);
             _listener.Prefixes.Add($"http://127.0.0.1:{port}/");
             _listener.Start();
             _ = Task.Run(async () =>
@@ -425,7 +428,12 @@ public sealed class SteerByNodeTests : IAsyncDisposable
             });
         }
 
-        public string Endpoint { get; }
+        public string Endpoint => _front.Endpoint;
+
+        /// <summary>What this machine holds for it, and what it holds once the two were paired anew.</summary>
+        public string Pairing => _front.PairedAt(Live.At);
+
+        public string PairedAgain => _front.PairedAt(Live.At.AddDays(1));
 
         public List<string> Commands { get; } = [];
 
@@ -437,6 +445,7 @@ public sealed class SteerByNodeTests : IAsyncDisposable
         public void Dispose()
         {
             _stop.Cancel();
+            _front.Dispose();
             _listener.Close();
         }
     }

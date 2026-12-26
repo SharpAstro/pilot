@@ -32,7 +32,7 @@ public static class PhonePush
     private sealed record Group(PhoneVerdict Verdict, string Reason, string[] Kinds);
 
     // The kinds pushed from For you too: each is a question that waits on the person.
-    private static readonly string[] Questions = ["assistant-ask", "session-waiting", "worker-waiting", "grant-asked"];
+    private static readonly string[] Questions = ["assistant-ask", "session-waiting", "worker-waiting"];
 
     private static readonly Group[] Groups =
     [

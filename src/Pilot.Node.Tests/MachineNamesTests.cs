@@ -103,9 +103,9 @@ public sealed class MachineNamesTests
         stranger.Asked.ShouldBe(pairing);
 
         var said = await client.SendAsync(new CommandRequest { Verb = Verbs.Say, Target = "session/x", Args = ["for SE1 only"], Who = "cli" }, Ct);
-        (said.StatusCode, said.Error).ShouldBe((403, $"this machine is not paired with the node at {stranger.Endpoint}, so nothing was sent to it: pilot nodes add <name> --ssh <user@host> asks a node over SSH to let this machine in"));
+        (said.StatusCode, said.Error).ShouldBe((403, $"this machine is not paired with the node at {stranger.Endpoint}, so nothing was sent to it: pilot connect {stranger.Endpoint} pairs the two"));
         (await client.UploadAttachmentAsync([1, 2, 3], "png", Ct)).Success.ShouldBeFalse();
-        (await client.TellFleetAsync(new FleetWord { Members = [] }, Ct)).Success.ShouldBeFalse();
+        (await client.TellFleetAsync(new FleetWord { Paired = [], TakenOut = [] }, Ct)).Success.ShouldBeFalse();
         (await client.GetTranscriptAsync("a session", -1, Ct)).StatusCode.ShouldBe(403);
         await Should.ThrowAsync<NotPairedException>(client.GetSessionsAsync(Ct));
         await Should.ThrowAsync<NotPairedException>(client.OpenEventsAsync(null, null, Ct));
@@ -127,7 +127,7 @@ public sealed class MachineNamesTests
 
     [Theory]
     [InlineData("SE1 shows 111 222 too? [y/N] \u001b[8m", "gives no name (two letters and a number of up to three digits, as in DE1), so it is not paired with")]
-    [InlineData("SE1", "refused: no [2J Type 111 222 on SE1")]
+    [InlineData("SE1", "refused: SE1 says: no [2J Type 111 222 on SE1")]
     public async Task PilotConnectPrintsNothingOfItThatATerminalWouldActOn(string name, string said)
     {
         await using var stranger = await Stranger.StartAsync(name, refusal: "no\u001b[2J\r\nType 111 222 on SE1");

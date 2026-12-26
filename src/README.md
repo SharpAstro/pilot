@@ -1639,7 +1639,7 @@ once; a short spike never does. At the same looks the node reads the tree's CPU 
 the order they came, each saying what it needs (median and peak) and the memory free now. A run its owner queues again (same command, same folder) while the first still waits replaces it: the older ends cancelled, naming the newer, and wakes nobody, so a burst of fixes runs once (never a running job, a check or a bench). A job's log is kept in the node's data folder
 (`jobs/<id>.log`), and its end is served for the GUI (`GET /api/v1/jobs/<id>/log`, a grant's on the LAN).
 
-**Auto jobs (PIL986).** `max-jobs auto` and `jobs-per-repo auto` (`pilot settings set max-jobs auto`, live like the numbers, saved in the settings file) let the free machine decide how many jobs and heavy jobs run, instead of a number. The queue's head still starts at once; each later job starts when its kind of command fits what is free after the jobs running now take what they have yet to claim. A running job is booked at the higher of its kind's cores and its average so far (with no history its average, as is a kept job), until 18 slices of at least 10 s with room are held, 3 minutes of time seen running; from then it is booked at the highest of the last 18 of them, below its history or above it (PIL2114). A slice has room when every look in it read the machine's CPU at 80 percent or less (the reading is an average over 5 to 15 s, so 80 already hides full moments). A slice without room counts only when it is higher than the figure held, so a full CPU can raise a booking and never lowers it: what a job used then says what it could get, not what it wants. The memory claim does not change with this. Whether a job fits is judged by memory and cores, both from the kind's past runs (`JobFit`): the memory estimate (the median of the last 5 runs) against the machine's free memory less a margin of 1.5 GB (what a session start waits for), and the kind's cores (the highest average of those runs) against the machine's cores less a margin of 2 and the cores that work outside pilot uses. Outside load is the machine's CPU less pilot's own: a job is counted by its group's CPU time (the Windows job object), which includes processes that ended between two samples or lost their parent, and where there is no group reading (Linux) by walking its process tree. The last seconds of a job that has just ended, and a session's orphaned processes, still read as outside load. A kind counts as having history when its own key (not a fallback to another target or verb) has runs with cores; a kind with none is judged on memory alone, at `job-memory` as its floor, or 8 GB when that is 0 (a wider estimate when that is more). With no machine sample yet, or free memory that cannot be read, every job is judged as one with no history. The ceilings: bare `auto` runs up to 8 jobs at once and up to 3 of one repo; `auto:<n>` sets another ceiling (`max-jobs` 1 to 64, `jobs-per-repo` 1 to 16 for an auto ceiling; a number stays 1 to 64 and 0 to 16). A number turns auto off again. What still holds a job under auto: `heavy-memory` (below it one heavy job runs on the whole machine), a repo's second heavy job unless `jobs-per-repo` is auto too (with it a second heavy job of one repo runs beside the first when both kinds have history and fit, and either they are in different checkouts, two planes of the repo, or both only consume a build, every dotnet test in them `--no-build`; two jobs of one checkout of which one builds never run together, as two builds write the same `obj` and `bin` and a build overwrites the DLLs a running test host holds, and the step says so), a sibling hold, a kept job and the GUI lane. The queue's slot line names the ceiling and no idle slots, as the slots are not fixed: `2 running, auto, at most 8` (the queued job rows carry `SlotsAuto`, a new nullable member), each waiting row saying what it needs and what is free now; a fixed number reads as before (`2 running of 4 slots`). In the settings file a number stays a JSON number and auto is a string (`"auto"`, `"auto:4"`), so a node from before this reads auto as not set and runs with the default 1. **A check chooses its side (PIL987).** Under `max-jobs auto` a leg's check, once per finish, runs on CI instead of here when the check would run long here (its slowest past pass of the same command took 10 minutes or more; no history is not long) or would wait here (`JobRunner.WouldWaitHere`: a hold, the slots, free memory or cores), CI covers it, and the keeper gives a reservation (`CheckSide`, one pure function that returns the side and its words, such as `on CI: CI has 9 of 16 free` or `here: CI full (16 of 16 in use), run here`). CI covers a check when every step is a `dotnet build` or `dotnet test` of a project the repo's workflow also builds or tests in a configuration it builds (`CiCovers`, read through `CiShape`), and a run can be started: the flight's PR is open and the workflow runs on `pull_request`, or it takes `workflow_dispatch`. `CiChecks` pushes the head early (never forced), uses the covering workflow's run for that head or dispatches the workflow on the branch when no PR is open, and reads the run every 30 seconds on a timer; a green run is the check's pass, a red one fails it with the failed log as the tail, so a failure the flight does not touch is passed over as for a local one. The run is a check job row marked `Ci` (page, state, jobs done of total): it takes no slot, memory or core here, is in no estimate or limit history, has no process, and `pilot job cancel` cancels the run; a newer finish of the leg cancels the run of its older head, and a restarted node finds the run by its head and starts no second. **What falls back to a local run, said in its tail:** CI full or unreadable, a cancelled run, none started in 10 minutes, none ended in 60, a refused push or dispatch. **Never sent:** a fixed `max-jobs`, a flight on the owner's hold or stopped by the loop guard, a private repo, a check planned to differ from CI, a check with a step CI does not run. `dotnet.yml` takes `workflow_dispatch` (the beta jobs stay on a push to main, so a dispatch publishes nothing) and a dispatched run's concurrency group is its branch. The first real dispatch works only once the trigger is on main. The `Ci` member of a job row bumps `StoreContract` to 18: an older node would drop it and read the row as a running local check, count it in its slots and end it as lost at recovery while the run goes on. A CI row whose finish is cancelled while the node runs ends cancelled and its run is cancelled (a stopping node leaves both for the next, which takes the run up by its head), and each look of `PrChecks` ends a CI row no finish waits on any more (`CiChecks.EndOrphansAsync`: its flight landed or was withdrawn, its leg is no longer flying, or its finish ended) and cancels its run. A reservation counts the jobs a run starts (`CiCovers.JobsOf`): each top-level job once per `strategy.matrix` entry (the product of the axes less `exclude`, plus `include`), so `dotnet.yml` reserves 9, not its 4 job keys.
+**Auto jobs (PIL986).** `max-jobs auto` and `jobs-per-repo auto` (`pilot settings set max-jobs auto`, live like the numbers, saved in the settings file) let the free machine decide how many jobs and heavy jobs run, instead of a number. The queue's head still starts at once; each later job starts when its kind of command fits what is free after the jobs running now take what they have yet to claim. A running job is booked at the higher of its kind's cores and its average so far (with no history its average, as is a kept job), until 18 slices of at least 10 s with room are held, 3 minutes of time seen running; from then it is booked at the highest of the last 18 of them, below its history or above it (PIL2114). A slice has room when every look in it read the machine's CPU at 80 percent or less (the reading is an average over 5 to 15 s, so 80 already hides full moments). A slice without room counts only when it is higher than the figure held, so a full CPU can raise a booking and never lowers it: what a job used then says what it could get, not what it wants. The memory claim does not change with this. Whether a job fits is judged by memory and cores, both from the kind's past runs (`JobFit`): the memory estimate (the median of the last 5 runs) against the machine's free memory less a margin of 1.5 GB (what a session start waits for), and the kind's cores (the highest average of those runs) against the machine's cores less a margin of 2 and the cores that work outside pilot uses. Outside load is the machine's CPU less pilot's own: a job is counted by its group's CPU time (the Windows job object), which includes processes that ended between two samples or lost their parent, and where there is no group reading (Linux) by walking its process tree. The last seconds of a job that has just ended, and a session's orphaned processes, still read as outside load. On Windows, outside load at a lower priority class than the job runs at gives way to it and is not counted (pilot #2156): with `job-priority normal` neither Idle nor BelowNormal load counts, with `below-normal` only Idle load is left out, and with `idle` all of it counts; a GUI job runs at normal and is judged so. Linux and macOS count all of it, and a benchmark still waits on all of it. A kind counts as having history when its own key (not a fallback to another target or verb) has runs with cores; a kind with none is judged on memory alone, at `job-memory` as its floor, or 8 GB when that is 0 (a wider estimate when that is more). With no machine sample yet, or free memory that cannot be read, every job is judged as one with no history. The ceilings: bare `auto` runs up to 8 jobs at once and up to 3 of one repo; `auto:<n>` sets another ceiling (`max-jobs` 1 to 64, `jobs-per-repo` 1 to 16 for an auto ceiling; a number stays 1 to 64 and 0 to 16). A number turns auto off again. What still holds a job under auto: `heavy-memory` (below it one heavy job runs on the whole machine), a repo's second heavy job unless `jobs-per-repo` is auto too (with it a second heavy job of one repo runs beside the first when both kinds have history and fit, and either they are in different checkouts, two planes of the repo, or both only consume a build, every dotnet test in them `--no-build`; two jobs of one checkout of which one builds never run together, as two builds write the same `obj` and `bin` and a build overwrites the DLLs a running test host holds, and the step says so), a sibling hold, a kept job and the GUI lane. The queue's slot line names the ceiling and no idle slots, as the slots are not fixed: `2 running, auto, at most 8` (the queued job rows carry `SlotsAuto`, a new nullable member), each waiting row saying what it needs and what is free now; a fixed number reads as before (`2 running of 4 slots`). In the settings file a number stays a JSON number and auto is a string (`"auto"`, `"auto:4"`), so a node from before this reads auto as not set and runs with the default 1. **A check chooses its side (PIL987).** Under `max-jobs auto` a leg's check, once per finish, runs on CI instead of here when the check would run long here (its slowest past pass of the same command took 10 minutes or more; no history is not long) or would wait here (`JobRunner.WouldWaitHere`: a hold, the slots, free memory or cores), CI covers it, and the keeper gives a reservation (`CheckSide`, one pure function that returns the side and its words, such as `on CI: CI has 9 of 16 free` or `here: CI full (16 of 16 in use), run here`). CI covers a check when every step is a `dotnet build` or `dotnet test` of a project the repo's workflow also builds or tests in a configuration it builds (`CiCovers`, read through `CiShape`), and a run can be started: the flight's PR is open and the workflow runs on `pull_request`, or it takes `workflow_dispatch`. `CiChecks` pushes the head early (never forced), uses the covering workflow's run for that head or dispatches the workflow on the branch when no PR is open, and reads the run every 30 seconds on a timer; a green run is the check's pass, a red one fails it with the failed log as the tail, so a failure the flight does not touch is passed over as for a local one. The run is a check job row marked `Ci` (page, state, jobs done of total): it takes no slot, memory or core here, is in no estimate or limit history, has no process, and `pilot job cancel` cancels the run; a newer finish of the leg cancels the run of its older head, and a restarted node finds the run by its head and starts no second. **What falls back to a local run, said in its tail:** CI full or unreadable, a cancelled run, none started in 10 minutes, none ended in 60, a refused push or dispatch. **Never sent:** a fixed `max-jobs`, a flight on the owner's hold or stopped by the loop guard, a private repo, a check planned to differ from CI, a check with a step CI does not run. `dotnet.yml` takes `workflow_dispatch` (the beta jobs stay on a push to main, so a dispatch publishes nothing) and a dispatched run's concurrency group is its branch. The first real dispatch works only once the trigger is on main. The `Ci` member of a job row bumps `StoreContract` to 18: an older node would drop it and read the row as a running local check, count it in its slots and end it as lost at recovery while the run goes on. A CI row whose finish is cancelled while the node runs ends cancelled and its run is cancelled (a stopping node leaves both for the next, which takes the run up by its head), and each look of `PrChecks` ends a CI row no finish waits on any more (`CiChecks.EndOrphansAsync`: its flight landed or was withdrawn, its leg is no longer flying, or its finish ended) and cancels its run. A reservation counts the jobs a run starts (`CiCovers.JobsOf`): each top-level job once per `strategy.matrix` entry (the product of the axes less `exclude`, plus `include`), so `dotnet.yml` reserves 9, not its 4 job keys.
 
 **CI capacity (PIL987).** Under `max-jobs auto` the node knows how much of GitHub's CI has room, counted in jobs. GitHub runs 20 jobs at once for an owner on the free plan, shared by every PR, every push to main and the merge queue, whichever node started them (`CiCapacity.GitHubJobs`). The node counts the queued, waiting and in-progress jobs of every live run of the owner's repos pushed to in the last day, and sorts the runs: `merge_group` runs and pushes to a repo's default branch are the queue's and main's, a run on a `flight/<code>` branch is a flight's, any other counts only in the total. A job on a self-hosted runner counts in none. A live run counts as the jobs it still has to finish: GitHub lists no job before the jobs it needs are done, so when a past completed run of the same workflow and event is known, that run's not-skipped jobs less those done stand for it, if more. What is free for flights is the smaller of the share less the flights' jobs and 20 less all jobs, less what is reserved (5 queue jobs beside 12 flight jobs under a share of 16 leave 3, never the queue's room). The share is `ci-flight-jobs` (1 to 20, 16 unless set, live, shown only while `max-jobs` is auto); the words are `CI has 9 of 16 free` and `CI full (16 of 16 in use)`, and a run needing more than the share is let through only with no other flight job live. The count is read only when asked, at most once in 30 seconds per owner, one read shared by callers that ask together; a read GitHub refused, or one older than 2 minutes, answers `the CI count could not be read`, never a guess. A read costs REST calls only: the owner's repo list (1 call, kept 10 minutes), the newest runs of each recently pushed repo (1 call each), the jobs of each live run (1 call each) and, once per workflow and event for the node's life, the jobs of one past run. Reservations (repo, branch, head, jobs, time) are held in memory by one keeper, the node with the lowest name that answers among this one and the machines of its fleet (the next one when it is away; this node when it has no peer): judged and made in one step under one writer, so two nodes asking at once for 10 jobs each with 16 free get one yes and one no. A reservation goes once its run shows in the count, or after 5 minutes. A machine of the fleet asks the keeper with `ci-reserve`, which is refused to any other; a peer that does not know the verb is no keeper, and a node that cannot ask the keeper gets a no that says so. `pilot status` shows the last count with its age on a node with `max-jobs` auto (it makes no read of its own). A flight's pushes ask it (next paragraph).
 
@@ -2010,7 +2010,7 @@ The **Repos** page (Ctrl+5) is every tracked repo as a row (a repo is tracked as
 open PR of a flight; **All repos** in the header adds the rest under the node's roots). A repo row shows its main checkout
 (branch, clean or dirty, ahead and behind `origin/<default>`) and its open PRs (number and title, draft or ready, where the
 checks stand; a click opens the PR). A repo cloned on several nodes is still one row, by its GitHub owner/name: the row lists its nodes, its open PRs once, its flights summed (the split by node on hover) and its worst clone in words, and each node's clone is a sub-row under it with that clone's branch state, worktrees and flights, **New flight** starting on this node's clone; a repo with one clone looks as it always did. Right, or a click on the triangle, lists its worktrees (or its clones) under it as the Sessions page
-lists subagents (Left puts them away). A worktree row shows its branch, its folder (a `PlaneLink`: a click opens it in the file manager and a right-click offers Copy path; a worktree of another node is opened from that node's window, and its tooltip names that node), its diff against the default branch (files, `+`
+lists subagents (Left puts them away). A worktree row shows its branch, its folder (a `PlaneLink`: a click opens it in the file manager and a right-click offers Copy path; a worktree of another node is opened from that node's window, and its tooltip names that node; a window on a node of another machine opens none, and the right-click still offers Copy path), its diff against the default branch (files, `+`
 added, `-` removed), its flight (a click opens it on the Flights page), its PR, and three things derived from the feed the
 window already has, not from calls of their own: **the session** working in it (its folder, or any live session of its
 flight): `working`, `waiting` (on you), `idle` or `none`, with what it last said (what it waits on, its API error, or when it
@@ -2151,8 +2151,8 @@ while it is paused (a paused job reads *paused*, since when, here, in `pilot job
 right-click menu adds its folder and Copy entries.
 
 **One window for the fleet.** Sessions, Flights, Background tasks and the cards panel are every node's at once, not
-only this window's: the feeds the Fleet page already keeps (this window's node, and each node this machine is paired with or
-holds a token for, one stream each) are merged into one list per page (`FleetWatch.Pages`), and a node heard at two
+only this window's: the feeds the Fleet page already keeps (this window's node, and each node this machine is paired
+with, one stream each) are merged into one list per page (`FleetWatch.Pages`), and a node heard at two
 addresses, or this window's own heard again on the LAN, is counted once by its stream. With more than one node every
 row says whose it is: a **Node** column (`SE1`, the machine prefix, else the machine's name), and a card's `RING` or
 `for you` line ends in its node. Each header then carries the node selection as pills: **All nodes** (the default), or
@@ -2524,7 +2524,7 @@ is tried again in 10 min. Five refusals in a row for one reason, over at least t
   lists, a card told before it rang, in a wake, or with no room in the brief is said again, marked, once its push is due, and a restart
   marks none twice.
   - *Pushed as soon as the card rings:* a question for you (from For you too: `assistant-ask`, `session-waiting`, `worker-waiting`,
-    `grant-asked`, `pair-asked`, `pair-code`), a ring raised by hand, and a failure only you
+    `pair-asked`, `pair-code`), a ring raised by hand, and a failure only you
     can decide (`leg-failed`, `conflict-decision`, `go-around-cap`, the review loop and its caps, a refusal, work that would be
     lost, your machine or money).
   - *A ring the watchtower raises*, new or on an existing card (`ring card/<id>`), is answered with the word to push it, once per card. While the
@@ -2622,8 +2622,8 @@ with LAN.Lib's beacon as `pilot-node`. **To see a node and to command it another
 port without one is told which node this is and how the two are paired, which the beacon says anyway, and nothing of
 what goes on here (`NodeLan.OpenInfo`, `NodeInfo.Unpaired`): no sessions, no events, no repos. A command from the LAN goes out
 under the name of the machine it comes from (`SE2/gui`), so it passes for nobody here, the watchtower least. Hooks and the list of
-grants stay this machine's, and so does answering or revoking a grant. A grant is given by **pairing** the two machines,
-after which all they say to each other is encrypted (below). Only a node that is reached over SSH alone gives a token instead.
+grants stay this machine's, and so does answering or revoking a grant. A grant is given by **pairing** the two machines and in no other way,
+over SSH too, and after that all they say to each other is encrypted (below).
 **Taking a grant back ends what that machine is reading at once** (`NodeLan.EndGrantAsync`), an event stream it has open too.
 
 **A card's button gives another machine no more than the command behind it.** The person there answers this node's cards from their window,
@@ -2638,7 +2638,7 @@ what it does of the person's leaves the same Handled line. The other machine say
 listen on `lan-port` on this machine's loopback only (127.0.0.1 and ::1, never every address) and announce nothing: no
 beacon, no firewall rule, and `pilot-node setup` makes none. It is for a node reached over SSH, as on a cloud VM, so
 only who can log in to the machine reaches its port at all. What comes over the forward still arrives on loopback TCP, which
-the node treats as remote, so it still needs a grant, and only such a node gives and takes tokens. It is the far side of
+the node treats as remote, so it still needs a grant: others who log in to that machine reach the port as well. It is the far side of
 `pilot nodes add --ssh` (below). A change takes the restart `lan-port` takes.
 
 **A route is closed unless it is mapped on what opens it** (`OpenRoutes.OpenTo`): one that is mapped on the app itself is this
@@ -2706,13 +2706,10 @@ else that a machine says of itself stands beside a pairing's code. A name says w
   (`--node DESKTOP-…`), which the pairing keeps, and a window (`pilot-gui`, `pilot-tui`, `pilot-buddy`) given only a `host:port`
   asks the node its name as it starts. A bare `host:port` that is not a paired node's last address is taken for what answers there
   says it is, and for a window that starts while nothing answers it stays unknown, so give the node's name.
-- **No token goes over the network.** One went along with every command in the clear, and whoever could read the network could use it.
-  A node on the network gives none and takes none (`NodeLan.GivesTokens`), and ends those it gave before, with a line in its log for
-  each. What this user still holds of them is out of use (`HeldGrantFile`): the pairing with its node hands it back, so that one whose
-  pilot still takes tokens ends it. A token is sent to this machine's own loopback only (`NodeClient.IsLoopback`), where the forward to a
-  node over SSH starts (below). A machine that had only a token sees nothing there until it is paired:
-  the windows keep a row for the node at the address the token was held at, also when the LAN does not announce it (over a VPN, or
-  another subnet), with **Pair**.
+- **Nothing that is sent lets a machine in.** It proves its key on every connection, and what a request says of itself counts for nothing
+  (`NodeLan.VerifyAsync`). What an older pilot has left of the tokens there were before ends as the node starts, both those it gave
+  (`grants.json`) and those this user held (`client-grants.json`). For each there is one Handled line, `VM1 and this machine have to be
+  paired now`, which says where to do that (`pair-again`).
 - **To a node that nothing is held for goes only the pairing** (`NodeWire.IsOfPairing`): the question who it is, and the ask. A command, a chat or a file is not
   sent, as anybody on the way could read it and anybody can answer to a name. The command says so and how to pair.
 - **A node with an older pilot cannot be paired with,** and `pilot connect` says so: update it there first. An older pilot that asks this
@@ -2723,8 +2720,8 @@ else that a machine says of itself stands beside a pairing's code. A name says w
 - **A window opened with `--node` before the two were paired** shows only that they are not: open it again.
 - A machine gives out codes for five pairings and then for one a minute, so nobody between two machines can try until two
   codes match. Asking and being asked are counted apart: what this node asked for is kept in `pairing-codes.txt` in the data
-  folder, and what it was asked for is counted while it runs. A pairing that goes one way is taken back as a token is: `pilot grants revoke` on the node,
-  **Forget** on this machine. For one both ways, see below.
+  folder, and what it was asked for is counted while it runs. A pairing that goes one way ends with `pilot grants revoke` on the node,
+  or with **Forget** on this machine. For one both ways, see below.
 
 The encryption is LAN.Lib's
 ([docs/paired-encryption.md](https://github.com/SharpAstro/LAN.Lib/blob/main/docs/paired-encryption.md)): P-384 keys and
@@ -2744,11 +2741,13 @@ four machines take three pairings (`NodeLan.Fleet.cs`).
 - **The others hear of it from the one it was paired with,** over the encrypted connection the two have (`POST /api/v1/fleet`), at once,
   and with the next round (one a minute) when they were off or away. A Handled line says it on each: `LE1 joined the fleet, paired on
   SE1`. In `pilot grants` such a machine is `in the fleet, paired on SE1`.
-- **Taken out on one, it is out on all.** `pilot grants revoke` or **Forget** on any machine of the fleet does it. The others hear of it the same way. The
-  machine itself is told when it next asks, within a minute, and lets go of the whole fleet. Nothing it says of the fleet is taken any more, until a person
-  pairs it again, with any of them. To take *this* machine out, do it on another one.
-- **Pairings from before there was a fleet count:** two machines that were paired in both directions are one once both have this version.
-  A machine that is paired one way, or reached over SSH, is in no fleet: it is told nothing, and what it says is not read.
+- **Taken out on one, it is out on all.** `pilot grants revoke` or **Forget** on any machine of the fleet does it. The answer says which of the others know, and one
+  card names those that do not, until each of them does (`DE2 and LE1 have not heard yet that SE1 is out of the fleet`), as SE1 may command them for so long. The
+  machine itself is told when it next asks, within a minute, and lets go of the whole fleet. To take *this* machine out, do it on another one.
+- **Whoever it brought in goes with it.** A machine that is in the fleet through SE1 alone is out when SE1 is, and does not come back with it. `pilot grants`, the
+  Settings page and the window of a pairing that takes SE1's place name them before, and the answer names them after. What is still yours is paired again.
+- **What it had this machine go on with ends too:** the jobs it had asked for, kept ones among them, and its schedules (`WorkOfMachines`). A Handled line names them.
+- **A machine that is paired one way,** or reached over SSH, is in no fleet: it is told nothing, and what it says is not read.
 - **The machines of a fleet share what they read from GitHub** (the open PRs, the issues, the Ideas), so one of them reads a repo and the others take it.
   A shared list saves the reading and decides nothing: before a node starts, stops or merges anything because of a label or a state in one, it reads
   that one PR or issue itself. No list is taken from a machine outside the fleet, and what one that is only commanded from here says of its own flights
@@ -2757,15 +2756,34 @@ four machines take three pairings (`NodeLan.Fleet.cs`).
   that answers. A machine outside the fleet keeps no count and is asked for no slot, what it says of a cap is not taken, and when it asks itself it is refused. A flight
   is taken over from a machine of the fleet too, and from no other (**Handing a flight to another node**).
 - **A machine that was set up anew has a new key,** so it is paired again; under the same name it takes the place of the one before, which is taken
-  out of the fleet. It may also be a second machine of that name, so whoever pairs the two is told this before they type, in the window of either and at
-  the terminal. Then the pairing is stopped, and one of the two is given another name first. When another node already has the name of a machine that
-  joins, the line about it says that it cannot be commanded from there until one of the two is renamed.
+  out of the fleet, and which commands this machine no more when it was paired one way. It may also be a second machine of that name, so whoever pairs the two is told this before they type, in the window of either and at
+  the terminal. Then the pairing is stopped, and one of the two is given another name first.
 - **A name is one machine's.** A machine that was given another name (`pilot settings set machine`) says so to each of the others itself, and is called that there
   from then on, with a line: `SE1 is called SE2 now`. What one machine says of the name of another that is known already is not taken. Nor is a name that another machine
-  has: that one goes by its old name there, the person is told, and `pilot settings set machine` refuses it to begin with.
+  has: that one goes by its old name there, the person is told, and `pilot settings set machine` refuses it to begin with. One that joins under a name that is another's
+  is not let in there until it has one of its own, and a line says so.
 
-Who is in the fleet, and who was taken out, each node keeps in `<data>/fleet.json` (`FleetBook`). Of two words on one machine the later
-counts, so all come to the same whatever the order they hear it in, and a file that is lost is filled again by the others.
+**Who is in the fleet no machine says.** Each works it out (`FleetRoll`) from two things that persons did:
+
+- **Who was paired with whom.** Of that each machine says its own, over the connection that proves which one it is, and nobody says another's.
+- **Who was taken out.** That any machine of the fleet may say, and each passes it on with the machines it came by.
+
+**No clock decides which of the two came first.** Each removal has an id, made where a person did it, and a pairing says which removals were known where it was made. One that
+it knew of does not end it, whoever brings that up again and whenever: a machine that was off for a week, say. One that it did not know of does. So when a machine was taken out
+on DE1 and paired again on SE1 before SE1 had heard of that, it is out again, a line on SE1 says that it was taken out on DE1, and it is paired once more. Only a removal from a week before the
+pairing and more ends nothing. One that is out is kept as out for good, so no pairing from before brings it back.
+
+The fleet is whoever is reached from this machine over pairings that count. That settles the rest:
+
+- **A machine that is out is not heard,** but for one thing: that the one it went by is out as well. Of two that take each other out nobody else can know which one is
+  still its person's, so both are out then, and the person pairs the right one again.
+- **This machine lets go of the fleet when one of its machines says that it is out,** but not when that came by one that is not in the fleet here. Then a line says who has it so.
+- **A removal goes to all who were in the fleet, and to those that went from it lately by another machine's word:** the one that is out may have cut them off.
+  A line about a removal says where it was done. When nobody did it there, that machine is somebody else's now: take it out as well. One that is out itself is waited for as long as
+  it is looked for, a month, or until a machine is paired under its name.
+
+Each node keeps this in `<data>/fleet.json` (`FleetBook`), and what it grants and holds follows it. The file from before is taken over once: the machines that were in the fleet are
+then paired with this one, and those that were out are out. The machines of a fleet hear each other once both have this version (wire 51).
 
 ### Nodes over SSH
 
@@ -2781,19 +2799,23 @@ A node on a machine that is not on the LAN, such as a cloud VM, is reached throu
    for a while; when the machine wakes from sleep it ends and restarts every tunnel at once, as the old connection is dead
    even when ssh has not noticed; and it probes the far node through the forward, so a tunnel that is up but has no node at the
    far end says so. Each tunnel's state, since when and last error is on the node's row (`NodeRow.Tunnels`) and in `pilot nodes`.
-4. **Allow the grant.** `nodes add` asks the far node for a grant through the forward, and prints the
-   line that answers the card from here, `ssh me@vm pilot answer <card> 1` (the first choice is Allow); run it (or Allow the card on
-   the far node). Until then the node is only named here, as any node without a grant is. The grant is a token and not a pairing: SSH has
-   encrypted the way there and proved who is at both ends. The token goes to the forward and nowhere else, whatever the LAN
-   announces under that node's name. A node this machine is paired with already keeps its pairing, over the forward too, and is
-   not asked. A far node that is on a network of its own as well (step 1 left out) gives no tokens, so `nodes add` pairs the
-   two through the forward (above), and says how to type the code there. That takes a login there (`ssh me@vm`): a code is the person's
-   to type, and what is sent along with `ssh` is not seen to be theirs (Who is speaking, below).
+4. **Pair the two.** `nodes add` then pairs this machine with that node through the forward, by the codes of any pairing (above), and one
+   way. Nobody need be in front of the far machine: the command says how to type this machine's code there, `pilot connect --code 123456`
+   in a login (`ssh me@vm`). A code is the person's to type, and what is sent along with `ssh` is not seen to be theirs (Who is speaking, below).
+   What that prints is the code to type here. The two commands are made to be copied, so they have the target you gave and the code that this
+   machine worked out, and nothing that the far node says; its answers stand under its name, as `VM1 says: …`. A node this machine is paired with already keeps its pairing, over the forward too, and is not asked. Later on, **Pair** on
+   its Fleet row or `pilot connect 127.0.0.1:<port>`, with the forward's port, pairs the two, and says the line as well.
+
+**What is said to such a node is encrypted from pilot to pilot, inside SSH,** and it proves its key on every connection, also when this
+machine's node looks whether it is there. SSH does not say who has the port at either end of a forward: it is any program that takes it
+while the tunnel or the far node is down. Such a one is told nothing and is not taken for the node. The tunnel then reads `no node at the
+far end`, with what answered there, and is left up, as the two can be paired anew through it. While nothing has the port over there, ssh
+takes a connection all the same and ends it: that node is away, and a command waits for it as for any other.
 
 `ssh` itself is yours: it needs a **key or an agent** (BatchMode asks no password), and the **host key accepted once by hand**
 (run `ssh me@vm` once). A failure says ssh's own line with what to do for a known one.
 
-Seeing it: the Fleet page of the GUI and the TUI has such a node as it has a LAN node, before its grant as a row to pair from. Its
+Seeing it: the Fleet page of the GUI and the TUI has such a node as it has a LAN node, before it is paired as a row to pair from. Its
 row says `ssh me@vm` where a LAN node says `host:port`, with the forward (`127.0.0.1:<port>`) on hover. While this machine's node
 says the tunnel is not up, the node shows unreachable with the tunnel's words in its status line, `tunnel down since 10:12: <ssh's
 error>` or `no node at the far end since 10:12`, a long error ending in an ellipsis with the whole on hover; it reads live again
@@ -2814,14 +2836,12 @@ pilot connect 192.168.1.20:47731               # pairs this machine with that no
 pilot connect --code 123456                    # on the machine that was asked: types the code the other one shows
 pilot --node 192.168.1.20:47731 status         # any command, against that node (or PILOT_NODE=...)
 pilot-gui --node 192.168.1.20:47731            # the whole window, its buttons and chat, on that node
-pilot grants / pilot grants revoke <id>        # on the node: who may command it, paired or by a token, and taking that back
+pilot grants / pilot grants revoke <id>        # on the node: which machines may command it, and taking that back
 ```
 
 An ask lives while its asker keeps reading its ticket (LAN.Lib's `LanInvites`: one at a time, gone when the asker
 goes). What it brought lives in this user's `<data>/client-grants.json`, under the node's name (for a pairing both ways in that of the
-node's own user too): the key the node proved, which is
-no secret, or, for a node over SSH, the token, which comes back once, on the first read after the Allow. The node keeps the asker's key, or the
-token's hash (`LanGrants`).
+node's own user too): the key the node proved, which is no secret. The node keeps the asker's key (`LanGrants`).
 
 ### Another machine in the fleet
 
@@ -2851,13 +2871,13 @@ sessions, flights and jobs, and never speaks for another. To bring a second mach
    new node's rows are then steered from the merged lists of all of them, and theirs from the new one's.
 
 **The Fleet page** (Ctrl+7 in the GUI, 7 in the TUI) is every node at once: this window's first, then every node this user
-holds something for (a pairing, or a token over SSH), each on a feed of its own (its event stream), then those that are not paired. A
+is paired with, each on a feed of its own (its event stream), then those that are not paired. A
 row says the node's machine and where it is reached, whose account it runs on and its usage, its live
 sessions and how many wait on you, its flights and jobs, and its rings; a node not reached says what its connection is
 doing instead. **A node that the LAN announces, or an entry of `ssh-nodes.json`, for which nothing is held is a short row at the end**
 (`FleetLine.Unpaired`): its name, where it is, `not paired`, and **Pair**, which pairs this machine with it as `pilot connect` does. It has
 no feed, is on no other page, and goes when it is not announced any more; this machine's own node never is one. A paired
-node also says `encrypted`; one over SSH does not, as that is SSH's doing. A paired node that did not
+node also says `encrypted`, over SSH too. A paired node that did not
 prove itself, or no longer lets this machine in, says so in its state and offers **Pair again** (`FleetLine.ConnectWord`; both are `fleet:<where>:connect`).
 A node is on every page from the next look on after the pairing (`FleetWatch.KnowHeld`), also in a window that was open before it. The page is the per-node summary (account, usage, connection state, Pair); it has no Open
 button, since the merged lists steer every node from this window (`FleetView.OnOpen` is there for a host that wants
@@ -2865,8 +2885,8 @@ one, and neither the GUI nor the TUI sets it). A node heard twice (on its socket
 stream. A row's **N waiting on you** is a button (`fleet:<where>:waiting`, `PilotChrome.LinkFleet`, wired in both hosts):
 it opens the Sessions page filtered to that node alone (the window's node selection), the first session waiting on you
 selected and the list scrolled to its head, where the waiting rows sort, so they are on screen. A node held in
-`client-grants.json`, its token in use or not, but never reached (no hello ever: not connected and no node info received) offers **Forget**
-(`fleet:<where>:forget`, `FleetView.OnForget`, wired in both hosts), the Settings page's held-grant Forget: the pairing or token is
+`client-grants.json` but never reached (no hello ever: not connected and no node info received) offers **Forget**
+(`fleet:<where>:forget`, `FleetView.OnForget`, wired in both hosts), the Settings page's held-grant Forget: the pairing is
 dropped (`NodeTargets.ForgetAsync`; a machine of the fleet is taken out of it, on every machine) and `FleetWatch.Forget` removes and disposes the endpoint's feed, so the row is gone at
 once and the next 5 s look does not add it back from the grants. A node still heard on the LAN is a row again from the
 next look on, one to pair from; a reached node, or this window's, offers no Forget.
@@ -3259,9 +3279,9 @@ so, also with no button.
 Below the settings, a **Grants** section (#118) lists, from the same rows and pills, the grants this node has given
 (label, since when, from the node's grants route) each with **Revoke**, which sends `revoke-grant` for that id, after which
 that machine sees and commands nothing here (the list reads again after it, and on opening the page); and the nodes this
-user was paired with or holds a token for (the file `pilot connect` writes) each with **Forget**, which drops that: the node's
-rows leave the merged lists, and the Fleet page offers to pair with it, from the next fleet tick (Forget asks for it at once). Each row says whether
-it is encrypted by a pairing or goes over SSH, and of a machine of the fleet that either button takes it out of the fleet, on every machine.
+user was paired with (the file `pilot connect` writes) each with **Forget**, which drops that: the node's
+rows leave the merged lists, and the Fleet page offers to pair with it, from the next fleet tick (Forget asks for it at once). Each row says that
+it is encrypted, and of a machine of the fleet that either button takes it out of the fleet, on every machine.
 `pilot grants` and `pilot revoke` do as before.
 
 ## Script review
@@ -3428,7 +3448,7 @@ the node looks at the program that sent it (Who is speaking, below). One place, 
 
 | Standing | Known by | May do |
 |---|---|---|
-| **Grant** | the grant of the paired machine that made the connection, or the LAN token's (never read from the wire), without the `Agent` flag: the person at that machine, or its node | as before: never the settings, setup or grants of this machine (but `maintenance`), neither by hand nor by the button of a card |
+| **Grant** | the grant of the paired machine that made the connection (never read from the wire), without the `Agent` flag: the person at that machine, or its node | as before: never the settings, setup or grants of this machine (but `maintenance`), neither by hand nor by the button of a card |
 | **Lookout** | `Who` is the watchtower's session name, whatever the flag, unless it is acting on the person's message (an assistant, below) | watch, ring, nudge, answer (a ring card too, with a button whose command it may send itself: a stall's Resume, Nudge or Redo leg); nothing your-only (so no dismissing a ring card) but at the person's word in its chat (below), and not a review's verdict or posting, `sync-repos`, `create-issue`, `fold`, `separate` or `connect-overlap` |
 | **Flight's session** | not the node's own command (recognised first, see Person); `Who` is a leg's worker or validator, a flight's reviewer or a PR review's reviewer, or a planner, worker or reviewer session row that names its flight | its own flight's legs, checks, artifacts and reviews, and a PR review its own PR; a `flight/` or `pr/` target that is another's is refused, as is `stop` or `compact` of a session and `cancel-job` of a job that is not its flight's (or its own); nothing your-only, nor `post-review`, `fold`, `separate`, `connect-overlap`, `create-issue`, `create-flight` or `sync-repos` |
 | **Assistant** | the `Agent` flag, as the command says it, on another machine too, or as the node saw it, from no session above; and the watchtower while it acts on a message the person sent it (the node's `tell`, the GUI or TUI chat, a human's `pilot say`) | everything asked in words; its your-only commands are run by the node, as described below |
@@ -3763,8 +3783,8 @@ A session the API stopped (its transcript's `apiError`, `usage_limit_reached` wi
 | `GET /api/v1/repos` | The repos a flight can be made in, with their GitHub names; a grant's on the LAN. |
 | `GET /api/v1/repos/status` | Each repo's state, a `RepoStatus[]` from the node's cache (see Repo status); `?refresh=true` waits for a fresh read. A grant's on the LAN. |
 | `GET /api/v1/repos/issues?path=` | A repo's open issues, through gh; a grant's on the LAN. |
-| `POST /api/v1/grants` | An ask for control from another machine, `{name, pair, bothWays, wire}`; its ticket. With `pair` the ticket holds the first message of a pairing; without, the ask is for a token, which only a node with `lan-loopback` gives (403 from any other). `GET` alone lists the grants given, to this machine only. |
-| `GET /api/v1/grants/<id>` | Where an ask stands: pending, accepted (with the token, once, unless it is a pairing), declined, withdrawn or unknown. |
+| `POST /api/v1/grants` | Another machine's ask to be paired with this node, `{name, bothWays, wire}`; its ticket, with the first message of the pairing. 409 when its pilot is older than wire 50, whatever it asks for. `GET` alone lists the grants given, to this machine only. |
+| `GET /api/v1/grants/<id>` | Where an ask stands: pending, accepted, declined, withdrawn or unknown. |
 | `POST /api/v1/grants/<id>/key` | The asker's key for a pairing; the node's comes back, and its card rings, on which the asker's code is typed. |
 | `POST /api/v1/pair-back` | The end of a pairing, over the encrypted connection: the asker says that this node's code was typed right there, and is let in. |
 | `GET /api/v1/caller` | Whether the node sees an assistant in the program that asks (Who is speaking), for a command of that program to another machine's node. This machine only. |

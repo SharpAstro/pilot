@@ -42,7 +42,7 @@ public sealed class ToastTierTests
     {
         var others = CardKindCatalog.All.Where(e => e.Bins.Split('|').Contains("Ring") && !UrgentKinds.Contains(e.Kind)).Select(e => e.Kind);
         foreach (var kind in others) ToastTier.Of(kind).ShouldBeSameAs(ToastTier.Normal, kind);
-        foreach (var kind in new[] { "worker-waiting", "session-waiting", "pr-ready", "review-changes", "pr-checks-failed", "overlap", "grant-asked", "conflict-decision", "leg-failed", "failure-alert", "update" })
+        foreach (var kind in new[] { "worker-waiting", "session-waiting", "pr-ready", "review-changes", "pr-checks-failed", "overlap", "pair-asked", "conflict-decision", "leg-failed", "failure-alert", "update" })
             ToastTier.Of(kind).ShouldBeSameAs(ToastTier.Normal, kind);
     }
 

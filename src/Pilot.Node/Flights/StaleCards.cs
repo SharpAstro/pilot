@@ -107,7 +107,7 @@ public sealed class StaleCards(NodeState state, IGitHub github)
     // Kinds that are the person's to decide: said as such when proposed, so a refusal is not mistaken for a check that failed.
     private static readonly HashSet<string> Decisions =
     [
-        LegCommander.ReviewChanges, CardKinds.AssistantAsk, LegCommander.OverlapKind, StartGate.WeekKind, UsageReader.HighKind, NodeLan.AskedKind, CardKinds.PairAsked, CardKinds.PairReply, CardKinds.PairCode,
+        LegCommander.ReviewChanges, CardKinds.AssistantAsk, LegCommander.OverlapKind, StartGate.WeekKind, UsageReader.HighKind, CardKinds.PairAsked, CardKinds.PairReply, CardKinds.PairCode,
         NodeUpdater.Kind, Digest.Kind, LegCommander.NoGoKind,
     ];
 

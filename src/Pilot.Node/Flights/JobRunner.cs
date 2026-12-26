@@ -1467,6 +1467,7 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
             Cwd = cwd,
             Owner = owner?.Id,
             OwnerName = owner?.Name,
+            Machine = command.Machine,
             Flight = owner?.Flight,
             Leg = owner?.Leg,
             Kind = alone ? JobKind.Bench : JobKind.Run,
@@ -1778,8 +1779,9 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
     /// completes with the ended row when the job ends however it ends. <paramref name="owner"/>, when given, is woken as for any job.
     /// <paramref name="local"/> keeps the benchmark on this machine (<c>--local</c>) and is kept on the row as <see cref="JobRow.Local"/>.
     /// <paramref name="cloud"/> is what a spot VM needs to run it instead, when the settings send it there (#823); without it the bench runs here.
+    /// <paramref name="machine"/> is the key of the machine that asked for it (<see cref="JobRow.Machine"/>).
     /// </summary>
-    public (string Id, Task<JobRow> Ended) QueueBench(string command, string cwd, TimeSpan timeout, SessionRow? owner, bool local = false, CloudBenchPlan? cloud = null)
+    public (string Id, Task<JobRow> Ended) QueueBench(string command, string cwd, TimeSpan timeout, SessionRow? owner, bool local = false, CloudBenchPlan? cloud = null, string? machine = null)
     {
         var jobId = state.NextJobId();
         var folder = Path.Combine(options.DataFolder, "jobs");
@@ -1793,6 +1795,7 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
             Cwd = cwd,
             Owner = owner?.Id,
             OwnerName = owner?.Name,
+            Machine = machine,
             Flight = owner?.Flight,
             Leg = owner?.Leg,
             Kind = JobKind.Bench,
@@ -3091,6 +3094,16 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
     private double? OutsideCpu() => MachineOutsideCpu is { } read ? read() : state.Machine()?.OutsideCpuPercent;
 
     /// <summary>
+    /// <see cref="OutsideCpu"/> less the load that gives way to a job at <paramref name="priority"/> (<see cref="JobFit.OutsidePercent"/>).
+    /// The test hook gives no split, so it counts whole.
+    /// </summary>
+    private double? OutsideCpuFor(JobPriority priority) => MachineOutsideCpu is { } read ? read()
+        : state.Machine() is { } machine ? JobFit.OutsidePercent(machine, priority) : null;
+
+    /// <summary>The priority a job runs at: a GUI job at normal, any other at <see cref="Priority"/>. The launch and the fit both ask here.</summary>
+    private JobPriority PriorityOf(JobRow job) => job.Gui == true ? JobPriority.Normal : Priority;
+
+    /// <summary>
     /// Whether a queued benchmark yields to the jobs behind it, because draining pilot's own jobs would not quieten the CPU: the CPU
     /// outside pilot, less the scanner's and compiler server's share (<see cref="MachineRow.ServingCpuPercent"/>), or the total CPU
     /// while no ordinary job runs, has been above <see cref="BenchQuietCpu"/> in every sample for <see cref="BenchYieldAfter"/>, or for
@@ -3238,7 +3251,7 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
     {
         // Without a machine sample or readable memory NeedOf gives the no-history need and Judge holds back nothing it cannot read.
         var cores = state.Machine()?.Cores;
-        var outsideCores = cores is { } all && OutsideCpu() is { } percent ? percent / 100 * all : 0;
+        var outsideCores = cores is { } all && OutsideCpuFor(PriorityOf(job)) is { } percent ? percent / 100 * all : 0;
         var need = NeedOf(job);
         var claims = ClaimsOf(job);
         List<JobFit.Claim> booked = [.. claims.Select(c => c.Claim)];
@@ -3314,7 +3327,7 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
             var command = BuildCache && (Flights.PlaneOutput.PlaneOf(job.Cwd) is not null || IsSeed(job))
                 ? Flights.BuildCache.With(job.Command, true, job.Cwd, BuildCacheRoot, MsBuild(), IsSeed(job), SiblingSource(job))
                 : job.Command;
-            launched = Launcher.Start(new JobLaunch(job.Id, command, job.Cwd, job.LogPath, exitPath, job.Gui == true ? JobPriority.Normal : Priority, variables,
+            launched = Launcher.Start(new JobLaunch(job.Id, command, job.Cwd, job.LogPath, exitPath, PriorityOf(job), variables,
                 Flights.PlaneOutput.NoBuildNotice(PlaneOutput, job.Command, job.Cwd),
                 job.Kept is { RestartIf: { } condition, MaxRestarts: { } most } kept ? new KeptLoop(condition, most, KeptJob.MarkerOf(job.LogPath), kept.StopFile, KeptPause) : null,
                 job.Review?.Files));
@@ -3590,6 +3603,12 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
         }
         return count;
     }
+
+    /// <summary>
+    /// Cancels every queued or running job that the machine with the key <paramref name="machine"/> asked for (<see cref="JobRow.Machine"/>), a kept one too: that machine may not command this node any more. Returns their ids.
+    /// </summary>
+    public IReadOnlyList<string> CancelFrom(string machine, string who) =>
+        [.. state.LocalJobs().Where(j => j.Machine == machine && j.State is JobState.Running or JobState.Queued).Where(j => j.Machine == machine && CancelJob(j.Id, who, force: false) is null).Select(j => j.Id)];
 
     /// <summary>
     /// Takes the queued (not running) jobs owned by any of <paramref name="owners"/> (a session's row id, session id or earlier ids)
