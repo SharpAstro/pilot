@@ -14,7 +14,7 @@ public sealed partial class LegWatch
     public static readonly TimeSpan FixPrInterval = TimeSpan.FromMinutes(5);
 
     /// <summary>Reads the awaited PR of a repo and judges it; the node sets it, a watch without it looks at none.</summary>
-    internal Func<string, int, string?, CancellationToken, Task<FixPrVerdict>>? ReadFixPr { get; set; }
+    internal Func<string, int, string?, string, CancellationToken, Task<FixPrVerdict>>? ReadFixPr { get; set; }
 
     /// <summary>Writes the report of a PR that merged with the fix: the card, then the flight's row.</summary>
     internal Func<string, FixPrVerdict, CancellationToken, Task>? FixPrMerged { get; set; }
@@ -29,7 +29,7 @@ public sealed partial class LegWatch
             return;
         }
         _fixPrRead[(flight.Code, wait.Number)] = now;
-        var verdict = await read(flight.RepoPath, wait.Number, wait.Commit, cancellationToken);
+        var verdict = await read(flight.RepoPath, wait.Number, wait.Commit, flight.Base, cancellationToken);
         switch (verdict.Fate)
         {
             case FixPrFate.Merged when FixPrMerged is { } merged:
@@ -39,7 +39,10 @@ public sealed partial class LegWatch
                 await ReplanAfterFixPrAsync(flight, wait, $"PR #{wait.Number} closed without merging, so its fix is not coming", cancellationToken);
                 break;
             case FixPrFate.MergedWithoutFix:
-                await ReplanAfterFixPrAsync(flight, wait, $"PR #{wait.Number} merged without commit {wait.Commit}, so the fix it was to hold is not on main", cancellationToken);
+                await ReplanAfterFixPrAsync(flight, wait, $"PR #{wait.Number} merged without commit {wait.Commit}, so the fix it was to hold may not be on main", cancellationToken);
+                break;
+            case FixPrFate.MergedElsewhere:
+                await ReplanAfterFixPrAsync(flight, wait, $"PR #{wait.Number} merged into {verdict.Pull?.Base}, not this flight's base, so its fix is not on it", cancellationToken);
                 break;
             case FixPrFate.Open or FixPrFate.NotKnown:
                 break;

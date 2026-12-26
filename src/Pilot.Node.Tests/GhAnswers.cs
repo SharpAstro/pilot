@@ -81,7 +81,7 @@ internal static class GhAnswers
     }
 
     /// <summary>A PR read by number over REST (<c>rest-pull-request</c>: <c>open</c>, <c>merged</c> or <c>closed</c>), with the named fields changed.</summary>
-    public static PullRequest RestPullRequest(string state, int number, string head, string url, string? mergeCommit = null)
+    public static PullRequest RestPullRequest(string state, int number, string head, string url, string? mergeCommit = null, string? baseBranch = null)
     {
         var o = JsonNode.Parse(GhRecordingTests.Recording("rest-pull-request", state)).ShouldNotBeNull().AsObject();
         o["number"] = number;
@@ -90,6 +90,10 @@ internal static class GhAnswers
         if (mergeCommit is not null)
         {
             o["merge_commit_sha"] = mergeCommit;
+        }
+        if (baseBranch is not null)
+        {
+            o["base"].ShouldNotBeNull()["ref"] = baseBranch;
         }
         return GhCli.ParseRestPullRequest(o.ToJsonString());
     }

@@ -36,9 +36,9 @@ public sealed class FixPrWaitTests : LegCommanderTestsBase
         StartedAt = _clock.GetUtcNow().AddHours(-3), LastResponseAt = _clock.GetUtcNow().AddMinutes(-1),
     });
 
-    private void Pr(int number, string state = "OPEN", string[]? commits = null, string mergeCommit = "") =>
+    private void Pr(int number, string state = "OPEN", string[]? commits = null, string mergeCommit = "", string? into = null) =>
         _github.PrCommits[number] = new PullRequestCommits(
-            GhAnswers.RestPullRequest(state.ToLowerInvariant(), number, Fix, $"https://github.com/o/pilot/pull/{number}", mergeCommit.Length == 0 ? null : mergeCommit),
+            GhAnswers.RestPullRequest(state.ToLowerInvariant(), number, Fix, $"https://github.com/o/pilot/pull/{number}", mergeCommit.Length == 0 ? null : mergeCommit, into),
             commits ?? [Other, Fix]);
 
     private Task<CommandResult> Say(params string[] args) =>
@@ -134,6 +134,65 @@ public sealed class FixPrWaitTests : LegCommanderTestsBase
         said.Ok.ShouldBeFalse();
         said.Error.ShouldNotBeNull().ShouldContain(why);
         ShouldBeUnchanged();
+    }
+
+    [Fact]
+    public async Task APrMergedIntoAnotherBranchIsRefusedAndChangesNothing()
+    {
+        Flight();
+        Planner(SessionState.Working);
+        Pr(12, "MERGED", into: "feature/parent");
+
+        var said = await Wait(12, "e7320fa");
+
+        said.Ok.ShouldBeFalse();
+        said.Error.ShouldNotBeNull().ShouldContain("merged into feature/parent, not main");
+        ShouldBeUnchanged();
+    }
+
+    [Fact]
+    public async Task TheCliSendsThePrAndTheCommitAsLeadingArguments()
+    {
+        await using var node = await NodeHarness.StartAsync(Ct);
+
+        // The node has no PIL9 and refuses it: what reached it is what is asked.
+        await Pilot.Commands.PilotCommand.RunAsync(
+            ["--node-socket", node.SocketPath, "flight", "nothing-to-plan", "PIL9", "--pr", "12", "--commit", "e7320fa", "the", "fix"],
+            node.Folder, TextWriter.Null, TextWriter.Null, Ct);
+
+        node.Sent.All.Single(c => c.Verb == Verbs.NothingToPlan).Args.ShouldBe(["pr=12", "commit=e7320fa", "the", "fix"]);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public async Task TheGhReadAsksForThePrThenItsCommitsAndAFailedListIsNoAnswer(int listExit)
+    {
+        var calls = new List<IReadOnlyList<string>>();
+        var gh = new GhCli
+        {
+            Runner = (args, _, _) =>
+            {
+                calls.Add(args);
+                return Task.FromResult(args.Contains("--paginate")
+                    ? (listExit, $"{Other}\n{Fix}\n", listExit == 0 ? "" : "HTTP 502")
+                    : (0, GhRecordingTests.Recording("rest-pull-request", "open"), ""));
+            },
+        };
+
+        var read = () => gh.PullRequestWithCommitsAsync("/r", 12, Ct);
+
+        if (listExit == 0)
+        {
+            (await read()).Commits.ShouldBe([Other, Fix]);
+        }
+        else
+        {
+            (await Should.ThrowAsync<FlightException>(read)).Message.ShouldContain("could not list the commits of PR #12: HTTP 502");
+        }
+        calls.Count.ShouldBe(2);
+        calls[0].ShouldBe(["api", "repos/{owner}/{repo}/pulls/12"]);
+        calls[1].ShouldBe(["api", "--paginate", "repos/{owner}/{repo}/pulls/12/commits?per_page=100", "--jq", ".[].sha"]);
     }
 
     [Fact]

@@ -94,12 +94,14 @@ public sealed partial class LegCommander
         }
         choices.Add(new CardChoice { Label = $"Plan {flight.Code} again", Verb = Verbs.PlanFlight, Target = subject });
         var closed = issueClosed ? $" {flight.Item.Display} is closed already." : "";
+        // A planner's words often end with no full stop, and the node's own sentences follow them.
+        var said = evidence.TrimEnd() is { } words && words.Length > 0 && !".!?".Contains(words[^1]) ? words + "." : evidence.TrimEnd();
         var closeToo = issueClosed ? "" : " Withdraw and close also closes the issue,";
         return state.RaiseCard(bin, NothingToPlanKind, subject, title,
-            $"{flight.Code}'s planner found nothing to plan and says: {evidence}{closed}",
+            $"{flight.Code}'s planner found nothing to plan and says: {said}{closed}",
             choices,
             cause: $"{NothingToPlanKind} {at:O}",
-            summary: $"The planner of {flight.Code} says its issue needs no plan: {evidence}{closed} Withdraw removes the flight,{closeToo} Plan again starts a new planner.");
+            summary: $"The planner of {flight.Code} says its issue needs no plan: {said}{closed} Withdraw removes the flight,{closeToo} Plan again starts a new planner.");
     }
 
     // The refusals that hold for every nothing-to-plan: a flight with no work left to plan is the only one.

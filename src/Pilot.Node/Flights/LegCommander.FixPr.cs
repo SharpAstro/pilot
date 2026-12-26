@@ -9,6 +9,8 @@ internal enum FixPrFate
     Open,
     Merged,
     MergedWithoutFix,
+    /// <summary>Merged into a branch that is not the flight's base, so the fix is not on it.</summary>
+    MergedElsewhere,
     Closed,
     NotKnown,
 }
@@ -63,9 +65,10 @@ public sealed partial class LegCommander
 
     /// <summary>
     /// What a PR says about the wait for it, for the command and for the watch alike. A commit that a full list of <see cref="PullRequestCommits.ListedAtMost"/>
-    /// does not hold is not known (<see cref="FixPrVerdict.ShaKnown"/> false), never absent.
+    /// does not hold is not known (<see cref="FixPrVerdict.ShaKnown"/> false), never absent. <paramref name="flightBase"/> is the flight's base
+    /// (<c>origin/main</c>): a PR merged into another branch brought nothing to it.
     /// </summary>
-    internal static FixPrVerdict JudgeFixPr(PullRequestCommits read, string? commit)
+    internal static FixPrVerdict JudgeFixPr(PullRequestCommits read, string? commit, string flightBase)
     {
         var pull = read.Pull;
         var found = commit is null ? [] : read.Commits.Append(pull.Head).Where(s => s.StartsWith(commit, StringComparison.OrdinalIgnoreCase))
@@ -79,7 +82,8 @@ public sealed partial class LegCommander
         };
         var fate = pull.State switch
         {
-            "MERGED" => matches == 0 ? FixPrFate.MergedWithoutFix : FixPrFate.Merged,
+            "MERGED" => pull.Base.Length > 0 && pull.Base != BranchOfBase(flightBase) ? FixPrFate.MergedElsewhere
+                : matches == 0 ? FixPrFate.MergedWithoutFix : FixPrFate.Merged,
             "OPEN" => FixPrFate.Open,
             _ => FixPrFate.Closed,
         };
@@ -87,11 +91,11 @@ public sealed partial class LegCommander
     }
 
     /// <summary>Reads the PR a flight waits for and judges it; a read GitHub would not answer is <see cref="FixPrFate.NotKnown"/>.</summary>
-    internal async Task<FixPrVerdict> ReadFixPrAsync(string repoPath, int number, string? commit, CancellationToken cancellationToken)
+    internal async Task<FixPrVerdict> ReadFixPrAsync(string repoPath, int number, string? commit, string flightBase, CancellationToken cancellationToken)
     {
         try
         {
-            return JudgeFixPr(await github.PullRequestWithCommitsAsync(repoPath, number, cancellationToken), commit);
+            return JudgeFixPr(await github.PullRequestWithCommitsAsync(repoPath, number, cancellationToken), commit, flightBase);
         }
         catch (FlightException)
         {
@@ -146,12 +150,16 @@ public sealed partial class LegCommander
         // The lock was let go for the read: the flight may have changed meanwhile.
         var flight = FlightOf(command.Target);
         RefuseNothingToPlan(flight);
-        var verdict = JudgeFixPr(read, commit);
+        var verdict = JudgeFixPr(read, commit, flight.Base);
         var pull = read.Pull;
         var (sha, known) = (verdict.Sha, verdict.ShaKnown);
         if (verdict.Fate == FixPrFate.Closed)
         {
             throw new FlightException($"PR #{number} closed without merging: its fix is not coming, so {flight.Code} has work to plan");
+        }
+        if (verdict.Fate == FixPrFate.MergedElsewhere)
+        {
+            throw new FlightException($"PR #{number} merged into {pull.Base}, not {BranchOfBase(flight.Base)}: its fix is not on the flight's base, so {flight.Code} has work to plan");
         }
         if (verdict.Matches > 1)
         {
@@ -175,12 +183,25 @@ public sealed partial class LegCommander
         var rows = LivePlanners(flight);
         var at = time.GetUtcNow();
         var wait = new FixPrWait { Number = number, Commit = sha, Url = pull.Url is { Length: > 0 } url ? url : null, Since = at };
+        // A flight waiting for a PR waits its turn for nothing: a queued or gate-held planner is dropped with the queue words, or the sweep would
+        // start one and erase the wait, and the flight would hold its repo's turn meanwhile.
         state.UpdateFlight(flight.Code, f => f with
         {
             PlannerAsks = new PlannerQuestion { Session = PlannerSessionOf(flight, rows), Question = evidence, At = at, NothingToPlan = true, FixPr = wait },
+            Queued = null,
+            QueuedAt = null,
+            QueuedSince = null,
+            QueuedBehind = null,
         });
+        _plannersWaiting.TryRemove(flight.Code, out _);
+        _plannersGateHeld.TryRemove(flight.Code, out _);
+        // A planner start still out gives itself up quietly when it comes up: its late record would clear the wait.
+        if (_starting.TryGetValue(PlanKey(flight.Code), out var starting) && EndStart(PlanKey(flight.Code), starting))
+        {
+            Slots.End(PlanKey(flight.Code), starting);
+        }
         // A card that asked about this flight is answered by the wait, held for an investigator or not.
-        state.CloseCardsAbout(Verbs.FlightTarget(flight.Code), $"waits for PR #{number}", NothingToPlanKind, LegWatch.PlannerAsksKind, LegWatch.PlanStalled);
+        state.CloseCardsAbout(Verbs.FlightTarget(flight.Code), $"waits for PR #{number}", NothingToPlanKind, LegWatch.PlannerAsksKind, LegWatch.PlanStalled, NextStepKind);
         await EndPlannersAsync(flight, rows, cancellationToken);
         return ($"{flight.Code} waits for the open {wait.Text()} to merge: no card rings and the node starts nothing for it; plan no leg, say no planned, and end your turn now; your session ends", evidence);
     }

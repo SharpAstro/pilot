@@ -28,9 +28,9 @@ public sealed class FixPrWatchTests : LegCommanderTestsBase
         _code = Read().Code;
     }
 
-    private void Pr(string state = "OPEN", string[]? commits = null) =>
+    private void Pr(string state = "OPEN", string[]? commits = null, string? into = null) =>
         _github.PrCommits[Number] = new PullRequestCommits(
-            GhAnswers.RestPullRequest(state.ToLowerInvariant(), Number, Fix, $"https://github.com/o/tianwen/pull/{Number}", state == "MERGED" ? Merge : null),
+            GhAnswers.RestPullRequest(state.ToLowerInvariant(), Number, Fix, $"https://github.com/o/tianwen/pull/{Number}", state == "MERGED" ? Merge : null, into),
             commits ?? [Other, Fix]);
 
     private async Task WaitAsync(string? commit = null)
@@ -116,7 +116,8 @@ public sealed class FixPrWatchTests : LegCommanderTestsBase
         var detail = card.Detail.ShouldNotBeNull();
         detail.ShouldContain("PR #12 merged as 9999999 at ");
         detail.ShouldContain(" UTC");
-        detail.ShouldContain(Evidence);
+        // The evidence ends its sentence before the node's own words follow it.
+        detail.ShouldContain(Evidence + ".");
         if (commit is not null)
         {
             detail.ShouldContain("with e7320fa in it");
@@ -146,8 +147,9 @@ public sealed class FixPrWatchTests : LegCommanderTestsBase
 
     [Theory]
     [InlineData("CLOSED", null, "PR #12 closed without merging")]
-    [InlineData("MERGED", "abcdef1", "PR #12 merged without commit abcdef1")]
-    public async Task APrThatWillNotBringTheFixStartsOnePlannerThatIsToldWhy(string state, string? commit, string why)
+    [InlineData("MERGED", "abcdef1", "PR #12 merged without commit abcdef1, so the fix it was to hold may not be on main")]
+    [InlineData("MERGED", null, "PR #12 merged into feature/parent, not this flight's base", "feature/parent")]
+    public async Task APrThatWillNotBringTheFixStartsOnePlannerThatIsToldWhy(string state, string? commit, string why, string? into = null)
     {
         await FlyAsync();
         await WaitAsync();
@@ -155,7 +157,7 @@ public sealed class FixPrWatchTests : LegCommanderTestsBase
         {
             _state.UpdateFlight(_code, f => f with { PlannerAsks = f.PlannerAsks.ShouldNotBeNull() with { FixPr = f.PlannerAsks.ShouldNotBeNull().FixPr.ShouldNotBeNull() with { Commit = commit } } });
         }
-        Pr(state);
+        Pr(state, into: into);
         var watch = Watch();
 
         await LookAsync(watch);
@@ -187,17 +189,71 @@ public sealed class FixPrWatchTests : LegCommanderTestsBase
         _ran.Count(c => c.Verb == Verbs.PlanFlight).ShouldBe(2);
     }
 
-    [Fact]
-    public async Task APlanAPersonAsksForDuringTheWaitSaysSo()
+    [Theory]
+    [InlineData("seb", false, "the person asked for the plan to be made again")]
+    [InlineData("du1-watchtower", true, "du1-watchtower asked for the plan to be made again")]
+    public async Task APlanAskedForDuringTheWaitSaysWhoAsked(string who, bool agent, string said)
     {
         await FlyAsync();
         await WaitAsync();
 
-        var asked = await _legs.RunAsync(new CommandRequest { Verb = Verbs.PlanFlight, Target = Verbs.FlightTarget(_code), Who = "seb" }, Ct);
+        var asked = await _legs.RunAsync(new CommandRequest { Verb = Verbs.PlanFlight, Target = Verbs.FlightTarget(_code), Who = who, Agent = agent }, Ct);
         asked.Ok.ShouldBeTrue(asked.Error);
         await _legs.WhenNotStartingAsync(_code, TimeSpan.FromMinutes(5), Ct);
 
-        _workers.Started.ShouldHaveSingleItem().Brief.ShouldContain("the person asked for the plan to be made again");
+        _workers.Started.ShouldHaveSingleItem().Brief.ShouldContain(said);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AWaitOnAQueuedFlightStartsNoPlannerAndLeavesTheRepoItsTurn(bool queuedBeforeTheWait)
+    {
+        await FlyAsync();
+        void Queue() => _state.UpdateFlight(_code, f => f with { Queued = "waits its turn", QueuedAt = _clock.GetUtcNow(), QueuedSince = _clock.GetUtcNow() });
+        if (queuedBeforeTheWait)
+        {
+            Queue();
+        }
+        await WaitAsync();
+        if (!queuedBeforeTheWait)
+        {
+            // Queue words that reach a waiting flight all the same start nothing either.
+            Queue();
+        }
+        else
+        {
+            Read().Queued.ShouldBeNull();
+        }
+
+        await _legs.AdvanceAllAsync(Ct);
+        await _legs.WhenNotStartingAsync(_code, TimeSpan.FromMinutes(5), Ct);
+
+        _workers.Started.ShouldBeEmpty();
+        FlightWaiting.WaitsForFixPr(Read()).ShouldBeTrue();
+        if (queuedBeforeTheWait)
+        {
+            AdmissionPhases.Of(Read(), _state.Sessions(), [], [], asking: false).ShouldBe(AdmissionPhase.Held);
+        }
+    }
+
+    [Fact]
+    public async Task APlannerStartStillOutWhenTheWaitIsRecordedIsStoppedAndTheWaitStays()
+    {
+        await FlyAsync();
+        var up = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var stopped = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _workers.Hold = up.Task;
+        _workers.OnStop = _ => stopped.TrySetResult();
+        var asked = await _legs.RunAsync(new CommandRequest { Verb = Verbs.PlanFlight, Target = Verbs.FlightTarget(_code), Who = "seb" }, Ct);
+        asked.Ok.ShouldBeTrue(asked.Error);
+
+        await WaitAsync();
+        up.SetResult();
+        await stopped.Task.WaitAsync(TimeSpan.FromMinutes(5), Ct);
+
+        FlightWaiting.WaitsForFixPr(Read()).ShouldBeTrue();
+        OpenCards().ShouldBeEmpty();
     }
 
     [Fact]
