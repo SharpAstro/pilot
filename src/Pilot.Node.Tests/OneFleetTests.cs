@@ -462,6 +462,34 @@ public sealed class OneFleetTests : IDisposable
         (await TiesAsync(before)).ShouldBe(("", ""));
     }
 
+    [Fact]
+    public async Task WhoLeavesWithTheMachineWhoseNameIsTakenIsNamedBeforeTheCodeIsTyped()
+    {
+        var (se1, before, na1, na2) = (Start("SE1"), Start("LE1"), Start("NA1"), Start("NA2"));
+        await PairAsync(before, se1);
+        await PairAsync(na1, before);
+        await PairAsync(na2, before);
+        await SettleAsync();
+        (await TiesAsync(se1)).ShouldBe(("LE1 NA1 NA2", "LE1 NA1 NA2"));
+        before.Away = true;
+
+        var anew = Start("LE1");
+        var card = await PairAsync(anew, se1);
+
+        card.Pairing.ShouldNotBeNull().Warning.ShouldBe(HeldGrants.TakesPlace("LE1", bothWays: true, "NA1", "NA2"));
+        card.Summary.ShouldBe(card.Pairing.Warning);
+        (await TiesAsync(se1)).ShouldBe(($"LE1@{anew.Ip}", $"LE1@{anew.Ip}"));
+        se1.Told[^3..].ShouldBe(["The LE1 that was paired before is out of the fleet", "NA1 is out of the fleet with LE1", "NA2 is out of the fleet with LE1"]);
+    }
+
+    [Theory]
+    [InlineData("", "which leaves the fleet. That is right when LE1 was set up anew. ")]
+    [InlineData("NA1", "which leaves the fleet, and so does NA1, which it had brought in. That is right when LE1 was set up anew. ")]
+    [InlineData("NA1 NA2", "which leaves the fleet, and so do NA1 and NA2, which it had brought in. That is right when LE1 was set up anew. ")]
+    [InlineData("NA1 NA2 NA3", "which leaves the fleet, and so do NA1, NA2 and NA3, which it had brought in. That is right when LE1 was set up anew. ")]
+    public void TheNoticeBeforeTheCodeNamesThoseThatGoAlong(string along, string said) =>
+        HeldGrants.TakesPlace("LE1", bothWays: true, along.Split(' ', StringSplitOptions.RemoveEmptyEntries)).ShouldStartWith($"This one takes the place of the LE1 that is paired here now, {said}");
+
     private const string Replaces = "This one takes the place of the LE1 that is paired here now, which leaves the fleet. That is right when LE1 was set up anew. "
         + "When they are two machines, say no, and give one of them another name first (pilot settings set machine).";
 
@@ -813,6 +841,156 @@ public sealed class OneFleetTests : IDisposable
         (await TiesAsync(le1)).ShouldBe(("DE1", "DE1"));
     }
 
+    private static CardRow[] Waits(Machine on) => [.. on.State.Cards(openOnly: true).Where(c => c.Kind == CardKinds.FleetUnheard)];
+
+    [Fact]
+    public async Task OneThatWentWithTheMachineThatWasTakenOutIsNamedOnACardTooAndNotOfferedToBeTakenOut()
+    {
+        var (de1, se1, na1) = (Start("DE1"), Start("SE1"), Start("NA1"));
+        await PairAsync(de1, se1);
+        await PairAsync(na1, se1);
+        await SettleAsync();
+        na1.Away = true;
+
+        (await RevokeAsync(de1, se1)).ShouldEndWith("NA1 has not heard of it yet, and until then SE1 may command it: it is told as soon as it answers");
+
+        var card = Waits(de1).ShouldHaveSingleItem();
+        (card.Bin, card.Title).ShouldBe((CardBin.ForYou, "NA1 has not heard yet that SE1 is out of the fleet"));
+        card.Detail.ShouldBe("SE1 may go on commanding NA1 until it has. It is told as soon as it answers, and this card goes. NA1 is out of the fleet here too.");
+        card.Choices.ShouldBeEmpty();
+        (await TiesAsync(na1)).ShouldBe(("DE1 SE1", "DE1 SE1"));
+
+        na1.Away = false;
+        // It is looked for every now and then only.
+        _time.Advance(TimeSpan.FromMinutes(10));
+        await RoundAsync(de1);
+
+        Waits(de1).ShouldBeEmpty();
+        (await TiesAsync(na1)).ShouldBe(("", ""));
+    }
+
+    [Fact]
+    public async Task OneCardNamesAllThatHaveNotHeardAndFewerAsTheyDo()
+    {
+        var (de1, se1, le1) = (Start("DE1"), Start("SE1"), Start("LE1"));
+        await PairAsync(de1, se1);
+        await PairAsync(le1, de1);
+        Machine[] brought = [.. Enumerable.Range(1, 5).Select(i => Start($"NA{i}"))];
+        foreach (var machine in brought)
+        {
+            await PairAsync(machine, se1);
+        }
+        await SettleAsync();
+        le1.Away = true;
+        Array.ForEach(brought, m => m.Away = true);
+
+        await RevokeAsync(de1, se1);
+
+        var card = Waits(de1).ShouldHaveSingleItem();
+        card.Title.ShouldBe("LE1, NA1, NA2, NA3 and 2 more have not heard yet that SE1 is out of the fleet");
+        card.Detail.ShouldBe("SE1 may go on commanding LE1, NA1, NA2, NA3 and 2 more until they have. Each is told as soon as it answers, and this card goes with the last of them. "
+            + "If LE1 is gone for good, take it out as well. NA1, NA2, NA3, NA4 and 1 more are out of the fleet here too.");
+        card.Choices.ShouldHaveSingleItem().Label.ShouldBe("Take LE1 out too");
+
+        Array.ForEach(brought[1..], m => m.Away = false);
+        // Those that are out themselves are looked for every now and then only.
+        _time.Advance(TimeSpan.FromMinutes(10));
+        await RoundAsync(de1);
+        Waits(de1).ShouldHaveSingleItem().ShouldSatisfyAllConditions(c => c.Id.ShouldBe(card.Id), c => c.Title.ShouldBe("LE1 and NA1 have not heard yet that SE1 is out of the fleet"),
+            c => c.Detail.ShouldBe("SE1 may go on commanding LE1 and NA1 until they have. Each is told as soon as it answers, and this card goes with the last of them. If LE1 is gone for good, take it out as well. NA1 is out of the fleet here too."));
+
+        // Another one goes, and LE1 has to hear of both.
+        var ch1 = Start("CH1");
+        await PairAsync(ch1, de1);
+        await RevokeAsync(de1, ch1);
+        Waits(de1).ShouldHaveSingleItem().ShouldSatisfyAllConditions(c => c.Title.ShouldBe("LE1 and NA1 have not heard yet who is out of the fleet"),
+            c => c.Detail.ShouldNotBeNull().ShouldStartWith("SE1 may go on commanding LE1 and NA1 until they have. CH1 may go on commanding LE1 until it has."));
+
+        (le1.Away, brought[0].Away) = (false, false);
+        _time.Advance(TimeSpan.FromMinutes(10));
+        await RoundAsync(de1);
+        Waits(de1).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task ACardOfWhoHasNotHeardThatAPersonDismissedComesBackWithAnotherRemovalOnly()
+    {
+        var (de1, se1, le1, na1) = (Start("DE1"), Start("SE1"), Start("LE1"), Start("NA1"));
+        foreach (var machine in new[] { se1, le1, na1 })
+        {
+            await PairAsync(machine, de1);
+        }
+        await SettleAsync();
+        le1.Away = true;
+        await RevokeAsync(de1, se1);
+        de1.State.CloseCard(Waits(de1).ShouldHaveSingleItem().Id, "dismissed", "gui").ShouldBeTrue();
+
+        await RoundAsync(de1);
+        de1.Restart();
+        await RoundAsync(de1);
+        Waits(de1).ShouldBeEmpty();
+
+        await RevokeAsync(de1, na1);
+        Waits(de1).ShouldHaveSingleItem().Title.ShouldBe("LE1 has not heard yet who is out of the fleet");
+    }
+
+    [Fact]
+    public async Task NobodyIsWaitedForOnceTheMachineThatWasTakenOutIsPairedAgainUntilItIsTakenOutAgain()
+    {
+        var (de1, se1, le1) = (Start("DE1"), Start("SE1"), Start("LE1"));
+        await PairAsync(de1, se1);
+        await PairAsync(le1, de1);
+        await SettleAsync();
+        le1.Away = true;
+        await RevokeAsync(de1, se1);
+        Waits(de1).ShouldHaveSingleItem();
+
+        await PairAsync(se1, de1);
+        await RoundAsync(de1);
+
+        (await TiesAsync(de1)).ShouldBe(("LE1 SE1", "LE1 SE1"));
+        Waits(de1).ShouldBeEmpty();
+        await RevokeAsync(de1, se1);
+        Waits(de1).ShouldHaveSingleItem().Title.ShouldBe("LE1 has not heard yet that SE1 is out of the fleet");
+    }
+
+    [Fact]
+    public async Task ARemovalDatedAheadOfTheClockIsNoNewsTheSecondTimeAndAPairingSinceHolds()
+    {
+        var (de1, se1, le1) = (Start("DE1"), Start("SE1"), Start("LE1"));
+        await PairAsync(de1, se1);
+        await PairAsync(le1, de1);
+        await SettleAsync();
+        var word = new FleetWord { Paired = [], TakenOut = [(await OutAsync(le1, on: se1)) with { At = _time.GetUtcNow().AddHours(1) }] };
+        HasNews(de1);
+
+        await SayAsync(se1, de1, word);
+
+        (HasNews(de1), await TiesAsync(de1)).ShouldBe((true, ("SE1", "SE1")));
+        _time.Advance(TimeSpan.FromSeconds(1));
+        await SayAsync(se1, de1, word);
+        HasNews(de1).ShouldBeFalse("a round that brings news has the next one start at once");
+        await PairAsync(le1, de1);
+        HasNews(de1).ShouldBeTrue();
+        foreach (var minutes in new[] { 1, 30, 40 })
+        {
+            _time.Advance(TimeSpan.FromMinutes(minutes));
+            await SayAsync(se1, de1, word);
+        }
+        (HasNews(de1), await TiesAsync(de1)).ShouldBe((false, ("LE1 SE1", "LE1 SE1")));
+    }
+
+    /// <summary>Whether the node has something to tell the others since this was asked last.</summary>
+    private static bool HasNews(Machine of)
+    {
+        var any = false;
+        while (of.Lan.FleetNews.TryRead(out _))
+        {
+            any = true;
+        }
+        return any;
+    }
+
     [Fact]
     public async Task ThoseThatWentFromTheFleetByAnotherOnesWordAreToldOfItsRemovalToo()
     {
@@ -941,6 +1119,25 @@ public sealed class OneFleetTests : IDisposable
     }
 
     [Fact]
+    public async Task WhoGoesAsAnotherMachineTakesANameEndsAlsoWhenThatPairingFailsHalfway()
+    {
+        var (de1, se1, na1) = (Start("DE1"), Start("SE1"), Start("NA1"));
+        await PairAsync(de1, se1);
+        await PairAsync(na1, se1);
+        await SettleAsync();
+        (await TiesAsync(de1)).ShouldBe(("NA1 SE1", "NA1 SE1"));
+        (se1.Away, na1.Away) = (true, true);
+        var anew = Start("SE1");
+        var key = (await anew.KeyAsync()).Public;
+
+        // What is held for other nodes cannot be written: a folder has its place.
+        await Should.ThrowAsync<Exception>(() => de1.Lan.LetInBothWaysAsync(new HeldGrants(de1.Folder), "SE1", anew.Endpoint, PairedNode.Held(key, _time.GetUtcNow()), null, key, Ct));
+        await RoundAsync(de1);
+
+        (await TiesAsync(de1)).ShouldBe(($"SE1@{anew.Ip}", $"SE1@{anew.Ip}"));
+    }
+
+    [Fact]
     public async Task ANodeReachedOverSshAloneIsInNoFleet()
     {
         var (de1, se1) = (Start("DE1"), Start("SE1"));
@@ -1014,7 +1211,7 @@ public sealed class FleetBookTests : IDisposable
         var next = new FleetBook(File);
         next.IsNew.ShouldBeFalse();
         next.Roll.Reach(keys[0]).Skip(1).Select(m => (next.Roll.NameOf(m.Key), m.Through == keys[0])).ShouldBe([("SE1", true), ("LE1", true), ("NB1", true)]);
-        next.Roll.Pairings[(keys[0], keys[2])].ShouldBe(At(2));
+        next.Roll.Pairings[(keys[0], keys[2])].ShouldBe(new(At(2), At(2)));
         // Never dated so late that a new pairing would not count.
         next.Roll.Out.ShouldHaveSingleItem().Value.ShouldSatisfyAllConditions(o => (o.Name, o.At, o.By).ShouldBe(("NA1", At(30), "SE1")));
         next.Roll.Pair(keys[0], Machine(keys[3], "NA1"), At(31)).IsIn(keys[0], keys[3]).ShouldBeTrue();

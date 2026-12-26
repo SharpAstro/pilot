@@ -115,6 +115,87 @@ public sealed class FleetRollTests
         (Of(without, "a"), without.Out["m"].At).ShouldBe(("b c", At(5) + FleetRoll.ClocksApart));
     }
 
+    /// <summary>Else two machines tell each other the same without a pause for as long as its date is ahead, and what a person paired since ends each time.</summary>
+    [Theory]
+    [InlineData(4)]
+    [InlineData(65)]
+    [InlineData(3.6e9)]
+    public void AWordThatWasHeardIsNoNewsHoweverItIsDatedAndAPairingSinceHolds(double dated)
+    {
+        var word = Says([Paired("b", 2)], [Gone("c", dated, "")]);
+        var roll = Take(ABCM(), "m", word, 5);
+        Of(roll, "a").ShouldBe("b m");
+        Take(roll, "m", word, 5.001).ShouldBeSameAs(roll);
+        Take(roll, "m", word, 30).ShouldBeSameAs(roll);
+
+        var again = roll.Pair("a", Machine("c"), At(31));
+
+        foreach (var minute in new[] { 31, 59.9, 60, 65, 66, 1e5 })
+        {
+            Take(again, "m", word, minute).ShouldBeSameAs(again, $"at {minute}");
+        }
+        // Another removal of it counts as ever.
+        Of(Take(again, "m", Says(takenOut: [Gone("c", 70, "")]), 70), "a").ShouldBe("b m");
+    }
+
+    [Fact]
+    public void OnceTheDateOfARemovalHasComeItIsTheOneThatCountsForWhoeverIsStillOut()
+    {
+        var word = Says(takenOut: [Gone("m", 65)]);
+        var roll = Take(ABCM(), "b", word, 5);
+        roll.Out["m"].At.ShouldBe(At(10));
+
+        roll = Take(roll, "b", word, 61);
+
+        roll.Out["m"].At.ShouldBe(At(65));
+        Take(roll, "b", word, 62).ShouldBeSameAs(roll);
+        Of(Take(roll, "c", Says([Paired("m", 40)]), 62), "a").ShouldBe("b c");
+    }
+
+    [Fact]
+    public void WhoeverTookARemovalForEarlierThanItWasToldHasHeardOfItAll()
+    {
+        // The clock of a is an hour ahead as its person takes m out.
+        var a = ABCM().TakeOut("a", "m", "A", At(65));
+        var b = FleetRoll.Empty.Pair("b", Machine("a"), At(0)).Pair("b", Machine("m"), At(2)).Take("b", "a", a.Word("a", "A", true, _ => ""), At(5), out _);
+        (Of(b, "b"), b.Out["m"].At).ShouldBe(("a", At(10)));
+
+        a.HeardBy("b", b.Word("b", "B", true, _ => "")).Out["m"].Unheard.ShouldBe(["c"]);
+        // An older removal of it is none of this one.
+        a.HeardBy("b", Says(takenOut: [Gone("m", 10)])).Out["m"].Unheard.Order().ShouldBe(["b", "c"]);
+    }
+
+    [Fact]
+    public void APairingThatThisMachineDatedByAClockThatWasAheadEndsWithARemovalToo()
+    {
+        var roll = ABCM().Pair("a", Machine("x"), At(600));
+        Of(roll, "a").ShouldBe("b c m x");
+
+        roll = Take(roll, "b", Says(takenOut: [Gone("x", 9)]), 10);
+
+        Of(roll, "a").ShouldBe("b c m");
+        Of(Take(roll, "b", Says([Paired("e", 650)]), 700), "a").ShouldBe("b c e m");
+    }
+
+    [Fact]
+    public void AMachineThatStandsByItsPairingsLosesTheOneThatWasTakenOutInTheMeantime()
+    {
+        var roll = Take(FleetRoll.Empty.Pair("a", Machine("b"), At(0)).Pair("a", Machine("m"), At(1)), "m", Says(takenOut: [Gone("m3", -10, "")]), 4);
+        // b was told that a is out, by one that is out here. So a stands by what it was paired with, m among it.
+        roll = roll.Take("a", "b", Says(takenOut: [Gone("a", 9.9, "m3")]), At(5), out var contested);
+        (contested, Of(roll, "a")).ShouldBe((true, "b m"));
+        // One that believed it hears that the pairings hold.
+        var believed = FleetRoll.Empty.Pair("c", Machine("b"), At(0)).Pair("c", Machine("a"), At(0)).Take("c", "b", Says([Paired("a", 12)], [Gone("a", 9.9, "m3")]), At(12), out _);
+        Of(believed.Take("c", "a", Says([Paired("m", 1)]), At(12), out _), "c").ShouldBe("a b");
+        Of(believed.Take("c", "a", roll.Word("a", "A", true, _ => ""), At(12), out _), "c").ShouldBe("a b m");
+
+        // That m was taken out on b before that is heard now.
+        roll = Take(roll, "b", Says(takenOut: [Gone("m", 5, "")]), 5.5);
+
+        Of(roll, "a").ShouldBe("b");
+        Of(believed.Take("c", "b", Says(takenOut: [Gone("m", 5, "")]), At(12), out _).Take("c", "a", Says([Paired("m", 1) with { Stands = At(10) }]), At(12), out _), "c").ShouldBe("a b");
+    }
+
     [Fact]
     public void ARemovalCountsOnAMachineWhoseClockIsYearsBehind()
     {
@@ -239,6 +320,12 @@ public sealed class FleetRollTests
             roll = Take(roll, "m", Says(takenOut: [.. part.Select(k => Gone(k, 5, "m"))]), 5);
         }
         roll.Out.Count.ShouldBeLessThanOrEqualTo(FleetRoll.MostOut + FleetRoll.MostPairingsOfOne);
+        var dated = roll;
+        foreach (var i in Enumerable.Range(0, 20))
+        {
+            dated = Take(dated, "m", Says(takenOut: [Gone("c", 1e6 + i, "m")]), 5 + i);
+        }
+        dated.Out["c"].Ahead.Length.ShouldBe(FleetRoll.MostAhead);
         // More of the kind find no place, and what counts does.
         Of(Take(roll, "m", Says([.. many.Select(k => Paired(k, 6))]), 6), "a").ShouldBe("b c m");
         Of(Take(roll, "b", Says(takenOut: [Gone("m", 6)]), 6), "a").ShouldBe("b c");
@@ -261,7 +348,7 @@ public sealed class FleetRollTests
 
     /// <summary>
     /// Four honest machines, <c>a</c> to <c>d</c>, in a fleet with <c>m</c>, which has some more keys of its own. For a while m and these tell anybody anything. Then a person takes m out on one of the four, which says who has
-    /// not heard of it. Whoever it does not name lets m and its keys do nothing any more, and keeps to that, whatever these say from then on.
+    /// not heard of it. Whoever it does not name lets m and its keys do nothing any more, and keeps to that, whatever these say from then on. Once they say no more, the four come to have nothing new to say either.
     /// </summary>
     [Fact]
     public void AMachineThatIsTakenOutIsOutWhereverItIsSaidToBeWhateverItSaysBeforeAndAfter()
@@ -298,6 +385,7 @@ public sealed class FleetRollTests
                 world.Lie();
             }
 
+            world.TalkOfNews().ShouldBeFalse($"seed {seed}: {world.Log}");
             var waiting = world.Rolls[on].Out["m"].Unheard;
             foreach (var machine in world.Honest.Where(h => !waiting.Contains(h)))
             {
@@ -392,17 +480,39 @@ public sealed class FleetRollTests
             }
         }
 
+        private void TalkAll()
+        {
+            foreach (var from in Honest)
+            {
+                foreach (var to in Honest)
+                {
+                    Talk(from, to);
+                }
+            }
+        }
+
+        /// <summary>Whether something is news to one of the honest ones still, after they have told each other all for a while.</summary>
+        public bool TalkOfNews()
+        {
+            for (var round = 0; round < 6; round++)
+            {
+                TalkAll();
+                _minute += 20;
+            }
+            var before = Rolls.ToDictionary();
+            for (var round = 0; round < 3; round++)
+            {
+                TalkAll();
+                _minute += 1;
+            }
+            return Honest.Any(h => Rolls[h] != before[h]);
+        }
+
         public void Settle()
         {
             for (var round = 0; round < 3; round++)
             {
-                foreach (var from in Honest)
-                {
-                    foreach (var to in Honest)
-                    {
-                        Talk(from, to);
-                    }
-                }
+                TalkAll();
                 // m says whom it was paired with, as an honest one does.
                 foreach (var to in Honest)
                 {
@@ -412,7 +522,7 @@ public sealed class FleetRollTests
         }
 
         // Any date: long ago, about now, and far from now.
-        private double Date() => Random.Next(5) switch { 0 => -1e5, 1 => Random.NextDouble() * _minute, 2 => _minute + 4.9, 3 => 3.6e9, _ => _minute };
+        private double Date() => Random.Next(6) switch { 0 => -1e5, 1 => Random.NextDouble() * _minute, 2 => _minute + 4.9, 3 => 3.6e9, 4 => _minute + 30, _ => _minute };
 
         public void Lie()
         {

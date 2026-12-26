@@ -29,6 +29,9 @@ public sealed partial class NodeLan
     private static readonly TimeSpan LookEvery = TimeSpan.FromMinutes(10);
     private static readonly TimeSpan LookingFor = TimeSpan.FromDays(30);
 
+    /// <summary>How many machines a card names of those that have not heard of a removal yet.</summary>
+    private const int MostNamed = 4;
+
     private readonly FleetBook _fleet = new(FleetBook.FileIn(options.DataFolder), logger);
     private readonly SemaphoreSlim _fleetGate = new(1, 1);
     private readonly Channel<bool> _fleetNews = Channel.CreateBounded<bool>(new BoundedChannelOptions(1) { FullMode = BoundedChannelFullMode.DropWrite });
@@ -452,7 +455,8 @@ public sealed partial class NodeLan
                     after = after.TakeOut(own, one.Key, options.Machine, time.GetUtcNow());
                 }
                 after = after.Pair(own, new FleetMachine { Key = key, Name = name, Host = host, Address = at }, time.GetUtcNow());
-                _fleet.Keep(after);
+                // With those that go by it: what they may do here ends also when this comes to a stop in between (HealAsync).
+                _fleet.Keep(after, before.Reach(own).Select(m => m.Key).Except(after.Reach(own).Select(m => m.Key), StringComparer.Ordinal));
                 _fleet.Ended(key);
             }
             await _grants.GrantAsync(name, peer, cancellationToken);
@@ -486,6 +490,18 @@ public sealed partial class NodeLan
     {
         var now = after.Reach(own).Select(m => m.Key).Concat(takenOut).ToHashSet(StringComparer.Ordinal);
         return [.. before.Reach(own).Where(m => !now.Contains(m.Key)).Select(m => before.NameOf(m.Key)).OfType<string>().Order(StringComparer.OrdinalIgnoreCase)];
+    }
+
+    // What a person is told before they type, when the name of the machine they pair with, whose key is peer, is another one's here: whose place it takes, and who goes from the fleet with that one.
+    private string PlaceTakenBy(string name, LanPeerKey peer, bool bothWays)
+    {
+        if (!bothWays || Members() is not (var roll, var others, { } own))
+        {
+            return HeldGrants.TakesPlace(name, bothWays);
+        }
+        string[] named = [.. others.Select(m => m.Key).Where(k => k != peer.ToString() && Same(roll.NameOf(k), name))];
+        var after = named.Aggregate(roll, (left, key) => left.TakeOut(own, key, options.Machine, time.GetUtcNow())).Pair(own, new FleetMachine { Key = peer.ToString(), Name = name }, time.GetUtcNow());
+        return HeldGrants.TakesPlace(name, bothWays, WentAlong(own, roll, after, named));
     }
 
     // Takes the machine with that key out of the fleet, as this machine's person said, and tells the others: what came of it, or null when it is in none.
@@ -542,11 +558,10 @@ public sealed partial class NodeLan
             + (Names(cutOff) is { Length: > 0 } lost ? $". {And(lost)}, which went from the fleet before by another machine's word, {(lost is [_] ? "is" : "are")} told too. If that was not you, pair {(lost is [_] ? "it" : "them")} again" : "");
 
         string[] Names(IEnumerable<string> keys) => [.. keys.Select(roll.NameOf).OfType<string>().Order(StringComparer.OrdinalIgnoreCase)];
-
-        static string And(string[] names) => names is [.. var some, var last] && some.Length > 0 ? $"{string.Join(", ", some)} and {last}" : string.Join("", names);
     }
 
-    // A card for each machine of the fleet that has not heard yet of a removal that a person did here. It closes itself when that one has.
+    // A card that says who has not heard yet of the removals that a person did here, those that are out of the fleet themselves among them. It says so of fewer as they hear, and closes itself with the last one, or when the one that was
+    // taken out is in again.
     private void SayUnheard()
     {
         var (roll, others, own) = Members();
@@ -555,34 +570,49 @@ public sealed partial class NodeLan
             return;
         }
         var members = others.Select(m => m.Key).ToHashSet(StringComparer.Ordinal);
-        var waits = new Dictionary<string, (string Name, string Gone, string Of, string Out)>(StringComparer.Ordinal);
-        foreach (var gone in roll.Out.Values.Where(o => o.Via is []))
+        var card = state.Cards(openOnly: true).FirstOrDefault(c => c.Kind == CardKinds.FleetUnheard);
+        FleetOut[] gone = [.. roll.Out.Values.Where(o => o is { Via: [], Unheard: not [] } && !members.Contains(o.Key)).OrderBy(o => o.At)];
+        if (gone is [])
         {
-            foreach (var of in gone.Unheard.Where(members.Contains))
+            if (card is not null)
             {
-                var (name, goneName) = (roll.NameOf(of) ?? "", roll.NameOf(gone.Key) ?? "");
-                waits[$"{name} has not heard yet that {goneName} is out of the fleet"] = (name, goneName, of, gone.Key);
+                state.CloseCard(card.Id, "each of them has heard, or need not any more", "node");
             }
+            return;
         }
-        // By their words, which a node that was started again finds as well.
-        foreach (var card in state.Cards(openOnly: true).Where(c => c.Kind == CardKinds.FleetUnheard).ToArray())
-        {
-            if (!waits.Remove(card.Title))
+        string[] waited = [.. gone.SelectMany(o => o.Unheard).Distinct(StringComparer.Ordinal)];
+        var (stay, went) = (waited.Where(members.Contains).ToArray(), waited.Where(k => !members.Contains(k)).ToArray());
+        var one = waited is [_];
+        var title = $"{Names(waited)} {(one ? "has" : "have")} not heard yet {(gone is [var single] ? $"that {roll.NameOf(single.Key)} is" : "who is")} out of the fleet";
+        var detail = string.Join(" ", gone.Select(o => $"{roll.NameOf(o.Key)} may go on commanding {Names(o.Unheard)} until {(o.Unheard is [_] ? "it has" : "they have")}."))
+            + (one ? " It is told as soon as it answers, and this card goes." : " Each is told as soon as it answers, and this card goes with the last of them.")
+            + (stay is [] ? "" : $" If {(stay is [_] ? $"{Names(stay)} is" : "one of them is")} gone for good, take it out as well.")
+            + (went is [] ? "" : $" {Names(went)} {(went is [_] ? "is" : "are")} out of the fleet here too.");
+        CardChoice[] choices = [.. _grants.All.Where(g => stay.Contains(g.PeerKey?.ToString())).Select(g => (g.Id, Name: roll.NameOf($"{g.PeerKey}"))).OrderBy(g => g.Name, StringComparer.OrdinalIgnoreCase).Take(MostNamed)
+            .Select(g => new CardChoice
             {
-                state.CloseCard(card.Id, "it has heard, or is out itself", "node");
-            }
+                Label = $"Take {g.Name} out too", Verb = Verbs.RevokeGrant, Target = Verbs.NodeTarget, Args = [g.Id], Consequence = $"{g.Name} leaves the fleet as well, on every machine of it. You see it in the grants.",
+            })];
+        var cause = string.Join(' ', gone.Select(o => $"{o.Key}@{o.At.UtcTicks}"));
+        if (card is not null)
+        {
+            state.UpdateCard(card.Id, title, detail, choices, link: null, cause: cause);
         }
-        foreach (var (title, (name, gone, of, key)) in waits)
+        // Once for each removal: a person who dismissed it knows.
+        if (gone.Count(o => _told.TryAdd($"unheard {o.Key}@{o.At.UtcTicks}", true)) > 0 && card is null)
         {
-            // Once: a person who dismissed it knows.
-            if (_grants.All.FirstOrDefault(g => g.PeerKey?.ToString() == of) is { } grant && _told.TryAdd($"unheard {of} {key}", true))
-            {
-                state.RaiseCard(CardBin.ForYou, CardKinds.FleetUnheard, Verbs.NodeTarget, title,
-                    $"Until it has, {gone} may go on commanding {name}. It is told as soon as it answers, and this card goes. If {name} is gone for good, take it out as well.",
-                    [new CardChoice { Label = $"Take {name} out too", Verb = Verbs.RevokeGrant, Target = Verbs.NodeTarget, Args = [grant.Id], Consequence = $"{name} leaves the fleet as well, on every machine of it. You see it in the grants." }]);
-            }
+            state.RaiseCard(CardBin.ForYou, CardKinds.FleetUnheard, Verbs.NodeTarget, title, detail, choices, cause: cause);
+        }
+
+        // One that went with the machine that brought it in can be one of many.
+        string Names(IEnumerable<string> keys)
+        {
+            string[] names = [.. keys.Select(k => roll.NameOf(k)).OfType<string>().Order(StringComparer.OrdinalIgnoreCase)];
+            return names.Length > MostNamed ? $"{string.Join(", ", names.Take(MostNamed))} and {names.Length - MostNamed} more" : And(names);
         }
     }
+
+    private static string And(string[] names) => names is [.. var some, var last] && some.Length > 0 ? $"{string.Join(", ", some)} and {last}" : string.Join("", names);
 
     // The machine that one of the fleet was paired with, and what goes with it: null for one that is in none.
     private (string? On, string[]? Along) FleetOf(LanPeerKey? peer)
@@ -615,7 +645,7 @@ public sealed partial class NodeLan
         }
         if (HeldFor(peer, entries) is null)
         {
-            var at = roll.Reach(own).FirstOrDefault(m => m.Key == machine.Key).Through is { } through ? roll.Pairings.GetValueOrDefault((through, machine.Key), time.GetUtcNow()) : time.GetUtcNow();
+            var at = roll.Reach(own).FirstOrDefault(m => m.Key == machine.Key).Through is { } through && roll.Pairings.TryGetValue((through, machine.Key), out var paired) ? paired.At : time.GetUtcNow();
             // The address and the computer's name are what another machine says, so they are not taken away from a node that has them here.
             held.SavePaired(machine.Name, entries.Any(e => Same(e.Address, machine.Address)) ? "" : machine.Address, PairedNode.Held(peer, at), entries.Any(e => Same(e.Host, machine.Host)) ? null : machine.Host);
         }
