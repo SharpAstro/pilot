@@ -97,7 +97,7 @@ public static partial class PilotCommand
                 // hand a command the node they resolved, so the variable cannot send it elsewhere.
                 var (target, here, unknown) = parseResult.GetValue(node) is null && parseResult.GetValue(socket) is not null
                     ? (null, true, null)
-                    : await NodeTargets.ResolveAsync(parseResult.GetValue(node), ct);
+                    : await NodeTargets.ResolveAsync(parseResult.GetValue(node), ct, socket: parseResult.GetValue(socket));
                 if (unknown is not null)
                 {
                     await error.WriteLineAsync($"pilot: {unknown}");

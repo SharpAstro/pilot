@@ -21,8 +21,12 @@ public static class NodeTargets
     /// <summary>Where what this user holds for other nodes lives: <c>&lt;data&gt;/client-grants.json</c>, or <c>PILOT_CLIENT_GRANTS</c> (a test's own).</summary>
     public static string TokenFile => HeldGrantFile.OfUser;
 
-    /// <summary>Who this machine's user is on another node when they do not say otherwise: <c>user@machine</c>, on its cards and before each command that comes from here.</summary>
-    public static string OwnLabel => $"{Environment.UserName}@{Environment.MachineName}".ToLowerInvariant();
+    /// <summary>
+    /// What this machine is called (<see cref="MachinePrefixes"/>), on another node's cards and before each command that goes there: as its own node (<paramref name="here"/>) says, and with none answering as a
+    /// node here would be called by itself.
+    /// </summary>
+    public static string OwnName(NodeInfo? here) => (here is null ? null : HeldGrants.NameOf(here))
+        ?? MachinePrefixes.Normalise(Environment.GetEnvironmentVariable("PILOT_MACHINE")) ?? MachinePrefixes.FromName(Environment.MachineName);
 
     /// <summary>The nodes added over SSH (<c>ssh-nodes.json</c> in this user's data folder, or <c>PILOT_SSH_NODES</c>, a test's own).</summary>
     public static SshNodeFile SshFile => SshNodeFile.In(NodeSocket.DefaultDataFolder);
@@ -79,9 +83,11 @@ public static class NodeTargets
     /// name no node announces is refused with the names heard, never taken for this machine: <c>--node DE1</c> once went to
     /// SE1's node without a word, and a flight meant for DE1 was checked on SE1's disk. A node given by name is answered as <c>SE1@host:port</c>
     /// (<see cref="AsNamed"/>), so its pairing is used wherever it was found.
+    /// <para>What is announced is only a hint where to look. A name that something is held under is that machine, which proves it by its key. Which one is this machine's own that node says itself, on its
+    /// <paramref name="socket"/>, and not what announces itself under this computer's name.</para>
     /// </summary>
     public static async Task<(string? Node, bool Here, string? Why)> ResolveAsync(string? node, CancellationToken cancellationToken,
-        TimeSpan? listen = null, TimeProvider? time = null, PeerDiscovery? discover = null, SshNodeFile? ssh = null)
+        TimeSpan? listen = null, TimeProvider? time = null, PeerDiscovery? discover = null, SshNodeFile? ssh = null, string? socket = null)
     {
         var window = listen ?? DefaultListen;
         discover ??= (w, ct, enough) => DiscoverAsync(w, ct, enough, time);
@@ -98,7 +104,7 @@ public static class NodeTargets
         // A node added over SSH is at its forward on this machine's loopback: no LAN listen.
         if ((ssh ?? SshFile).Read().FirstOrDefault(e => string.Equals(e.Name, target, StringComparison.OrdinalIgnoreCase)) is { } forwarded)
         {
-            return Found((forwarded.Local, false, null), forwarded.Name);
+            return Found((forwarded.Local, null), forwarded.Name);
         }
         // A name this user holds a grant under, or a paired node's host name, finds that grant: the node is reached at the address it announces
         // now (its beacon's machine property), else at the hint it last answered at.
@@ -108,47 +114,68 @@ public static class NodeTargets
             // A token goes to the end of an SSH forward on this machine and nowhere else, whatever the LAN announces under its node's name.
             if (held is { Paired: false, Address.Length: > 0 })
             {
-                return Found((held.Address, false, null), held.Name);
+                return Found((held.Address, null), held.Name);
             }
             var announced = await discover(window, cancellationToken,
                 peers => peers.Any(p => string.Equals(p.Properties.GetValueOrDefault("machine"), held.Name, StringComparison.OrdinalIgnoreCase)));
-            var now = Match(announced, held.Name ?? throw new InvalidOperationException($"the grant found by the name {target} has no name"), Environment.MachineName, window);
+            var now = Match(announced, held.Name ?? throw new InvalidOperationException($"the grant found by the name {target} has no name"), window);
             if (now.Why is null)
             {
                 return Found(now, held.Name);
             }
             if (held.Address.Length > 0)
             {
-                return Found((held.Address, false, null), held.Name);
+                return Found((held.Address, null), held.Name);
             }
+        }
+        else if (await IsOwnAsync(target, socket, cancellationToken))
+        {
+            return (null, true, null);
         }
         // Listened to until the node named is heard, not the whole window: a name costs a beacon's round, not 3 s a command.
         var heard = await discover(window, cancellationToken,
-            peers => Match(peers, target, Environment.MachineName, window).Why is null);
+            peers => Match(peers, target, window).Why is null);
         // A name nothing is held under, a host's say: the node's own name is what its beacon says, which only ever makes the connection stricter.
-        return Found(Match(heard, target, Environment.MachineName, window), grant?.Name ?? AnnouncedName(Heard(heard, target)));
+        return Found(Match(heard, target, window), grant?.Name ?? AnnouncedName(Heard(heard, target)));
     }
 
-    private static (string? Node, bool Here, string? Why) Found((string? Node, bool Here, string? Why) found, string? name) =>
-        found.Node is { } node ? (AsNamed(node, name), found.Here, found.Why) : found;
+    // Whether this machine's own node is the one called target; not when none answers.
+    private static async Task<bool> IsOwnAsync(string target, string? socket, CancellationToken cancellationToken)
+    {
+        try
+        {
+            using var own = new NodeClient(NodeSocket.Resolve(socket));
+            using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            limit.CancelAfter(HeldGrants.AskTimeout);
+            var info = await own.GetNodeAsync(limit.Token);
+            return new[] { info.MachinePrefix, $"{info.MachinePrefix} {info.MachineName}" }.Contains(target, StringComparer.OrdinalIgnoreCase);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or IOException or System.Net.Sockets.SocketException or System.Text.Json.JsonException
+            || ex is OperationCanceledException && !cancellationToken.IsCancellationRequested)
+        {
+            return false;
+        }
+    }
+
+    private static (string? Node, bool Here, string? Why) Found((string? Node, string? Why) found, string? name) =>
+        (found.Node is { } node ? AsNamed(node, name) : null, false, found.Why);
 
     /// <summary>
     /// The target for the node called <paramref name="name"/> at <paramref name="endpoint"/>: <c>SE1@host:port</c>, whether or not the two are paired now, since what
     /// is resolved is kept (the MCP server's, for as long as it runs) and they may pair meanwhile. Each connection looks for that name's pairing
-    /// (<see cref="HeldGrants.At"/>). The address as given when no name is known, or the name is not a plain one (<see cref="IsPlainName"/>).
+    /// (<see cref="HeldGrants.At"/>). The address as given when no name is known, or it has not the form of one (<see cref="MachinePrefixes"/>).
     /// </summary>
     internal static string AsNamed(string endpoint, string? name) =>
-        name is not null && IsPlainName(name) && NodeClient.IsEndpoint(endpoint, out var address) ? NodeClient.Named(name, address) : endpoint;
+        MachinePrefixes.Normalise(name) is { } called && NodeClient.IsEndpoint(endpoint, out var address) ? NodeClient.Named(called, address) : endpoint;
 
-    /// <summary>The node's name as <paramref name="peer"/>'s beacon says it, or null. Anybody can announce anything, so only a plain name is taken.</summary>
-    internal static string? AnnouncedName(LanPeer? peer) =>
-        peer?.Properties.GetValueOrDefault("machine") is { } machine && IsPlainName(machine) ? machine : null;
+    /// <summary>The node's name as <paramref name="peer"/>'s beacon says it, or null. Anybody can announce anything, so only what has the form of a name is taken.</summary>
+    public static string? AnnouncedName(LanPeer? peer) => MachinePrefixes.Normalise(peer?.Properties.GetValueOrDefault("machine"));
 
-    /// <summary>
-    /// Whether <paramref name="name"/> is one a node can be asked for by. Whoever answers or announces may say any name. With a separator in it the whole
-    /// <c>name@host:port</c> would read as a socket path, and this machine's own node would be the one commanded.
-    /// </summary>
-    public static bool IsPlainName(string name) => name.Length > 0 && name.All(c => char.IsLetterOrDigit(c) || c is '-' or '_' or '.');
+    /// <summary>What <paramref name="peer"/> is shown as: its name and its computer's (<c>SE1 SEB-SURFACE</c>), of what it announces what can be shown.</summary>
+    public static string ShownAs(LanPeer peer) => PlainText.Line($"{AnnouncedName(peer)} {peer.MachineName}", 80) is { Length: > 0 } shown ? shown : "a node that gives no name";
+
+    /// <summary>Whether <paramref name="host"/> can be a computer's own name, which its node can be asked for by as well. It goes into lists and is said by the machine itself.</summary>
+    public static bool IsHostName(string host) => host.Length is > 0 and <= 255 && host.All(c => char.IsLetterOrDigit(c) || c is '-' or '_' or '.');
 
     private static LanPeer? Heard(IReadOnlyList<LanPeer> peers, string target)
     {
@@ -157,19 +184,18 @@ public static class NodeTargets
     }
 
     /// <summary>
-    /// The node <paramref name="target"/> names among <paramref name="peers"/>: by the node's prefix (its <c>machine</c>
-    /// property, <c>DE1</c>), its announced name, or its host (<see cref="LanPeer.MachineName"/>); <c>Here</c> when that
-    /// host is <paramref name="thisHost"/>.
+    /// Where the node <paramref name="target"/> names is among <paramref name="peers"/>: by the node's prefix (its <c>machine</c>
+    /// property, <c>DE1</c>), its announced name, or its host (<see cref="LanPeer.MachineName"/>).
     /// </summary>
-    internal static (string? Node, bool Here, string? Why) Match(IReadOnlyList<LanPeer> peers, string target, string thisHost, TimeSpan? listened = null)
+    internal static (string? Node, string? Why) Match(IReadOnlyList<LanPeer> peers, string target, TimeSpan? listened = null)
     {
         var match = Heard(peers, target);
         if (match is null)
         {
-            var heard = peers.Count > 0 ? $" (heard: {string.Join(", ", peers.Select(p => p.DisplayName))})" : "";
-            return (null, false, $"no node named {target} announced itself on the LAN within {(listened ?? DefaultListen).TotalSeconds:0.##} s{heard}; it may not be announcing (pilot-node --lan): give it as host:port");
+            var heard = peers.Count > 0 ? $" (heard: {string.Join(", ", peers.Select(ShownAs))})" : "";
+            return (null, $"no node named {target} announced itself on the LAN within {(listened ?? DefaultListen).TotalSeconds:0.##} s{heard}; it may not be announcing (pilot-node --lan): give it as host:port");
         }
-        return string.Equals(match.MachineName, thisHost, StringComparison.OrdinalIgnoreCase) ? (null, true, null) : (match.EndPoint.ToString(), false, null);
+        return (match.EndPoint.ToString(), null);
     }
 
     /// <summary>

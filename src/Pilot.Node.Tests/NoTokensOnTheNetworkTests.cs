@@ -25,7 +25,7 @@ public sealed class NoTokensOnTheNetworkTests
         await using var node = await NodeHarness.StartAsync(Ct, lanPort: PairedTestMachine.FreePort(), machine: "SE7", onTheNetwork: true);
         using var asking = NodeClient.Remote(At(node));
 
-        var refused = await asking.AskGrantAsync("an-older-pilot", Ct);
+        var refused = await asking.AskGrantAsync("NA2", Ct);
 
         (refused.Success, refused.StatusCode, refused.Error).ShouldBe((false, 403, NodeLan.PairInstead));
         node.State.Cards(openOnly: true).ShouldBeEmpty();
@@ -36,8 +36,8 @@ public sealed class NoTokensOnTheNetworkTests
     {
         using var laptop = new PairedTestMachine();
         var before = await NodeHarness.StartAsync(Ct, lanPort: PairedTestMachine.FreePort(), machine: "SE7");
-        var token = await PairedTestMachine.TokenAsync(before, "an-older-pilot");
-        var pairing = await laptop.PairWithAsync(before, "laptop");
+        var token = await PairedTestMachine.TokenAsync(before, "NA2");
+        var pairing = await laptop.PairWithAsync(before, "LE2");
         (await before.Client.GrantsAsync(Ct)).Response.ShouldNotBeNull().Length.ShouldBe(2);
         await before.StopKeepingFolderAsync();
 
@@ -45,8 +45,8 @@ public sealed class NoTokensOnTheNetworkTests
 
         // Ended at the start, with nobody having asked for anything yet.
         var kept = await File.ReadAllTextAsync(Path.Combine(node.Options.DataFolder, "grants.json"), Ct);
-        kept.ShouldNotContain("an-older-pilot");
-        kept.ShouldContain("laptop");
+        kept.ShouldNotContain("NA2");
+        kept.ShouldContain("LE2");
 
         // As an older pilot sends it, which knows nothing of where a token may go.
         using (var older = new HttpClient { BaseAddress = new Uri($"http://{At(node)}/") })
@@ -57,15 +57,15 @@ public sealed class NoTokensOnTheNetworkTests
             (await answer.Content.ReadFromJsonAsync(PilotJsonContext.Default.ResponseEnvelopeCommandResult, Ct)).ShouldNotBeNull().Error.ShouldBe(NodeLan.PairInstead);
         }
         var left = (await node.Client.GrantsAsync(Ct)).Response.ShouldNotBeNull().ShouldHaveSingleItem();
-        (left.Label, left.Paired).ShouldBe(("laptop", true));
+        (left.Name, left.Paired).ShouldBe(("LE2", true));
         using var paired = NodeClient.Remote(At(node), pairing, "SE7", laptop.Keys);
         (await paired.SendAsync(Note("encrypted"), Ct)).Success.ShouldBeTrue();
-        node.State.Snapshot().Notes.ShouldHaveSingleItem().Who.ShouldBe("laptop/tests");
+        node.State.Snapshot().Notes.ShouldHaveSingleItem().Who.ShouldBe("LE2/tests");
 
         // They are gone for good: a node that goes back to its loopback takes none of them again.
         await node.StopKeepingFolderAsync();
         await using var after = await NodeHarness.StartAsync(Ct, lanPort: PairedTestMachine.FreePort(), machine: "SE7", folder: before.Folder);
-        (await after.Client.GrantsAsync(Ct)).Response.ShouldNotBeNull().ShouldHaveSingleItem().Label.ShouldBe("laptop");
+        (await after.Client.GrantsAsync(Ct)).Response.ShouldNotBeNull().ShouldHaveSingleItem().Name.ShouldBe("LE2");
     }
 
     [Fact]
@@ -73,7 +73,7 @@ public sealed class NoTokensOnTheNetworkTests
     {
         using var laptop = new PairedTestMachine();
         var before = await NodeHarness.StartAsync(Ct, lanPort: PairedTestMachine.FreePort(), machine: "SE7", onTheNetwork: true);
-        var pairing = await laptop.PairWithAsync(before, "laptop");
+        var pairing = await laptop.PairWithAsync(before, "LE2");
         await before.StopKeepingFolderAsync();
         var file = Path.Combine(before.Options.DataFolder, "grants.json");
         var whole = await File.ReadAllTextAsync(file, Ct);

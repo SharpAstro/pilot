@@ -44,9 +44,9 @@ public sealed class UnpairedTests : IDisposable
 
     private static CommandRequest Note(string text) => new() { Verb = Verbs.Note, Target = Verbs.NodeTarget, Args = [text], Who = "tests" };
 
-    private static async Task RevokeAsync(NodeHarness node, string label)
+    private static async Task RevokeAsync(NodeHarness node, string name)
     {
-        var grant = (await node.Client.GrantsAsync(Ct)).Response.ShouldNotBeNull().Single(g => g.Label == label);
+        var grant = (await node.Client.GrantsAsync(Ct)).Response.ShouldNotBeNull().Single(g => g.Name == name);
         (await node.Client.SendAsync(new CommandRequest { Verb = Verbs.RevokeGrant, Target = Verbs.NodeTarget, Args = [grant.Id], Who = "gui" }, Ct)).Success.ShouldBeTrue();
     }
 
@@ -81,7 +81,7 @@ public sealed class UnpairedTests : IDisposable
             ("wireVersion", $"{NodeWire.Version}"),
         ]);
         // Paired, it is told the rest.
-        using var paired = Connect(node, _laptop, await _laptop.PairWithAsync(node, "laptop"));
+        using var paired = Connect(node, _laptop, await _laptop.PairWithAsync(node, "LE2"));
         var all = await paired.GetNodeAsync(Ct);
         (all.Unpaired, all.DataFolder, all.ProcessId).ShouldBe((null, node.Options.DataFolder, Environment.ProcessId));
     }
@@ -126,14 +126,14 @@ public sealed class UnpairedTests : IDisposable
     {
         await using var node = await StartAsync();
         using var desk = new PairedTestMachine();
-        using var laptop = Connect(node, _laptop, await _laptop.PairWithAsync(node, "laptop"));
-        using var desktop = Connect(node, desk, await desk.PairWithAsync(node, "desktop"));
+        using var laptop = Connect(node, _laptop, await _laptop.PairWithAsync(node, "LE2"));
+        using var desktop = Connect(node, desk, await desk.PairWithAsync(node, "DE2"));
         await using var ended = await laptop.OpenEventsAsync(null, null, Ct);
         await using var goesOn = await desktop.OpenEventsAsync(null, null, Ct);
         (await node.Client.SendAsync(Note("while both are let in"), Ct)).Success.ShouldBeTrue();
         (await NextNoteAsync(ended), await NextNoteAsync(goesOn)).ShouldBe(("while both are let in", "while both are let in"));
 
-        await RevokeAsync(node, "laptop");
+        await RevokeAsync(node, "LE2");
         (await node.Client.SendAsync(Note("not for the laptop"), Ct)).Success.ShouldBeTrue();
 
         // It ends, whichever way a connection that was cut off shows it, and the note never comes.
@@ -146,17 +146,17 @@ public sealed class UnpairedTests : IDisposable
     public async Task AMachineThatIsPairedAnewWatchesOn()
     {
         await using var node = await StartAsync();
-        using var laptop = Connect(node, _laptop, await _laptop.PairWithAsync(node, "laptop"));
+        using var laptop = Connect(node, _laptop, await _laptop.PairWithAsync(node, "LE2"));
         await using var events = await laptop.OpenEventsAsync(null, null, Ct);
         (await events.ReadAsync(Ct)).ShouldBeOfType<SnapshotEvent>();
 
-        await _laptop.PairWithAsync(node, "laptop");
+        await _laptop.PairWithAsync(node, "LE2");
 
-        (await node.Client.GrantsAsync(Ct)).Response.ShouldNotBeNull().ShouldHaveSingleItem().Label.ShouldBe("laptop");
+        (await node.Client.GrantsAsync(Ct)).Response.ShouldNotBeNull().ShouldHaveSingleItem().Name.ShouldBe("LE2");
         (await node.Client.SendAsync(Note("still there"), Ct)).Success.ShouldBeTrue();
         (await NextNoteAsync(events)).ShouldBe("still there");
         // Taken back, it ends as the first one would have.
-        await RevokeAsync(node, "laptop");
+        await RevokeAsync(node, "LE2");
         await Should.ThrowAsync<Exception>(async () => await NextNoteAsync(events));
     }
 
@@ -185,7 +185,7 @@ public sealed class UnpairedTests : IDisposable
         lines[3].ShouldBe("  no watchtower kept");
         lines[4..].ShouldNotContain(l => l.Contains("not paired", StringComparison.Ordinal));
 
-        NodeTargets.Held().SaveNamed("SE1", At(other), await _laptop.PairWithAsync(other, "de1-person"));
+        NodeTargets.Held().SaveNamed("SE1", At(other), await _laptop.PairWithAsync(other, "DE1"));
         (await NodesAsync())[1].ShouldBe("  no watchtower kept", "paired, it says what it has");
     }
 

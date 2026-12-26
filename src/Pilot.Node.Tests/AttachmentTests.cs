@@ -153,7 +153,7 @@ public sealed class AttachmentTests : IAsyncDisposable
         using var remote = NodeClient.Remote($"127.0.0.1:{port}");
         (await remote.GetAttachmentAsync(id, Ct)).Status.ShouldBe(HttpStatusCode.Forbidden);
 
-        var ticket = (await remote.AskGrantAsync("se2-gui", Ct)).Response.ShouldNotBeNull();
+        var ticket = (await remote.AskGrantAsync("SE2", Ct)).Response.ShouldNotBeNull();
         var card = node.State.Cards(openOnly: true).ShouldHaveSingleItem();
         (await node.Client.SendAsync(new CommandRequest { Verb = Verbs.Answer, Target = Verbs.CardTarget(card.Id), Args = [card.Choices[0].Label], Who = "controller" }, Ct)).Success.ShouldBeTrue();
         var allowed = (await remote.GrantTicketAsync(ticket.Id, Ct)).Response.ShouldNotBeNull();

@@ -8,8 +8,12 @@ namespace Pilot.Contracts;
 /// </summary>
 public sealed record GrantRequest
 {
-    /// <summary>Who asks, as the card and every command it sends will say: <c>se2-gui</c>.</summary>
-    public required string Label { get; init; }
+    /// <summary>
+    /// What the asker's machine is called (<see cref="MachinePrefixes"/>, <c>DE1</c>), as the card says it and every command that comes from there. Said in the clear, and taken in that form only.
+    /// Null from a pilot that said something else here, which is told to update.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Name { get; init; }
 
     /// <summary>
     /// Whether the asker wants the two machines paired, so that all they say to each other is encrypted, and not a token: the ticket then comes with a
@@ -19,16 +23,16 @@ public sealed record GrantRequest
     public bool? Pair { get; init; }
 
     /// <summary>
-    /// What the asker's own node is called (<c>DE1</c>), for a pairing that goes both ways: each of the two machines may then command the other. The card shows it. It is said in the clear,
-    /// so the asker has to say the same once more over the encrypted connection (<see cref="PairBack.Name"/>). Null when only the asker is to command, as from a pilot from before that.
+    /// Whether the pairing is to go both ways: each of the two machines may then command the other. The asker says its <see cref="Name"/> once more over the encrypted connection then
+    /// (<see cref="PairBack.Name"/>). Null when only the asker is to command.
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public string? Node { get; init; }
+    public bool? BothWays { get; init; }
 }
 
 /// <summary>
 /// Where the asker's own node is (<c>POST /api/v1/pair-back</c>), said over the encrypted connection once both people have said yes to a pairing that goes both ways
-/// (<see cref="GrantRequest.Node"/>): the node that was asked keeps it, and its user commands the asker's from there as if they had paired the two from their side.
+/// (<see cref="GrantRequest.BothWays"/>): the node that was asked keeps it, and its user commands the asker's from there as if they had paired the two from their side.
 /// </summary>
 public sealed record PairBack
 {
@@ -69,9 +73,6 @@ public sealed record FleetMember
     /// <summary>Where whoever says this last reached it (<c>host:port</c>), as a hint; empty when that is of no use to another machine.</summary>
     public string Address { get; init => field = value ?? ""; } = "";
 
-    /// <summary>Who its user is to the others, <c>user@machine</c>: what the commands from there go out under.</summary>
-    public required string Label { get; init; }
-
     /// <summary>When it was paired, or taken out. Of two words on one machine the later counts.</summary>
     public required DateTimeOffset At { get; init; }
 
@@ -90,6 +91,13 @@ public sealed record FleetMember
 public sealed record FleetWord
 {
     public required FleetMember[] Members { get; init; }
+
+    /// <summary>
+    /// What the machine that says this is called now. Of a machine that is known already only its own word on that is taken: a name leads to a machine, so none may give or take another's.
+    /// Null in the file a node keeps this in.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Called { get; init; }
 }
 
 /// <summary>
@@ -107,7 +115,7 @@ public sealed record PairingKey
 /// </summary>
 public sealed record CodeQuestion
 {
-    /// <summary>The machine whose card shows the other code: <c>SE1</c>.</summary>
+    /// <summary>What the machine is called whose card shows the other code: <c>SE1</c>.</summary>
     public required string Name { get; init; }
 
     /// <summary>The six digits.</summary>
@@ -153,12 +161,6 @@ public sealed record GrantTicket
     /// <summary>The node's key, in answer to the asker's (<see cref="PairingKey"/>): with it both ends work out the code that their screens must share.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public byte[]? Reveal { get; init; }
-
-    /// <summary>
-    /// Who the node's user is to the machine that was just paired with it, <c>user@machine</c>: what their commands go out under there. Only to that machine, over the encrypted connection.
-    /// </summary>
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public string? As { get; init; }
 }
 
 /// <summary>A grant this node has given (<c>GET /api/v1/grants</c>, from this machine only): who, and since when; never its token.</summary>
@@ -166,7 +168,9 @@ public sealed record GrantInfo
 {
     public required string Id { get; init; }
 
-    public required string Label { get; init; }
+    /// <summary>What the machine is called that was let in, <c>SE1</c>.</summary>
+    [JsonPropertyName("label")]
+    public required string Name { get; init; }
 
     public required DateTimeOffset GrantedAt { get; init; }
 

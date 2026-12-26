@@ -20,8 +20,13 @@ public static class NodeWire
     /// 44: the <c>jobsRemoved</c> event (#2038), sent when ended jobs leave the live state for the disk, which a client that does not know it cannot read, and the <c>GET /api/v1/jobs/{id}</c> route (<see cref="JobRoute"/>) that answers for a job the state no longer holds. (<see cref="SnapshotEvent.JobHighWater"/> is optional, so it does not raise it.) 45: the <c>cardsRemoved</c> event (#2038), sent when closed cards leave the live state for the disk, which a client that does not know it cannot read. (<see cref="SnapshotEvent.CardHighWater"/> and <see cref="SnapshotEvent.FlightCardHighWater"/> are optional, so they do not raise it.) 46: the <c>label-node</c> and <c>taint-node</c> verbs (<see cref="Verbs.LabelNode"/>, <see cref="Verbs.TaintNode"/>, #255), which an older node refuses, and <see cref="NodeInfo.Labels"/> and <see cref="NodeInfo.Taints"/> (optional, so they do not raise it alone), and the <c>--on</c>, <c>--needs</c>, <c>--placed-from</c> and <c>--placed-by</c> arguments of <c>create-flight</c> (<see cref="Verbs.OnFlag"/>, <see cref="Verbs.NeedsFlag"/>, <see cref="Verbs.PlacedFromFlag"/>, <see cref="Verbs.PlacedByFlag"/>), which an older node would read as title words, so a client and a routing node send them only to a node at 46 or newer, and the <c>--to</c> argument of <c>move-flight</c> (<see cref="Verbs.ToFlag"/>), which an older node would ignore and move the flight to another node than the one named, and <see cref="FlightMove.Named"/> (optional). (<see cref="FlightRow.Placement"/> is optional, so it does not raise it.)
     /// 47: the <c>decline-milestones</c> verb (<see cref="Verbs.DeclineMilestones"/>, PIL512), which an older node refuses; <see cref="IssueRow.Suggestion"/>, <see cref="IssueRow.Suggesting"/> and <see cref="MilestoneSuggestions.Node"/> are optional, so they do not raise it alone.
     /// 48: the <c>flight-order</c> verb (<see cref="Verbs.FlightOrder"/>, #260), which puts a flight at a level and in the person's place inside it and which an older node refuses. (<see cref="FlightRow.QueuePlace"/> is optional, so it does not raise it alone.) Unraised: <see cref="NodeRow.Tunnels"/> and <see cref="NodeInfo.Tunnels"/> (PIL672), the SSH tunnels a node keeps, are optional, so an older reader skips them and an older node says none.
+    /// 49: a machine asks as what it is called (<see cref="GrantRequest.Name"/>, <see cref="GrantRequest.BothWays"/>) and not under a label of its own, and the machines of a fleet tell each other no label either
+    /// (<see cref="FleetMember"/>). Neither a machine of 48 nor one of 49 takes the other's ask or word: the older is updated first, and pairings stay as they are.
     /// </summary>
-    public const int Version = 48;
+    public const int Version = 49;
+
+    /// <summary>The first wire whose nodes are asked for a pairing as this one's are.</summary>
+    public const int PairsByName = 49;
 
     /// <summary>Which node this is. A machine on the LAN with no grant is told who it is and how the two are paired, and no more (<see cref="NodeInfo.Unpaired"/>).</summary>
     public const string NodeRoute = "/api/v1/node";
@@ -140,6 +145,16 @@ public static class NodeWire
 
     /// <summary><c>POST</c> a <see cref="PairingKey"/> for the ask <paramref name="id"/>, one with <see cref="GrantRequest.Pair"/>: its <see cref="GrantTicket"/> with the node's key.</summary>
     public static string GrantKeyRoute(string id) => $"{GrantsRoute}/{Uri.EscapeDataString(id)}/key";
+
+    /// <summary>
+    /// Whether a request is one that two machines make before they are paired: who the node is, the ask, and where it stands. No other is made in the clear.
+    /// </summary>
+    internal static bool IsOfPairing(HttpMethod method, string path)
+    {
+        var ask = path.StartsWith(GrantsRoute + "/", StringComparison.Ordinal) ? path[(GrantsRoute.Length + 1)..] : "";
+        return method == HttpMethod.Get ? path == NodeRoute || ask.Length > 0 && !ask.Contains('/')
+            : method == HttpMethod.Post && (path == GrantsRoute || ask.EndsWith("/key", StringComparison.Ordinal) && ask.IndexOf('/') == ask.Length - "/key".Length);
+    }
 
     /// <summary>The route pattern of <see cref="GrantKeyRoute"/>, as the node maps it.</summary>
     public const string GrantKeyPattern = GrantsRoute + "/{id}/key";

@@ -244,7 +244,7 @@ public sealed class DesignFilesCommandTests : IAsyncLifetime
             (await anonymous.SendAsync(request, Ct)).Error.ShouldNotBeNull().ShouldContain("needs a grant");
         }
 
-        using var granted = NodeClient.Remote($"127.0.0.1:{port}", await GrantTokenAsync(node, port, "se2-gui"));
+        using var granted = NodeClient.Remote($"127.0.0.1:{port}", await GrantTokenAsync(node, port, "SE2"));
         var answered = (await granted.SendAsync(request, Ct)).Response.ShouldNotBeNull();
         answered.Ok.ShouldBeTrue(answered.Error);
         answered.DesignFiles.ShouldNotBeNull().Files.Single(f => f.Path == "DESIGN.md").Bytes.ShouldBe(await File.ReadAllBytesAsync(Path.Combine(draft, "DESIGN.md"), Ct));
@@ -257,10 +257,10 @@ public sealed class DesignFilesCommandTests : IAsyncLifetime
         return ((IPEndPoint)listener.LocalEndpoint).Port;
     }
 
-    private static async Task<string> GrantTokenAsync(NodeHarness node, int port, string label)
+    private static async Task<string> GrantTokenAsync(NodeHarness node, int port, string name)
     {
         using var asking = NodeClient.Remote($"127.0.0.1:{port}");
-        var ticket = (await asking.AskGrantAsync(label, Ct)).Response.ShouldNotBeNull();
+        var ticket = (await asking.AskGrantAsync(name, Ct)).Response.ShouldNotBeNull();
         var card = node.State.Cards(openOnly: true).First(c => c.Kind == NodeLan.AskedKind);
         (await node.Client.SendAsync(new CommandRequest { Verb = Verbs.Answer, Target = Verbs.CardTarget(card.Id), Args = [card.Choices[0].Label], Who = "controller" }, Ct)).Success.ShouldBeTrue();
         var token = (await asking.GrantTicketAsync(ticket.Id, Ct)).Response.ShouldNotBeNull().Token;

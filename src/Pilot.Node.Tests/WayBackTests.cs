@@ -53,10 +53,10 @@ public sealed class WayBackTests : IDisposable
         WireVersion = NodeWire.Version, Version = "3", MachineName = "HOST-1", MachinePrefix = name, ProcessId = 1, StartedAt = DateTimeOffset.UnixEpoch, DataFolder = "/d", SocketPath = "/s", Stream = "s",
     });
 
-    /// <summary>DE1 asks, and SE1's person says yes: to a pairing both ways when it named its node.</summary>
-    private async Task AllowAsync(string? node = "DE1")
+    /// <summary>DE1 asks, and SE1's person says yes: to a pairing both ways, or to one.</summary>
+    private async Task AllowAsync(bool bothWays = true)
     {
-        var ticket = (await _lan.AskPairingAsync("me@de1", Ct, node)).Response.ShouldNotBeNull();
+        var ticket = (await _lan.AskPairingAsync("DE1", bothWays, Ct)).Response.ShouldNotBeNull();
         var asker = new LanPairingAsker(_asker, new LanPairingLimit(_time));
         asker.TryShowKey(ticket.Commitment.ShouldNotBeNull(), out var key, out _).ShouldBeTrue();
         _lan.ShowKey(ticket.Id, key.ShouldNotBeNull()).Success.ShouldBeTrue();
@@ -82,7 +82,7 @@ public sealed class WayBackTests : IDisposable
     public async Task OneThatWasNotAllowedBothWaysOrNotAtAllHasNone()
     {
         (await KeepAsync()).ShouldSatisfyAllConditions(r => r.StatusCode.ShouldBe(409), r => r.Error.ShouldBe("nobody here has just allowed that machine a pairing both ways"));
-        await AllowAsync(node: null);
+        await AllowAsync(bothWays: false);
         (await KeepAsync()).StatusCode.ShouldBe(409);
         (await _lan.KeepWayBackAsync(null, IPAddress.Parse("10.0.0.7"), new PairBack { Name = "DE1", Host = "HOST-1", Port = 47731 }, Ct)).StatusCode.ShouldBe(409);
         Held.ShouldBeEmpty();
@@ -135,14 +135,14 @@ public sealed class WayBackTests : IDisposable
     }
 
     [Fact]
-    public async Task OnlyAPlainNameThatIsNotThisNodesOwnGoesOnTheCard()
+    public async Task OnlyAMachinesNameThatIsNotThisOnesGoesOnTheCard()
     {
-        foreach (var name in new[] { "", "a b", "x:1", new string('x', 61) })
+        foreach (var name in new[] { null, "", "DE 1", "DE1:1", "DE1234", "DE1 code 123 456", "me@de1" })
         {
-            (await _lan.AskPairingAsync("me@de1", Ct, name)).Success.ShouldBeFalse(name);
+            (await _lan.AskPairingAsync(name, bothWays: true, Ct)).Error.ShouldBe(NodeLan.SaysNoName, name);
         }
-        (await _lan.AskPairingAsync("me@se1", Ct, "se1")).ShouldSatisfyAllConditions(r => r.StatusCode.ShouldBe(409),
-            r => r.Error.ShouldBe("This node is called SE1 as well, and one commands the other by its name: give one of the two another (pilot settings set machine)"));
-        (await _lan.AskPairingAsync("me@de1", Ct, "DE1")).Success.ShouldBeTrue();
+        (await _lan.AskPairingAsync("se1", bothWays: true, Ct)).ShouldSatisfyAllConditions(r => r.StatusCode.ShouldBe(409),
+            r => r.Error.ShouldBe("This machine is called SE1 as well, and a machine is known by its name: give one of the two another (pilot settings set machine)"));
+        (await _lan.AskPairingAsync("de1", bothWays: true, Ct)).Success.ShouldBeTrue();
     }
 }

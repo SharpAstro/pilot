@@ -49,16 +49,19 @@ public sealed partial class NodeLan
     // What asks that node who it is. A test has it say that nobody answers: there is no network to try that on.
     internal Func<NodeClient, CancellationToken, Task<NodeInfo>> AskBack { get; set; } = static (client, cancellationToken) => client.GetNodeAsync(cancellationToken);
 
-    private sealed record WayBack(string Node, DateTimeOffset At);
+    private sealed record WayBack(string Name, DateTimeOffset At);
 
-    private sealed class Pairing(string id, LanPairingAnswerer answerer, string? node)
+    private sealed class Pairing(string id, LanPairingAnswerer answerer, string name, bool bothWays)
     {
         public string Id => id;
 
         public LanPairingAnswerer Answerer => answerer;
 
-        /// <summary>What the asker's own node is called when the pairing goes both ways, else null.</summary>
-        public string? Node => node;
+        /// <summary>What the asker's machine is called.</summary>
+        public string Name => name;
+
+        /// <summary>Whether this machine is to command the asker's as well.</summary>
+        public bool BothWays => bothWays;
 
         /// <summary>Set once the asker's key is here.</summary>
         public volatile Shown? Shown;
@@ -72,20 +75,20 @@ public sealed partial class NodeLan
     private Pairing? PairingOf(string id) => Volatile.Read(ref _pairing) is { } pairing && pairing.Id == id ? pairing : null;
 
     /// <summary>
-    /// An ask to be paired, as <paramref name="label"/>: its ticket with this side's first message. No card rings yet, as there is no code before the asker has shown
-    /// its key (<see cref="ShowKey"/>).
+    /// An ask to be paired, from the machine called <paramref name="name"/> (<see cref="MachinePrefixes"/>): its ticket with this side's first message. No card rings yet, as there is no code before the
+    /// asker has shown its key (<see cref="ShowKey"/>).
     /// </summary>
-    /// <param name="node">What the asker's own node is called when the two are to be paired both ways (<see cref="GrantRequest.Node"/>), else null.</param>
-    public async Task<ResponseEnvelope<GrantTicket>> AskPairingAsync(string label, CancellationToken cancellationToken, string? node = null)
+    /// <param name="bothWays">Whether the two are to be paired both ways (<see cref="GrantRequest.BothWays"/>).</param>
+    public async Task<ResponseEnvelope<GrantTicket>> AskPairingAsync(string? name, bool bothWays, CancellationToken cancellationToken)
     {
-        // It is shown on the card, and what is held for that machine is found by it.
-        if (node is not null && (node.Length > 60 || !NodeTargets.IsPlainName(node)))
+        name = MachinePrefixes.Normalise(name);
+        if (name is null)
         {
-            return ResponseEnvelope<GrantTicket>.Fail("A node's name is letters and digits, 60 at most");
+            return ResponseEnvelope<GrantTicket>.Fail(SaysNoName);
         }
-        if (Same(node, options.Machine))
+        if (Same(name, options.Machine))
         {
-            return ResponseEnvelope<GrantTicket>.Fail($"This node is called {options.Machine} as well, and one commands the other by its name: give one of the two another (pilot settings set machine)", 409);
+            return ResponseEnvelope<GrantTicket>.Fail($"This machine is called {options.Machine} as well, and a machine is known by its name: give one of the two another (pilot settings set machine)", 409);
         }
         LanDeviceKey own;
         try
@@ -96,14 +99,13 @@ public sealed partial class NodeLan
         {
             return ResponseEnvelope<GrantTicket>.Fail($"This node cannot be paired with now. {ex.Message}", 500);
         }
-        label = label.Trim();
-        if (!_asks.TryOffer(label, label, out var invite))
+        if (!_asks.TryOffer(name, name, out var invite))
         {
             return AnotherWaits();
         }
         var answerer = new LanPairingAnswerer(own, _codesGiven);
-        // Nor does this node reach out to one that asks it over SSH, which is the only way to it.
-        Volatile.Write(ref _pairing, new Pairing(invite.Id, answerer, GivesTokens ? null : node));
+        // This node does not reach out to one that asks it over SSH, which is the only way to it.
+        Volatile.Write(ref _pairing, new Pairing(invite.Id, answerer, name, bothWays && !GivesTokens));
         state.CloseCardsAbout(Verbs.NodeTarget, "a newer ask came", AskedKind, CardKinds.PairAsked);
         StartSweeping();
         return ResponseEnvelope<GrantTicket>.Ok(new GrantTicket { Id = invite.Id, Outcome = "pending", Commitment = answerer.Commitment });
@@ -125,19 +127,24 @@ public sealed partial class NodeLan
                 ? ResponseEnvelope<GrantTicket>.Fail("This node has given out as many pairing codes as it may for now; try again in a minute", 429)
                 : ResponseEnvelope<GrantTicket>.Fail($"That is no key this node can pair with ({why})", 400);
         }
-        var label = _asks.Pending?.Label ?? "a machine";
+        var called = pairing.Name;
+        var takesPlace = IsAnothers(called, who.Peer);
+        // One that only commands this node takes nobody's place: whose name it is here has more than this node to it.
+        if (takesPlace && !pairing.BothWays)
+        {
+            _asks.Withdraw(id);
+            return ResponseEnvelope<GrantTicket>.Fail($"Another machine is called {called} here: give one of the two another name (pilot settings set machine), or take that one out first (pilot grants)", 409);
+        }
         var code = PairedNode.ShowCode(who.Code);
-        var (asker, called) = pairing.Node is { } node ? ($"{node} ({label})", node) : (label, label);
-        // One that is to command this node only takes no name here.
-        var takesPlace = pairing.Node is not null && new HeldGrants(_heldFile).IsAnothers(called, who.Peer);
-        var card = state.RaiseCard(CardBin.Ring, CardKinds.PairAsked, Verbs.NodeTarget, $"{asker} asks to pair with this node: code {code}",
+        // The code comes first, and is on the button: what the person has to compare stands before all else.
+        var card = state.RaiseCard(CardBin.Ring, CardKinds.PairAsked, Verbs.NodeTarget, $"Code {code}: {called} asks to pair with this node",
             $"The screen of {called} shows a code too. Allow it only when that is {code} as well: another one means that somebody is between the two machines, and would be let in. "
-            + (pairing.Node is null
-                ? $"Allowing lets it run any command here as {label}/… until you revoke it (pilot grants), and everything between the two is encrypted."
-                : $"Allowing {OneFleet(called, who.Peer.ToString())}."),
+            + (pairing.BothWays
+                ? $"Allowing {OneFleet(called, who.Peer.ToString())}."
+                : $"Allowing lets it run any command here as {called}/… until you revoke it (pilot grants), and everything between the two is encrypted."),
             [
-                new CardChoice { Label = $"Same code: {(pairing.Node is null ? "allow" : "pair with")} {called}", Verb = Verbs.AnswerGrant, Target = Verbs.NodeTarget, Args = [id, "allow"],
-                    Consequence = ConsequenceOf(called, pairing.Node is not null, takesPlace) },
+                new CardChoice { Label = $"It shows {code} too: {(pairing.BothWays ? "pair with" : "allow")} {called}", Verb = Verbs.AnswerGrant, Target = Verbs.NodeTarget, Args = [id, "allow"],
+                    Consequence = ConsequenceOf(called, pairing.BothWays, takesPlace) },
                 new CardChoice { Label = $"Refuse {called}", Verb = Verbs.AnswerGrant, Target = Verbs.NodeTarget, Args = [id, "deny"] },
             ],
             // The windows show a summary whole, and fold the text above after three lines.
@@ -161,15 +168,15 @@ public sealed partial class NodeLan
         : null;
 
     // The yes to a pairing: the key this node was shown is granted, over any grant it had.
-    private async Task GrantAsync(Pairing pairing, Shown shown, string label, CancellationToken cancellationToken)
+    private async Task GrantAsync(Pairing pairing, Shown shown, CancellationToken cancellationToken)
     {
-        if (pairing.Node is { } node)
+        if (pairing.BothWays)
         {
             var key = shown.Who.Peer.ToString();
             _pairedNow[key] = true;
-            _waysBack[key] = new WayBack(node, time.GetUtcNow());
+            _waysBack[key] = new WayBack(pairing.Name, time.GetUtcNow());
         }
-        await _grants.GrantAsync(label, shown.Who.Peer, cancellationToken);
+        await _grants.GrantAsync(pairing.Name, shown.Who.Peer, cancellationToken);
         pairing.Granted = true;
     }
 
@@ -185,22 +192,22 @@ public sealed partial class NodeLan
         {
             return ResponseEnvelope<PairedBack>.Fail("nobody here has just allowed that machine a pairing both ways", 409);
         }
-        if (!Same(way.Node, back.Name) || back.Port is < 1 or > 65535)
+        if (!Same(way.Name, back.Name) || back.Port is < 1 or > 65535)
         {
-            return ResponseEnvelope<PairedBack>.Fail($"the card here said that it is {way.Node}, and now it says {back.Name}, port {back.Port}", 409);
+            return ResponseEnvelope<PairedBack>.Fail($"the card here said that it is {way.Name}, and now it says {MachinePrefixes.Normalise(back.Name) ?? "nothing that is a name"}, port {back.Port}", 409);
         }
         var at = new IPEndPoint(from.IsIPv4MappedToIPv6 ? from.MapToIPv4() : from, back.Port).ToString();
         var pairing = PairedNode.Held(peer, time.GetUtcNow());
         var held = new HeldGrants(_heldFile);
-        var (another, unreached) = await ReachAsync(held, at, way.Node, pairing, cancellationToken);
+        var (another, unreached) = await ReachAsync(held, at, way.Name, pairing, cancellationToken);
         // A machine that comes over a forward of SSH seems to be at this machine's own loopback, where its node is not.
         if (another || unreached is not null && IPAddress.IsLoopback(from))
         {
             return ResponseEnvelope<PairedBack>.Fail($"its node is not at {at}, where it comes from ({unreached})", 409);
         }
-        held.SavePaired(way.Node, at, pairing, back.Host);
+        held.SavePaired(way.Name, at, pairing, NodeTargets.IsHostName(back.Host) ? back.Host : null);
         await PairedNowAsync(cancellationToken);
-        logger?.LogInformation("lan: paired with {Node} at {Address}, both ways{Unreached}", way.Node, at, unreached is null ? "" : $"; not reached there yet: {unreached}");
+        logger?.LogInformation("lan: paired with {Node} at {Address}, both ways{Unreached}", way.Name, at, unreached is null ? "" : $"; not reached there yet: {unreached}");
         return ResponseEnvelope<PairedBack>.Ok(new PairedBack { Unreached = unreached });
     }
 
@@ -213,7 +220,7 @@ public sealed partial class NodeLan
         try
         {
             var says = HeldGrants.NameOf(await AskBack(client, limit.Token));
-            return Same(says, name) ? (false, null) : (true, $"the one there is called {says}");
+            return Same(says, name) ? (false, null) : (true, says is null ? "the one there gives no name" : $"the one there is called {says}");
         }
         catch (Exception ex) when (ex is HttpRequestException or IOException or JsonException || ex is OperationCanceledException && !cancellationToken.IsCancellationRequested)
         {
@@ -225,19 +232,19 @@ public sealed partial class NodeLan
     private static bool Same(string? a, string? b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
-    /// <c>grant-paired node &lt;key&gt; &lt;label&gt;</c>, from the program on this machine that paired it with another, both ways: the machine with that key may command this node.
+    /// <c>grant-paired node &lt;key&gt; &lt;name&gt;</c>, from the program on this machine that paired it with another, both ways: the machine with that key, called that, may command this node.
     /// Null when done, else why not.
     /// </summary>
     /// <param name="byPerson">Whether the person at this machine sent it. An assistant may as well, for a key whose code the person said was the same, on the card here (<see cref="AskCode"/>).</param>
-    public async Task<string?> GrantPairedAsync(string key, string label, bool byPerson, CancellationToken cancellationToken)
+    public async Task<string?> GrantPairedAsync(string key, string name, bool byPerson, CancellationToken cancellationToken)
     {
         if (!LanPeerKey.TryParse(key, out var peer))
         {
             return "that is no key of a machine that this pilot can read";
         }
-        if (label.Trim() is not { Length: > 0 and <= 60 } called)
+        if (MachinePrefixes.Normalise(name) is not { } called || Same(called, options.Machine))
         {
-            return "a grant needs a label of 1 to 60 characters";
+            return $"a machine is called by {MachinePrefixes.Form}, and by another name than this one";
         }
         var compared = _compared.TryRemove(peer.ToString(), out var at) && time.GetUtcNow() - at <= CodeLifetime;
         if (!byPerson && !compared)
@@ -281,7 +288,13 @@ public sealed partial class NodeLan
         {
             return ResponseEnvelope<GrantTicket>.Fail("That is no key of a machine that this node can read");
         }
-        if (!_codes.TryOffer(question.Name, question, out var asked))
+        var digits = question.Code.Replace(" ", "", StringComparison.Ordinal);
+        if (MachinePrefixes.Normalise(question.Name) is not { } called || digits.Length != 6 || !digits.All(char.IsAsciiDigit))
+        {
+            return ResponseEnvelope<GrantTicket>.Fail($"A question about a code has a machine's name ({MachinePrefixes.Form}) and six digits");
+        }
+        question = question with { Name = called, Code = digits };
+        if (!_codes.TryOffer(called, question, out var asked))
         {
             return ResponseEnvelope<GrantTicket>.Fail("Another pairing waits for its answer on this machine: answer its card first", 409);
         }

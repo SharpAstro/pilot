@@ -454,7 +454,7 @@ public static class CommandCallersMiddleware
                 }
                 else
                 {
-                    callers.CountLan(context.Items[NodeLan.GrantLabelKey] is string grant
+                    callers.CountLan(context.Items[NodeLan.GrantNameKey] is string grant
                         ? grant
                         : $"lan {context.Connection.RemoteIpAddress}");
                 }

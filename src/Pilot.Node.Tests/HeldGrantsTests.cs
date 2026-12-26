@@ -46,7 +46,7 @@ public sealed class HeldGrantsTests : IDisposable
     private static async Task<string> GrantTokenAsync(NodeHarness node, int port)
     {
         using var asking = NodeClient.Remote($"127.0.0.1:{port}");
-        var ticket = (await asking.AskGrantAsync("tests@held", Ct)).Response.ShouldNotBeNull();
+        var ticket = (await asking.AskGrantAsync("TE2", Ct)).Response.ShouldNotBeNull();
         var card = node.State.Cards(openOnly: true).First(c => c.Kind == NodeLan.AskedKind);
         (await node.Client.SendAsync(new CommandRequest { Verb = Verbs.Answer, Target = Verbs.CardTarget(card.Id), Args = [card.Choices[0].Label], Who = "controller" }, Ct)).Success.ShouldBeTrue();
         var token = (await asking.GrantTicketAsync(ticket.Id, Ct)).Response.ShouldNotBeNull().Token;
@@ -89,7 +89,7 @@ public sealed class HeldGrantsTests : IDisposable
         using var machine = new PairedTestMachine();
         var node = await NodeHarness.StartAsync(Ct, lanPort: portA, machine: "SE7");
         var held = NodeTargets.Held(machine.Held);
-        held.SavePaired("SE7", $"127.0.0.1:{portA}", await machine.PairWithAsync(node, "laptop"));
+        held.SavePaired("SE7", $"127.0.0.1:{portA}", await machine.PairWithAsync(node, "LE2"));
         await node.StopKeepingFolderAsync();
         await using var moved = await NodeHarness.StartAsync(Ct, lanPort: portB, machine: "SE7", folder: node.Folder);
         // Another machine that says it is called SE7 too.
@@ -108,7 +108,7 @@ public sealed class HeldGrantsTests : IDisposable
             (await right.SendAsync(Note("hi"), Ct)).Success.ShouldBeTrue();
         }
         held.Entries.ShouldHaveSingleItem().Address.ShouldBe($"127.0.0.1:{portB}");
-        moved.State.Snapshot().Notes.ShouldHaveSingleItem().Who.ShouldBe("laptop/tests");
+        moved.State.Snapshot().Notes.ShouldHaveSingleItem().Who.ShouldBe("LE2/tests");
     }
 
     [Fact]

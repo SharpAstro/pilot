@@ -7,7 +7,7 @@ namespace Pilot.Node;
 /// <param name="SocketPath">Where it listens (<c>--node-socket</c>, else <see cref="NodeSocket.EnvironmentVariable"/>, else the default).</param>
 /// <param name="DataFolder">Where it keeps its state (<c>--data</c>, else <see cref="NodeSocket.DefaultDataFolder"/>).</param>
 /// <param name="RetainedDeltas">How many deltas it holds for a resuming client; tests make it small.</param>
-/// <param name="MachinePrefix">The machine's prefix in session names (<c>--machine</c>, else <c>PILOT_MACHINE</c>, else from its name).</param>
+/// <param name="MachinePrefix">What the machine is called (<see cref="MachinePrefixes"/>; <c>--machine</c>, else <c>PILOT_MACHINE</c>, else from its own name).</param>
 /// <param name="Watchtower">Whether it keeps a watchtower session (<c>--no-watchtower</c> turns it off; a test node keeps none).</param>
 /// <param name="WatchtowerFolderGiven">Where the watchtower runs (<c>--watchtower-folder</c>, else <c>PILOT_WATCHTOWER_FOLDER</c>, else under the data folder).</param>
 /// <param name="Lan">Whether it listens on the LAN too (<c>--lan</c>): seeing for anyone who reaches the port, commands for a grant.</param>
@@ -48,21 +48,4 @@ public sealed record NodeOptions(
     /// <summary>The prefix in use: the one given, else <c>PILOT_MACHINE</c>, else the machine name's first two letters and 1.</summary>
     public string Machine => MachinePrefixes.Normalise(MachinePrefix ?? Environment.GetEnvironmentVariable("PILOT_MACHINE"))
         ?? MachinePrefixes.FromName(Environment.MachineName);
-}
-
-/// <summary>A machine's prefix in session names: two letters and a number, in capitals (DU1, SL1).</summary>
-public static class MachinePrefixes
-{
-    /// <summary><paramref name="value"/> in capitals when it is two letters and a number, else null.</summary>
-    public static string? Normalise(string? value) =>
-        value is { Length: >= 3 } v && char.IsAsciiLetter(v[0]) && char.IsAsciiLetter(v[1]) && v[2..].All(char.IsAsciiDigit)
-            ? v.ToUpperInvariant()
-            : null;
-
-    /// <summary>The first two letters of the machine's name and 1 (SEB-SURFACE SE1), or PC1 for a name with fewer.</summary>
-    public static string FromName(string machineName)
-    {
-        var letters = new string([.. machineName.Where(char.IsAsciiLetter).Take(2).Select(char.ToUpperInvariant)]);
-        return (letters.Length == 2 ? letters : "PC") + "1";
-    }
 }

@@ -70,7 +70,7 @@ public sealed partial class PairedNodesTests : IAsyncLifetime
     private async Task<Pairing> PairAsync(string on, string with, bool agent = false)
     {
         var said = new StringWriter();
-        var exit = RunAsync(on, said, said, agent, "connect", At(with), "--as", $"me@{on.ToLowerInvariant()}");
+        var exit = RunAsync(on, said, said, agent, "connect", At(with));
         await Task.WhenAny(exit, _time.WhenWaiting(2));
         var (there, here) = (Card(with, CardKinds.PairAsked), Card(on, CardKinds.PairCode));
         await PairedTestMachine.AllowAsync(_nodes[with]);
@@ -116,21 +116,21 @@ public sealed partial class PairedNodesTests : IAsyncLifetime
         var pairing = await PairAsync("DE1", "SE1", agent);
 
         var code = Code().Match(pairing.There.Title).Value;
-        pairing.There.Title.ShouldBe($"DE1 (me@de1) asks to pair with this node: code {code}");
+        pairing.There.Title.ShouldBe($"Code {code}: DE1 asks to pair with this node");
         pairing.Here.Title.ShouldBe($"Pairing with SE1: does its card show {code}?");
         pairing.There.Detail.ShouldNotBeNull().ShouldContain("Allowing makes DE1, this machine and every machine that DE1 is in a fleet with one fleet");
         pairing.Here.Detail.ShouldNotBeNull().ShouldContain("and it is allowed there, that makes SE1, this machine and every machine that SE1 is in a fleet with one fleet");
-        pairing.There.Choices[0].Label.ShouldBe("Same code: pair with DE1");
+        pairing.There.Choices[0].Label.ShouldBe($"It shows {code} too: pair with DE1");
         pairing.There.Choices[0].Consequence.ShouldBe(pairing.Here.Choices[0].Consequence);
         pairing.Said.ShouldContain($"paired both ways: commands go to SE1 ({At("SE1")}) with --node SE1");
         pairing.Said.ShouldContain("SE1 commands this machine with --node DE1");
         pairing.Said.ShouldNotContain("did not reach it");
         new HeldGrants(HeldFileOf("SE1")).Entries.ShouldHaveSingleItem().ShouldSatisfyAllConditions(h => h.Name.ShouldBe("DE1"), h => h.Address.ShouldBe(At("DE1")), h => h.Paired.ShouldBeTrue());
-        (await GrantsOnAsync("SE1")).ShouldHaveSingleItem().Label.ShouldBe("me@de1");
-        (await GrantsOnAsync("DE1")).ShouldHaveSingleItem().Label.ShouldBe(NodeTargets.OwnLabel);
+        (await GrantsOnAsync("SE1")).ShouldHaveSingleItem().Name.ShouldBe("DE1");
+        (await GrantsOnAsync("DE1")).ShouldHaveSingleItem().Name.ShouldBe("SE1");
         await ShouldCommandAsync("DE1", "SE1");
         await ShouldCommandAsync("SE1", "DE1");
-        _nodes["SE1"].State.Snapshot().Notes.ShouldHaveSingleItem().Who.ShouldStartWith("me@de1/");
+        _nodes["SE1"].State.Snapshot().Notes.ShouldHaveSingleItem().Who.ShouldStartWith("DE1/");
     }
 
     [Fact]
@@ -185,7 +185,7 @@ public sealed partial class PairedNodesTests : IAsyncLifetime
 
         pairing.Said.ShouldContain("paired: commands go to SE1");
         pairing.Said.ShouldContain("One way only: this machine's own node is not on the network (pilot settings set lan on)");
-        pairing.There.Title.ShouldStartWith("me@de1 asks to pair with this node: code ");
+        pairing.There.Title.ShouldEndWith(": DE1 asks to pair with this node");
         await ShouldCommandAsync("DE1", "SE1");
         HeldOn("SE1").ShouldBeEmpty();
         (await GrantsOnAsync("SE1")).ShouldHaveSingleItem().Fleet.ShouldBeNull();
@@ -195,22 +195,17 @@ public sealed partial class PairedNodesTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task TwoMachinesOfOneNameArePairedOneWayAndToldWhy()
+    public async Task TwoMachinesOfOneNameAreNotPairedAndToldWhy()
     {
         await StartAsync("SE1");
-        var other = await NodeHarness.StartAsync(Ct, lanPort: PairedTestMachine.FreePort(), machine: "SE1", onTheNetwork: true);
-        _nodes["the other SE1"] = other;
+        _nodes["the other SE1"] = await NodeHarness.StartAsync(Ct, lanPort: PairedTestMachine.FreePort(), machine: "SE1", onTheNetwork: true);
 
-        var said = new StringWriter();
-        var exit = RunAsync("the other SE1", said, said, agent: false, "connect", At("SE1"), "--as", "me@se1");
-        await Task.WhenAny(exit, _time.WhenWaiting(2));
-        await PairedTestMachine.AllowAsync(_nodes["SE1"]);
-        await PairedTestMachine.AllowAsync(other, CardKinds.PairCode);
-        _time.Advance(LanAsk.DefaultInterval);
-        (await exit.WaitAsync(TimeSpan.FromSeconds(20), Ct)).ShouldBe(0, said.ToString());
+        var (exit, said) = await CliAsync("the other SE1", "connect", At("SE1"));
 
-        said.ToString().ShouldContain("One way only: both machines are called SE1, and one commands the other by its name; give one of them another (pilot settings set machine) and pair again");
-        HeldOn("SE1").ShouldBeEmpty();
+        exit.ShouldBe(1);
+        said.ShouldContain("refused: both machines are called SE1, and a machine is known by its name: give one of them another (pilot settings set machine) and ask again");
+        _nodes["SE1"].State.Cards(openOnly: true).ShouldBeEmpty();
+        HeldOn("the other SE1").ShouldBeEmpty();
     }
 
     [Fact]
@@ -218,12 +213,16 @@ public sealed partial class PairedNodesTests : IAsyncLifetime
     {
         await StartAsync("DE1");
         using var key = LanDeviceKey.Create();
-        var command = new CommandRequest { Verb = Verbs.GrantPaired, Target = Verbs.NodeTarget, Args = [key.Public.ToString(), "me@se1"], Who = "an-assistant", Agent = true };
+        var command = new CommandRequest { Verb = Verbs.GrantPaired, Target = Verbs.NodeTarget, Args = [key.Public.ToString(), "SE1"], Who = "an-assistant", Agent = true };
 
         (await _nodes["DE1"].Client.SendAsync(command, Ct)).Error.ShouldBe(NodeLan.CodesAreThePersons);
         (await GrantsOnAsync("DE1")).ShouldBeEmpty();
-        (await _nodes["DE1"].Client.SendAsync(command with { Args = ["p384.nonsense", "me@se1"], Agent = false, Who = "cli" }, Ct)).Error.ShouldBe("that is no key of a machine that this pilot can read");
+        (await _nodes["DE1"].Client.SendAsync(command with { Args = ["p384.nonsense", "SE1"], Agent = false, Who = "cli" }, Ct)).Error.ShouldBe("that is no key of a machine that this pilot can read");
+        foreach (var name in new[] { "me@se1", "SE1 and more", "DE1" })
+        {
+            (await _nodes["DE1"].Client.SendAsync(command with { Args = [key.Public.ToString(), name], Agent = false, Who = "cli" }, Ct)).Error.ShouldNotBeNull(name).ShouldStartWith("a machine is called by two letters and a number");
+        }
         (await _nodes["DE1"].Client.SendAsync(command with { Agent = false, Who = "cli" }, Ct)).Success.ShouldBeTrue();
-        (await GrantsOnAsync("DE1")).ShouldHaveSingleItem().ShouldSatisfyAllConditions(g => g.Label.ShouldBe("me@se1"), g => g.Key.ShouldBe(key.Public.ToString()), g => g.Fleet.ShouldBeNull());
+        (await GrantsOnAsync("DE1")).ShouldHaveSingleItem().ShouldSatisfyAllConditions(g => g.Name.ShouldBe("SE1"), g => g.Key.ShouldBe(key.Public.ToString()), g => g.Fleet.ShouldBeNull());
     }
 }

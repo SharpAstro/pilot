@@ -1,7 +1,9 @@
 using System.Net;
+using System.Net.Http.Json;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using System.Net.WebSockets;
+using System.Text.Json;
 using Pilot.Commands;
 using Pilot.Contracts;
 using Pilot.Node.Tests.Sessions;
@@ -77,18 +79,25 @@ public sealed class LanTests
         var open = await remote.GetNodeAsync(Ct);
         (open.MachinePrefix, open.Unpaired).ShouldBe((node.Options.Machine, true));
         await Should.ThrowAsync<NotPairedException>(async () => await remote.OpenEventsAsync(null, null, Ct));
-        var refused = await remote.SendAsync(Note("from afar"), Ct);
-        refused.Error.ShouldNotBeNull().ShouldContain("needs a grant");
-        (await remote.GrantsAsync(Ct)).Error.ShouldBe("this route is for this machine only");
+        (await remote.SendAsync(Note("from afar"), Ct)).Error.ShouldNotBeNull().ShouldContain("nothing was sent to it");
+        // Whoever sends it all the same is refused there.
+        using var http = new HttpClient { BaseAddress = new Uri($"http://127.0.0.1:{port}") };
+        async Task<string> RefusalAsync(Task<HttpResponseMessage> asking)
+        {
+            using var answer = await asking;
+            return JsonSerializer.Deserialize(await answer.Content.ReadAsStringAsync(Ct), PilotJsonContext.Default.ResponseEnvelopeCommandResult).ShouldNotBeNull().Error.ShouldNotBeNull();
+        }
+        (await RefusalAsync(http.PostAsJsonAsync(NodeWire.CommandsRoute, Note("from afar"), PilotJsonContext.Default.CommandRequest, Ct))).ShouldContain("needs a grant");
+        (await RefusalAsync(http.GetAsync(NodeWire.GrantsRoute, Ct))).ShouldBe("this route is for this machine only");
         node.State.Snapshot().Notes.ShouldBeEmpty();
 
         // The ask rings here; a second waits its turn.
-        var ticket = (await remote.AskGrantAsync("se2-gui", Ct)).Response.ShouldNotBeNull();
+        var ticket = (await remote.AskGrantAsync("SE2", Ct)).Response.ShouldNotBeNull();
         ticket.Outcome.ShouldBe("pending");
-        (await remote.AskGrantAsync("se3-gui", Ct)).Error.ShouldNotBeNull().ShouldContain("Another ask is waiting");
+        (await remote.AskGrantAsync("SE3", Ct)).Error.ShouldNotBeNull().ShouldContain("Another ask is waiting");
         var card = node.State.Cards(openOnly: true).ShouldHaveSingleItem();
-        (card.Bin, card.Kind, card.Title).ShouldBe((CardBin.Ring, NodeLan.AskedKind, "se2-gui asks to fly flights on this node"));
-        card.Choices.Select(c => c.Label).ShouldBe(["Allow se2-gui to run commands", "Refuse se2-gui"]);
+        (card.Bin, card.Kind, card.Title).ShouldBe((CardBin.Ring, NodeLan.AskedKind, "SE2 asks to fly flights on this node"));
+        card.Choices.Select(c => c.Label).ShouldBe(["Allow SE2 to run commands", "Refuse SE2"]);
         (await remote.GrantTicketAsync(ticket.Id, Ct)).Response.ShouldNotBeNull().Token.ShouldBeNull();
 
         // This machine's person allows it; the token comes back once.
@@ -104,9 +113,9 @@ public sealed class LanTests
         (await watching.ReadAsync(Ct)).ShouldBeOfType<SnapshotEvent>();
         // And commands go through, under the grant's label: it passes for nobody here.
         (await granted.SendAsync(Note("from afar"), Ct)).Success.ShouldBeTrue();
-        node.State.Snapshot().Notes.ShouldHaveSingleItem().Who.ShouldBe("se2-gui/tests");
+        node.State.Snapshot().Notes.ShouldHaveSingleItem().Who.ShouldBe("SE2/tests");
         (await granted.SendAsync(new CommandRequest { Verb = Verbs.Land, Target = "flight/TIA1", Who = $"{node.Options.Machine.ToLowerInvariant()}-watchtower" }, Ct))
-            .Response.ShouldNotBeNull().Who.ShouldBe($"se2-gui/{node.Options.Machine.ToLowerInvariant()}-watchtower");
+            .Response.ShouldNotBeNull().Who.ShouldBe($"SE2/{node.Options.Machine.ToLowerInvariant()}-watchtower");
         // The person at the other node's GUI answers what this node's watchtower asks (no watchtower runs here, so there is nothing to
         // answer: what is pinned is that the verb is reached); a session there does not, by the verb or by the ask's card.
         var ask = node.State.RaiseCard(CardBin.ForYou, CardKinds.WatchtowerAsk, "watchtower/ask/p1", "The watchtower asks you: which one?", null,
@@ -142,7 +151,7 @@ public sealed class LanTests
 
         // Revoked, it sees and commands nothing: what it was watching ends too.
         var grant = (await node.Client.GrantsAsync(Ct)).Response.ShouldNotBeNull().ShouldHaveSingleItem();
-        grant.Label.ShouldBe("se2-gui");
+        grant.Name.ShouldBe("SE2");
         (await node.Client.SendAsync(new CommandRequest { Verb = Verbs.RevokeGrant, Target = Verbs.NodeTarget, Args = [grant.Id], Who = "controller" }, Ct)).Success.ShouldBeTrue();
         (await granted.SendAsync(Note("again"), Ct)).Error.ShouldNotBeNull().ShouldContain("needs a grant");
         await Should.ThrowAsync<WebSocketException>(async () =>
@@ -168,7 +177,7 @@ public sealed class LanTests
             {
                 heardFor = window;
                 return Task.FromResult<IReadOnlyList<LAN.Lib.LanPeer>>([]);
-            });
+            }, socket: Path.Combine(Path.GetTempPath(), "p2t", "nobody.sock"));
 
             heardFor.ShouldBe(TimeSpan.FromSeconds(1.5));
             (node, here).ShouldBe(((string?)null, false));
@@ -187,7 +196,7 @@ public sealed class LanTests
         var port = FreePort();
         await using var node = await NodeHarness.StartAsync(Ct, lanPort: port);
         using var remote = NodeClient.Remote($"127.0.0.1:{port}");
-        var ticket = (await remote.AskGrantAsync("se2-gui", Ct)).Response.ShouldNotBeNull();
+        var ticket = (await remote.AskGrantAsync("SE2", Ct)).Response.ShouldNotBeNull();
         var card = node.State.Cards(openOnly: true).Single();
 
         (await node.Client.SendAsync(new CommandRequest { Verb = Verbs.Answer, Target = Verbs.CardTarget(card.Id), Args = [card.Choices[1].Label], Who = "controller" }, Ct)).Success.ShouldBeTrue();
@@ -218,15 +227,15 @@ public sealed class LanTests
             var unread = await Pilot("status");
             (unread.Exit, unread.Output, unread.Error.TrimEnd()).ShouldBe((3, "", $"pilot: this machine is not paired with the node at 127.0.0.1:{port}. To pair: pilot connect 127.0.0.1:{port}"));
             var refused = await Pilot("note", "hi");
-            (refused.Output + refused.Error).ShouldContain("needs a grant");
+            (refused.Output + refused.Error).ShouldContain("this machine is not paired with the node at");
 
-            NodeTargets.Save($"127.0.0.1:{port}", await GrantTokenAsync(node, port, "se2-cli"), tokens);
+            NodeTargets.Save($"127.0.0.1:{port}", await GrantTokenAsync(node, port, "SE2"), tokens);
 
             var status = await Pilot("status");
             status.Exit.ShouldBe(0, $"stderr: {status.Error}stdout: {status.Output}");
             var noted = await Pilot("note", "hi");
             noted.Exit.ShouldBe(0, $"stderr: {noted.Error}stdout: {noted.Output}");
-            node.State.Snapshot().Notes.Single().Who.ShouldStartWith("se2-cli/");
+            node.State.Snapshot().Notes.Single().Who.ShouldStartWith("SE2/");
         }
         finally
         {
@@ -272,8 +281,8 @@ public sealed class LanTests
         await WatchtowerRowAsync(b, name);
         // Grants carry the label `pilot connect` defaults to, user@machine, which is no node's name: the marker names the
         // node from the sending watchtower's own session name.
-        using var toB = await GrantedAsync(b, portB, "someone@de1-host");
-        using var toA = await GrantedAsync(a, portA, "someone@se1-host");
+        using var toB = await GrantedAsync(b, portB, "DE2");
+        using var toA = await GrantedAsync(a, portA, "SE2");
 
         // DE1's watchtower asks SE1's: it arrives marked with the sending node.
         (await toB.SendAsync(new CommandRequest { Verb = Verbs.Tell, Target = Verbs.WatchtowerTarget, Args = ["how is PIL411?"], Who = "de1-watchtower" }, Ct)).Success.ShouldBeTrue();
@@ -295,8 +304,8 @@ public sealed class LanTests
         await WatchtowerRowAsync(a, "de1-watchtower", AgentRows.SessionA);
         await WatchtowerRowAsync(b, "se1-watchtower", AgentRows.SessionB);
         var tokens = Path.Combine(a.Options.DataFolder, "client-grants.json");
-        NodeTargets.Save($"127.0.0.1:{portB}", await GrantTokenAsync(b, portB, "someone@de1-host"), tokens);
-        NodeTargets.Save($"127.0.0.1:{portA}", await GrantTokenAsync(a, portA, "someone@se1-host"), tokens);
+        NodeTargets.Save($"127.0.0.1:{portB}", await GrantTokenAsync(b, portB, "DE2"), tokens);
+        NodeTargets.Save($"127.0.0.1:{portA}", await GrantTokenAsync(a, portA, "SE2"), tokens);
         Environment.SetEnvironmentVariable("PILOT_CLIENT_GRANTS", tokens);
         try
         {
@@ -403,20 +412,17 @@ public sealed class NodeTargetsTests
             new Dictionary<string, string> { ["machine"] = prefix }, DateTimeOffset.UnixEpoch);
 
     [Fact]
-    public void ANodeIsNamedByItsPrefixItsAnnouncedNameOrItsHostAndThisMachinesIsItsSocket()
+    public void ANodeIsNamedByItsPrefixItsAnnouncedNameOrItsHost()
     {
         IReadOnlyList<LAN.Lib.LanPeer> peers = [Peer("DE1", "DESKTOP-U74IF48", "192.168.0.79"), Peer("SE1", "SEB-SURFACE", "192.168.0.70")];
 
         // From DE1: SE1 by its prefix, its whole announced name or its bare host is SE1's endpoint.
-        NodeTargets.Match(peers, "SE1", "DESKTOP-U74IF48").ShouldBe(("192.168.0.70:47731", false, (string?)null));
-        NodeTargets.Match(peers, "se1 seb-surface", "DESKTOP-U74IF48").ShouldBe(("192.168.0.70:47731", false, (string?)null));
-        NodeTargets.Match(peers, "SEB-SURFACE", "DESKTOP-U74IF48").ShouldBe(("192.168.0.70:47731", false, (string?)null));
-        // This machine's own node, by prefix or host, is its socket, not its LAN endpoint (which holds no token for itself).
-        NodeTargets.Match(peers, "DE1", "DESKTOP-U74IF48").ShouldBe(((string?)null, true, (string?)null));
-        NodeTargets.Match(peers, "desktop-u74if48", "DESKTOP-U74IF48").ShouldBe(((string?)null, true, (string?)null));
+        NodeTargets.Match(peers, "SE1").ShouldBe(("192.168.0.70:47731", (string?)null));
+        NodeTargets.Match(peers, "se1 seb-surface").ShouldBe(("192.168.0.70:47731", (string?)null));
+        NodeTargets.Match(peers, "SEB-SURFACE").ShouldBe(("192.168.0.70:47731", (string?)null));
         // A name nobody announces is refused with the names heard.
-        var (node, here, why) = NodeTargets.Match(peers, "LE1", "DESKTOP-U74IF48");
-        (node, here).ShouldBe(((string?)null, false));
+        var (node, why) = NodeTargets.Match(peers, "LE1");
+        node.ShouldBeNull();
         why.ShouldNotBeNull().ShouldContain("heard: DE1 DESKTOP-U74IF48, SE1 SEB-SURFACE");
     }
 

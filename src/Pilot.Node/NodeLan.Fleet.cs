@@ -17,6 +17,8 @@ namespace Pilot.Node;
 /// said comes from a machine that proves its key, over an encrypted connection.</para>
 /// <para><b>Who is in it.</b> Two machines are of one fleet once each has the other as paired both ways and one has told the other so, which is how the pairings from before there was
 /// a fleet come into it as well. A machine that is paired one way only is in none: it is told nothing, and its word is not taken.</para>
+/// <para><b>What it is called.</b> A name leads to a machine: commands go by it, and so does a removal. So it is one machine's. A new machine comes in under the name it was paired by, and after that only it says what
+/// it is called (<see cref="FleetWord.Called"/>), over the connection that proves which one it is, and never as another is called here (<see cref="GoesByAsync"/>).</para>
 /// <para><b>The book and what is in force.</b> <see cref="FleetBook"/> says who is in the fleet, and this node grants and holds the same (<see cref="PutInForceAsync"/>). What a word changes is put in
 /// force first and written into the book after it, so what is granted and held for a machine that the book has as taken out was given since, by a person.</para>
 /// </summary>
@@ -32,6 +34,9 @@ public sealed partial class NodeLan
     // The machines that a person here said yes to a pairing both ways with, from just before they are granted until the book says that they are in: that counts over whatever the others
     // still say of them.
     private readonly ConcurrentDictionary<string, bool> _pairedNow = new(StringComparer.Ordinal);
+
+    // Which machine said that it is called as another one is here, by its key and that name: this machine's person is told once.
+    private readonly ConcurrentDictionary<string, bool> _clashes = new(StringComparer.Ordinal);
 
     /// <summary>Has an entry whenever there is something to tell the fleet (<see cref="FleetTalk"/>).</summary>
     internal ChannelReader<bool> FleetNews => _fleetNews.Reader;
@@ -76,7 +81,7 @@ public sealed partial class NodeLan
     }
 
     private FleetMember Me(string own, DateTimeOffset at) =>
-        new() { Key = own, Name = options.Machine, Host = Environment.MachineName, Label = NodeTargets.OwnLabel, At = at, By = options.Machine };
+        new() { Key = own, Name = options.Machine, Host = Environment.MachineName, At = at, By = options.Machine };
 
     // Whether the machine with that key may command this node, and is commanded from here.
     private bool IsBothWays(LanPeerKey peer) => _grants.TryFind(peer, out _) && HeldFor(peer, new HeldGrants(_heldFile).Entries) is not null;
@@ -141,12 +146,13 @@ public sealed partial class NodeLan
         }
     }
 
-    // What this node knows of the others. Not of itself: where it is, and that it is in the fleet, the others say.
+    // What this node knows of the others. Of itself only what it is called: where it is, and that it is in the fleet, the others say.
     private FleetWord Word(string own)
     {
         var held = new HeldGrants(_heldFile).Entries;
         return new FleetWord
         {
+            Called = options.Machine,
             Members = [.. _fleet.All.Where(m => m.Key != own).Select(m =>
                 // Where it was reached last, and not where it was when it was paired.
                 m.Out != true && LanPeerKey.TryParse(m.Key, out var peer) && HeldFor(peer, held) is { Address.Length: > 0 } now ? m with { Address = now.Address } : m)],
@@ -205,16 +211,17 @@ public sealed partial class NodeLan
             // Those that are out first: the name of one may be another's now.
             foreach (var told in word.Members.Take(MostMembers).OrderBy(m => m.Out != true))
             {
-                if (!LanPeerKey.TryParse(told.Key, out var peer) || !IsSound(told))
+                if (!LanPeerKey.TryParse(told.Key, out var peer) || Sound(told) is not { } sound)
                 {
-                    logger?.LogWarning("fleet: what {From} says of {Name} cannot be read, and is not taken", _fleet.Of(from.ToString())?.Name, told.Name.Length > 60 ? told.Name[..60] : told.Name);
+                    logger?.LogWarning("fleet: what {From} says of {Name} cannot be read, and is not taken", _fleet.Of(from.ToString())?.Name, PlainText.Line(told.Name, 60));
                 }
-                else if (_fleet.IsNews(told))
+                else if (_fleet.IsNews(sound))
                 {
                     changed = true;
-                    await TakeAsync(told, peer, near, own, cancellationToken);
+                    await TakeAsync(sound, peer, near, own, cancellationToken);
                 }
             }
+            await GoesByAsync(from, MachinePrefixes.Normalise(word.Called), cancellationToken);
         }
         finally
         {
@@ -226,9 +233,53 @@ public sealed partial class NodeLan
         }
     }
 
-    // It is shown on cards, what is held here is found by it, and it goes into addresses.
-    private static bool IsSound(FleetMember told) => told.Name.Length <= 60 && NodeTargets.IsPlainName(told.Name) && told.Label.Trim() is { Length: > 0 and <= 60 }
-        && told.By.Length <= 60 && NodeTargets.IsPlainName(told.By) && (told.Host is null || told.Host.Length <= 255) && told.At.Year < 9000;
+    // What was told, in the form this node keeps it in, or null: names are shown on cards, and what is held here is found by them.
+    private static FleetMember? Sound(FleetMember told) =>
+        MachinePrefixes.Normalise(told.Name) is { } name && MachinePrefixes.Normalise(told.By) is { } by && (told.Host is null || NodeTargets.IsHostName(told.Host)) && told.At.Year < 9000
+            ? told with { Name = name, By = by } : null;
+
+    /// <summary>
+    /// Whether <paramref name="name"/> is what another machine is called here than the one with the key <paramref name="key"/>: this one, one of the fleet, or one that something is held for or that was paired. Not one that
+    /// has a token, of which nobody knows whose it is.
+    /// </summary>
+    private bool IsAnothers(string name, LanPeerKey key) =>
+        Same(name, options.Machine) || _fleet.In.Any(m => m.Key != key.ToString() && Same(m.Name, name))
+        || new HeldGrants(_heldFile).Entries.Any(e => Same(e.Name, name) && !HeldGrants.IsOf(e, key)) || _grants.All.Any(g => g.PeerKey is { } other && other != key && Same(NameOf(g), name));
+
+    /// <summary>Whether a machine of the fleet, or one that something is held for, is called <paramref name="name"/>: this one may not be then.</summary>
+    public bool IsAnothers(string name) => FleetNames().Any(n => Same(n, name)) || new HeldGrants(_heldFile).ByName(name) is not null;
+
+    // The machine with the key from, which is in the fleet, says that it is called name. It goes by that here from now on, unless another one does: then it keeps the name it has, and this machine's person is told.
+    private async Task GoesByAsync(LanPeerKey from, string? name, CancellationToken cancellationToken)
+    {
+        if (name is null || _fleet.Of(from.ToString()) is not { Out: not true } member)
+        {
+            return;
+        }
+        var held = new HeldGrants(_heldFile);
+        if (Same(member.Name, name) && Same(HeldFor(from, held.Entries)?.Name ?? name, name))
+        {
+            return;
+        }
+        if (IsAnothers(name, from))
+        {
+            if (_clashes.TryAdd($"{member.Key} {name}", true))
+            {
+                state.RaiseCard(CardBin.Handled, CardKinds.FleetChanged, Verbs.NodeTarget, $"{member.Name} says that it is called {name}, as another machine is here",
+                    $"It is {member.Name} on this machine as before, and {name} is still the other one. Give one of the two another name, on that machine: pilot settings set machine.");
+            }
+            return;
+        }
+        held.Rename(from, name);
+        _fleet.Keep(member with { Name = name });
+        await PutInForceAsync(member with { Name = name }, from, cancellationToken);
+        if (!Same(member.Name, name))
+        {
+            logger?.LogInformation("fleet: {Name} is called {Now} now", member.Name, name);
+            state.RaiseCard(CardBin.Handled, CardKinds.FleetChanged, Verbs.NodeTarget, $"{member.Name} is called {name} now",
+                $"The machine said so itself. Commands go there with --node {name}, and it is taken out of the fleet under that name.");
+        }
+    }
 
     private async Task TakeAsync(FleetMember told, LanPeerKey peer, bool near, string own, CancellationToken cancellationToken)
     {
@@ -254,15 +305,20 @@ public sealed partial class NodeLan
             // Another machine's loopback is not this one's.
             var at = NodeClient.IsEndpoint(told.Address, out var address, out var name) && name is null && (near || !NodeClient.IsLoopback(address)) ? address : known?.Address ?? "";
             var member = told with { Address = at };
+            if (known is { Out: not true })
+            {
+                // What it is called, and its computer, it says itself (GoesByAsync).
+                member = member with { Name = known.Name, Host = known.Host };
+            }
             var paired = IsBothWays(peer);
-            var commanded = await PutInForceAsync(member, peer, renamed: true, cancellationToken);
+            var commanded = await PutInForceAsync(member, peer, cancellationToken);
             _fleet.Keep(member);
             // Nothing is new to this machine's person when the two were paired with each other already.
             if (known is not { Out: not true } && !paired)
             {
                 logger?.LogInformation("fleet: {Name} is in it, paired on {By}", told.Name, told.By);
                 state.RaiseCard(CardBin.Handled, CardKinds.FleetChanged, Verbs.NodeTarget, $"{told.Name} joined the fleet, paired on {told.By}",
-                    $"It may run any command here, as {told.Label}/…, " + (commanded ? $"and this machine any command on {told.Name}" : $"but this machine cannot command it, as another node is called {told.Name} here: give one of the two another name")
+                    $"It may run any command here, as {told.Name}/…, " + (commanded ? $"and this machine any command on {told.Name}" : $"but this machine cannot command it, as another node is called {told.Name} here: give one of the two another name")
                     + ", until it is taken out of the fleet (pilot grants on any machine of it).");
             }
         }
@@ -295,7 +351,7 @@ public sealed partial class NodeLan
         // A pairing from before there was a fleet came in when it was made, so that whoever took that machine out since is right.
         var known = _fleet.Of(key);
         var at = known is null ? grant.GrantedAt : After(known.At);
-        _fleet.Keep(new FleetMember { Key = key, Name = name, Host = held.Host, Address = held.Address, Label = grant.Label, At = at, By = options.Machine });
+        _fleet.Keep(new FleetMember { Key = key, Name = name, Host = held.Host, Address = held.Address, At = at, By = options.Machine });
         if (!_fleet.IsIn(own))
         {
             _fleet.Keep(Me(own, _fleet.Of(own) is { } gone ? After(gone.At) : at));
@@ -339,7 +395,7 @@ public sealed partial class NodeLan
             var key = peer.ToString();
             var held = HeldFor(peer, new HeldGrants(_heldFile).Entries);
             var member = _fleet.Of(key) is { Out: not true } known ? known
-                : held is { Name: { } called } ? new FleetMember { Key = key, Name = called, Host = held.Host, Label = grant.Label, At = grant.GrantedAt, By = options.Machine } : null;
+                : held is { Name: { } called } ? new FleetMember { Key = key, Name = called, Host = held.Host, At = grant.GrantedAt, By = options.Machine } : null;
             if (member is null)
             {
                 return null;
@@ -371,12 +427,12 @@ public sealed partial class NodeLan
         }
     }
 
-    // Lets a machine of the fleet command this node, and keeps where its own is. False when another node is held under its name.
-    private async Task<bool> PutInForceAsync(FleetMember member, LanPeerKey peer, bool renamed, CancellationToken cancellationToken)
+    // Lets a machine of the fleet command this node, and keeps where its own is. False when another machine is called as it is.
+    private async Task<bool> PutInForceAsync(FleetMember member, LanPeerKey peer, CancellationToken cancellationToken)
     {
         if (!_grants.TryFind(peer, out _))
         {
-            await _grants.GrantAsync(member.Label, peer, cancellationToken);
+            await _grants.GrantAsync(member.Name, peer, cancellationToken);
         }
         var held = new HeldGrants(_heldFile);
         // A file that cannot be opened just now is left alone: the next round finds what is missing.
@@ -384,14 +440,16 @@ public sealed partial class NodeLan
         {
             return true;
         }
-        var before = HeldFor(peer, entries);
-        if (entries.Any(e => Same(e.Name, member.Name)) || before is not null && !renamed)
+        if (HeldFor(peer, entries) is not null)
         {
-            return before is not null;
+            return true;
         }
-        // The address is what another machine says, so it does not take one away from a node that was reached there from here.
-        var at = member.Address.Length == 0 ? before?.Address ?? "" : member.Address;
-        held.SavePaired(member.Name, entries.Any(e => e != before && Same(e.Address, at)) ? "" : at, PairedNode.Held(peer, member.At), member.Host);
+        if (Same(member.Name, options.Machine) || entries.Any(e => Same(e.Name, member.Name)))
+        {
+            return false;
+        }
+        // The address and the computer's name are what another machine says, so they are not taken away from a node that has them here.
+        held.SavePaired(member.Name, entries.Any(e => Same(e.Address, member.Address)) ? "" : member.Address, PairedNode.Held(peer, member.At), entries.Any(e => Same(e.Host, member.Host)) ? null : member.Host);
         return true;
     }
 
@@ -413,7 +471,7 @@ public sealed partial class NodeLan
             {
                 if (LanPeerKey.TryParse(member.Key, out var peer))
                 {
-                    await PutInForceAsync(member, peer, renamed: false, cancellationToken);
+                    await PutInForceAsync(member, peer, cancellationToken);
                 }
             }
         }

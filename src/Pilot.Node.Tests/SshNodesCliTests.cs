@@ -254,16 +254,16 @@ public sealed class SshNodesCliTests
     {
         await using var rig = await Rig.StartAsync();
         var output = new LineSignal("to allow it from here");
-        var adding = Task.Run(() => PilotCommand.InvokeAsync(["--node-socket", rig.Home.SocketPath, "nodes", "add", "VM1", "--ssh", "me@vm1", "--local-port", $"{rig.LocalPort}", "--as", "se1-cli"], Path.GetTempPath(), output, output, "cli", bySession: true, console: false, Ct), Ct);
+        var adding = Task.Run(() => PilotCommand.InvokeAsync(["--node-socket", rig.Home.SocketPath, "nodes", "add", "VM1", "--ssh", "me@vm1", "--local-port", $"{rig.LocalPort}"], Path.GetTempPath(), output, output, "cli", bySession: true, console: false, Ct), Ct);
         await Task.WhenAny(output.Line, adding);
 
         var entry = new SshNodeFile(rig.Entries).Read().ShouldHaveSingleItem();
         (entry.Name, entry.Target, entry.LocalPort, entry.RemotePort).ShouldBe(("VM1", "me@vm1", rig.LocalPort, NodeWire.DefaultLanPort));
         var card = rig.Far.State.Cards(openOnly: true).Single(c => c.Kind == NodeLan.AskedKind);
-        card.Title.ShouldStartWith("se1-cli asks");
+        card.Title.ShouldStartWith($"{rig.Home.Options.Machine} asks");
         // The number, not the choice's words: quotes would have to get through this machine's shell and that one's. The first is the one that allows it.
         output.ToString().ShouldContain($"to allow it from here: ssh me@vm1 pilot answer {card.Id} 1{Environment.NewLine}");
-        card.Choices[0].Label.ShouldBe("Allow se1-cli to run commands");
+        card.Choices[0].Label.ShouldBe($"Allow {rig.Home.Options.Machine} to run commands");
 
         await rig.Far.Client.SendAsync(new CommandRequest { Verb = Verbs.Answer, Target = Verbs.CardTarget(card.Id), Args = [card.Choices[0].Label], Who = "controller" }, Ct);
         (await adding).ShouldBe(0, output.ToString());
@@ -281,7 +281,7 @@ public sealed class SshNodesCliTests
         using var machine = new PairedTestMachine();
         Environment.SetEnvironmentVariable("PILOT_CLIENT_GRANTS", machine.Held);
         // Paired on the network both were on, and added over SSH from another one.
-        new HeldGrants(machine.Held).SavePaired("VM1", "10.0.0.8:47731", await machine.PairWithAsync(rig.Far, "de1"));
+        new HeldGrants(machine.Held).SavePaired("VM1", "10.0.0.8:47731", await machine.PairWithAsync(rig.Far, "DE2"));
 
         var (exit, text) = await rig.CliAsync("nodes", "add", "VM1", "--ssh", "me@vm1", "--local-port", $"{rig.LocalPort}");
 
@@ -290,7 +290,7 @@ public sealed class SshNodesCliTests
         rig.Far.State.Cards(openOnly: true).Where(c => c.Kind == NodeLan.AskedKind).ShouldBeEmpty();
         var (sent, said) = await rig.CliAsync("--node", rig.Forward, "note", "through the tunnel");
         sent.ShouldBe(0, said);
-        rig.Far.State.Snapshot().Notes.ShouldHaveSingleItem().Who.ShouldStartWith("de1/");
+        rig.Far.State.Snapshot().Notes.ShouldHaveSingleItem().Who.ShouldStartWith("DE2/");
         new HeldGrants(machine.Held).ByName("VM1").ShouldNotBeNull().Paired.ShouldBeTrue("it was given no token instead");
     }
 
@@ -300,11 +300,11 @@ public sealed class SshNodesCliTests
     {
         await using var rig = await Rig.StartAsync(farOnTheNetwork: true);
         var output = new LineSignal("to answer it from here");
-        var adding = Task.Run(() => PilotCommand.InvokeAsync(["--node-socket", rig.Home.SocketPath, "nodes", "add", "VM1", "--ssh", "me@vm1", "--local-port", $"{rig.LocalPort}", "--as", "se1-cli"], Path.GetTempPath(), output, output, "cli", bySession: true, console: false, Ct), Ct);
+        var adding = Task.Run(() => PilotCommand.InvokeAsync(["--node-socket", rig.Home.SocketPath, "nodes", "add", "VM1", "--ssh", "me@vm1", "--local-port", $"{rig.LocalPort}"], Path.GetTempPath(), output, output, "cli", bySession: true, console: false, Ct), Ct);
         await Task.WhenAny(output.Line, adding);
 
         var asked = rig.Far.State.Cards(openOnly: true).ShouldHaveSingleItem();
-        (asked.Kind, asked.Title).ShouldBe((CardKinds.PairAsked, $"se1-cli asks to pair with this node: code {asked.Title[^7..]}"));
+        (asked.Kind, asked.Title).ShouldBe((CardKinds.PairAsked, $"Code {asked.Title[5..12]}: {rig.Home.Options.Machine} asks to pair with this node"));
         // The two lines it gives to run there over ssh, run on that node.
         output.ToString().ShouldContain("ssh me@vm1 pilot cards shows it with its code, and ssh me@vm1 pilot answer <its id> 1 says that the code is the same");
         async Task<string> ThereAsync(params string[] args)
@@ -329,7 +329,7 @@ public sealed class SshNodesCliTests
         (held.Paired, held.Address).ShouldBe((true, rig.Forward));
         var (sent, said) = await rig.CliAsync("--node", rig.Forward, "note", "through the tunnel");
         sent.ShouldBe(0, said);
-        rig.Far.State.Snapshot().Notes.ShouldHaveSingleItem().Who.ShouldStartWith("se1-cli/");
+        rig.Far.State.Snapshot().Notes.ShouldHaveSingleItem().Who.ShouldStartWith($"{rig.Home.Options.Machine}/");
     }
 
     [Fact]
@@ -337,10 +337,10 @@ public sealed class SshNodesCliTests
     public async Task ANodeThatIsNotCalledWhatWasGivenIsRefusedNamingItsOwnAndTheEntryRemoved()
     {
         await using var rig = await Rig.StartAsync("VM1");
-        var (exit, text) = await rig.CliAsync("nodes", "add", "OTHER", "--ssh", "me@vm1", "--local-port", $"{rig.LocalPort}");
+        var (exit, text) = await rig.CliAsync("nodes", "add", "VM9", "--ssh", "me@vm1", "--local-port", $"{rig.LocalPort}");
 
         exit.ShouldBe(1, text);
-        text.ShouldContain("is called VM1, not OTHER");
+        text.ShouldContain("is called VM1, not VM9");
         new SshNodeFile(rig.Entries).Read().ShouldBeEmpty();
         rig.Far.State.Cards(openOnly: true).Where(c => c.Kind == NodeLan.AskedKind).ShouldBeEmpty();
     }
