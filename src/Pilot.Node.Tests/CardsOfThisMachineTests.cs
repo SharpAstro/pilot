@@ -136,7 +136,7 @@ public sealed class CardsOfThisMachineTests
         await using var node = await NodeHarness.StartAsync(Ct, lanPort: PairedTestMachine.FreePort(), machine: "SE1");
         using var se2 = new PairedTestMachine();
         var (here, there) = (Attach(node.State, elsewhere: false), Attach(node.State, elsewhere: true));
-        await se2.AskAsync(node, "me@se2");
+        await se2.AskAsync(node, "SE2");
         var card = node.State.Cards(openOnly: true).Single(c => c.Kind == CardKinds.PairAsked);
 
         // One it does not offer is refused, with all that it does; and a no is a decision.
@@ -145,9 +145,9 @@ public sealed class CardsOfThisMachineTests
         (await PairedTestMachine.AnswerAsync(node, CardKinds.PairAsked, 1)).Response.ShouldNotBeNull().Error.ShouldBeNull();
 
         var decided = node.State.Decisions().ShouldHaveSingleItem();
-        (decided.Question, decided.Choice, decided.ThisMachineOnly).ShouldBe((card.Title, "Refuse me@se2", true));
+        (decided.Question, decided.Choice, decided.ThisMachineOnly).ShouldBe((card.Title, "Refuse SE2", true));
         here.Messages.ShouldContain(m => m.Contains("\"kind\":\"decision\"") && m.Contains(card.Title));
-        there.Messages.ShouldAllBe(m => !m.Contains("me@se2"));
+        there.Messages.ShouldAllBe(m => !m.Contains("SE2"));
         // Of a card for everybody they are told both.
         var all = Raise(node.State, "For everybody", thisMachineOnly: false);
         (await node.Client.SendAsync(new CommandRequest { Verb = Verbs.Dismiss, Target = Verbs.CardTarget(all.Id), Who = "gui" }, Ct)).Success.ShouldBeTrue();
@@ -194,14 +194,14 @@ public sealed class CardsOfThisMachineTests
         await using var node = await NodeHarness.StartAsync(Ct, lanPort: PairedTestMachine.FreePort(), machine: "SE1");
         using var de1 = new PairedTestMachine();
         using var se2 = new PairedTestMachine();
-        using var fromDe1 = NodeClient.Remote($"127.0.0.1:{node.Options.LanPort}", await de1.PairWithAsync(node, "me@de1"), "SE1", de1.Keys);
+        using var fromDe1 = NodeClient.Remote($"127.0.0.1:{node.Options.LanPort}", await de1.PairWithAsync(node, "DE2"), "SE1", de1.Keys);
         async Task<string?> RecordsAsync(NodeClient client)
         {
             var records = (await client.SendAsync(new CommandRequest { Verb = Verbs.Records, Target = Verbs.NodeTarget, Who = "summary" }, Ct)).Response.ShouldNotBeNull();
             records.Error.ShouldBeNull();
             return records.Made;
         }
-        await se2.AskAsync(node, "me@se2");
+        await se2.AskAsync(node, "SE2");
         node.State.Cards(openOnly: true).ShouldContain(c => c.Kind == CardKinds.PairAsked);
 
         // With nothing but that there is nothing to say, so that no summary is made of it either.
@@ -211,7 +211,7 @@ public sealed class CardsOfThisMachineTests
         Raise(node.State, "For everybody", thisMachineOnly: false);
         var records = (await RecordsAsync(fromDe1)).ShouldNotBeNull();
         records.ShouldContain("For everybody");
-        records.ShouldNotContain("me@se2");
+        records.ShouldNotContain("SE2");
     }
 
     /// <summary>Whoever raises it: it says what was asked there, or what was done with it.</summary>
@@ -236,14 +236,14 @@ public sealed class CardsOfThisMachineTests
         await using var node = await NodeHarness.StartAsync(Ct, lanPort: PairedTestMachine.FreePort(), machine: "SE1");
         using var se2 = new PairedTestMachine();
         var there = Attach(node.State, elsewhere: true);
-        await se2.AskAsync(node, "me@se2");
+        await se2.AskAsync(node, "SE2");
 
         (await PairedTestMachine.AnswerAsync(node, CardKinds.PairAsked, 1, who: "se1-helper", agent: true)).Response.ShouldNotBeNull().Error.ShouldBeNull();
 
         var lines = node.State.Cards().Where(c => c.Kind == CardKinds.NodeRan).ToArray();
         (lines.Length, lines.All(c => c.ThisMachineOnly)).ShouldBe((2, true));
         there.Shown.ShouldBeEmpty();
-        there.Messages.ShouldAllBe(m => !m.Contains("me@se2"));
+        there.Messages.ShouldAllBe(m => !m.Contains("SE2"));
     }
 
     [Fact]
@@ -253,9 +253,9 @@ public sealed class CardsOfThisMachineTests
         using var de1 = new PairedTestMachine();
         using var se2 = new PairedTestMachine();
         var endpoint = $"127.0.0.1:{node.Options.LanPort}";
-        using var fromDe1 = NodeClient.Remote(endpoint, await de1.PairWithAsync(node, "me@de1"), "SE1", de1.Keys);
+        using var fromDe1 = NodeClient.Remote(endpoint, await de1.PairWithAsync(node, "DE2"), "SE1", de1.Keys);
         // The next one asks, and its card is up on SE1.
-        await se2.AskAsync(node, "me@se2");
+        await se2.AskAsync(node, "SE2");
         var card = node.State.Cards(openOnly: true).Single(c => c.Kind == CardKinds.PairAsked);
 
         (await CardsOf(node.Client)).ShouldContain(c => c.Id == card.Id);

@@ -490,7 +490,7 @@ public sealed class StandingTests
         await using var node = await NodeHarness.StartAsync(Ct, lanPort: port);
         node.State.PutFlight(Flight("TIA1"));
         using var remote = NodeClient.Remote($"127.0.0.1:{port}");
-        var ticket = (await remote.AskGrantAsync("se2-gui", Ct)).Response.ShouldNotBeNull();
+        var ticket = (await remote.AskGrantAsync("SE2", Ct)).Response.ShouldNotBeNull();
         var card = node.State.Cards(openOnly: true).ShouldHaveSingleItem();
         (await node.Client.SendAsync(Command(Verbs.Answer, Verbs.CardTarget(card.Id), "gui", false, card.Choices[0].Label), Ct)).Success.ShouldBeTrue();
         using var granted = NodeClient.Remote($"127.0.0.1:{port}", (await remote.GrantTicketAsync(ticket.Id, Ct)).Response.ShouldNotBeNull().Token);
@@ -499,7 +499,7 @@ public sealed class StandingTests
         (await granted.SendAsync(Command(Verbs.Merge, "flight/TIA1", "tests", false, "cafe0000"), Ct)).Response.ShouldNotBeNull().Error.ShouldNotBeNull().ShouldContain(PastTheFence);
         var named = await granted.SendAsync(Command(Verbs.Merge, "flight/TIA1", Lookout(node), false, "cafe0000"), Ct);
         named.Response.ShouldNotBeNull().Error.ShouldNotBeNull().ShouldContain(PastTheFence);
-        named.Response.Who.ShouldBe($"se2-gui/{Lookout(node)}");
+        named.Response.Who.ShouldBe($"SE2/{Lookout(node)}");
         // Never this machine's settings or grants, as before.
         (await granted.SendAsync(Command(Verbs.Set, Verbs.NodeTarget, "tests", false, "max-jobs", "3"), Ct)).Error.ShouldBe("set is for this machine only");
         (await granted.SendAsync(Command(Verbs.AnswerGrant, Verbs.NodeTarget, "tests", false, "x", "allow"), Ct)).Error.ShouldBe("answer-grant is for this machine only");

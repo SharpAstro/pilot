@@ -2599,7 +2599,7 @@ the limits, it is read at each check and counts at once.
 with LAN.Lib's beacon as `pilot-node`. **To see a node and to command it another machine needs a grant.** Whoever reaches the
 port without one is told which node this is and how the two are paired, which the beacon says anyway, and nothing of
 what goes on here (`NodeLan.OpenInfo`, `NodeInfo.Unpaired`): no sessions, no events, no repos. A command from the LAN goes out
-under the grant's label (`se2-gui/gui`), so it passes for nobody here, the watchtower least. Hooks and the list of
+under the name of the machine it comes from (`SE2/gui`), so it passes for nobody here, the watchtower least. Hooks and the list of
 grants stay this machine's, and so does answering or revoking a grant. A grant is given by **pairing** the two machines,
 after which all they say to each other is encrypted (below). Only a node that is reached over SSH alone gives a token instead.
 **Taking a grant back ends what that machine is reading at once** (`NodeLan.EndGrantAsync`), an event stream it has open too.
@@ -2631,8 +2631,8 @@ nothing is closed after half a minute, and an encrypted one has ten seconds to s
 over any network that reaches the node's port.
 
 1. The two machines show each other their keys, and each works out the same six digits from them.
-2. A card on the node shows them: `se2-gui asks to pair with this node: code 123 456`. On this machine the terminal shows them
-   and asks whether the card has the same; with no terminal (a window, a session) a card here does, `Pairing with SE1: does
+2. A card on the node shows them, before all else: `Code 123 456: SE2 asks to pair with this node`. On this machine the terminal shows
+   them and asks whether the card has the same; with no terminal (a window, a session) a card here does, `Pairing with SE1: does
    its card show 123 456?`.
 3. A person looks at both screens and says yes on each machine. **Two different codes mean that somebody is between the two
    machines: refuse both.**
@@ -2643,8 +2643,17 @@ always used. This user's windows, command line and node share one pairing.
 **One pairing goes both ways.** When the nodes of both machines are on the network, each may command the other from then on, as both
 cards say, and `pilot connect` ends with `paired both ways`. This machine's node grants the other its key (`grant-paired`), and the
 other keeps where this machine's node is (`POST /api/v1/pair-back`), as it would have if it had asked. It goes one way only, and says
-why, when this machine's node is not on the network, the other one is reached over SSH, both have the same name, or the other's pilot
-is older than this.
+why, when this machine's node is not on the network or the other one is reached over SSH.
+
+**A machine has one name** (`MachinePrefixes`): two letters and a number of up to three digits, such as `DE1`. It is the first two letters of the
+computer's own name and 1, or what `pilot settings set machine` says. Cards, lists, `--node` and what comes from a machine have that name, and nothing
+else that a machine says of itself stands beside a pairing's code. A name says where to look, never who it is.
+
+- **What has not the form of a name is not taken for one:** an ask that says anything else rings no card, and `pilot connect` pairs with no node that gives
+  another. Any other text of a node that is not paired is printed without control characters (`PlainText`).
+- **Two machines of one name are not paired.** Give one of them another first. When it is the same machine set up anew, see below.
+- **A node is called here what it is held under,** whatever it says of itself (`NodeClient.GetNodeAsync`): the name was given when a person paired it, and its key
+  proves that it is that machine. Which node is this machine's own that one says itself, and no announcement on the network.
 
 - **Only the person at a machine says yes there.** An assistant cannot, nor the watchtower at the person's word
   (`NodeLan.CodesAreThePersons`): neither has looked at both screens. A no is taken from either.
@@ -2660,8 +2669,7 @@ is older than this.
   address too: the name travels with the address, as `SE1@host:port`. So does a paired node given by its host's name
   (`--node DESKTOP-…`), which the pairing keeps, and a window (`pilot-gui`, `pilot-tui`, `pilot-buddy`) given only a `host:port`
   asks the node its name as it starts. A bare `host:port` that is not a paired node's last address is taken for what answers there
-  says it is, and for a window that starts while nothing answers it stays unknown: what is sent there may be readable (the node
-  itself refuses it), so give the node's name.
+  says it is, and for a window that starts while nothing answers it stays unknown, so give the node's name.
 - **No token goes over the network.** One went along with every command in the clear, and whoever could read the network could use it.
   A node on the network gives none and takes none (`NodeLan.GivesTokens`), and ends those it gave before, with a line in its log for
   each. What this user still holds of them is out of use (`HeldGrantFile`): the pairing with its node hands it back, so that one whose
@@ -2669,8 +2677,10 @@ is older than this.
   node over SSH starts (below). A machine that had only a token sees nothing there until it is paired:
   the windows keep a row for the node at the address the token was held at, also when the LAN does not announce it (over a VPN, or
   another subnet), with **Pair**.
+- **To a node that nothing is held for goes only the pairing** (`NodeWire.IsOfPairing`): the question who it is, and the ask. A command, a chat or a file is not
+  sent, as anybody on the way could read it and anybody can answer to a name. The command says so and how to pair.
 - **A node with an older pilot cannot be paired with,** and `pilot connect` says so: update it there first. An older pilot that asks this
-  node for a token is refused, and told the same.
+  node is refused, and told the same.
 - **Before they are paired the windows show the node as a row to pair from, and nothing else of it** (the Fleet page, below). Nor is it
   asked anything: a window opens no connection to a node that nothing is held for.
 - **A node with an older pilot tells everybody what goes on there,** until it is updated: that is on its side.
@@ -2705,9 +2715,11 @@ four machines take three pairings (`NodeLan.Fleet.cs`).
   A machine that is paired one way, or reached over SSH, is in no fleet: it is told nothing, and what it says is not read.
 - **A machine that was set up anew has a new key,** so it is paired again; under the same name it takes the place of the one before, which is taken
   out of the fleet. It may also be a second machine of that name, so whoever pairs the two is told this before the yes, on the card of either and at
-  the terminal. Then the answer is no, and one of the two is given another name first. One that was given another name
-  (`pilot settings set machine`) is paired again as well. When another node already has the name of a machine that joins, the line about it says
-  that it cannot be commanded from there until one of the two is renamed.
+  the terminal. Then the answer is no, and one of the two is given another name first. When another node already has the name of a machine that
+  joins, the line about it says that it cannot be commanded from there until one of the two is renamed.
+- **A name is one machine's.** A machine that was given another name (`pilot settings set machine`) says so to each of the others itself, and is called that there
+  from then on, with a line: `SE1 is called SE2 now`. What one machine says of the name of another that is known already is not taken. Nor is a name that another machine
+  has: that one goes by its old name there, the person is told, and `pilot settings set machine` refuses it to begin with.
 
 Who is in the fleet, and who was taken out, each node keeps in `<data>/fleet.json` (`FleetBook`). Of two words on one machine the later
 counts, so all come to the same whatever the order they hear it in, and a file that is lost is filled again by the others.
@@ -2754,7 +2766,7 @@ beacon too; the address route works either way.
 
 ```bash
 pilot nodes                                    # the nodes announcing themselves on the LAN, by host:port
-pilot connect 192.168.1.20:47731 [--as se2-gui]  # pairs this machine with that node: a code to compare on both screens
+pilot connect 192.168.1.20:47731               # pairs this machine with that node: a code to compare on both screens
 pilot --node 192.168.1.20:47731 status         # any command, against that node (or PILOT_NODE=...)
 pilot-gui --node 192.168.1.20:47731            # the whole window, its buttons and chat, on that node
 pilot grants / pilot grants revoke <id>        # on the node: who may command it, paired or by a token, and taking that back

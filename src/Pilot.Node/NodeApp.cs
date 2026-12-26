@@ -137,7 +137,7 @@ public static partial class NodeApp
 
     /// <summary>
     /// What a request from the LAN may do: ask who the node is (<see cref="NodeInfo.Unpaired"/>), ask for a grant and read its
-    /// ticket; and, with a grant, see everything (the sessions, the event stream and the rest) and send commands, which go out under the grant's label. Hooks and the list of
+    /// ticket; and, with a grant, see everything (the sessions, the event stream and the rest) and send commands, which go out under what its machine is called. Hooks and the list of
     /// grants are this machine's alone. A request on the socket passes untouched: its owner is this machine's person.
     /// Node.Lib's gate applies it.
     /// <para>Which route is whose is said where the routes are mapped (<see cref="OpenRoutes"/>).</para>
@@ -152,7 +152,7 @@ public static partial class NodeApp
             {
                 return OpenRoutes.ToWhom(context.GetEndpoint()) is Callers.Proven && context.Features.Get<SealedPeer>() is not null;
             }
-            context.Items[NodeLan.GrantLabelKey] = grant.Label;
+            context.Items[NodeLan.GrantNameKey] = lan.NameOf(grant);
             return true;
         },
         RefuseAsync = (context, access) =>
@@ -456,7 +456,7 @@ public static partial class NodeApp
             // handing out or taking away grants, nor changing the node's settings or setup, which this machine's person does:
             // but for maintenance, which the Fleet row menu puts a node in or out of from anywhere; label-node and taint-node (#255) are not
             // on this list, so a person labels a peer from any machine under its grant.
-            if (context.Items[NodeLan.GrantLabelKey] is string grant)
+            if (context.Items[NodeLan.GrantNameKey] is string grant)
             {
                 if (command.Verb is Verbs.AnswerGrant or Verbs.GrantPaired or Verbs.RevokeGrant or Verbs.Set or Verbs.Setup or Verbs.SetupRepo && !MaintenanceSwitch(command))
                 {
@@ -545,21 +545,16 @@ public static partial class NodeApp
             {
                 return Results.Json(ResponseEnvelope<GrantTicket>.Fail($"The body is not an ask: {ex.Message}"), PilotJsonContext.Default.ResponseEnvelopeGrantTicket, statusCode: 400);
             }
-            if (ask is not { Label.Length: > 0 and <= 60 })
-            {
-                return Results.Json(ResponseEnvelope<GrantTicket>.Fail("An ask needs a label of 1 to 60 characters"), PilotJsonContext.Default.ResponseEnvelopeGrantTicket, statusCode: 400);
-            }
-            return Ticket(ask.Pair == true ? await lan.AskPairingAsync(ask.Label, context.RequestAborted, ask.Node) : lan.Ask(ask.Label));
+            return Ticket(ask?.Pair == true ? await lan.AskPairingAsync(ask.Name, ask.BothWays == true, context.RequestAborted) : lan.Ask(ask?.Name));
         });
         toAnybody.MapPost(NodeWire.GrantKeyPattern, async (string id, HttpContext context, NodeLan lan) =>
             Ticket(await ReadAsync(context, PilotJsonContext.Default.PairingKey) is { } shown ? await OneAtATimeAsync(() => lan.ShowKey(id, shown.Key), context.RequestAborted)
                 : ResponseEnvelope<GrantTicket>.Fail("The body is no key")));
         toAnybody.MapGet(NodeWire.GrantsRoute + "/{id}", async (string id, HttpContext context, NodeLan lan) =>
         {
-            // A machine just paired reads its ticket once more, encrypted, and hands back the token it had, which this ends. It is told who commands it from here.
-            var paired = await lan.VerifyAsync(context) is { PeerKey: not null };
-            var ticket = lan.Ticket(id);
-            return Ticket(ResponseEnvelope<GrantTicket>.Ok(paired ? ticket with { As = NodeTargets.OwnLabel } : ticket));
+            // A machine just paired reads its ticket once more, encrypted, and hands back the token it had, which looking at it ends.
+            await lan.VerifyAsync(context);
+            return Ticket(ResponseEnvelope<GrantTicket>.Ok(lan.Ticket(id)));
         });
         toGranted.MapPost(NodeWire.PairBackRoute, async (HttpContext context, NodeLan lan) =>
         {

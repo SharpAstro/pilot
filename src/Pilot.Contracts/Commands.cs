@@ -707,7 +707,7 @@ public static class Verbs
     public const string AnswerGrant = "answer-grant";
 
     /// <summary>
-    /// <c>grant-paired node &lt;key&gt; &lt;label&gt;</c>: lets the machine with that key command this node, which paired with it both ways: the asking side's half, sent by the program that
+    /// <c>grant-paired node &lt;key&gt; &lt;name&gt;</c>: lets the machine with that key, called that, command this node, which paired with it both ways: the asking side's half, sent by the program that
     /// asked (<c>pilot connect</c>). On the person's word that the codes were the same. This machine only.
     /// </summary>
     public const string GrantPaired = "grant-paired";

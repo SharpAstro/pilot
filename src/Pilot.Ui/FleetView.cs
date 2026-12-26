@@ -438,8 +438,8 @@ internal sealed record FleetScreen(IReadOnlyList<FleetLine> Lines, DateTimeOffse
 internal sealed class FleetWatch : IAsyncDisposable
 {
     // A node's feed, the name and the machine it announced, and the pairing the feed's connections are made with (null: they are plain).
-    // Held is what the feed came with, the pairing or the token: another one, or none, is another feed.
-    private sealed record Watched(NodeFeed Feed, string? Name, string? Machine, string? Held);
+    // Held is what the feed came with, the pairing or the token, and HeldAs the name it is held under: another one, or none, is another feed.
+    private sealed record Watched(NodeFeed Feed, string? Name, string? Machine, string? Held, string? HeldAs);
 
     private sealed record Announced(string? Name, string? Machine);
 
@@ -477,7 +477,7 @@ internal sealed class FleetWatch : IAsyncDisposable
         {
             streams.Add(own);
         }
-        foreach (var (endpoint, (feed, name, machine, _)) in _feeds.OrderBy(f => f.Key, StringComparer.OrdinalIgnoreCase))
+        foreach (var (endpoint, (feed, name, machine, _, _)) in _feeds.OrderBy(f => f.Key, StringComparer.OrdinalIgnoreCase))
         {
             var summary = feed.Summary(now);
             if (summary.Stream is { } stream && !streams.Add(stream))
@@ -641,8 +641,14 @@ internal sealed class FleetWatch : IAsyncDisposable
                 var says = known.Feed.Node is { MachinePrefix.Length: > 0 } node ? node.MachinePrefix : null;
                 var connected = known.Feed.Reach.Connected;
                 (announced, called) = (name ?? known.Name, connected ? says ?? machine ?? known.Machine : machine ?? known.Machine ?? says);
-                // One that lets this machine in with what it was given is that entry's node, though it has another name since: it keeps its feed while the entry is held.
-                if (held.Find(endpoint, called)?.Token == known.Held || (connected && held.Entries.Any(e => e.Token == known.Held)))
+                // One whose entry goes by another name since is called that from now on, by a feed of its own.
+                var entry = known.Held is null ? null : held.Entries.FirstOrDefault(e => e.Token == known.Held);
+                if (entry is { Name: { } now } && !string.Equals(now, known.HeldAs, StringComparison.OrdinalIgnoreCase))
+                {
+                    called = now;
+                }
+                // One that lets this machine in with what it was given is that entry's node, though it announces another name: it keeps its feed while the entry is held.
+                else if (held.Find(endpoint, called)?.Token == known.Held || (connected && entry is not null))
                 {
                     if ((name is not null && known.Name != name) || (machine is not null && known.Machine != machine))
                     {
@@ -691,7 +697,7 @@ internal sealed class FleetWatch : IAsyncDisposable
         }
         feed.Changed += Raise;
         feed.Start();
-        return new Watched(feed, name, machine, held?.Token);
+        return new Watched(feed, name, machine, held?.Token, held?.Name);
     }
 
     /// <summary>
@@ -748,7 +754,7 @@ internal sealed class FleetWatch : IAsyncDisposable
         {
             streams.Add(hereStream);
         }
-        foreach (var (endpoint, (feed, name, machine, _)) in _feeds.OrderBy(f => f.Key, StringComparer.OrdinalIgnoreCase))
+        foreach (var (endpoint, (feed, name, machine, _, _)) in _feeds.OrderBy(f => f.Key, StringComparer.OrdinalIgnoreCase))
         {
             var summary = feed.Summary(now);
             if (summary.Stream is { } stream && !streams.Add(stream))

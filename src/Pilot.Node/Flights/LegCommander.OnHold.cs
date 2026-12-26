@@ -29,11 +29,11 @@ public sealed partial class LegCommander
     public const string TheOwner = "the owner";
 
     /// <summary>
-    /// Who holds or releases, as the hold says it: a person's channel (<c>cli</c>, <c>gui</c>, <c>tui</c>, <c>mcp</c>) or nothing reads as
+    /// Who holds or releases, as the hold says it, on its issue too: a person's channel (<c>cli</c>, <c>gui</c>, <c>tui</c>, <c>mcp</c>), here or on another machine (<c>SE1/gui</c>), or nothing reads as
     /// <see cref="TheOwner"/>, since only the person may hold, and a name given is kept.
     /// </summary>
     public static string HeldBy(string? who) =>
-        who?.Trim() is not { Length: > 0 } named || named is "cli" or "gui" or "tui" or "mcp" ? TheOwner : named;
+        who?.Trim() is not { Length: > 0 } named || named[(named.LastIndexOf('/') + 1)..] is "cli" or "gui" or "tui" or "mcp" ? TheOwner : named;
 
     /// <summary>The words that refuse a step on a flight on the owner's hold; null when it is not held. The one predicate every gate asks.</summary>
     private static string? OnHoldRefusal(FlightRow flight) =>

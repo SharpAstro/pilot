@@ -43,7 +43,7 @@ internal sealed class LanWatch : IAsyncDisposable
         var discovery = new LanDiscovery(transport, TimeProvider.System, options, LanIdentity.Create(null));
         await discovery.StartAsync(cancellationToken);
         return new LanWatch(
-            () => [.. discovery.PeersOf(NodeWire.LanService).Select(p => new LanNode(p.EndPoint.ToString(), p.DisplayName, p.Properties.GetValueOrDefault("machine")))],
+            () => [.. discovery.PeersOf(NodeWire.LanService).Select(p => new LanNode(p.EndPoint.ToString(), Pilot.Commands.NodeTargets.ShownAs(p), Pilot.Commands.NodeTargets.AnnouncedName(p)))],
             () => discovery.Degradation,
             DateTimeOffset.UtcNow,
             new Owned(discovery, transport));

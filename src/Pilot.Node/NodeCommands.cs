@@ -651,9 +651,9 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
         }
         if (command.Verb == Verbs.GrantPaired)
         {
-            return state.Complete(command, command.Args is [{ } key, { } label]
-                ? await Get<NodeLan>().GrantPairedAsync(key, label, FromPersonHere(command), cancellationToken)
-                : "grant-paired takes the key of a machine that was just paired with this one, and who its commands are from");
+            return state.Complete(command, command.Args is [{ } key, { } name]
+                ? await Get<NodeLan>().GrantPairedAsync(key, name, FromPersonHere(command), cancellationToken)
+                : "grant-paired takes the key of a machine that was just paired with this one, and what that machine is called");
         }
         if (command.Verb == Verbs.RevokeGrant)
         {
@@ -815,6 +815,10 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
         }
         if (command.Verb == Verbs.Set)
         {
+            if (await NameIsAnothersAsync(command, cancellationToken) is { } another)
+            {
+                return state.Complete(command, another);
+            }
             return Get<NodeSettingsCommands>().Set(command);
         }
         if (command.Verb == Verbs.LabelNode)
@@ -987,6 +991,11 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
     /// </summary>
     private bool FromPersonHere(CommandRequest command) =>
         command is { PersonsWord: null, Autopilot: false } && Standing.Of(command, state, Get<Watchtower>().Name, Get<Watchtower>().ActingForPerson).Kind == StandingKind.Person;
+
+    // Why the name that a setting would give this machine is not for it: a machine is known by its name, so it is one machine's. Null when nothing speaks against it.
+    private async Task<string?> NameIsAnothersAsync(CommandRequest command, CancellationToken cancellationToken) =>
+        command.Args is [{ } key, { } value] && key.Trim().Equals(NodeSettings.MachineKey, StringComparison.OrdinalIgnoreCase) && MachinePrefixes.Normalise(value.Trim()) is { } name
+        && await Get<NodeLan>().IsAnothersAsync(name, cancellationToken) ? $"another machine is called {name} here already (pilot nodes, pilot grants), and a machine is known by its name: give this one another" : null;
 
     private void NoteWork(CommandRequest command)
     {

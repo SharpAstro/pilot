@@ -45,7 +45,7 @@ public sealed class OneFleetTests : IDisposable
             Lan = NewLan();
         }
 
-        public string Name { get; }
+        public string Name { get; private set; }
 
         public string Ip { get; }
 
@@ -70,9 +70,10 @@ public sealed class OneFleetTests : IDisposable
 
         public Task<LanDeviceKey> KeyAsync() => DeviceKeys.For(Folder).ReadOrMakeAsync(Ct);
 
-        public void Restart()
+        public void Restart(string? called = null)
         {
             Lan.Dispose();
+            Name = called ?? Name;
             Lan = NewLan();
         }
 
@@ -148,7 +149,7 @@ public sealed class OneFleetTests : IDisposable
         // Codes are counted, and a person takes a moment.
         _time.Advance(TimeSpan.FromMinutes(1));
         var own = await asker.KeyAsync();
-        var ticket = (await asked.Lan.AskPairingAsync($"me@{asker.Name}", Ct, bothWays ? asker.Name : null)).Response.ShouldNotBeNull();
+        var ticket = (await asked.Lan.AskPairingAsync(asker.Name, bothWays, Ct)).Response.ShouldNotBeNull();
         var asking = new LanPairingAsker(own, new LanPairingLimit(_time));
         asking.TryShowKey(ticket.Commitment.ShouldNotBeNull(), out var key, out _).ShouldBeTrue();
         asking.TryFinish(asked.Lan.ShowKey(ticket.Id, key.ShouldNotBeNull()).Response.ShouldNotBeNull().Reveal.ShouldNotBeNull(), out var found, out _).ShouldBeTrue();
@@ -158,7 +159,7 @@ public sealed class OneFleetTests : IDisposable
         asker.Held.SavePaired(asked.Name, asked.Endpoint, PairedNode.Held(peer, _time.GetUtcNow()), asked.Name + "-HOST");
         if (bothWays)
         {
-            (await asker.Lan.GrantPairedAsync(peer.ToString(), $"me@{asked.Name}", byPerson: true, Ct)).ShouldBeNull();
+            (await asker.Lan.GrantPairedAsync(peer.ToString(), asked.Name, byPerson: true, Ct)).ShouldBeNull();
             asked.Lan.AskBack = (_, _) => Task.FromResult(new NodeInfo
             {
                 WireVersion = NodeWire.Version, Version = "3", MachineName = asker.Name + "-HOST", MachinePrefix = asker.Name, ProcessId = 1, StartedAt = DateTimeOffset.UnixEpoch, DataFolder = "/d", SocketPath = "/s", Stream = "s",
@@ -239,7 +240,7 @@ public sealed class OneFleetTests : IDisposable
         se2.Told.ShouldBe(["DE1 joined the fleet, paired on SE1", "SE1 joined the fleet, paired on LE1"], ignoreOrder: true);
         var line = de1.State.Cards().Single(c => c.Title.StartsWith("LE1 joined", StringComparison.Ordinal));
         (line.Kind, line.Bin, line.State, line.Choices.Length).ShouldBe((CardKinds.FleetChanged, CardBin.Handled, CardState.Closed, 0));
-        line.Detail.ShouldBe("It may run any command here, as me@LE1/…, and this machine any command on LE1, until it is taken out of the fleet (pilot grants on any machine of it).");
+        line.Detail.ShouldBe("It may run any command here, as LE1/…, and this machine any command on LE1, until it is taken out of the fleet (pilot grants on any machine of it).");
         de1.Held.ByName("SE2").ShouldNotBeNull().ShouldSatisfyAllConditions(h => h.Address.ShouldBe(se2.Endpoint), h => h.Host.ShouldBe("SE2-HOST"));
     }
 
@@ -254,7 +255,7 @@ public sealed class OneFleetTests : IDisposable
 
         alone.Detail.ShouldNotBeNull().ShouldContain("Allowing makes DE1, this machine and every machine that DE1 is in a fleet with one fleet: each may run any command on the others");
         third.Detail.ShouldNotBeNull().ShouldContain("Allowing makes LE1, this machine, DE1 and every machine that LE1 is in a fleet with one fleet");
-        third.Choices[0].Label.ShouldBe("Same code: pair with LE1");
+        third.Choices[0].Label.ShouldEndWith(": pair with LE1");
     }
 
     [Fact]
@@ -498,6 +499,154 @@ public sealed class OneFleetTests : IDisposable
     }
 
     [Fact]
+    public async Task NoMachineGivesAnotherOneANameOrTakesItsNameOrItsComputersFromIt()
+    {
+        var (de1, se1, le1) = (Start("DE1"), Start("SE1"), Start("LE1"));
+        await PairAsync(de1, se1);
+        await PairAsync(le1, se1);
+        await SettleAsync();
+        var (de1Key, le1Key) = ((await de1.KeyAsync()).Public.ToString(), (await le1.KeyAsync()).Public.ToString());
+        var lines = se1.Told.Length;
+        FleetMember Told(string key, string name) => new() { Key = key, Name = name, Host = "DE1-HOST", Address = le1.Endpoint, At = _time.GetUtcNow().AddSeconds(1), By = "SE1" };
+
+        await SayAsync(le1, se1, Told(de1Key, "DE9"), Told(le1Key, "DE1"));
+        // It says the same of itself, as it may of its own name.
+        (await se1.Lan.AnswerFleetAsync((await le1.KeyAsync()).Public, near: false, () => Task.FromResult<FleetWord?>(new FleetWord { Members = [], Called = "DE1" }), Ct)).Success.ShouldBeTrue();
+
+        se1.Held.Entries.Select(e => (e.Name, e.Host, HeldGrants.IsOf(e, de1.KeyAsync().Result.Public))).ShouldBe([("DE1", "DE1-HOST", true), ("LE1", "LE1-HOST", false)]);
+        (await se1.Lan.GrantsAsync(Ct)).Select(g => (g.Name, g.Key)).Order().ShouldBe([("DE1", de1Key), ("LE1", le1Key)]);
+        se1.Told[lines..].ShouldBe(["LE1 says that it is called DE1, as another machine is here"]);
+        // Said once, however often it comes back to it.
+        await se1.Lan.AnswerFleetAsync((await le1.KeyAsync()).Public, near: false, () => Task.FromResult<FleetWord?>(new FleetWord { Members = [], Called = "DE1" }), Ct);
+        se1.Told.Length.ShouldBe(lines + 1);
+        // So a removal by name takes out the one that a person paired by it.
+        (await RevokeAsync(se1, le1)).ShouldStartWith("LE1 is out of the fleet");
+        (await TiesAsync(se1)).ShouldBe(("DE1", "DE1"));
+    }
+
+    [Fact]
+    public async Task AMachineThatIsGivenAnotherNameIsCalledThatOnAllWithoutAnotherPairing()
+    {
+        var (de1, se1, le1) = (Start("DE1"), Start("SE1"), Start("LE1"));
+        await PairAsync(de1, se1);
+        await PairAsync(le1, se1);
+        await SettleAsync();
+
+        se1.Restart("SE2");
+        await SettleAsync();
+
+        await ShouldBeOneFleetAsync(de1, se1, le1);
+        foreach (var machine in new[] { de1, le1 })
+        {
+            machine.Told[^1].ShouldBe("SE1 is called SE2 now");
+            machine.Held.Entries.Select(e => e.Name).ShouldContain("SE2");
+            machine.Held.ByName("SE2").ShouldNotBeNull().Address.ShouldBe(se1.Endpoint);
+            (await machine.Lan.GrantsAsync(Ct)).Select(g => g.Name).ShouldContain("SE2");
+            machine.Held.ByName("SE1").ShouldBeNull();
+        }
+    }
+
+    [Fact]
+    public async Task TheNameThatAMachineGaveUpIsFreeOnItAsWellForAnotherOfTheFleet()
+    {
+        var (de1, se1, le1) = (Start("DE1"), Start("SE1"), Start("LE1"));
+        await PairAsync(de1, se1);
+        await PairAsync(le1, se1);
+        await SettleAsync();
+        de1.Restart("DE2");
+        await SettleAsync();
+
+        le1.Restart("DE1");
+        await SettleAsync();
+
+        de1.Told[^1].ShouldBe("LE1 is called DE1 now");
+        se1.Told[^1].ShouldBe("LE1 is called DE1 now");
+        await ShouldBeOneFleetAsync(de1, se1, le1);
+    }
+
+    /// <summary>Another name for this machine is the way out when it and one to be paired have the same.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task TheNameThatAMachineGaveUpIsFreeOnItAsWellForOneThatIsPaired(bool bothWays)
+    {
+        var (de1, se1, second) = (Start("DE1"), Start("SE1"), Start("DE1"));
+        await PairAsync(de1, se1);
+        await SettleAsync();
+        de1.Restart("DE2");
+        await SettleAsync();
+
+        var card = await PairAsync(second, de1, bothWays);
+
+        card.Summary.ShouldBeNull("it takes nobody's place");
+        (await de1.Lan.GrantsAsync(Ct)).Select(g => (g.Name, g.Key)).ShouldContain(("DE1", (await second.KeyAsync()).Public.ToString()));
+    }
+
+    [Fact]
+    public async Task ThisMachineMayNotBeCalledAsOneThatCommandsItWhetherOrNotItCommandsThatOne()
+    {
+        var (de1, se1, le1) = (Start("DE1"), Start("SE1"), Start("LE1"));
+        await PairAsync(de1, se1);
+        await PairAsync(le1, de1, bothWays: false);
+        await SettleAsync();
+
+        (await de1.Lan.IsAnothersAsync("SE1", Ct)).ShouldBeTrue();
+        (await de1.Lan.IsAnothersAsync("le1", Ct)).ShouldBeTrue();
+        (await de1.Lan.IsAnothersAsync("NA1", Ct)).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task ANewMachineIsNotHeldUnderThisOnesNameAndIsOnceItHasItsOwn()
+    {
+        var (de1, se1, second) = (Start("DE1"), Start("SE1"), Start("DE1"));
+        await PairAsync(de1, se1);
+        await SettleAsync();
+        var key = (await second.KeyAsync()).Public;
+
+        await SayAsync(se1, de1, new FleetMember { Key = key.ToString(), Name = "DE1", Address = second.Endpoint, At = _time.GetUtcNow(), By = "SE1" });
+
+        de1.Held.ByName("DE1").ShouldBeNull();
+        de1.State.Cards().Single(c => c.Title == "DE1 joined the fleet, paired on SE1").Detail.ShouldNotBeNull().ShouldContain("but this machine cannot command it, as another node is called DE1 here");
+        (await de1.Lan.AnswerFleetAsync(key, near: false, () => Task.FromResult<FleetWord?>(new FleetWord { Members = [], Called = "de2" }), Ct)).Success.ShouldBeTrue();
+        de1.Held.ByName("DE2").ShouldNotBeNull().ShouldSatisfyAllConditions(h => HeldGrants.IsOf(h, key).ShouldBeTrue(), h => h.Address.ShouldBe(second.Endpoint));
+    }
+
+    [Fact]
+    public async Task AGrantFromBeforeMachinesHadOneNameIsShownUnderTheNameItsMachineHas()
+    {
+        var de1 = Start("DE1");
+        using var known = LanDeviceKey.Create();
+        using var unknown = LanDeviceKey.Create();
+        using (var before = new LanGrants(new LanGrantFile(de1.Lan.GrantsFile), _time))
+        {
+            await before.LoadAsync(Ct);
+            await before.GrantAsync("somebody@laptop-7", known.Public, Ct);
+            await before.GrantAsync("somebody@seb-tablet", unknown.Public, Ct);
+        }
+        de1.Held.SavePaired("LE1", "10.0.0.9:47731", PairedNode.Held(known.Public, _time.GetUtcNow()));
+
+        (await de1.Lan.GrantsAsync(Ct)).Select(g => (g.Key, g.Name)).ShouldBe([(known.Public.ToString(), "LE1"), (unknown.Public.ToString(), "SE1")], ignoreOrder: true);
+    }
+
+    [Fact]
+    public async Task OneThatOnlyCommandsThisMachineHasANameThatIsNobodyElsesHere()
+    {
+        var (de1, se1, other) = (Start("DE1"), Start("SE1"), Start("DE1"));
+        await PairAsync(de1, se1);
+        await SettleAsync();
+        _time.Advance(TimeSpan.FromMinutes(1));
+
+        var ticket = (await se1.Lan.AskPairingAsync("DE1", bothWays: false, Ct)).Response.ShouldNotBeNull();
+        var asking = new LanPairingAsker(await other.KeyAsync(), new LanPairingLimit(_time));
+        asking.TryShowKey(ticket.Commitment.ShouldNotBeNull(), out var key, out _).ShouldBeTrue();
+        var refused = se1.Lan.ShowKey(ticket.Id, key.ShouldNotBeNull());
+
+        (refused.StatusCode, refused.Error).ShouldBe((409, "Another machine is called DE1 here: give one of the two another name (pilot settings set machine), or take that one out first (pilot grants)"));
+        se1.State.Cards(openOnly: true).ShouldBeEmpty();
+        se1.Lan.Ticket(ticket.Id).Outcome.ShouldBe("withdrawn");
+    }
+
+    [Fact]
     public async Task OneThatIsAwayIsToldWhenItIsBackAndAnOlderPilotIsLeftAsItIs()
     {
         var (de1, se1, le1, old) = (Start("DE1"), Start("SE1"), Start("LE1"), Start("NA1"));
@@ -571,7 +720,7 @@ public sealed class OneFleetTests : IDisposable
         await PairAsync(de1, se1);
         await SettleAsync();
 
-        await SayAsync(se1, de1, Somebody("LE1") with { Key = "p384.nonsense" }, Somebody("two words"), Somebody(new string('x', 61)), Somebody("LE2") with { Label = " " }, Somebody("LE3") with { By = "on; it" },
+        await SayAsync(se1, de1, Somebody("LE1") with { Key = "p384.nonsense" }, Somebody("two words"), Somebody(new string('x', 61)), Somebody("LE2 123 456"), Somebody("LE1234"), Somebody("LE3") with { By = "on; it" },
             Somebody("LE4") with { At = DateTimeOffset.MaxValue }, Somebody("SE2"));
 
         de1.Held.Entries.Select(e => e.Name).Order().ShouldBe(["SE1", "SE2"]);
@@ -581,7 +730,7 @@ public sealed class OneFleetTests : IDisposable
     private static FleetMember Somebody(string name)
     {
         using var key = LanDeviceKey.Create();
-        return new FleetMember { Key = key.Public.ToString(), Name = name, Address = "", Label = "me@" + name, At = new DateTimeOffset(2026, 12, 24, 9, 30, 0, TimeSpan.Zero), By = "SE1" };
+        return new FleetMember { Key = key.Public.ToString(), Name = name, Address = "", At = new DateTimeOffset(2026, 12, 24, 9, 30, 0, TimeSpan.Zero), By = "SE1" };
     }
 
     private static async Task SayAsync(Machine from, Machine to, params FleetMember[] members) =>
@@ -612,7 +761,7 @@ public sealed class FleetBookTests : IDisposable
     public void Dispose() => TestDirs.DeleteTree(_folder);
 
     private static FleetMember Member(string key, int minute, bool isOut = false, string name = "SE1") =>
-        new() { Key = key, Name = name, Label = "me", At = new DateTimeOffset(2026, 12, 24, 9, minute, 0, TimeSpan.Zero), By = "DE1", Out = isOut ? true : null };
+        new() { Key = key, Name = name, At = new DateTimeOffset(2026, 12, 24, 9, minute, 0, TimeSpan.Zero), By = "DE1", Out = isOut ? true : null };
 
     [Fact]
     public void TheLaterWordCountsWhateverTheOrderAndTakenOutCountsOverInAtTheSameTime()
