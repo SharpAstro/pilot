@@ -336,17 +336,21 @@ public sealed class LanPlacesTests : IDisposable
         node.App.Services.GetRequiredService<IOptions<SocketTransportOptions>>().Value.MaxReadBufferSize.ShouldBe(LanPlaces.ReadAhead);
 
         // They all come from the address that the paired machine comes from.
-        var silent = new List<TcpClient>();
+        var (silent, ends) = (new List<TcpClient>(), new List<Task>());
         try
         {
             for (var i = 0; i < 10; i++)
             {
                 silent.Add(new TcpClient());
                 await silent[^1].ConnectAsync(IPAddress.Loopback, node.Options.LanPort, Ct);
+                ends.Add(EndsAsync(silent[^1]));
             }
-            foreach (var connection in silent.Take(6))
+            // Six of the ten give up their places. Which ones goes by when the node came to each, and it comes to several at once.
+            for (var gone = 0; gone < 6; gone++)
             {
-                await EndsAsync(connection).WaitAsync(TimeSpan.FromSeconds(20), Ct);
+                var ended = await Task.WhenAny(ends).WaitAsync(TimeSpan.FromSeconds(20), Ct);
+                ends.Remove(ended);
+                await ended;
             }
 
             (await paired.SendAsync(new CommandRequest { Verb = Verbs.Note, Target = Verbs.NodeTarget, Args = ["still here"], Who = "tests" }, Ct)).Success.ShouldBeTrue();
@@ -359,6 +363,7 @@ public sealed class LanPlacesTests : IDisposable
         finally
         {
             silent.ForEach(s => s.Dispose());
+            await Task.WhenAll(ends);
         }
     }
 
@@ -368,9 +373,9 @@ public sealed class LanPlacesTests : IDisposable
         {
             (await connection.GetStream().ReadAsync(new byte[1], Ct)).ShouldBe(0);
         }
-        catch (IOException)
+        catch (Exception ex) when (ex is IOException or ObjectDisposedException)
         {
-            // A reset ends it as well.
+            // A reset ends it as well, and so does the test.
         }
     }
 }
