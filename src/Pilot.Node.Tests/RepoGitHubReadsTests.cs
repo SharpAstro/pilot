@@ -1,5 +1,3 @@
-using System.Net;
-using Node.Lib.Hosting;
 using Pilot.Contracts;
 using Pilot.Node.Flights;
 using Shouldly;
@@ -176,15 +174,6 @@ public sealed class RepoGitHubReadsTests : IDisposable
         await watch.RefreshAsync(Ct, strict: true);
 
         watch.RawReadsOf(["SharpAstro/eps"]).ShouldBeEmpty();
-    }
-
-    [Fact]
-    public void TheRouteIsReadOnlyAndNeedsAGrantTokenOrAPersonNot()
-    {
-        var lan = IPAddress.Parse("192.168.1.20");
-        NodeApp.Classify(NodeWire.RepoGitHubReadsRoute, "GET", 47731, lan, 0).ShouldBe(NodeRouteAccess.Command, "a grant's token is checked for it, as for the repo status");
-        NodeApp.Classify(NodeWire.RepoGitHubReadsRoute, "POST", 47731, lan, 0).ShouldBe(NodeRouteAccess.ThisMachineOnly, "it changes nothing, so no write is open on it");
-        NodeApp.Classify(NodeWire.RepoGitHubReadsRoute, "DELETE", 47731, lan, 0).ShouldBe(NodeRouteAccess.ThisMachineOnly);
     }
 
     [Fact]

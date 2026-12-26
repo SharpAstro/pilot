@@ -214,6 +214,8 @@ public sealed class PresenceFleet(IFleet inner, PeerPresence presence) : IFleet
 
         public bool HasGrant => peer.HasGrant;
 
+        public bool InFleet => peer.InFleet;
+
         public string? HeldAs => peer.HeldAs;
 
         public Task<NodeInfo> NodeAsync(CancellationToken cancellationToken) => CallAsync(() => peer.NodeAsync(cancellationToken), cancellationToken);

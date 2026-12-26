@@ -141,9 +141,9 @@ public sealed class WatchtowerReachTests : IDisposable
         named.ShouldContain("mcp__pilot__flight_merge");
     }
 
-    // (5) Any node: every tool takes a node, the grant's standing may answer, dismiss and tell there.
+    // (5) Any node: every tool takes a node, and there it may answer, dismiss and tell, as an assistant of that node may.
     [Fact]
-    public void Item05_AnyNodeByTheNodeArgumentAndAGrantMayAnswerAndDismiss()
+    public void Item05_AnyNodeByTheNodeArgumentAndThereItMayAnswerAndDismissAsAnAssistant()
     {
         var root = PilotCommand.Build(Path.GetTempPath(), TextWriter.Null, TextWriter.Null);
         var tools = McpServer.Tools(root);
@@ -152,12 +152,14 @@ public sealed class WatchtowerReachTests : IDisposable
             var (path, chain) = tools[name];
             McpServer.Describe(name, path, chain).InputSchema.Properties.ShouldContainKey("node");
         }
-        var grant = new Standing(StandingKind.Grant);
+        var there = Standing.Of(Command(Verbs.Answer, "card/c1") with { Grant = "SE1" }, _state, Lookout);
+        there.Kind.ShouldBe(StandingKind.Assistant);
         foreach (var verb in new[] { Verbs.Answer, Verbs.Dismiss, Verbs.Tell })
         {
-            grant.Refusal(Command(verb, "card/c1"), _state).ShouldBeNull();
+            there.Refusal(Command(verb, "card/c1") with { Grant = "SE1" }, _state).ShouldBeNull();
         }
-        Standing.Of(Command(Verbs.Answer, "card/c1") with { Grant = "SE1" }, _state, Lookout).Kind.ShouldBe(StandingKind.Grant);
+        // The person at a window of that machine is the one the grant speaks for.
+        Standing.Of(Command(Verbs.Answer, "card/c1") with { Grant = "SE1", Agent = false }, _state, Lookout).Kind.ShouldBe(StandingKind.Grant);
     }
 
     // ---- Closed by this flight (6 to 9) ----
@@ -274,7 +276,7 @@ public sealed class WatchtowerReachTests : IDisposable
         var rules = Flat(Rules());
         rules.ShouldContain("pass it to that node's watchtower, which owns its planes");
         rules.ShouldContain("Never edit or push another node's plane from here; ask its watchtower.");
-        // What reaches another node comes in under a grant, and a grant's FlightChanges only reads that node's plane.
-        Standing.Of(Command(Verbs.FlightChanges, "flight/TIA1") with { Grant = "SE1" }, _state, Lookout).Kind.ShouldBe(StandingKind.Grant);
+        // What a node asks of another by itself comes in under its grant, and a grant's FlightChanges only reads that node's plane.
+        Standing.Of(Command(Verbs.FlightChanges, "flight/TIA1") with { Grant = "SE1", Agent = false }, _state, Lookout).Kind.ShouldBe(StandingKind.Grant);
     }
 }

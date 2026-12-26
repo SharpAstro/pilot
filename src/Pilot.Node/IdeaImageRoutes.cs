@@ -9,8 +9,8 @@ namespace Pilot.Node;
 /// </summary>
 internal static class IdeaImageRoutes
 {
-    public static void Map(WebApplication app) =>
-        app.MapPost(NodeWire.AttachmentsRoute, async (HttpContext context, string? ext, Attachments attachments, CancellationToken cancellationToken) =>
+    public static void Map(IEndpointRouteBuilder routes) =>
+        routes.MapPost(NodeWire.AttachmentsRoute, async (HttpContext context, string? ext, Attachments attachments, CancellationToken cancellationToken) =>
         {
             IResult Refuse(string why, int status) =>
                 Results.Json(ResponseEnvelope<string>.Fail(why, status), PilotJsonContext.Default.ResponseEnvelopeString, statusCode: status);

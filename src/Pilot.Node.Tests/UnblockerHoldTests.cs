@@ -235,6 +235,8 @@ public sealed class UnblockerHoldTests : LegHoldTestsBase
 
         public bool HasGrant => true;
 
+        public bool InFleet => true;
+
         public RepoInfo[] Repos { get; init; } = [];
 
         public FlightRow[] Flights { get; init; } = [];

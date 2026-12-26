@@ -413,7 +413,7 @@ public sealed partial class PairingTests : IAsyncLifetime
         // And a person at another machine, over its grant.
         (await fromSe2.SendAsync(new CommandRequest { Verb = Verbs.Answer, Target = Verbs.CardTarget(asked.Id), Args = [asked.Choices[0].Label, code], Who = "gui" }, Ct)).Success.ShouldBeFalse();
         (await fromSe2.SendAsync(typed with { Agent = false, Who = "gui" }, Ct)).Success.ShouldBeFalse();
-        (await fromSe2.SendAsync(new CommandRequest { Verb = Verbs.Pair, Target = Verbs.NodeTarget, Args = [There], Who = "gui" }, Ct)).Error.ShouldBe("pair is for this machine only");
+        (await fromSe2.SendAsync(new CommandRequest { Verb = Verbs.Pair, Target = Verbs.NodeTarget, Args = [There], Who = "gui" }, Ct)).Error.ShouldBe(Standing.OnlyAt("SE1", Verbs.Pair));
 
         (await GrantsThereAsync()).ShouldHaveSingleItem().Name.ShouldBe("SE2");
         // None of that used up a try, and the person's own typing counts.

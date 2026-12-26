@@ -7,24 +7,21 @@ namespace Pilot.Node.Tests;
 
 /// <summary>
 /// The review of every open PR head in a repo whose pilot-review property is open-prs (pilot #270): in memory, over the PrRecheck tests' fakes (gh, workers,
-/// fleet, git model); one look of the watch is a call of <see cref="OpenPrReviews.Looked"/> with the PR rows it would hand over. Nothing runs a real process,
+/// fleet, git model); one look of the watch is a call of <see cref="OpenPrReviews.Looked"/> with the PR rows it would hand over, but where the test is about whose read it is. Nothing runs a real process,
 /// asks the network or waits on the wall clock.
 /// </summary>
 public sealed class OpenPrReviewTests : PrRecheckTestsBase
 {
+    private readonly PullRequestWatch _watch;
     private readonly OpenPrReviews _open;
 
     public OpenPrReviewTests()
     {
         var options = new NodeOptions(Path.Combine(_root, "node.sock"), Path.Combine(_root, "data"), MachinePrefix: "DU1", RepoRootsGiven: [Roots]);
         _github.RepoProperties["acme/widget"] = new Dictionary<string, string> { ["pilot-review"] = "open-prs" };
-        _open = new OpenPrReviews(_state, _github, _reviews, TimeProvider.System) { Fleet = _fleet, Machine = options.Machine };
-        Stamp("DU1");
+        _watch = new PullRequestWatch(_state, new RepoCatalog(_state, options), _github, TimeProvider.System) { Machine = options.Machine, Fleet = _fleet };
+        _open = new OpenPrReviews(_state, _github, _reviews, TimeProvider.System, _watch) { Fleet = _fleet };
     }
-
-    /// <summary>The watch's stamp of acme/widget: read by <paramref name="by"/>.</summary>
-    private void Stamp(string by) =>
-        _state.PutPullRequests(new PullRequestsRow { ReadAt = DateTimeOffset.UtcNow, RepoReads = [new PullRequestRepoRead("acme/widget", DateTimeOffset.UtcNow, by)] });
 
     private PullRequestRow Row(Func<PullRequestRow, PullRequestRow>? shape = null, string? head = null)
     {
@@ -219,16 +216,33 @@ public sealed class OpenPrReviewTests : PrRecheckTestsBase
         _workers.Started.Count.ShouldBe(2);
     }
 
-    [Fact]
-    public async Task ARepoTakenFromAPeersReadIsLeftToThatPeer()
+    /// <summary>Whoever the peer's row says read the repo: its own read, or this node's come back to it.</summary>
+    [Theory]
+    [InlineData("SE1")]
+    [InlineData("DU1")]
+    public async Task ARepoTakenFromAPeersReadIsLeftToThatPeer(string readBy)
     {
-        Stamp("SE1");
+        // A repo the watch tracks.
+        File.WriteAllText(Path.Combine(WidgetClone, RepoCatalog.MarkerFile), "rules");
+        var now = DateTimeOffset.UtcNow;
+        _fleet.Peers.Add(new Peer("se1.local:47731") { PullRequests = new PullRequestsRow { ReadAt = now, PullRequests = [Row()], RepoReads = [new PullRequestRepoRead("acme/widget", now, readBy)] } });
 
-        await LookAtAsync(Row());
+        (await _watch.ReadOnPaceAsync(Ct)).ShouldNotBeNull().PullRequests.ShouldHaveSingleItem();
+        await _open.WhenIdleAsync();
 
+        _github.Searches.ShouldBeEmpty("the peer's read was taken");
         Review().ShouldBeNull();
         _workers.Started.ShouldBeEmpty();
         _github.RepoPropertiesRead.ShouldBe(0);
+
+        // Read by this node itself, the same PR gets its review.
+        _fleet.Peers.Clear();
+        _github.PutPullRequest(Row());
+        await _watch.ReadOnPaceAsync(Ct);
+        await _open.WhenIdleAsync();
+
+        _github.Searches.Count.ShouldBe(1);
+        Review().ShouldNotBeNull().Head.ShouldBe(_head);
     }
 
     [Fact]

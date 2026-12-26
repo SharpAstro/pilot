@@ -1,14 +1,13 @@
 using System.CommandLine.Parsing;
-using System.Diagnostics;
 using Pilot.Commands;
 using Pilot.Contracts;
 
 namespace Pilot.Ui;
 
 /// <summary>
-/// What the dashboard's buttons run, for either host (the GUI's window, pilot-tui's terminal): one verb on the node, a
+/// What the dashboard's buttons run, for either host (the GUI's window, pilot-tui's terminal): one verb on the node, and a
 /// <c>connect</c> through the CLI's own command tree (Pilot.Commands), in-process, against the host's node and as the host
-/// (<c>gui</c>, <c>tui</c>), and the opening of a file or a URL.
+/// (<c>gui</c>, <c>tui</c>).
 /// </summary>
 internal static class DashboardCommands
 {
@@ -145,18 +144,4 @@ internal static class DashboardCommands
     /// <summary>What <c>pilot review fix</c> sends for <paramref name="pr"/>: a fixer on its branch with the review's findings.</summary>
     public static CommandRequest FixPrRequest(PullRequestRow pr, string who) =>
         new() { Verb = Verbs.FixPr, Target = Verbs.PrTarget(pr.Repo, pr.Number), Args = [], Who = who };
-
-    /// <summary>Opens a file or a URL the way the platform does (the browser, the image viewer); false when it could not.</summary>
-    public static bool Open(string location)
-    {
-        try
-        {
-            using var _ = Process.Start(new ProcessStartInfo(location) { UseShellExecute = true });
-            return true;
-        }
-        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException or FileNotFoundException)
-        {
-            return false;
-        }
-    }
 }

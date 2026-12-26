@@ -53,6 +53,7 @@ public static partial class PilotCommand
                 throw new UsageException(unknown);
             }
             using var client = await NodeTargets.ConnectAsync(target, hereSocket, ct, here: here);
+            await SeeWhoSpeaksAsync(client, ct);
             if (NodeLabelsWire.WireProblem(await client.GetNodeAsync(ct)) is { } old)
             {
                 throw new UsageException(old);
@@ -84,7 +85,8 @@ public static partial class PilotCommand
                 }
                 if (sshTarget is not null)
                 {
-                    await output.WriteLineAsync($"to type it from here: ssh {sshTarget} pilot connect --code {code.Replace(" ", "", StringComparison.Ordinal)}");
+                    // A code is the person's to type, and what comes along with ssh is not seen to be theirs (CallerChain on the node there), so it takes a login.
+                    await output.WriteLineAsync($"to type it from here, log in there (ssh {sshTarget}) and run: pilot connect --code {code.Replace(" ", "", StringComparison.Ordinal)}");
                 }
                 if (!byAgent && prompt is { } terminal)
                 {

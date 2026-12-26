@@ -231,6 +231,8 @@ public sealed class FleetRangeTests : IAsyncLifetime
 
         public bool HasGrant => true;
 
+        public bool InFleet { get; set; } = true;
+
         private void Reach()
         {
             if (Down)

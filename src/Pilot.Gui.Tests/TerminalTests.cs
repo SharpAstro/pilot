@@ -66,7 +66,7 @@ public sealed class TerminalTests
         var acted = new List<FlightAction>();
         var copied = new List<string>();
         flights.OnAction = Taken.By<FlightAction>(acted.Add);
-        flights.OnOpen = _ => { };
+        flights.OnOpenPath = _ => { };
         flights.CopyText = copied.Add;
         var screen = Screen();
         flights.Tree(screen);
@@ -303,7 +303,7 @@ public sealed class TerminalTests
         var sessions = new SessionsView<RgbaImage>(renderer) { FontPath = SessionsCapture.FontPath };
         var screen = SessionsCapture.ScreenFor(SessionsCapture.LoadSnapshot(SessionsCapture.SamplePath), "sample");
         var opened = new List<string>();
-        sessions.OnOpen = opened.Add;
+        sessions.OnOpen = link => SystemOpen.Link(link, web => { opened.Add(web); return true; });
         sessions.Transcript.Load = (_, _, after, _) => Task.FromResult(new TranscriptPage
         {
             Total = 1,
