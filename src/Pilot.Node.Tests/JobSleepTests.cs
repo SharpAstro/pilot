@@ -66,6 +66,40 @@ public sealed class JobSleepTests() : JobTestsBase(fakeLauncher: true)
     }
 
     [Fact]
+    public async Task ASleepBetweenTheLoopsSleepLookAndItsTimeoutReadDoesNotStopTheJob()
+    {
+        UseFake();
+        // Two reads of the CPU follow the hand-over, in either order: the dispatch's idle check and the watch's first look at its tree.
+        var reads = 0;
+        var looked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var (jobs, clock, _, gone) = Idle(cpuRead: (_, _) =>
+        {
+            if (Interlocked.Increment(ref reads) == 2)
+            {
+                looked.TrySetResult();
+            }
+        });
+        var sleep = new SleepClock(_state, clock);
+        jobs.Sleep = sleep;
+        // No further look at the tree: the loop's only sleep look from here is the one before its timeout.
+        jobs.TreeEvery = TimeSpan.FromDays(1);
+        Fake.ShouldNotBeNull().On(_ => true, FakeScript.Holds());
+        var id = Hand(jobs, "dotnet build");
+        await looked.Task.WaitAsync(WaitCeiling, Ct);
+        sleep.Observe();
+        sleep.Error = new JumpOnFirstLine(() => clock.Advance(TwoHours));
+
+        // The watch alone records this one, and the machine sleeps two hours more before it reads the time left (#2158).
+        clock.Advance(TimeSpan.FromMinutes(10));
+        await When(() => Row(id).EndedAt is not null || Row(id).SleptFor >= TimeSpan.FromHours(1.9), "the job neither ended nor was given the sleep back");
+
+        var row = Row(id);
+        row.State.ShouldBe(JobState.Running, $"error={row.Error}, slept {row.SleptFor}");
+        await gone(id);
+        await jobs.StopAsync(CancellationToken.None);
+    }
+
+    [Fact]
     public async Task TwoHoursAndAMinuteAwakeIsStoppedAfterItsTimeoutWhateverItSlept()
     {
         var (jobs, clock, sleep, id) = await Running();

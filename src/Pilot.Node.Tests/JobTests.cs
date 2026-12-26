@@ -299,6 +299,21 @@ public abstract class JobTestsBase : IDisposable
             MemoryKey = JobKey.Of(command, _root).ToString(), MemoryMedian = median, MemoryPeak = peak,
         });
 
+    /// <summary>
+    /// A log that runs <paramref name="jump"/> once, on the first line written to it. As a <see cref="SleepClock.Error"/> it runs inside the look
+    /// that records a span, so a jump of the clock lands right after that look and before whatever its caller reads next (#2158).
+    /// </summary>
+    private protected sealed class JumpOnFirstLine(Action jump) : StringWriter
+    {
+        private Action? _jump = jump;
+
+        public override void WriteLine(string? value)
+        {
+            base.WriteLine(value);
+            Interlocked.Exchange(ref _jump, null)?.Invoke();
+        }
+    }
+
     /// <summary>A clock the test moves.</summary>
     private protected sealed class Clock : TimeProvider
     {
