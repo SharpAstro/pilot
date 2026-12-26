@@ -121,6 +121,24 @@ public sealed class StraySweepTests
     }
 
     [Fact]
+    public void ASweepThatRunsOnWakeBeforeTheSleepClockLookedCountsTheSleepFirst()
+    {
+        // #2158: the machine slept three hours of a job's ten-minute limit, and the sweep is the first to run after it.
+        var clock = new SleepClock(_state, _time);
+        _state.BeforeSleptRead = clock.Observe;
+        var started = _time.GetUtcNow();
+        Job("j7", 500, started, TimeSpan.FromMinutes(10));
+        _table.Add(500, 1, "pwsh.exe", started);
+        _table.Add(501, 500, "testhost.exe", started, cpu: TimeSpan.FromMinutes(1), commandLine: @"testhost.exe --port 5000 C:\repos\pilot\Pilot.Node.Tests.dll");
+        clock.Observe();
+
+        _time.Advance(TimeSpan.FromHours(3));
+        _sweep.SweepOnce();
+
+        Open(StraySweep.Kind).ShouldBeEmpty();
+    }
+
+    [Fact]
     public void TheCardsEndButtonEndsTheNamedStrayOnThePersonsWordAndNeverAPidReusedSince()
     {
         OverLimitJob();

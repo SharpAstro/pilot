@@ -68,8 +68,9 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
     public TurnOutage? Outage { get; set; }
 
     /// <summary>
-    /// The clock that notices the time the machine slept (#1889): a job's timeout is pushed out by <see cref="JobRow.SleptFor"/> as by its paused time,
-    /// and the loop looks at it before it works out <see cref="TimeLeft"/>. Null (a bare runner) counts no sleep.
+    /// The clock that notices the time the machine slept (#1889): a job's timeout is pushed out by <see cref="JobRow.SleptFor"/> as by its paused time.
+    /// A caller that decides on the time (<see cref="TimeLeft"/>, the CPU look, the long-job window) observes the same reading of the clock it decides
+    /// with, so a sleep cannot fall between the two (#2158). Null (a bare runner) counts no sleep.
     /// </summary>
     public SleepClock? Sleep
     {
@@ -1903,8 +1904,10 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
     internal void Dispatch(Signal signal)
     {
         // A dispatch before the sleep clock's own tick on wake: the span slept is counted first, so the long-job window (CheckLongJob) and a
-        // holder's time left (RemainingOf) read the jobs' run time awake, not the sleep (#1889).
-        Sleep?.Observe();
+        // holder's time left (RemainingOf) read the jobs' run time awake, not the sleep (#1889). The long-job check decides with this same
+        // read, so a sleep that begins during the dispatch is left to the next one (#2158).
+        var lookedAt = time.GetUtcNow();
+        Sleep?.Observe(lookedAt);
         // The estimates read every job row: worked out once per dispatch and kind, not per call.
         _estimates.Clear();
         _judgeable = null;
@@ -2009,7 +2012,7 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
         }
 
         CheckIdle();
-        CheckLongJob(holds);
+        CheckLongJob(holds, lookedAt);
         CheckBenchBusy();
     }
 
@@ -2048,9 +2051,8 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
     /// node looks before the carried rows are handed over, and a hold can change from look to look while a closed card never rings
     /// again). Once per job holds across a node restart: recovery seeds the set from the stored cards.
     /// </summary>
-    private void CheckLongJob(List<Hold?> waits)
+    private void CheckLongJob(List<Hold?> waits, DateTimeOffset now)
     {
-        var now = time.GetUtcNow();
         foreach (var told in _longJobTold.Keys.Where(id => !_running.ContainsKey(id)).ToList())
         {
             _longJobTold.TryRemove(told, out _);
@@ -3524,10 +3526,12 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
     private static JobRow Unpaused(JobRow row, DateTimeOffset at) =>
         row.PausedAt is { } since ? row with { PausedAt = null, PausedFor = row.PausedFor + (at - since) } : row;
 
-    /// <summary>How long a job has left of its timeout: the deadline is pushed out by every paused span, the open one included, so a paused job never runs out.</summary>
-    private TimeSpan TimeLeft(JobRow job)
+    /// <summary>
+    /// How long a job has left of its timeout as of <paramref name="now"/>: the deadline is pushed out by every paused span, the open one
+    /// included, so a paused job never runs out. The caller observes the sleep clock with the same <paramref name="now"/> first (#2158).
+    /// </summary>
+    private TimeSpan TimeLeft(JobRow job, DateTimeOffset now)
     {
-        var now = time.GetUtcNow();
         var row = state.Jobs().FirstOrDefault(j => j.Id == job.Id) ?? job;
         var paused = row.PausedFor + (row.PausedAt is { } since ? now - since : TimeSpan.Zero);
         return job.StartedAt + job.Timeout + paused + row.SleptFor - now;
@@ -3902,9 +3906,10 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
                         }
                         // A wake before the sleep clock's own tick: the span slept is counted first, right before the look reads the row's
                         // SleptFor, so the CPU average is taken over awake time only (#1889).
-                        Sleep?.Observe();
-                        // The CPU at the look the memory is sampled at: the job's group, else one read of the OS's process table.
+                        // The look and the sleep's share of it are of one read of the clock (#2158), and the CPU is read after it (#2117).
                         var lookAt = time.GetUtcNow();
+                        Sleep?.Observe(lookAt);
+                        // The CPU at the look the memory is sampled at: the job's group, else one read of the OS's process table.
                         var lookCpu = JobCpu is { } hook ? hook(job.Id) : ProcessTreeCpu.Of(process.Pid, coresTally, () => group, CpuTable);
                         var watched = state.Jobs().FirstOrDefault(j => j.Id == job.Id);
                         var pausedTotal = watched is null ? TimeSpan.Zero : watched.PausedFor + watched.SleptFor + (watched.PausedAt is { } pausedSince ? lookAt - pausedSince : TimeSpan.Zero);
@@ -3930,8 +3935,14 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
                     {
                         break;
                     }
+                    // One read of the clock for the sleep look and for what is decided on it: a sleep that began after the look above is
+                    // counted too, so the job is not stopped on wake (#1889), and one that begins after this read is seen by the next
+                    // turn, which counts it first (#2158).
+                    var decideAt = time.GetUtcNow();
+                    Sleep?.Observe(decideAt);
+                    var left = TimeLeft(job, decideAt);
                     var grace = TimeSpan.MaxValue;
-                    if (job.FailFast && failures.FirstTest is { } first && !_cancelled.ContainsKey(job.Id) && TimeLeft(job) > TimeSpan.Zero)
+                    if (job.FailFast && failures.FirstTest is { } first && !_cancelled.ContainsKey(job.Id) && left > TimeSpan.Zero)
                     {
                         // A fail-fast job read its first failed test: once that test's report says why (or the grace is over), its
                         // whole tree ends, as a timeout ends it, and the queue moves on.
@@ -3947,10 +3958,6 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
                             break;
                         }
                     }
-                    // Again right before the timeout is read: a sleep that began after the look above is counted too, so the job is not
-                    // stopped on wake (#1889).
-                    Sleep?.Observe();
-                    var left = TimeLeft(job);
                     if (left <= TimeSpan.Zero)
                     {
                         timedOut = true;
