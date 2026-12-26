@@ -145,7 +145,7 @@ public sealed class WayBackTests : IDisposable
         string? stopped = "not yet";
         _lan.AskBack = async (client, ct) =>
         {
-            stopped = await _lan.AnswerAsync(_ask, allow: false, ct);
+            stopped = _lan.Refuse(_ask);
             return await there(client, ct);
         };
 
