@@ -75,8 +75,11 @@ if (nodeTarget is not null)
         ? (endpoint, await Pilot.Commands.NodeTargets.NamedAsync(resolved, CancellationToken.None))
         : (null, null);
 }
+// What the window hears of the nodes on the LAN, once it listens: where its connections to paired machines look for one that has moved.
+LanWatch? lanWatch = null;
+var heard = LanWatch.Heard(() => Volatile.Read(ref lanWatch));
 // No remote is this machine's socket: PILOT_NODE is folded into nodeTarget already, so it is not read again.
-NodeClient NewClient() => Pilot.Commands.NodeTargets.Connect(remoteTarget, options.NodeSocket, here: remoteTarget is null);
+NodeClient NewClient() => Pilot.Commands.NodeTargets.Connect(remoteTarget, options.NodeSocket, here: remoteTarget is null, discover: heard);
 string[] NodeArgs() => remoteTarget is { } remote ? ["--node", remote] : ["--node-socket", socketPath];
 var nodeWhere = remoteEndpoint ?? socketPath;
 // A socket the user named is only connected to; the default one gets a node started on it when none runs.
@@ -449,7 +452,8 @@ if (feed is not null)
 }
 // The fleet beyond this window's node: every node paired with or granted to this user, watched on its own stream, its rows merged into
 // every page; the Fleet page also has a row for each one heard on the LAN that is not. Disposed in the shutdown drain with the feed, never by an await here (see the feed's note).
-var fleetWatch = new FleetWatch();
+var whereabouts = Pilot.Commands.Whereabouts.Of(Pilot.Commands.NodeTargets.Held(), heard);
+var fleetWatch = new FleetWatch(whereabouts);
 // Each node streamed from is told when the Pull requests page or Home is shown and when it is left, so its PR watch reads every
 // minute, and its machine sampler every 5 s, only meanwhile. The first page is shown with no switch, so it is said here.
 chrome.OnPageShown = page =>
@@ -472,7 +476,7 @@ PageBuilder<VulkanContext>? builder = null;
 bool CanCommand(string where, string? name) => string.Equals(where, remoteEndpoint, StringComparison.OrdinalIgnoreCase) || Volatile.Read(ref held).Holds(where, name);
 // A row's command goes to the node it came from: this window's client for its own, the grant's for another's. A node that
 // refuses the grant is commanded no more until a new one is saved (the fleet tick looks).
-using var clients = client is null ? null : new FleetClients(client, where => CanCommand(where, null), grantedByName: CanCommand);
+using var clients = client is null ? null : new FleetClients(client, where => CanCommand(where, null), grantedByName: CanCommand, whereabouts: whereabouts);
 bool CanSteer(NodeMark? node) => clients?.CanSteer(node) ?? true;
 // A folder, a file or a link opened the platform's way: ShellExecute can take seconds (a browser starting, a network
 // path), so never on the render thread.
@@ -976,6 +980,7 @@ if (feed is not null && client is not null && clients is not null)
         try
         {
             chrome.Flights.Lan = await LanWatch.StartAsync(cts.Token);
+            Volatile.Write(ref lanWatch, chrome.Flights.Lan);
             Redraw();
         }
         catch (Exception ex) when (ex is System.Net.Sockets.SocketException or InvalidOperationException)

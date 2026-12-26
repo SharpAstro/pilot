@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Sockets;
+using System.Security.Cryptography;
 using System.Text;
 using Console.Lib;
 using DIR.Lib;
@@ -209,7 +210,7 @@ public sealed class PairedFleetTests : IDisposable
 
         (Line().LastKnown, Line().ConnectWord, Line().CanForget).ShouldBe((false, "Pair again", true));
         Line().State.ShouldBe("SE1 no longer lets this machine in: pair the two again; retrying every 0s");
-        Line().Machine.ShouldBe(There, "it has said nothing that this window still knows");
+        Line().Machine.ShouldBe("SE1", "what it is held under: it has said nothing that this window still knows");
         Sessions().ShouldBeEmpty();
     }
 
@@ -222,19 +223,207 @@ public sealed class PairedFleetTests : IDisposable
         view.Find(There, null).ShouldBe(se1);
         view.Find("10.0.0.5:47731", "se1").ShouldBe(se1);
         view.Find(There, "DE2").ShouldBeNull();
-        // Its address is watched as the node's that announces itself there, and only as that one's.
-        HeldView.Known([se1], [new LanNode(There, "DE2 DESKTOP-8", "DE2")]).ShouldBe([(There, "DE2 DESKTOP-8", "DE2")]);
+        // The two are known one beside the other: whoever announces itself there does not take the place of the one that is paired.
+        HeldView.Known([se1], [new LanNode(There, "DE2 DESKTOP-8", "DE2")]).ShouldBe([(There, null, "SE1"), (There, "DE2 DESKTOP-8", "DE2")]);
         HeldView.Known([se1], []).ShouldBe([(There, null, "SE1")]);
+        HeldView.Known([se1 with { Address = "" }], []).ShouldBe([("SE1", null, "SE1")]);
+    }
+
+    private const string Elsewhere = "10.0.0.66:47731";
+
+    /// <summary>A window with SE1 paired, over a node of the test's, and what the LAN announces: a look at the fleet, and the rows after it.</summary>
+    private sealed class OneWindow : IAsyncDisposable
+    {
+        private readonly FleetWatch _watch;
+
+        public OneWindow() => _watch = new FleetWatch((endpoint, held) =>
+        {
+            if (held is null)
+            {
+                return null;
+            }
+            Feeds.Add(new NodeFeed(Node.Open, endpoint, TimeSpan.FromMilliseconds(20), nodeInfo: _ => Task.FromResult(Info("SE1")), at: () => At));
+            return Feeds[^1];
+        });
+
+        public FakeNode Node { get; } = new();
+
+        public List<NodeFeed> Feeds { get; } = [];
+
+        /// <summary>Where the feed's connection was proved.</summary>
+        public string At { get; set; } = There;
+
+        public HeldGrant Se1 { get; set; } = new("SE1", There, Pairing) { Host = "DESKTOP-7" };
+
+        public bool Forgotten { get; set; }
+
+        private HeldGrant[] Held => Forgotten ? [] : [Se1];
+
+        public string[] Look(params LanNode[] announced)
+        {
+            _watch.KnowHeld(new HeldView(Held));
+            _watch.Know(HeldView.Known(Held, announced));
+            return Rows();
+        }
+
+        private IEnumerable<FleetLine> Lines => _watch.Screen("node.sock", Here, new HeldView(Held).Holds, Held, Live.At).Lines.Skip(1);
+
+        /// <summary>What each row is found by.</summary>
+        public string[] Keys() => [.. Lines.Select(l => l.Where)];
+
+        public string[] Rows() => [.. Lines.Select(l => $"{l.Machine} | {l.WhereWords} | {(l.Connected ? "live" : l.Unpaired ? l.State : "away")}{(l.ConnectWord is { } word ? $" | {word}" : "")}")];
+
+        public async Task ConnectAsync()
+        {
+            await Node.Opened(1).WaitAsync(TimeSpan.FromSeconds(10), Ct);
+            await Node.SendApplied(Live.Snapshot(1, "s-SE1"));
+            await Until(() => Feeds[0].Node is not null && Feeds[0].Reach.Connected);
+        }
+
+        public async Task DropAsync()
+        {
+            Node.Refuse = new IOException("connection refused");
+            Node.Close();
+            await Until(() => !Feeds[0].Reach.Connected);
+        }
+
+        public ValueTask DisposeAsync() => _watch.DisposeAsync();
+    }
+
+    [Fact]
+    public async Task WhatIsAnnouncedAsAPairedNodeOrWhereItIsChangesNothingAboutItsRow()
+    {
+        await using var window = new OneWindow();
+        window.Look();
+        await window.ConnectAsync();
+
+        for (var look = 0; look < 2 * FleetWatch.LooksForItself; look++)
+        {
+            window.Look(new LanNode(Elsewhere, "SE1 DESKTOP-7", "SE1"), new LanNode(There, "LE9 DESKTOP-9", "LE9"), new LanNode("10.0.0.7:47731", "NA1 DESKTOP-3", "NA1"))
+                .ShouldBe([$"SE1 · DESKTOP-7 | {There} | live", "NA1 · DESKTOP-3 | 10.0.0.7:47731 | pair to see and command each other | Pair"]);
+        }
+
+        window.Feeds.Count.ShouldBe(1, "it has the connection it had");
+    }
+
+    /// <summary>A window that is opened while it is off.</summary>
+    [Fact]
+    public async Task APairedNodeThatWasNotReachedYetIsCalledWhatItIsHeldUnderWhateverIsAnnouncedWhereItIs()
+    {
+        await using var window = new OneWindow();
+
+        window.Look().ShouldBe([$"SE1 · DESKTOP-7 | {There} | away"]);
+        window.Look(new LanNode(There, "LE9 DESKTOP-9", null)).ShouldBe([$"SE1 · DESKTOP-7 | {There} | away"]);
+        window.Look(new LanNode(There, "SE1 LAPTOP-3", "SE1")).ShouldBe([$"SE1 · DESKTOP-7 | {There} | away"]);
+    }
+
+    /// <summary>It may have been set up anew, and has another key then. Its own row stays where it was proved last, and says that it is not reached.</summary>
+    [Fact]
+    public async Task WhatIsAnnouncedAsAPairedNodeThatIsNotReachedGetsARowToPairFromAfterAWhile()
+    {
+        await using var window = new OneWindow();
+        window.Look();
+        await window.ConnectAsync();
+        await window.DropAsync();
+        var announced = new LanNode(Elsewhere, "SE1 DESKTOP-7", "SE1");
+
+        for (var look = 1; look < FleetWatch.LooksForItself; look++)
+        {
+            window.Look(announced).ShouldBe([$"SE1 · DESKTOP-7 | {There} | away"], "it may be the same one, which its connection finds there");
+        }
+        window.Look(announced).ShouldBe([$"SE1 · DESKTOP-7 | {There} | away", $"SE1 · DESKTOP-7 | {Elsewhere} | not the SE1 that is paired here; pair again if that one was set up anew | Pair"]);
+
+        window.Look().ShouldBe([$"SE1 · DESKTOP-7 | {There} | away"], "it is not announced any more");
+        window.Feeds.Count.ShouldBe(1);
+    }
+
+    /// <summary>Its address may be another machine's by now.</summary>
+    [Fact]
+    public async Task AnotherNodeWhereAPairedOneIsNotReachedGetsARowOfItsOwnBesideThatOnes()
+    {
+        await using var window = new OneWindow();
+        var announced = new LanNode(There, "LE9 DESKTOP-9", "LE9");
+
+        for (var look = 1; look < FleetWatch.LooksForItself; look++)
+        {
+            window.Look(announced).ShouldBe([$"SE1 · DESKTOP-7 | {There} | away"]);
+        }
+        window.Look(announced).ShouldBe([$"SE1 · DESKTOP-7 | {There} | away", $"LE9 · DESKTOP-9 | {There} | pair to see and command each other | Pair"]);
+
+        // Each is found by where it is, and Pair goes to that address.
+        window.Keys().ShouldBe([There, $"LE9@{There}"]);
+        NodeClient.IsEndpoint($"LE9@{There}", out var at).ShouldBeTrue();
+        at.ShouldBe(There);
+    }
+
+    [Fact]
+    public async Task AnotherComputerOfAPairedNodesNameIsListedToPairWithAtOnce()
+    {
+        await using var window = new OneWindow();
+        window.Look();
+        await window.ConnectAsync();
+
+        window.Look(new LanNode(Elsewhere, "SE1 LAPTOP-3", "SE1"))
+            .ShouldBe([$"SE1 · DESKTOP-7 | {There} | live", $"SE1 · LAPTOP-3 | {Elsewhere} | not the SE1 that is paired here; pair again if that one was set up anew | Pair"]);
+    }
+
+    [Fact]
+    public async Task ThePairedNodesRowSaysWhereItWasProvedAndKeepsItsConnectionWhenItMoves()
+    {
+        await using var window = new OneWindow();
+        window.Look();
+        await window.ConnectAsync();
+
+        window.At = Elsewhere;
+        window.Rows().ShouldBe([$"SE1 · DESKTOP-7 | {Elsewhere} | live"], "before the next look too");
+        window.Se1 = window.Se1 with { Address = Elsewhere };
+        window.Look().ShouldBe([$"SE1 · DESKTOP-7 | {Elsewhere} | live"]);
+        await window.DropAsync();
+        window.Rows().ShouldBe([$"SE1 · DESKTOP-7 | {Elsewhere} | away"], "it is known there from then on");
+
+        window.Se1 = window.Se1 with { Address = "" };
+        window.Look().ShouldBe(["SE1 · DESKTOP-7 | no address known | away"], "another machine was proved there since");
+        window.Feeds.Count.ShouldBe(1);
+    }
+
+    /// <summary>Paired again, or forgotten: a feed is of the pairing it was made with.</summary>
+    [Fact]
+    public async Task APairedNodesRowGoesWithItsPairingWhereverItWas()
+    {
+        await using var window = new OneWindow();
+        window.Look().ShouldBe([$"SE1 · DESKTOP-7 | {There} | away"]);
+
+        window.Se1 = new("SE1", Elsewhere, PairingWithSomebody()) { Host = "DESKTOP-7" };
+        window.Look().ShouldBe([$"SE1 · DESKTOP-7 | {Elsewhere} | away"]);
+        window.Feeds.Count.ShouldBe(2);
+
+        window.Forgotten = true;
+        window.Look().ShouldBeEmpty();
+    }
+
+    /// <summary>A machine that leaves the network does not say so. Its connection is over all the same, and it is looked for again, wherever it is by then.</summary>
+    [Fact]
+    public async Task AConnectionOnWhichNothingIsAnsweredAnyMoreIsOverAndTheNodeIsLookedForAgain()
+    {
+        await using var node = new SilentNode();
+        await using var feed = NodeFeed.For(NodeClient.Remote(node.Endpoint, "a-token"), ownsClient: true, keepAlive: TimeSpan.FromMilliseconds(100));
+
+        feed.Start();
+
+        await Until(() => node.Streams >= 2);
     }
 
     [Fact]
     public async Task WhoeverElseIsAtAPairedNodesAddressIsToldNothingInTheClearAndTheRowSaysSo()
     {
         await using var stranger = new Stranger();
+        await using var announced = new Stranger();
         await Store.Keys.ReadOrMakeAsync(Ct);
         Store.SavePaired("SE1", stranger.Endpoint, Pairing);
         var held = new HeldView(Store.Entries);
-        await using var watch = new FleetWatch((endpoint, grant) => FleetWatch.OfItsOwn(endpoint, grant.ShouldNotBeNull(), Store));
+        var peer = new LanPeer("p", NodeWire.LanService, "SE1 DESKTOP-7", IPEndPoint.Parse(announced.Endpoint), "n", "DESKTOP-7", 1, new Dictionary<string, string> { ["machine"] = "SE1" }, DateTimeOffset.UnixEpoch);
+        var whereabouts = new Whereabouts(Store, (_, _, _) => Task.FromResult<IReadOnlyList<LanPeer>>([peer]));
+        await using var watch = new FleetWatch(whereabouts);
         watch.KnowHeld(held);
         watch.Know(HeldView.Known(held.Entries, []));
         FleetLine Line() => watch.Screen("node.sock", Here, held.Holds, held.Entries, Live.At).Lines.Single(l => l.Where == stranger.Endpoint);
@@ -244,14 +433,42 @@ public sealed class PairedFleetTests : IDisposable
         Line().State.ShouldStartWith("SE1 answered without encryption");
         (Line().EncryptedWord, Line().ConnectWord).ShouldBe(("encrypted", "Pair again"));
         using var here = NodeClient.Remote("127.0.0.1:1");
-        using var clients = new FleetClients(here, _ => true, store: Store);
+        using var clients = new FleetClients(here, _ => true, store: Store, whereabouts: whereabouts);
         var command = new CommandRequest { Verb = Verbs.Note, Target = Verbs.NodeTarget, Args = ["a secret"], Who = "gui" };
         var refused = await Should.ThrowAsync<HttpRequestException>(() =>
             clients.For(new NodeMark(stranger.Endpoint, stranger.Endpoint, "SE1", Here: false) { HeldName = "SE1" }).ShouldNotBeNull().SendAsync(command, Ct));
         refused.Message.ShouldContain("SE1 answered without encryption", customMessage: "a page shows the message of what failed");
-        stranger.Heard.ShouldNotBeEmpty();
-        stranger.Heard.ShouldAllBe(bytes => bytes.Length > 0 && bytes[0] == SealedConnection.FirstByte);
-        stranger.Heard.ShouldAllBe(bytes => !Encoding.Latin1.GetString(bytes).Contains("HTTP", StringComparison.Ordinal));
+        // Where it is announced is tried as well, by the same rule.
+        foreach (var heard in new[] { stranger.Heard, announced.Heard })
+        {
+            heard.ShouldNotBeEmpty();
+            heard.ShouldAllBe(bytes => bytes.Length > 0 && bytes[0] == SealedConnection.FirstByte);
+            heard.ShouldAllBe(bytes => !Encoding.Latin1.GetString(bytes).Contains("HTTP", StringComparison.Ordinal));
+        }
+    }
+
+    /// <summary>What another machine says that has its former address now is nothing about this one.</summary>
+    [Fact]
+    public async Task APairedNodeIsLookedForByWhatIsOnRecordThenAndNotWhereTheWindowFirstKnewIt()
+    {
+        await using var stranger = new Stranger();
+        await Store.Keys.ReadOrMakeAsync(Ct);
+        await using var watch = new FleetWatch(new Whereabouts(Store, (_, _, _) => Task.FromResult<IReadOnlyList<LanPeer>>([])));
+        void Look(string onRecord)
+        {
+            Store.SavePaired("SE1", onRecord, Pairing);
+            watch.KnowHeld(new HeldView(Store.Entries));
+            watch.Know(HeldView.Known(Store.Entries, []));
+        }
+        FleetLine Line() => watch.Screen("node.sock", Here, (_, _) => true, Store.Entries, Live.At).Lines.Skip(1).ShouldHaveSingleItem();
+        Look(stranger.Endpoint);
+        await Until(() => Line().ConnectWord == "Pair again");
+
+        // It was proved somewhere else meanwhile, and is off now.
+        Look("127.0.0.1:1");
+        await Until(() => Line().ConnectWord is null);
+
+        Line().WhereWords.ShouldBe("127.0.0.1:1");
     }
 
     private static readonly SshNode Vm1 = new("VM1", "me@vm1", 47731, 50123);
@@ -362,6 +579,65 @@ public sealed class PairedFleetTests : IDisposable
         {
             Directory.CreateDirectory(capture);
             File.WriteAllBytes(Path.Combine(capture, $"fleet-paired-{(night ? "night" : "standard")}-{width}.png"), PngWriter.Encode(renderer.Surface.Pixels, width, height));
+        }
+    }
+
+    /// <summary>A node that takes an event stream and says nothing on it, not even that it is there.</summary>
+    private sealed class SilentNode : IAsyncDisposable
+    {
+        private readonly TcpListener _listener = new(IPAddress.Loopback, 0);
+        private readonly CancellationTokenSource _stop = new();
+        private readonly List<TcpClient> _taken = [];
+        private readonly Task _running;
+        private int _streams;
+
+        public SilentNode()
+        {
+            _listener.Start();
+            Endpoint = _listener.LocalEndpoint.ToString().ShouldNotBeNull();
+            _running = Task.Run(RunAsync);
+        }
+
+        public string Endpoint { get; }
+
+        public int Streams => Volatile.Read(ref _streams);
+
+        private async Task RunAsync()
+        {
+            while (!_stop.IsCancellationRequested)
+            {
+                try
+                {
+                    var connection = await _listener.AcceptTcpClientAsync(_stop.Token);
+                    _taken.Add(connection);
+                    using var reader = new StreamReader(connection.GetStream(), Encoding.ASCII, leaveOpen: true);
+                    string? key = null;
+                    while (await reader.ReadLineAsync(_stop.Token) is { Length: > 0 } line)
+                    {
+                        key = line.StartsWith("Sec-WebSocket-Key: ", StringComparison.OrdinalIgnoreCase) ? line[19..] : key;
+                    }
+                    var answer = key is null ? "404 Not Found\r\nContent-Length: 0\r\nConnection: close"
+                        : "101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: " + Convert.ToBase64String(SHA1.HashData(Encoding.ASCII.GetBytes(key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11")));
+                    await connection.GetStream().WriteAsync(Encoding.ASCII.GetBytes($"HTTP/1.1 {answer}\r\n\r\n"), _stop.Token);
+                    if (key is not null)
+                    {
+                        Interlocked.Increment(ref _streams);
+                    }
+                }
+                catch (Exception ex) when (ex is IOException or SocketException or OperationCanceledException or ObjectDisposedException)
+                {
+                    // That one is over; the listener is disposed only once this is to end.
+                }
+            }
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            await _stop.CancelAsync();
+            _listener.Stop();
+            await _running;
+            _taken.ForEach(t => t.Dispose());
+            _stop.Dispose();
         }
     }
 

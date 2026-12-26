@@ -2817,11 +2817,15 @@ sessions, flights and jobs, and never speaks for another. To bring a second mach
 
 **The Fleet page** (Ctrl+7 in the GUI, 7 in the TUI) is every node at once: this window's first, then every node this user
 holds something for (a pairing, or a token over SSH), each on a feed of its own (its event stream), then those that are not paired. A
-row says the node's machine and where it is reached, whose account it runs on and its usage, its live
-sessions and how many wait on you, its flights and jobs, and its rings; a node not reached says what its connection is
-doing instead. **A node that the LAN announces, or an entry of `ssh-nodes.json`, for which nothing is held is a short row at the end**
+row says the node's machine and where it is reached (a paired one where it proved its key, above), whose account it runs on and
+its usage, its live sessions and how many wait on you, its flights and jobs, and its rings; a node not reached says what its
+connection is doing instead. One that went without a word, as a machine does that leaves the network, is noticed within half a
+minute (`NodeFeed.KeepAlive`), and looked for again. **A node that the LAN announces, or an entry of `ssh-nodes.json`, for which nothing is held is a short row at the end**
 (`FleetLine.Unpaired`): its name, where it is, `not paired`, and **Pair**, which pairs this machine with it as `pilot connect` does. It has
-no feed, is on no other page, and goes when it is not announced any more; this machine's own node never is one. A paired
+no feed, is on no other page, and goes when it is not announced any more; this machine's own node never is one. **What is announced under a paired
+node's name somewhere else, or as another node at its address, changes nothing about that node's row.** It gets a short row of its
+own, `not the SE1 that is paired here`, when it says that it is another computer, or when the paired one was not reached for some
+looks (`FleetWatch.LooksForItself`), as that one may have been set up anew. A paired
 node also says `encrypted`; one over SSH does not, as that is SSH's doing. A paired node that did not
 prove itself, or no longer lets this machine in, says so in its state and offers **Pair again** (`FleetLine.ConnectWord`; both are `fleet:<where>:connect`).
 A node is on every page from the next look on after the pairing (`FleetWatch.KnowHeld`), also in a window that was open before it. The page is the per-node summary (account, usage, connection state, Pair); it has no Open

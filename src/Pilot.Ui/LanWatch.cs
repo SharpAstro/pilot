@@ -21,12 +21,14 @@ internal sealed class LanWatch : IAsyncDisposable
 
     private readonly ConcurrentDictionary<string, DateTimeOffset> _asking = new(StringComparer.OrdinalIgnoreCase);
     private readonly Func<IReadOnlyList<LanNode>> _peers;
+    private readonly Func<IReadOnlyList<LanPeer>> _heard;
     private readonly Func<string?> _degradation;
     private readonly IAsyncDisposable? _owned;
 
-    private LanWatch(Func<IReadOnlyList<LanNode>> peers, Func<string?> degradation, DateTimeOffset startedAt, IAsyncDisposable? owned)
+    private LanWatch(Func<IReadOnlyList<LanNode>> peers, Func<IReadOnlyList<LanPeer>> heard, Func<string?> degradation, DateTimeOffset startedAt, IAsyncDisposable? owned)
     {
         _peers = peers;
+        _heard = heard;
         _degradation = degradation;
         StartedAt = startedAt;
         _owned = owned;
@@ -44,6 +46,7 @@ internal sealed class LanWatch : IAsyncDisposable
         await discovery.StartAsync(cancellationToken);
         return new LanWatch(
             () => [.. discovery.PeersOf(NodeWire.LanService).Select(p => new LanNode(p.EndPoint.ToString(), Pilot.Commands.NodeTargets.ShownAs(p), Pilot.Commands.NodeTargets.AnnouncedName(p)))],
+            () => discovery.PeersOf(NodeWire.LanService),
             () => discovery.Degradation,
             DateTimeOffset.UtcNow,
             new Owned(discovery, transport));
@@ -51,10 +54,16 @@ internal sealed class LanWatch : IAsyncDisposable
 
     /// <summary>A watch over given peers, for a test or a host with its own discovery.</summary>
     public static LanWatch Over(Func<IReadOnlyList<LanNode>> peers, DateTimeOffset startedAt, Func<string?>? degradation = null) =>
-        new(peers, degradation ?? (() => null), startedAt, owned: null);
+        new(peers, () => [], degradation ?? (() => null), startedAt, owned: null);
 
     /// <summary>The nodes heard now.</summary>
     public IReadOnlyList<LanNode> Nodes => _peers();
+
+    /// <summary>
+    /// Where a window's connections to paired machines hear of them (<see cref="Pilot.Commands.Whereabouts"/>): from <paramref name="watch"/>, which listens as long as the window is open, and until there is one by a listening of their own.
+    /// </summary>
+    public static Pilot.Commands.NodeTargets.PeerDiscovery Heard(Func<LanWatch?> watch) =>
+        (listen, cancellationToken, enough) => watch() is { } lan ? Task.FromResult(lan._heard()) : Pilot.Commands.NodeTargets.DiscoverAsync(listen, cancellationToken, enough);
 
     /// <summary>A pairing with the node at <paramref name="endpoint"/> was asked for, and runs until its codes are typed.</summary>
     public void Asking(string endpoint, DateTimeOffset at) => _asking[endpoint] = at;

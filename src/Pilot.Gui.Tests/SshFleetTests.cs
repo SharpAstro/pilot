@@ -44,10 +44,10 @@ public sealed class SshFleetTests
         // Another name's grant is watched at its own hint beside the forward.
         HeldView.Known([new HeldGrant("SE2", "10.0.0.9:47731", PairedFleetTests.Pairing)], [], [Vm1]).Select(k => k.Endpoint).ShouldBe(["10.0.0.9:47731", "127.0.0.1:50123"]);
 
-        // The LAN announces VM1 now: paired, or held by nothing, it is watched where the LAN says, and the forward is left out.
+        // The LAN announces VM1 now: held by nothing it is known where the LAN says, and the forward is left out. Paired, it is known as before, and its connection finds it: what is announced is only somewhere to look.
         LanNode[] lan = [new("10.0.0.4:47731", "VM1 ip-10-0-0-4", "VM1")];
-        HeldView.Known([new HeldGrant("VM1", "10.0.0.8:47731", PairedFleetTests.Pairing)], lan, [Vm1]).Select(k => k.Endpoint).ShouldBe(["10.0.0.4:47731"]);
         HeldView.Known([], lan, [Vm1]).Select(k => k.Endpoint).ShouldBe(["10.0.0.4:47731"]);
+        HeldView.Known([new HeldGrant("VM1", "10.0.0.8:47731", PairedFleetTests.Pairing)], lan, [Vm1]).ShouldBe([("127.0.0.1:50123", null, "VM1"), ("10.0.0.4:47731", "VM1 ip-10-0-0-4", "VM1")]);
     }
 
     /// <summary>A token goes to the forward and nowhere else, so its node is watched there and commanded there, whatever the LAN announces under its name.</summary>

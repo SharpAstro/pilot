@@ -9,7 +9,7 @@ namespace Pilot.Ui;
 /// (<see cref="FleetWatch.Feeds"/> drops the second by its stream).
 /// </summary>
 /// <param name="Key">
-/// What the node selection keeps and a row's key is prefixed with: where it is reached, which a feed keeps for its life.
+/// What the node selection keeps and a row's key is prefixed with: where it is reached, which a feed keeps until its node was proved somewhere else.
 /// Not its stream, which a feed knows only once its snapshot is in, so a key taken a moment earlier would not hold.
 /// </param>
 /// <param name="Where">This window's socket, or <c>host:port</c> on the LAN: where a command for its rows goes.</param>
@@ -542,10 +542,11 @@ internal sealed record FleetPages(SessionsScreen Sessions, FlightsScreen Flights
 /// its own, with the grant saved for it. A node without a grant is never commanded, and shows this machine nothing either.
 /// </summary>
 internal sealed class FleetClients(NodeClient here, Func<string, bool> granted, Func<string, NodeClient>? remote = null, Func<string, string?>? tokenOf = null, Func<string, string?, bool>? grantedByName = null,
-    Pilot.Commands.HeldGrants? store = null) : IDisposable
+    Pilot.Commands.HeldGrants? store = null, Pilot.Commands.Whereabouts? whereabouts = null) : IDisposable
 {
     // This user's, but for a test's own.
     private readonly Pilot.Commands.HeldGrants _store = store ?? Pilot.Commands.NodeTargets.Held();
+    private readonly Pilot.Commands.Whereabouts _whereabouts = whereabouts ?? Pilot.Commands.Whereabouts.Of(store ?? Pilot.Commands.NodeTargets.Held());
 
     // Swapped whole, never changed in place, as is _revoked: For runs on the render thread (a click, a transcript opened)
     // and on the pool at once, and nothing here makes either wait.
@@ -639,7 +640,7 @@ internal sealed class FleetClients(NodeClient here, Func<string, bool> granted, 
             {
                 return held.Client;
             }
-            var made = (Client: _connect is { } connect ? connect(node.Where) : _store.Connect(node.Where, new Pilot.Commands.HeldLookup(node.HeldName, token)), Token: token);
+            var made = (Client: _connect is { } connect ? connect(node.Where) : Reach(node, token), Token: token);
             if (Interlocked.CompareExchange(ref _remote, remote.SetItem(node.Where, made), remote) == remote)
             {
                 if (had)
@@ -651,6 +652,10 @@ internal sealed class FleetClients(NodeClient here, Func<string, bool> granted, 
             made.Client.Dispose();
         }
     }
+
+    // A paired node wherever it is, and any other where its row says.
+    private NodeClient Reach(NodeMark node, string? token) => Volatile.Read(ref _held).Find(node.Where, node.HeldName) is { Paired: true } paired
+        ? _whereabouts.Connect(paired) : _store.Connect(node.Where, new Pilot.Commands.HeldLookup(node.HeldName, token));
 
     /// <summary>What a command on a node without a grant says instead.</summary>
     public static string WatchOnly(NodeMark? node) =>

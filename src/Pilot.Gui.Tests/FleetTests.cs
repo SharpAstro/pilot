@@ -408,9 +408,9 @@ public sealed class FleetTests
         le1.ToDumpLine().ShouldContain("Pair again (held for 127.0.0.1:50124)");
     }
 
-    /// <summary>The held view finds what is held by the node's name first and its address after, and the LAN's moved node is not watched at its old hint.</summary>
+    /// <summary>The held view finds what is held by the node's name first and its address after, and a paired node is known where it was proved last, whatever the LAN announces as it.</summary>
     [Fact]
-    public void TheHeldViewFindsAGrantByNameAndSkipsAHintTheLanMovedFrom()
+    public void TheHeldViewFindsAGrantByNameAndKnowsAPairedNodeWhereItWasProvedLast()
     {
         var view = new HeldView([new("SE2", "10.0.0.1:47731", PairedFleetTests.Pairing), new(null, "127.0.0.1:50124", "tok-old")]);
 
@@ -418,7 +418,7 @@ public sealed class FleetTests
         view.TokenFor("127.0.0.1:50124", null).ShouldBe("tok-old");
         view.Holds("10.0.0.9:47731", "LE1").ShouldBeFalse();
         HeldView.Known(view.Entries, [new LanNode("10.0.0.9:47731", "SE2 DESKTOP-7", "SE2")])
-            .Select(k => k.Endpoint).ShouldBe(["127.0.0.1:50124", "10.0.0.9:47731"]);
+            .ShouldBe([("10.0.0.1:47731", null, "SE2"), ("127.0.0.1:50124", null, null), ("10.0.0.9:47731", "SE2 DESKTOP-7", "SE2")]);
     }
 
     private static NodeSummary InMaintenance(string stream, bool connected = true) =>

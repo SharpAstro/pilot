@@ -25,8 +25,14 @@ internal sealed class NodeFeed : IAsyncDisposable
     /// <summary>How long to wait before trying a node again after it went or never answered.</summary>
     public static readonly TimeSpan RetryDelay = TimeSpan.FromSeconds(2);
 
+    /// <summary>
+    /// How often a feed asks a node on another machine whether it is still there. With no answer by the next time the connection is over, and the node is looked for again: a machine that leaves the network does not say so, and may have
+    /// another address by now.
+    /// </summary>
+    public static readonly TimeSpan KeepAlive = TimeSpan.FromSeconds(15);
+
     private readonly Func<long?, string?, CancellationToken, Task<INodeEvents>> _open;
-    private readonly string _socketPath;
+    private readonly Func<string> _at;
     private readonly TimeSpan _retry;
     // The mirror is the feed thread's alone (RunAsync applies every event to it). What everyone else reads is the View it
     // last published: one immutable record swapped whole, so a reader (the page builder, a test, the TUI's loop) never waits
@@ -147,9 +153,10 @@ internal sealed class NodeFeed : IAsyncDisposable
     /// <param name="nodeVersion">Asks the node its version, on each connection (null: never asked).</param>
     /// <param name="nodeInfo">Asks the node what it is, on each connection, its version included (null: never asked).</param>
     /// <param name="owned">What goes with the feed: disposed after its last connection.</param>
+    /// <param name="at">Where the node is, for one that can move while it is watched; null for <paramref name="socketPath"/>.</param>
     public NodeFeed(Func<long?, string?, CancellationToken, Task<INodeEvents>> open, string socketPath, TimeSpan? retry = null,
         Func<CancellationToken, Task<string?>>? nodeVersion = null, Func<CancellationToken, Task<NodeInfo>>? nodeInfo = null,
-        Func<DateTimeOffset>? clock = null, bool inPlay = false, IDisposable? owned = null)
+        Func<DateTimeOffset>? clock = null, bool inPlay = false, IDisposable? owned = null, Func<string>? at = null)
     {
         _inPlay = inPlay;
         _owned = owned;
@@ -157,7 +164,7 @@ internal sealed class NodeFeed : IAsyncDisposable
         _open = open;
         _nodeVersion = nodeVersion;
         _nodeInfo = nodeInfo;
-        _socketPath = socketPath;
+        _at = at ?? (() => socketPath);
         _retry = retry ?? RetryDelay;
         _view = Nothing($"connecting to the node on {socketPath}");
     }
@@ -170,9 +177,10 @@ internal sealed class NodeFeed : IAsyncDisposable
     /// asks for it (<see cref="WantHistory"/>, <see cref="NeedHistory"/>). <paramref name="kind"/> is the client kind the node names in its log.
     /// With <paramref name="ownsClient"/> the client is the feed's, and is disposed with it.
     /// </summary>
-    public static NodeFeed For(NodeClient client, string kind = ClientKinds.Gui, bool ownsClient = false) =>
-        new(async (since, stream, ct) => new ClientEvents(await client.OpenEventsAsync(since, stream, ct, scope: SnapshotScopes.InPlay, client: kind).ConfigureAwait(false)), client.SocketPath,
-            nodeInfo: client.GetNodeAsync, inPlay: true, owned: ownsClient ? client : null);
+    /// <param name="keepAlive">A test's own <see cref="KeepAlive"/>.</param>
+    public static NodeFeed For(NodeClient client, string kind = ClientKinds.Gui, bool ownsClient = false, TimeSpan? keepAlive = null) =>
+        new(async (since, stream, ct) => new ClientEvents(await client.OpenEventsAsync(since, stream, ct, client.IsRemote ? keepAlive ?? KeepAlive : null, SnapshotScopes.InPlay, kind).ConfigureAwait(false)), client.SocketPath,
+            nodeInfo: client.GetNodeAsync, inPlay: true, owned: ownsClient ? client : null, at: () => client.SocketPath);
 
     private readonly IDisposable? _owned;
 
@@ -264,6 +272,9 @@ internal sealed class NodeFeed : IAsyncDisposable
             ? info with { Maintenance = said.Maintenance, Autopilot = said.Autopilot, AcceptsFleetFlights = said.AcceptsFleetFlights, Labels = said.Labels ?? info.Labels, Taints = said.Taints ?? info.Taints, Account = said.Account, Watchtower = said.Watchtower, RebootRequest = said.Reboot }
             : view.Node;
 
+    /// <summary>Where the node is: the socket, or for one on another machine where it was proved last (<see cref="NodeClient.SocketPath"/>).</summary>
+    private string At => _at();
+
     /// <summary>The node in a few counts, as the Fleet page shows each one.</summary>
     public NodeSummary Summary(DateTimeOffset now)
     {
@@ -273,6 +284,7 @@ internal sealed class NodeFeed : IAsyncDisposable
         return new NodeSummary
         {
             Connected = view.Connected,
+            At = At,
             DownSince = view.DownSince,
             RetryEvery = _retry,
             Status = view.Status,
@@ -566,7 +578,7 @@ internal sealed class NodeFeed : IAsyncDisposable
                     }
                 }
 
-                SetStatus($"the node on {_socketPath} closed the stream; reconnecting", connected: false);
+                SetStatus($"the node on {At} closed the stream; reconnecting", connected: false);
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
@@ -577,10 +589,11 @@ internal sealed class NodeFeed : IAsyncDisposable
                 // The mirror refused a delta out of order: start again from a snapshot rather than show a state the
                 // node never had.
                 _mirror = new NodeMirror();
-                SetStatus($"resyncing with the node on {_socketPath}: {ex.Message}", connected: false);
+                SetStatus($"resyncing with the node on {At}: {ex.Message}", connected: false);
                 continue;
             }
-            catch (Exception ex) when (ex is HttpRequestException or System.Net.WebSockets.WebSocketException or System.Net.Sockets.SocketException or IOException or System.Text.Json.JsonException)
+            // Cancelled by nobody here is a connection that KeepAlive has ended.
+            catch (Exception ex) when (ex is HttpRequestException or System.Net.WebSockets.WebSocketException or System.Net.Sockets.SocketException or IOException or System.Text.Json.JsonException or OperationCanceledException)
             {
                 var unpaired = NotPairedException.In(ex);
                 if (unpaired is not null)
@@ -591,8 +604,8 @@ internal sealed class NodeFeed : IAsyncDisposable
                 }
                 var refused = (SealedRefusedException.In(ex) ?? (Exception?)unpaired)?.Message;
                 SetStatus((refused ?? Problem) is { } problem
-                    ? $"no node on {_socketPath}: {problem}; retrying every {_retry.TotalSeconds:0}s"
-                    : $"waiting for the node on {_socketPath}; retrying every {_retry.TotalSeconds:0}s", connected: false, refused);
+                    ? $"no node on {At}: {problem}; retrying every {_retry.TotalSeconds:0}s"
+                    : $"waiting for the node on {At}; retrying every {_retry.TotalSeconds:0}s", connected: false, refused);
             }
 
             try
@@ -750,7 +763,7 @@ internal sealed class NodeFeed : IAsyncDisposable
         var wasDown = !Volatile.Read(ref _view).Connected;
         if (wasDown)
         {
-            Log?.Invoke($"pilot-gui: connected to the node on {_socketPath}{(_everConnected ? " (reconnected)" : "")}");
+            Log?.Invoke($"pilot-gui: connected to the node on {At}{(_everConnected ? " (reconnected)" : "")}");
             _everConnected = true;
         }
         var pullRequests = _mirror.PullRequests;
@@ -781,7 +794,7 @@ internal sealed class NodeFeed : IAsyncDisposable
             Machine = machine,
             Admission = admission,
             Stream = stream,
-            Status = snapshot || !view.Connected ? $"live from the node on {_socketPath}" : view.Status,
+            Status = snapshot || !view.Connected ? $"live from the node on {At}" : view.Status,
             Connected = true,
             Refused = null,
             // Read once the first snapshot is in, and kept through an outage: what the lists hold then is the last read, not nothing read (#518).
