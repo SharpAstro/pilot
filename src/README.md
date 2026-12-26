@@ -2490,7 +2490,7 @@ Code's `/compact` as its next turn, its focus what the summary keeps (for a work
 Below 100k a cold read costs little more than the summary, and a fresh session starts near 50k anyway. A session is
 compacted once per stretch of idleness, not again until it has answered something, and is left to settle for 5 min after a compaction or a replacement (a compaction is itself an answer, and its reading is the old size until a fresh turn; SE1, 2026-11-10, was compacted and replaced every 30 s for four minutes on that old reading). A worker compacted for being past its share and still past it once settled is said once on a Handled line and not compacted for its size again until it reads under its share; one mid-turn is refused, never sent
 `/compact` as words, and an interactive session is never touched. Each compaction is a Handled line, and one refused
-is tried again in 10 min. This replaced the watchtower's keep-warm round every 50 min: finding stalls is the leg watch's.
+is tried again in 10 min. Five refusals in a row for one reason, over at least two sessions and with none going through between them, raise one For-you card (`compactions-refused`), which the next compaction that goes through closes. This replaced the watchtower's keep-warm round every 50 min: finding stalls is the leg watch's.
 `pilot compact <session> [focus…]` does it by hand.
 
 ### Signals

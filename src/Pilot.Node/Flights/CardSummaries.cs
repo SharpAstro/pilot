@@ -290,6 +290,7 @@ public static partial class CardSummaries
             PrReviews.FixLeftKind =>"A fixer's worktree is still held by a process. The node tries again.",
             Compactor.Kind => "The node compacted a session's context, or could not and tries again. Nothing to do.",
             Compactor.StuckKind => "The watchtower still reads past its share of its window after a compaction and an attempt at a fresh one, so the node leaves it alone until it reads under it. Restart starts a fresh one by hand.",
+            Compactor.RefusedKind => "Compactions of several sessions were refused for one reason, many times in a row, so none goes through and sessions fill up until it is fixed. Read the reason; the card closes by itself when a compaction goes through.",
             Digest.Kind => "What landed, what was handled and what is parked since the last digest. Read it and dismiss it.",
             StaleWatch.ActedKind => $"{what} has waited a long time, so the node acted on it (told its worker of an ended job, nudged it, or raised its priority). Nothing to do.",
             NodeUpdater.Kind when subject.StartsWith(UpdateRollback.SubjectPrefix, StringComparison.Ordinal) => "A new pilot did not start twice, so the node put the last release back and runs on it. The title says why; the new version is not installed again until a newer one is out or pilot update node install is run.",

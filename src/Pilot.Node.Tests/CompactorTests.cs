@@ -52,7 +52,8 @@ public sealed class CompactorTests : IDisposable
     private Task<CommandResult> Run(CommandRequest command, CancellationToken cancellationToken)
     {
         _said.Add(command);
-        return Task.FromResult(_state.Complete(command, _refuse));
+        // As the real refusal does, one may name the command's target.
+        return Task.FromResult(_state.Complete(command, _refuse?.Replace("{target}", command.Target)));
     }
 
     private void Row(string id, string name, SessionState state = SessionState.Idle, long context = 180_000, DateTimeOffset? lastResponse = null,
@@ -72,9 +73,9 @@ public sealed class CompactorTests : IDisposable
         _tower.StartTokensOf(_state.Sessions().Single(r => r.Id == id)).ShouldBe(100_000);
     }
 
-    private void Job(string owner, JobState state = JobState.Running) => _state.PutJob(new JobRow
+    private void Job(string owner, JobState state = JobState.Running, string id = "j1") => _state.PutJob(new JobRow
     {
-        Id = "j1", Command = "dotnet test", Cwd = "/r/w", Owner = owner, State = state, LogPath = "/tmp/j1.log", Timeout = TimeSpan.FromHours(2), StartedAt = Start,
+        Id = id, Command = "dotnet test", Cwd = "/r/w", Owner = owner, State = state, LogPath = "/tmp/j1.log", Timeout = TimeSpan.FromHours(2), StartedAt = Start,
     });
 
     private string[] Handled() => [.. _state.Cards().Where(c => c.Kind == Compactor.Kind).Select(c => c.Title)];
@@ -709,5 +710,133 @@ public sealed class CompactorTests : IDisposable
         await _compactor.LookAsync(Ct);
         _said.Count.ShouldBe(2);
         Handled().ShouldContain(t => t.StartsWith("Compacted du1-watchtower", StringComparison.Ordinal));
+    }
+
+    private const string NotItsSession = "{target} is not DOT243's session: a flight's session stops and compacts its own flight's only";
+
+    // Two workers waiting on jobs of their own, idle long enough with enough context to be compacted.
+    private void TwoWaitingWorkers()
+    {
+        Row("w0000001", "du1-tia9-parser", flight: "TIA9", leg: "parser");
+        Row("w0000002", "du1-tia9-printer", flight: "TIA9", leg: "printer");
+        Job("w0000001");
+        Job("w0000002", id: "j2");
+        _time.Advance(TimeSpan.FromMinutes(50));
+    }
+
+    // One look, and the wait a refused compaction is tried again after.
+    private async Task LookThenWaitForTheRetryAsync(Compactor? compactor = null)
+    {
+        await (compactor ?? _compactor).LookAsync(Ct);
+        _time.Advance(_compactor.RetryAfter);
+    }
+
+    private CardRow[] RefusedCards() => [.. _state.Cards(openOnly: true).Where(c => c.Kind == Compactor.RefusedKind)];
+
+    [Fact]
+    public async Task FiveRefusalsOfTheSameReasonOverTwoSessionsRaiseOneForYouCardAndFourRaiseNone()
+    {
+        TwoWaitingWorkers();
+        _refuse = NotItsSession;
+        var since = _time.GetUtcNow();
+        await LookThenWaitForTheRetryAsync();
+        await LookThenWaitForTheRetryAsync();
+        _said.Count.ShouldBe(4);
+        RefusedCards().ShouldBeEmpty();
+
+        // The fifth alone: the other worker is mid-turn at this look.
+        Row("w0000002", "du1-tia9-printer", state: SessionState.Working, flight: "TIA9", leg: "printer");
+        await LookThenWaitForTheRetryAsync();
+        _said.Count.ShouldBe(5);
+        var card = RefusedCards().ShouldHaveSingleItem();
+        (card.Kind, card.Bin, card.Subject).ShouldBe(("compactions-refused", CardBin.ForYou, Verbs.NodeTarget));
+        card.Choices.ShouldBeEmpty();
+        card.Title.ShouldBe("5 compactions refused in a row");
+        var detail = card.Detail.ShouldNotBeNull();
+        detail.ShouldContain($"{since.UtcDateTime:yyyy-MM-dd HH:mm} UTC");
+        detail.ShouldContain("du1-tia9-parser");
+        detail.ShouldContain("du1-tia9-printer");
+        detail.ShouldContain("is not DOT243's session");
+        detail.ShouldNotContain("w0000001");
+
+        // Not raised again while it is open, and each refusal still has its own line.
+        await LookThenWaitForTheRetryAsync();
+        await LookThenWaitForTheRetryAsync();
+        RefusedCards().ShouldHaveSingleItem().Id.ShouldBe(card.Id);
+        Handled().Count(t => t.StartsWith("Could not compact", StringComparison.Ordinal)).ShouldBe(_said.Count);
+    }
+
+    [Fact]
+    public async Task OneSessionRefusedAgainAndAgainRaisesNoCard()
+    {
+        Row("w0000001", "du1-tia9-parser", flight: "TIA9", leg: "parser");
+        Job("w0000001");
+        _time.Advance(TimeSpan.FromMinutes(50));
+        _refuse = NotItsSession;
+
+        for (var look = 0; look < 8; look++)
+        {
+            await LookThenWaitForTheRetryAsync();
+        }
+
+        _said.Count.ShouldBe(8);
+        RefusedCards().ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task RefusalsOfDifferingReasonsRaiseNoCard()
+    {
+        TwoWaitingWorkers();
+        for (var look = 0; look < 8; look++)
+        {
+            // Two of one reason, then two of another: never five of one in a row.
+            _refuse = look % 2 == 0 ? NotItsSession : "{target} is working, not idle";
+            await LookThenWaitForTheRetryAsync();
+        }
+
+        _said.Count.ShouldBe(16);
+        RefusedCards().ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task ACompactionThatGoesThroughClosesTheCardAndStartsTheCountOver()
+    {
+        TwoWaitingWorkers();
+        _refuse = NotItsSession;
+        for (var look = 0; look < 3; look++)
+        {
+            await LookThenWaitForTheRetryAsync();
+        }
+        RefusedCards().ShouldHaveSingleItem();
+
+        _refuse = null;
+        await LookThenWaitForTheRetryAsync();
+        RefusedCards().ShouldBeEmpty();
+
+        // Both answered and idle again: four refusals more are a new run, short of five.
+        Row("w0000001", "du1-tia9-parser", lastResponse: _time.GetUtcNow(), flight: "TIA9", leg: "parser");
+        Row("w0000002", "du1-tia9-printer", lastResponse: _time.GetUtcNow(), flight: "TIA9", leg: "printer");
+        _time.Advance(TimeSpan.FromMinutes(50));
+        _refuse = NotItsSession;
+        await LookThenWaitForTheRetryAsync();
+        await LookThenWaitForTheRetryAsync();
+        RefusedCards().ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task AnOpenCardLeftByAnEarlierNodeIsClosedByTheFirstCompactionThatGoesThrough()
+    {
+        TwoWaitingWorkers();
+        _refuse = NotItsSession;
+        for (var look = 0; look < 3; look++)
+        {
+            await LookThenWaitForTheRetryAsync();
+        }
+        RefusedCards().ShouldHaveSingleItem();
+
+        var (restarted, _) = Restarted();
+        _refuse = null;
+        await LookThenWaitForTheRetryAsync(restarted);
+        RefusedCards().ShouldBeEmpty();
     }
 }
