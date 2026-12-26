@@ -52,6 +52,7 @@ public sealed class PrDraftRuleTests : ReviewTestsBase
 
         var again = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         _workers.Hold = again.Task;
+        PrHeadAsPushed(flight);
         (await _legs.ChecksFailedAsync(flight.Code, _github.Pr.ShouldNotBeNull().Head, Ct)).ShouldBeNull();
         Agree(draft: true, "pilot: changes", "failure");
         await FixRounds.StartedAsync(_legs, _github, _github.Pr.ShouldNotBeNull().Number, flight.Code, again, Ct);

@@ -677,6 +677,9 @@ review-notes-cap [Ring]
   dismiss: Closes this card; nothing else runs and nothing is undone.
   "Land it without the notes" (clear the owner's word): Ends the flight's hold with its notes not made; no session starts. You see its pull request go on to the merge.
 
+review-replaced-head [Handled]
+  (no choice names a verb in its raising call)
+
 review-stalled [Ring|Handled]
   start-review: Starts a reviewer on the flight's pull request at its current commit. You see its verdict on the flight.
 
