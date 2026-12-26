@@ -143,6 +143,13 @@ public sealed record CardRow
     public bool ThisMachineOnly { get; init; }
 
     /// <summary>
+    /// What the window of a pairing shows, on the card of one (<see cref="CardKinds.PairAsked"/>, <see cref="CardKinds.PairCode"/>, <see cref="CardKinds.PairReply"/>); null on any other. The card itself
+    /// only says that there is a pairing and opens it. Optional, so <see cref="NodeWire.Version"/> stays.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public PairingRow? Pairing { get; init; }
+
+    /// <summary>
     /// The files a script card's encoded text unpacks to (#2127). Set by the node on a <c>card-show</c> answer only and never stored: the card's
     /// detail holds their names. Null on every other row, for a script with nothing encoded, and from an older node.
     /// </summary>
@@ -315,14 +322,16 @@ public static class CardKinds
     public const string AssistantAsk = "assistant-ask";
 
     /// <summary>
-    /// Another machine asks to be paired with this node: a Ring card with the code its screen must show too, whose Allow lets that machine command here
-    /// over an encrypted connection. Allowing it is the person's alone, at this machine: nobody else sees both screens.
+    /// Another machine asks to be paired with this one: a Ring card that says so, and opens the pairing (<see cref="CardRow.Pairing"/>), where a person types the code that the other machine shows.
+    /// Typing it is the person's alone, at this machine: it lets that machine command here, over an encrypted connection.
     /// </summary>
     public const string PairAsked = "pair-asked";
 
+    /// <summary>The code of a machine that asked (<see cref="PairAsked"/>) was typed right here: a Ring card with the one to type over there, which goes when that was done.</summary>
+    public const string PairReply = "pair-reply";
+
     /// <summary>
-    /// A pairing this machine asked another for: a Ring card with the code that one's card must show too. Saying that they are the same is the person's
-    /// alone, as with <see cref="PairAsked"/>.
+    /// A pairing this machine asked another for: a Ring card with the code to type over there. The other machine then shows one of its own, which a person types here, as with <see cref="PairAsked"/>.
     /// </summary>
     public const string PairCode = "pair-code";
 
@@ -566,4 +575,21 @@ public enum CardState
 
     [JsonStringEnumMemberName("closed")]
     Closed,
+}
+
+/// <summary>
+/// A pairing as its window shows it (<see cref="CardRow.Pairing"/>): two machines each show a code, and a person types each on the other one, which compares it with its own. The code that is waited for here is never
+/// in it, as every program on this machine can read a card.
+/// </summary>
+public sealed record PairingRow
+{
+    /// <summary>What the other machine is called, <c>SE1</c> (<see cref="MachinePrefixes"/>).</summary>
+    public required string Name { get; init; }
+
+    /// <summary>The code to type on the other machine, as it is shown (<c>123 456</c>); null while this one has none to show yet.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Show { get; init; }
+
+    /// <summary>Whether the code that the other machine shows is to be typed here: the card's choice that asks for words (<see cref="CardChoice.AsksFor"/>) sends it.</summary>
+    public bool Waits { get; init; }
 }
