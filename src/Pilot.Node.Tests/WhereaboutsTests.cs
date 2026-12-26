@@ -298,12 +298,12 @@ public sealed class WhereaboutsTests : IAsyncLifetime
         File.ReadAllText(_de7.Held).ShouldContain(address);
 
         // Who else runs a session is asked before each start.
-        var alone = new FleetAdmission("DE7", TimeProvider.System) { Fleet = new HeldTokenFleet(_de7.Held) }.Current();
+        var alone = new FleetAdmission("DE7", TimeProvider.System) { Fleet = new HeldTokenFleet(_de7.Held, ofFleet: _ => true) }.Current();
         (alone.Known, alone.Peers.Count).ShouldBe((0, 0));
 
         // It is nowhere on record, and found where it is announced.
         OnRecord.ShouldBe("");
-        var announced = new FleetAdmission("DE7", TimeProvider.System) { Fleet = new HeldTokenFleet(_de7.Held, () => [Announced(There)]), Budget = TimeSpan.FromSeconds(20) }.Current();
+        var announced = new FleetAdmission("DE7", TimeProvider.System) { Fleet = new HeldTokenFleet(_de7.Held, () => [Announced(There)], ofFleet: _ => true), Budget = TimeSpan.FromSeconds(20) }.Current();
         announced.Peers.ShouldHaveSingleItem().Name.ShouldBe("SE7");
         OnRecord.ShouldBe(There);
     }
