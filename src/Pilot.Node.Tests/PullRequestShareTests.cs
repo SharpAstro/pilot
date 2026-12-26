@@ -55,18 +55,26 @@ public sealed class PullRequestShareTests : IDisposable
     {
         public bool Down { get; set; }
 
+        /// <summary>How often it was asked.</summary>
+        public int Loads { get; private set; }
+
         public string Name => node.Name;
 
         public string Endpoint => $"{node.Name.ToLowerInvariant()}.local:47731";
 
         public bool HasGrant => true;
 
+        public bool InFleet { get; set; } = true;
+
         public Task<NodeInfo> NodeAsync(CancellationToken cancellationToken) => throw new NotSupportedException();
 
         public Task<RepoInfo[]?> ReposAsync(CancellationToken cancellationToken) => throw new NotSupportedException();
 
-        public Task<FleetLoad> LoadAsync(CancellationToken cancellationToken) =>
-            Down ? Task.FromException<FleetLoad>(new HttpRequestException("connection refused")) : Task.FromResult(new FleetLoad(null, node.State.Flights(), PullRequests: node.State.PullRequests()));
+        public Task<FleetLoad> LoadAsync(CancellationToken cancellationToken)
+        {
+            Loads++;
+            return Down ? Task.FromException<FleetLoad>(new HttpRequestException("connection refused")) : Task.FromResult(new FleetLoad(null, node.State.Flights(), PullRequests: node.State.PullRequests()));
+        }
 
         public Task<CommandResult> SendAsync(CommandRequest command, CancellationToken cancellationToken) => throw new NotSupportedException();
     }
@@ -381,6 +389,59 @@ public sealed class PullRequestShareTests : IDisposable
     }
 
     [Fact]
+    public async Task AMachineOutsideTheFleetIsNotAskedAndNothingItReadIsTaken()
+    {
+        // B is held here and flies in pilot, so in one fleet with it A would take its read; but B is only commanded from A.
+        var a = NewNode("A1", "pilot");
+        var b = NewNode("B1", "pilot");
+        Fly(b, "pilot", "PIL1");
+        b.GitHub.PutPullRequest(Pr("pilot", 7) with { Labels = [PilotMarks.Recheck] });
+        a.GitHub.PutPullRequest(Pr("pilot", 7));
+        var toB = new Peer(b) { InFleet = false };
+        a.Link(toB);
+        await b.Watch.RefreshAsync(Ct);
+
+        var row = (await a.Watch.ReadOnPaceAsync(Ct)).ShouldNotBeNull();
+
+        toB.Loads.ShouldBe(0);
+        a.Searches.ShouldBe(1);
+        row.RepoReads.ShouldHaveSingleItem().By.ShouldBe("A1");
+        row.PullRequests.ShouldHaveSingleItem().Labels.ShouldBeEmpty();
+
+        // In the fleet from now on, it is asked at the next read.
+        toB.InFleet = true;
+        _clock.Advance(TimeSpan.FromSeconds(30));
+        await b.Watch.RefreshAsync(Ct);
+        (await a.Watch.ReadOnPaceAsync(Ct)).ShouldNotBeNull().RepoReads.ShouldHaveSingleItem().By.ShouldBe("B1");
+        a.Searches.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task WhatThisNodeReadItselfIsToldApartFromWhatItTookAlsoWhenItsOwnReadComesBack()
+    {
+        var a = NewNode("A1", "pilot", "tianwen");
+        var b = NewNode("B1", "pilot");
+        a.GitHub.PutPullRequest(Pr("pilot", 7));
+        a.GitHub.PutPullRequest(Pr("tianwen", 3));
+        b.Link(new Peer(a));
+        var here = new List<(string[] Repos, int[] Prs)>();
+        a.Watch.LookedHere += (repos, prs) => here.Add(([.. repos.Order()], [.. prs.Select(p => p.Number).Order()]));
+
+        // A reads both, and B takes pilot from it: B's row says that A read it.
+        await a.Watch.ReadOnPaceAsync(Ct);
+        await b.Watch.ReadOnPaceAsync(Ct);
+        b.State.PullRequests().ShouldNotBeNull().RepoReads.ShouldHaveSingleItem().By.ShouldBe("A1");
+        a.Link(new Peer(b));
+        var row = (await a.Watch.ReadOnPaceAsync(Ct)).ShouldNotBeNull();
+
+        // Taken back from B, it is still A's by its stamp, but not a read A made now.
+        row.RepoReads.Select(s => s.By).ShouldAllBe(by => by == "A1");
+        a.GitHub.Searches.Last().ShouldBe(["SharpAstro/tianwen"]);
+        here.Select(h => string.Join(' ', h.Repos)).ShouldBe(["SharpAstro/pilot SharpAstro/tianwen", "SharpAstro/tianwen"]);
+        here.Select(h => string.Join(' ', h.Prs)).ShouldBe(["3 7", "3"]);
+    }
+
+    [Fact]
     public async Task ATakenRepoReachesTheLookedListenersLikeItsOwn()
     {
         var a = NewNode("A1", "pilot", "tianwen");
@@ -400,6 +461,55 @@ public sealed class PullRequestShareTests : IDisposable
         heard.Prs.Select(p => p.Number).Order().ShouldBe([3, 7]);
     }
 
+    private static string NodeSources()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "Pilot.slnx")))
+        {
+            dir = dir.Parent;
+        }
+        return Path.Combine(dir.ShouldNotBeNull("no folder holding Pilot.slnx above the test's directory").FullName, "Pilot.Node");
+    }
+
+    /// <summary>
+    /// The row holds what other nodes read beside what this one did, so a list in it says where to look and decides nothing. Whoever reads it, or listens to the watch, is named here with what keeps a row of another
+    /// node from starting, stopping or merging anything: a file that is not named has to say so first.
+    /// </summary>
+    [Fact]
+    [Trait("Category", InvariantTraitTests.Invariant)]
+    public void WhoeverReadsTheSharedListIsNamedHereWithWhatKeepsItFromDeciding()
+    {
+        var node = NodeSources();
+        string[] Holding(string text) => [.. Directory.EnumerateFiles(node, "*.cs", SearchOption.AllDirectories)
+            .Where(f => !f.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}") && !f.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}"))
+            .Where(f => File.ReadAllLines(f).Any(l => !l.TrimStart().StartsWith("//", StringComparison.Ordinal) && l.Contains(text, StringComparison.Ordinal)))
+            .Select(f => Path.GetFileName(f)).Order(StringComparer.Ordinal)];
+
+        // The recheck reads the one PR, labels included, before it does anything.
+        Holding(".Looked +=").ShouldBe(["PrRecheck.cs"]);
+        // The review of open PRs hears of this node's own reads only.
+        Holding(".LookedHere +=").ShouldBe(["OpenPrReviews.cs"]);
+        Holding("state.PullRequests()").ShouldBe(
+        [
+            // They say how long a flight has not moved, and what it waits on.
+            "AutopilotWakes.cs",
+            // It asks a person, on the node that read the repo.
+            "FollowUpSweep.cs",
+            // It says in which order two things are asked of GitHub.
+            "KnownMerge.cs",
+            // The files each PR changes are read from GitHub.
+            "LegCommander.Touches.cs",
+            // They leave a PR out, or read it from GitHub before they act.
+            "PrReviews.Cards.cs", "PrReviews.ClosedIssue.cs", "PrReviews.MovedHead.cs", "PrReviews.QueueDrop.cs",
+            "PullRequestWatch.cs",
+            // The pages' PRs; a hold goes on or off after one read of the issue.
+            "RepoWatch.cs",
+            "StaleWatch.cs", "Staleness.cs",
+            // Whether anything changed since a schedule last ran.
+            "StandingJobs.cs",
+        ], "a PR in this row may be another node's read: read that one PR from GitHub before anything is started, stopped or merged for it, and name the file here");
+    }
+
     // The marker ending the overlap check's one read of the watch's row (LegCommander.Touches.cs), the only line of an acting file the guard below lets through.
     private const string OverlapRead = "// pr-read: overlap check";
 
@@ -409,13 +519,7 @@ public sealed class PullRequestShareTests : IDisposable
     [Trait("Category", InvariantTraitTests.Invariant)]
     public void OnlyThePullRequestWatchTakesAPeersRead()
     {
-        var dir = new DirectoryInfo(AppContext.BaseDirectory);
-        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "Pilot.slnx")))
-        {
-            dir = dir.Parent;
-        }
-        dir.ShouldNotBeNull("no folder holding Pilot.slnx above the test's directory");
-        var node = Path.Combine(dir.FullName, "Pilot.Node");
+        var node = NodeSources();
         var flights = Path.Combine(node, "Flights");
 
         // The scan is the guard because a future acting file is not known to a behavioural test: it reads every source of the node, so one

@@ -588,6 +588,53 @@ public sealed class OneFleetTests : IDisposable
         (await to.Lan.AnswerFleetAsync((await from.KeyAsync()).Public, near: false, () => Task.FromResult<FleetWord?>(new FleetWord { Members = members }), Ct)).Success.ShouldBeTrue();
 
     [Fact]
+    public async Task OnlyWhoeverIsPairedBothWaysAndNotTakenOutCountsAsOfTheFleet()
+    {
+        var (de1, se1, commands, commanded) = (Start("DE1"), Start("SE1"), Start("LE1"), Start("LE2"));
+        await PairAsync(de1, se1);
+        await PairAsync(commands, de1, bothWays: false);
+        await PairAsync(de1, commanded, bothWays: false);
+        await SettleAsync();
+
+        async Task<string> OfFleetAsync()
+        {
+            var isIn = new List<string>();
+            foreach (var machine in _all)
+            {
+                if (de1.Lan.IsOfFleet((await machine.KeyAsync()).Public))
+                {
+                    isIn.Add(machine.Name);
+                }
+            }
+            return string.Join(' ', isIn.Where(name => name != "DE1"));
+        }
+
+        (await OfFleetAsync()).ShouldBe("SE1");
+        de1.Restart();
+        (await OfFleetAsync()).ShouldBe("SE1", "the book is kept");
+
+        await RevokeAsync(de1, se1);
+        (await OfFleetAsync()).ShouldBe("");
+    }
+
+    [Fact]
+    public async Task WhileTheBookCannotBeOpenedNobodyCountsAsOfTheFleet()
+    {
+        var (de1, se1) = (Start("DE1"), Start("SE1"));
+        await PairAsync(de1, se1);
+        await SettleAsync();
+        de1.Restart();
+        var key = (await se1.KeyAsync()).Public;
+
+        using (new FileStream(Path.Combine(de1.Folder, "fleet.json"), FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        {
+            de1.Lan.IsOfFleet(key).ShouldBeFalse();
+        }
+
+        de1.Lan.IsOfFleet(key).ShouldBeTrue("it can be opened again");
+    }
+
+    [Fact]
     public async Task ANodeReachedOverSshAloneIsInNoFleet()
     {
         var (de1, se1) = (Start("DE1"), Start("SE1"));

@@ -262,6 +262,8 @@ public abstract class FlightMoveTestsBase : IAsyncDisposable
 
         public bool HasGrant => true;
 
+        public bool InFleet => true;
+
         public bool Maintenance { get; set; }
 
         public string? Checkout { get; init; }

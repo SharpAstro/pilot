@@ -291,7 +291,7 @@ public static partial class NodeApp
         builder.Services.AddSingleton(services => new PresenceFleet(new HeldTokenFleet(HeldGrantFile.In(options.DataFolder),
                 // Where each held node announces itself now, when this node runs LAN discovery; else the last address it answered at.
                 services.GetService<LAN.Lib.LanDiscovery>() is { } lan ? () => lan.PeersOf(NodeWire.LanService) : null,
-                ssh: SshNodeFile.In(options.DataFolder)),
+                ssh: SshNodeFile.In(options.DataFolder), ofFleet: key => services.GetRequiredService<NodeLan>().IsOfFleet(key)),
             services.GetRequiredService<PeerPresence>()));
         // The SSH forwards to the nodes of ssh-nodes.json (PIL672): none in a local-only node, and a test node only when its test gives a launcher.
         if (!options.LocalOnly)

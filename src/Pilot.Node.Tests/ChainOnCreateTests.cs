@@ -198,6 +198,8 @@ public sealed class ChainOnCreateTests : LegHoldTestsBase
 
         public bool HasGrant => true;
 
+        public bool InFleet => true;
+
         public FlightRow[] Flights { get; init; } = [];
 
         public required string GitHubRepo { get; init; }

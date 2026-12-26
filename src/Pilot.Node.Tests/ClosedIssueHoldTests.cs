@@ -145,6 +145,7 @@ public sealed class ClosedIssueHoldTests
         ClosedBy(7, 1404);
         await Sweep([1]);
 
+        _github.IssueClosures[7] = new IssueClosure(false, null, []);
         await Sweep([1, 7]);
 
         F("TIA7").OnHold.ShouldBeNull();
@@ -153,9 +154,27 @@ public sealed class ClosedIssueHoldTests
         Cards("TIA7").ShouldHaveSingleItem().Outcome.ShouldNotBeNull().ShouldStartWith(ClosedIssueHold.Reopened);
 
         // Closed again: a card closed on a reopen does not count as dealt with.
+        ClosedBy(7, 1404);
         await Sweep([1]);
         F("TIA7").OnHold.ShouldNotBeNull();
         Cards("TIA7").Count(c => c.State == CardState.Open).ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task AnIssueThatOnlyTheListShowsOpenLiftsNoHold()
+    {
+        Fly(7);
+        ClosedBy(7, 1404);
+        await Sweep([1]);
+
+        // The list may be another node's read: asked itself, GitHub says that the issue is closed, and then nothing at all.
+        await Sweep([1, 7]);
+        _github.IssueClosures.TryRemove(7, out _).ShouldBeTrue();
+        await Sweep([1, 7]);
+
+        F("TIA7").OnHold.ShouldNotBeNull().By.ShouldBe(ClosedIssueHold.By);
+        Cards("TIA7").ShouldHaveSingleItem().State.ShouldBe(CardState.Open);
+        _github.IssueClosureReads.ShouldBe(3, "one read of the issue a pass, and one that found it closed");
     }
 
     [Fact]

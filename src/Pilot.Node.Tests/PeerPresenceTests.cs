@@ -39,6 +39,8 @@ public sealed class PeerPresenceTests
 
         public bool HasGrant { get; set; } = true;
 
+        public bool InFleet => HasGrant;
+
         /// <summary>What a failed node read says, as the transport phrases it.</summary>
         public string FailMessage { get; set; } = "Unable to connect to the remote server";
 

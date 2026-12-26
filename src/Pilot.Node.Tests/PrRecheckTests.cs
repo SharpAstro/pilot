@@ -92,6 +92,13 @@ public abstract class PrRecheckTestsBase : IDisposable
         await _recheck.WhenIdleAsync();
     }
 
+    /// <summary>One read of the watch whose list shows PR 7 with <paramref name="labels"/>, whatever the fake has on it.</summary>
+    private protected async Task LookAtListAsync(params string[] labels)
+    {
+        _recheck.Looked(["acme/widget"], [.. WatchRead().Select(p => p with { Labels = labels })]);
+        await _recheck.WhenIdleAsync();
+    }
+
     private protected string[] Handled() => [.. _state.Cards().Where(c => c.Kind == PrRecheck.HandledKind && c.Bin == CardBin.Handled).Select(c => c.Title)];
 
     private protected PrReviewRow? Review() => _state.PrReviews().FirstOrDefault(r => r.Number == 7);
@@ -251,6 +258,8 @@ public abstract class PrRecheckTestsBase : IDisposable
 
         public bool HasGrant => true;
 
+        public bool InFleet => true;
+
         public bool Unreachable { get; init; }
 
         public Exception? Throws { get; init; }
@@ -259,12 +268,15 @@ public abstract class PrRecheckTestsBase : IDisposable
 
         public PrReviewRow[] PrReviews { get; init; } = [];
 
+        /// <summary>What it read of the open PRs, which the watch may take.</summary>
+        public PullRequestsRow? PullRequests { get; init; }
+
         public Task<NodeInfo> NodeAsync(CancellationToken cancellationToken) => throw new NotSupportedException();
 
         public Task<RepoInfo[]?> ReposAsync(CancellationToken cancellationToken) => throw new NotSupportedException();
 
         public Task<FleetLoad> LoadAsync(CancellationToken cancellationToken) =>
-            Throws is not null ? Task.FromException<FleetLoad>(Throws) : Unreachable ? Task.FromException<FleetLoad>(new HttpRequestException("connection refused")) : Task.FromResult(new FleetLoad(null, Flights, PrReviews));
+            Throws is not null ? Task.FromException<FleetLoad>(Throws) : Unreachable ? Task.FromException<FleetLoad>(new HttpRequestException("connection refused")) : Task.FromResult(new FleetLoad(null, Flights, PrReviews, PullRequests: PullRequests));
 
         public Task<CommandResult> SendAsync(CommandRequest command, CancellationToken cancellationToken) => throw new NotSupportedException();
     }
@@ -297,6 +309,28 @@ public sealed class PrRecheckTests1 : PrRecheckTestsBase
         Review().ShouldBeNull();
         _workers.Started.ShouldBeEmpty();
         _github.Labels[7].Keys.ShouldBe(["pilot: passed"]);
+    }
+
+    [Fact]
+    public async Task ALabelThatOnlyTheListShowsStartsNothingAndCostsOneReadOfThatPr()
+    {
+        // The list may be another node's read, or older than the PR is now: on GitHub the label is not on it.
+        _github.Labels[7].Clear();
+
+        await LookAtListAsync(PilotMarks.Recheck);
+
+        _workers.Started.ShouldBeEmpty();
+        Review().ShouldBeNull();
+        _state.Cards().ShouldBeEmpty();
+        _github.LabelCalls.ShouldBeEmpty();
+        _github.RemoveCalls.ShouldBeEmpty();
+        _github.PrReads["acme/widget#7"].ShouldBe(1);
+
+        // Put on afterwards it is taken at the next look, though no list ever showed it gone.
+        _github.SetLabels(7, PilotMarks.Recheck);
+        await LookAsync();
+
+        _workers.Started.ShouldHaveSingleItem().Name.ShouldBe("du1-review-widget-7");
     }
 
     [Theory]
@@ -540,6 +574,23 @@ public sealed class PrRecheckTests2 :PrRecheckTestsBase
         Review().ShouldNotBeNull().QueuedAt.ShouldNotBeNull();
         Handled().ShouldBe([$"recheck of widget#7: passed and green, queued for merge at {Short(_head)}"]);
         _github.Labels[7].Keys.ShouldBe([PilotMarks.Queued]);
+    }
+
+    [Fact]
+    public async Task APassedPrIsNotQueuedForALabelThatOnlyTheListShows()
+    {
+        await ReviewedAsync();
+        _github.Checks = ChoiceStatus.Passing;
+        _github.Queues = true;
+        _github.Queue = GhAnswers.MergeQueue("idle", _head);
+        _github.Labels[7].Clear();
+
+        await LookAtListAsync(PilotMarks.Recheck);
+
+        _github.Merged.ShouldBeEmpty();
+        Review().ShouldNotBeNull().QueuedAt.ShouldBeNull();
+        Handled().ShouldBeEmpty();
+        _github.LabelCalls.ShouldBeEmpty();
     }
 
     [Fact]
@@ -1028,8 +1079,11 @@ public sealed class PrRecheckTests3 : PrRecheckTestsBase
         _github.Labels[7].Clear();
         Look();
         _github.Labels[7].TryAdd(PilotMarks.Recheck, 0);
+        var reads = _github.PrReads["acme/widget#7"];
         Look();
         _workers.Started.ShouldBeEmpty();
+        // It is read on the PR at once, before the first recheck's own label takes it off.
+        await WaitFor(() => _github.PrReads["acme/widget#7"] == reads + 1);
 
         gate.SetResult();
         await _recheck.WhenIdleAsync();
@@ -1040,6 +1094,25 @@ public sealed class PrRecheckTests3 : PrRecheckTestsBase
         Handled().ShouldContain(h => h.Contains("its review is still reading it"));
         Handled().Length.ShouldBe(2);
         _github.Labels[7].Keys.ShouldBe([PilotMarks.Reviewing]);
+    }
+
+    [Fact]
+    public async Task ALabelThatOnlyTheListShowsPutBackRunsTheRecheckNoSecondTime()
+    {
+        var gate = new TaskCompletionSource();
+        _workers.Hold = gate.Task;
+        Look();
+        await WaitFor(() => _workers.Hold is null);
+
+        // Taken off while it runs; the next list still has it.
+        _github.Labels[7].Clear();
+        Look();
+        _recheck.Looked(["acme/widget"], [.. WatchRead().Select(p => p with { Labels = [PilotMarks.Recheck] })]);
+        gate.SetResult();
+        await _recheck.WhenIdleAsync();
+
+        _workers.Started.Count.ShouldBe(1);
+        Handled().ShouldBe(["recheck of widget#7: review started"]);
     }
 
     [Fact]

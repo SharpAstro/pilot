@@ -73,6 +73,7 @@ public sealed class GhRecordingTests
         pr.MergeCommit.ShouldBe("");
         pr.Title.ShouldStartWith("PIL1102:");
         pr.Url.ShouldBe("https://github.com/SharpAstro/pilot/pull/1112");
+        pr.Labels.ShouldBe(["pilot: queued", "pilot node: DE1"]);
         pr.Fork.ShouldBeFalse();
     }
 
@@ -81,6 +82,8 @@ public sealed class GhRecordingTests
     {
         var pr = GhCli.ParsePullRequestByNumber(Recording("pull-request-by-number", "closed"));
         (pr.Number, pr.State, pr.HeadRef, pr.Draft).ShouldBe((833, "CLOSED", "flight/pil819-notes", false));
+        // Read, and none on it: not the null of a read that did not say.
+        pr.Labels.ShouldNotBeNull().ShouldBeEmpty();
     }
 
     [Fact]
