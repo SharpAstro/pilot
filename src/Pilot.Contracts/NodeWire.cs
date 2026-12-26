@@ -50,7 +50,7 @@ public static class NodeWire
 
     /// <summary>
     /// The token ledger over a window, a <see cref="SpendReport"/>: <c>/api/v1/spend?window=5h|today|week</c>. This machine
-    /// only: the LAN policy lets no route through it does not name.
+    /// only, as every route is that does not say otherwise.
     /// </summary>
     public const string SpendRoute = "/api/v1/spend";
 

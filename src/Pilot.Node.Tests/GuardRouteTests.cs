@@ -4,7 +4,6 @@ using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
-using Node.Lib.Hosting;
 using Pilot.Contracts;
 using Pilot.Node.Designs;
 using Pilot.Node.Flights;
@@ -157,8 +156,4 @@ public sealed class GuardRouteTests : IDisposable
 
         _book.Of(Session).ShouldBeNull();
     }
-
-    [Fact]
-    public void TheGuardRouteIsOpenOnTheHooksPortLikeTheHooksRoute() =>
-        NodeApp.Classify(NodeWire.HooksGuardRoute, "POST", Port, IPAddress.Loopback, 0, Port).ShouldBe(NodeRouteAccess.Open);
 }

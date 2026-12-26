@@ -1,10 +1,8 @@
 using System.Net;
+using System.Net.Sockets;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using LAN.Lib;
-using Microsoft.AspNetCore.Http.Metadata;
-using Microsoft.AspNetCore.Routing;
-using Microsoft.Extensions.DependencyInjection;
-using Node.Lib.Hosting;
 using Pilot.Commands;
 using Pilot.Contracts;
 using Shouldly;
@@ -17,7 +15,7 @@ namespace Pilot.Node.Tests;
 /// people run them, and give no tokens; a client on loopback stands in for another machine, as in <see cref="LanTests"/>.
 /// </summary>
 [Collection(ClientGrantsCollection.Name)]
-public sealed class UnpairedTests : IDisposable
+public sealed partial class UnpairedTests : IDisposable
 {
     private const string PairFirst = "another machine needs a grant to see this node and to command it: pilot connect <host:port> asks this node's person for one";
 
@@ -86,20 +84,66 @@ public sealed class UnpairedTests : IDisposable
         (all.Unpaired, all.DataFolder, all.ProcessId).ShouldBe((null, node.Options.DataFolder, Environment.ProcessId));
     }
 
-    /// <summary>Every route the node has is looked at, so one that is added is closed until somebody opens it here.</summary>
-    [Fact]
-    public async Task OnlyWhatAPairingNeedsIsOpenToIt()
+    [GeneratedRegex(@"\{\w+\}")]
+    private static partial Regex Named();
+
+    /// <summary>One path in the ways it can be written: as it is, with a slash at its end, in capitals, and with a letter of its last word as that letter's code.</summary>
+    private static string[] Spellings(string path)
+    {
+        var last = path.LastIndexOf('/') + 1;
+        return [path, path + "/", path.ToUpperInvariant(), $"{path[..last]}%{(int)path[last]:X2}{path[(last + 1)..]}"];
+    }
+
+    /// <summary>What talks encrypted to the node with the key <paramref name="node"/>, as a machine that has a key of its own can, whoever it is.</summary>
+    private static SocketsHttpHandler WithAKey(LanDeviceKey own, LanPeerKey node) => new()
+    {
+        ConnectCallback = async (context, cancellationToken) =>
+        {
+            var socket = new Socket(SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
+            await socket.ConnectAsync(context.DnsEndPoint, cancellationToken);
+            return await SealedConnection.AskAsync(new NetworkStream(socket, ownsSocket: true), own, node, "SE1", cancellationToken);
+        },
+    };
+
+    /// <summary>
+    /// Every route the node has is asked for, so one that is added is closed until somebody opens it. A key that the node does not know opens one more, the one the machines of a fleet talk over, which tells
+    /// such a machine only that the two are not paired.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task OnlyWhatAPairingNeedsIsOpenToItHoweverItIsWritten(bool withAKey)
     {
         await using var node = await StartAsync();
-        var routes = node.App.Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>()
-            .SelectMany(e => e.Metadata.GetRequiredMetadata<IHttpMethodMetadata>().HttpMethods.Select(m => (Method: m, Path: e.RoutePattern.RawText.ShouldNotBeNull().Replace("{id}", "1", StringComparison.Ordinal))))
-            .ToList();
-
-        var open = routes.Where(r => NodeApp.Classify(r.Path, r.Method, NodeWire.DefaultLanPort, IPAddress.Parse("192.168.1.20"), mcpPort: 0) == NodeRouteAccess.Open);
-
+        using var own = LanDeviceKey.Create();
+        PairedNode.TryRead(await _laptop.PairWithAsync(node, "LE2"), out var key).ShouldBeTrue();
+        using var http = new HttpClient(withAKey ? WithAKey(own, key.ShouldNotBeNull()) : new SocketsHttpHandler());
+        var routes = OpenRoutesTests.RoutesOf(node);
         routes.Count.ShouldBeGreaterThan(30);
-        open.Select(r => $"{r.Method} {r.Path}").Order(StringComparer.Ordinal)
-            .ShouldBe(["GET /api/v1/grants/1", "GET /api/v1/node", "POST /api/v1/fleet", "POST /api/v1/grants", "POST /api/v1/grants/1/key"]);
+        var (open, uneven) = (new List<string>(), new List<string>());
+
+        foreach (var (method, path) in routes)
+        {
+            var answers = new List<HttpStatusCode>();
+            foreach (var written in Spellings(Named().Replace(path, "1")))
+            {
+                // As it is written: Uri would put a letter for its code.
+                using var asking = new HttpRequestMessage(new HttpMethod(method), new Uri($"http://{At(node)}{written}", new UriCreationOptions { DangerousDisablePathAndQueryCanonicalization = true }));
+                using var answer = await http.SendAsync(asking, Ct);
+                answers.Add(answer.StatusCode);
+            }
+            if (answers.Distinct().Count() > 1)
+            {
+                uneven.Add($"{method} {path}: {string.Join(", ", answers)}");
+            }
+            if (answers.Any(a => a != HttpStatusCode.Forbidden))
+            {
+                open.Add($"{method} {path}");
+            }
+        }
+
+        uneven.ShouldBeEmpty();
+        open.Order(StringComparer.Ordinal).ShouldBe([.. OpenRoutesTests.Anybody, .. withAKey ? OpenRoutesTests.Proven : []], ignoreOrder: true);
     }
 
     [Fact]
