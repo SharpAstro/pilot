@@ -40,8 +40,9 @@ public sealed class PullRequestWatch(NodeState state, RepoCatalog repos, IGitHub
     public string Machine { get; init; } = "";
 
     /// <summary>
-    /// The other nodes of the fleet (#834): before each read the watch asks each reachable peer for its PR read and takes the repos
-    /// <see cref="PrReadShare"/> says it may, searching GitHub only for the rest. Null: this node reads every repo itself.
+    /// The other nodes of the fleet (#834): before each read the watch asks each reachable one for its PR read and takes the repos
+    /// <see cref="PrReadShare"/> says it may, searching GitHub only for the rest. A node that is held here but not of the fleet
+    /// (<see cref="IFleetPeer.InFleet"/>) is not asked. Null: this node reads every repo itself.
     /// </summary>
     public IFleet? Fleet { get; init; }
 
@@ -55,8 +56,14 @@ public sealed class PullRequestWatch(NodeState state, RepoCatalog repos, IGitHub
     public static HashSet<string> FlyingRepos(FlightRow[] flights) =>
         new(flights.Where(f => f.State == FlightState.Flying).Select(f => RepoCatalog.GitHubOf(Path.Combine(f.RepoPath, ".git"))).OfType<string>(), StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>Said after each read that asked GitHub: the repos that read answered (a repo whose batch failed or was stopped is not among them) and their open PRs, labels included. Listeners must not block.</summary>
+    /// <summary>
+    /// Said after each read: the repos it answered for (a repo whose batch failed or was stopped is not among them) and their open PRs, labels included, whichever node of the fleet read them. A shared list saves the
+    /// reading and decides nothing: a listener that acts on a PR reads that one PR itself first. Listeners must not block.
+    /// </summary>
     public event Action<string[], PullRequestRow[]>? Looked;
+
+    /// <summary>As <see cref="Looked"/>, said of the repos this node searched GitHub for itself in that read alone, for a listener that leaves the rest to the node that read them.</summary>
+    public event Action<string[], PullRequestRow[]>? LookedHere;
 
     /// <summary>How long it waits between reads while a client shows the Pull requests page.</summary>
     public TimeSpan Interval { get; init; } = DefaultInterval;
@@ -485,6 +492,7 @@ public sealed class PullRequestWatch(NodeState state, RepoCatalog repos, IGitHub
                 }
             }
             _limitedUntil = limitedUntil;
+            var searched = new HashSet<string>(read, StringComparer.OrdinalIgnoreCase);
             foreach (var share in taken)
             {
                 prs.AddRange(share.PullRequests);
@@ -535,14 +543,7 @@ public sealed class PullRequestWatch(NodeState state, RepoCatalog repos, IGitHub
                 + $"{(remaining is { } left ? $", {left} left" : "")} ({why})");
             state.PutPullRequests(row);
             await SaveHeadsAsync(row);
-            try
-            {
-                Looked?.Invoke([.. read], fresh);
-            }
-            catch (Exception ex)
-            {
-                await Error.WriteLineAsync($"pull request watch: a listener of the read failed: {ex.Message}");
-            }
+            await SayLookedAsync(read, searched, fresh);
             return row;
         }
         finally
@@ -652,14 +653,7 @@ public sealed class PullRequestWatch(NodeState state, RepoCatalog repos, IGitHub
                 + $"{cost} GraphQL {(cost == 1 ? "point" : "points")}{ClosedWords(closedRows.Count(c => read.Contains(c.Repo)), closedCost)}{(remaining is { } left ? $", {left} left" : "")} {covered}");
             state.PutPullRequests(row);
             await SaveHeadsAsync(row);
-            try
-            {
-                Looked?.Invoke([.. read], fresh);
-            }
-            catch (Exception ex)
-            {
-                await Error.WriteLineAsync($"pull request watch: a listener of the read failed: {ex.Message}");
-            }
+            await SayLookedAsync(read, read, fresh);
             return row;
         }
         finally
@@ -672,6 +666,20 @@ public sealed class PullRequestWatch(NodeState state, RepoCatalog repos, IGitHub
                 _runningAsked = false;
                 _runningLive = false;
             }
+        }
+    }
+
+    // Tells the listeners of one read: all it answered for, and what of that this node searched itself.
+    private async Task SayLookedAsync(HashSet<string> read, HashSet<string> searched, PullRequestRow[] prs)
+    {
+        try
+        {
+            Looked?.Invoke([.. read], prs);
+            LookedHere?.Invoke([.. searched], [.. prs.Where(p => searched.Contains(p.Repo))]);
+        }
+        catch (Exception ex)
+        {
+            await Error.WriteLineAsync($"pull request watch: a listener of the read failed: {ex.Message}");
         }
     }
 
@@ -704,7 +712,7 @@ public sealed class PullRequestWatch(NodeState state, RepoCatalog repos, IGitHub
     // A read a person asked for (a refresh) takes only a peer's read a few seconds old, and leaves nothing to a reader.
     private async Task<PrReadPlan[]> PlanAsync(string[] tracked, FlightRow[] flights, DateTimeOffset now, HashSet<string> known, bool asked)
     {
-        var peers = Fleet?.Peers().Where(p => p.HasGrant).ToList() ?? [];
+        var peers = Fleet?.Peers().Where(p => p.InFleet).ToList() ?? [];
         if (peers.Count == 0)
         {
             return [.. tracked.Select(r => (PrReadPlan)new PrReadPlan.ReadHere(r))];

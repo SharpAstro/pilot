@@ -142,7 +142,7 @@ public sealed partial class NodeLan
             var takesPlace = IsAnothers(name, who.Peer);
             state.CloseCardsAbout(Verbs.NodeTarget, "a newer pairing came", CardKinds.PairCode);
             var card = state.RaiseCard(CardBin.Ring, CardKinds.PairCode, Verbs.NodeTarget, $"Pairing with {name}: type {code} there",
-                $"{name} says that {options.Machine} wants to pair with it, and takes this code there. It then shows one of its own, which is typed here. {(ssh is null ? "" : $"To type it from here: {ssh.TypeCode(who.Code)}. ")}"
+                $"{name} says that {options.Machine} wants to pair with it, and takes this code there. It then shows one of its own, which is typed here. {(ssh is null ? "" : $"To type it from here, {ssh.TypeCode(who.Code)}. ")}"
                 + (oneWay is null ? $"That {OneFleet(name, who.Peer.ToString())}." : $"This machine may then run any command on {name}, and everything between the two is encrypted. It goes one way only: {oneWay}."),
                 CodeChoices(ticket.Id, name, "Stop the pairing", oneWay is null, takesPlace),
                 summary: takesPlace ? HeldGrants.TakesPlace(name, oneWay is null) : null, thisMachineOnly: true,

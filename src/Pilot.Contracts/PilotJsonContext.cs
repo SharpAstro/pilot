@@ -114,6 +114,7 @@ namespace Pilot.Contracts;
 [JsonSerializable(typeof(ResponseEnvelope<FleetWord>))]
 [JsonSerializable(typeof(ResponseEnvelope<GrantTicket>))]
 [JsonSerializable(typeof(ResponseEnvelope<GrantInfo[]>))]
+[JsonSerializable(typeof(ResponseEnvelope<CallerInfo>))]
 [JsonSerializable(typeof(CommandRequest))]
 [JsonSerializable(typeof(CommandResult))]
 [JsonSerializable(typeof(IdeaTidyProposal))]

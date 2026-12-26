@@ -123,16 +123,16 @@ public sealed class LanTests
             .Error.ShouldNotBeNull().ShouldContain("none is kept");
         // Nor does it let others in.
         (await granted.SendAsync(new CommandRequest { Verb = Verbs.AnswerGrant, Target = Verbs.NodeTarget, Args = ["x", "code", "123456"], Who = "tests" }, Ct))
-            .Error.ShouldBe("answer-grant is for this machine only");
+            .Error.ShouldBe(Standing.OnlyAt(node.Options.Machine, Verbs.AnswerGrant));
         (await granted.SendAsync(new CommandRequest { Verb = Verbs.Pair, Target = Verbs.NodeTarget, Args = ["10.0.0.2:47731"], Who = "tests" }, Ct))
-            .Error.ShouldBe("pair is for this machine only");
+            .Error.ShouldBe(Standing.OnlyAt(node.Options.Machine, Verbs.Pair));
         // Nor change this node's settings or setup, nor read them.
         (await granted.SendAsync(new CommandRequest { Verb = Verbs.Set, Target = Verbs.NodeTarget, Args = ["lan", "off"], Who = "tests" }, Ct))
-            .Error.ShouldBe("set is for this machine only");
+            .Error.ShouldBe(Standing.OnlyAt(node.Options.Machine, Verbs.Set));
         (await granted.SendAsync(new CommandRequest { Verb = Verbs.Setup, Target = Verbs.NodeTarget, Args = ["firewall"], Who = "tests" }, Ct))
-            .Error.ShouldBe("setup is for this machine only");
+            .Error.ShouldBe(Standing.OnlyAt(node.Options.Machine, Verbs.Setup));
         (await granted.SendAsync(new CommandRequest { Verb = Verbs.SetupRepo, Target = Verbs.RepoTarget("tianwen"), Who = "tests" }, Ct))
-            .Error.ShouldBe("setup-repo is for this machine only");
+            .Error.ShouldBe(Standing.OnlyAt(node.Options.Machine, Verbs.SetupRepo));
         (await granted.GetSettingsAsync(Ct)).Error.ShouldBe("this route is for this machine only");
 
         // Revoked, it sees and commands nothing: what it was watching ends too.

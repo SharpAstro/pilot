@@ -92,7 +92,7 @@ public sealed class BuddyCursorTests
             }
             // The desk wakes its host when a chat action it ran in the background ends, after it repaints: counted, so the rig can wait for
             // one, as BuddyChatTests' rig does.
-            Desk = new BuddyDesk(Model, feed, Chat, new FakeGui(), new FakeWindow(), () => new BuddySettings(), _ => { }, clock, TimeZoneInfo.Utc, new object(), () => _woken.Release(), null, url => Opened.TrySetResult(url));
+            Desk = new BuddyDesk(Model, feed, Chat, new FakeGui(), new FakeWindow(), () => new BuddySettings(), _ => { }, clock, TimeZoneInfo.Utc, new object(), () => _woken.Release(), null, Opened.TrySetResult);
             Draw();
         }
 
@@ -137,6 +137,9 @@ public sealed class BuddyCursorTests
             Desk.ButtonDown(1, at.X, at.Y);
             Desk.ButtonUp(1, at.X, at.Y);
         }
+
+        /// <summary>Waits until a chat action that a click began has ended: the desk wakes its host after it.</summary>
+        public async Task WokenAsync() => (await _woken.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken)).ShouldBeTrue("the click's action ended");
 
         // Opening the chat starts its refresh on the thread pool, and the desk repaints when it ends. Waited for, so a test reading
         // Desk.Version after this cannot see that repaint land later: on a slow Windows runner it landed during
@@ -248,11 +251,17 @@ public sealed class BuddyCursorTests
         var hit = chat.Hits.Single(h => h.Id == "link:0");
         rig.Over(hit).ShouldBe(BuddyCursor.Hand);
 
-        // A press on a file link opens nothing; the http one goes to the opener.
+        // A press on a link that is no web address opens nothing, and the card says so; the web one goes to the browser, and takes those words off again.
         rig.Click(rig.Inside(chat.Hits.Single(h => h.Id == "link:1")));
+        await rig.WokenAsync();
         rig.Opened.Task.IsCompleted.ShouldBeFalse();
-        rig.Click(rig.Inside(hit));
+        rig.Chat.Refused.ShouldBe(SystemOpen.NotWeb);
+        rig.Draw();
+        rig.Card<ChatCard>().Lines.ShouldContain(l => l.Text.Contains("no web address", StringComparison.Ordinal));
+        rig.Click(rig.Inside(rig.Card<ChatCard>().Hits.Single(h => h.Id == "link:0")));
         (await rig.Opened.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken)).ShouldBe("https://example.com/docs");
+        await rig.WokenAsync();
+        rig.Chat.Refused.ShouldBeNull();
     }
 
     [Fact]

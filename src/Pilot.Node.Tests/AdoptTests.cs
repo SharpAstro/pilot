@@ -157,6 +157,43 @@ public sealed class AdoptTests : IDisposable
     }
 
     [Fact]
+    public async Task AFlightOfAMachineOutsideTheFleetIsNotAdoptedAndTheRefusalSaysWhatToDoInstead()
+    {
+        HeardOnce();
+        _de1.InFleet = false;
+        _clock.Now = Start.AddHours(2);
+
+        var refused = await Adopt();
+
+        refused.Ok.ShouldBeFalse();
+        refused.Error.ShouldBe("DE1 is not in SE1's fleet, and a flight is adopted, with its legs and their checks, from a machine of the fleet only: "
+            + "pair the two both ways (pilot connect), or plan the flight anew here (mcp__pilot__flight_create)");
+        _state.Flights().ShouldBeEmpty();
+        _state.Legs(Code).ShouldBeEmpty();
+        _state.Cards().ShouldBeEmpty();
+        Directory.Exists(Path.Combine(Repo, ".claude", "worktrees", "pil900")).ShouldBeFalse();
+
+        // Nor is one of a machine that nothing is held for any more, as it was taken out.
+        _fleet.Peers.Clear();
+        (await Adopt()).Error.ShouldNotBeNull().ShouldStartWith("DE1 is not in SE1's fleet");
+    }
+
+    [Fact]
+    public async Task WhatWasMadeForAnAdoptedFlightNamesTheMachineItIsOnAndNeverThisOneByTheCopysWord()
+    {
+        Artifact Made(string title, string? on) => new() { Title = title, Location = $"/caps/{title}.png", At = Start, MadeOn = on };
+        var legs = ThreeLegs();
+        HeardOnce(legs: [legs[0] with { Artifacts = [Made("there", null), Made("further", "LE1"), Made("here", "SE1")] }, .. legs[1..]]);
+        _github.SetIssueLabels(900, "pilot node: DE1");
+        _clock.Now = Start.AddHours(2);
+
+        (await Adopt()).Ok.ShouldBeTrue();
+        await _flights.WhenAdvancedAsync();
+
+        _state.Legs(Code).Single(l => l.Name == "parser").Artifacts.Select(a => (a.Title, a.MadeOn)).ShouldBe([("there", "DE1"), ("further", "LE1"), ("here", "DE1")]);
+    }
+
+    [Fact]
     public async Task AFlightAdoptedOntoAnIssueALiveFlightHereAlreadyFliesRaisesTheDuplicateCard()
     {
         // #1130: create --anyway raised the duplicate card, adopt-flight and receive-flight said nothing of a second live flight.
@@ -329,6 +366,8 @@ public sealed class AdoptTests : IDisposable
         public string Endpoint => $"{name.ToLowerInvariant()}.local:47731";
 
         public bool HasGrant => true;
+
+        public bool InFleet { get; set; } = true;
 
         public bool Unreachable { get; set; }
 

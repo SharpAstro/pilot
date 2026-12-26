@@ -65,6 +65,15 @@ public sealed partial class NodeLan
     // Whether the machine with that key may command this node, and is commanded from here.
     private bool IsBothWays(LanPeerKey peer) => _grants.TryFind(peer, out _) && HeldFor(peer, new HeldGrants(_heldFile).Entries) is not null;
 
+    /// <summary>
+    /// Whether the machine with that key is in this one's fleet, by the book: who is in it is paired with this machine both ways (<see cref="PutInForceAsync"/>), so it may run anything here anyway, and its
+    /// word is taken as this node's own read is (<see cref="IFleetPeer.InFleet"/>). The word of any other machine starts nothing here. While the book cannot be opened nobody is.
+    /// </summary>
+    public bool IsOfFleet(LanPeerKey peer) => Members() is var (_, others, _) && others.Any(m => m.Key == peer.ToString());
+
+    /// <summary>Whether a request comes from a machine of the fleet: one that proved its key on an encrypted connection (<see cref="SealedPeer"/>), and is in it by <see cref="IsOfFleet(LanPeerKey)"/>.</summary>
+    public bool IsOfFleet(HttpContext context) => context.Features.Get<SealedPeer>() is { } peer && IsOfFleet(peer.Key);
+
     // Who is in the fleet, made from what was here before when the book is not there in its present form (FleetBook.TakeOver). With the grants read, and under the gate once the node runs.
     private FleetRoll Open(string own)
     {

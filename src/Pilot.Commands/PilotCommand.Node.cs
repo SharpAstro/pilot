@@ -53,6 +53,7 @@ public static partial class PilotCommand
                 throw new UsageException(unknown);
             }
             using var client = await NodeTargets.ConnectAsync(target, hereSocket, ct, here: here);
+            await SeeWhoSpeaksAsync(client, ct);
             if (NodeLabelsWire.WireProblem(await client.GetNodeAsync(ct)) is { } old)
             {
                 throw new UsageException(old);
@@ -85,7 +86,7 @@ public static partial class PilotCommand
                 }
                 if (NodeTargets.SshFile.AtForward(target) is { } ssh)
                 {
-                    await output.WriteLineAsync($"to type it from here: {ssh.TypeCode(code)}");
+                    await output.WriteLineAsync($"to type it from here, {ssh.TypeCode(code)}");
                 }
                 if (!byAgent && prompt is { } terminal)
                 {

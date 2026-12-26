@@ -7,7 +7,6 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Pilot.Buddy;
 using Pilot.Contracts;
 using Pilot.Node.Flights;
-using Node.Lib.Hosting;
 using Pilot.Node.Tests.Sessions;
 using Shouldly;
 using Xunit;
@@ -175,15 +174,6 @@ public sealed class McpHttpTests : IDisposable
     }
 
     [Fact]
-    public void TheGateOpensTheBuddyRouteOnTheMcpPortFromLoopbackOnly()
-    {
-        var port = NodeWire.DefaultMcpPort;
-        NodeApp.Classify(NodeWire.McpBuddyRoute, "POST", port, IPAddress.Loopback, port).ShouldBe(NodeRouteAccess.Open);
-        NodeApp.Classify(NodeWire.McpBuddyRoute, "POST", port, IPAddress.Parse("192.168.1.20"), port).ShouldBe(NodeRouteAccess.ThisMachineOnly);
-        NodeApp.Classify(NodeWire.McpBuddyRoute, "POST", 47731, IPAddress.Loopback, port).ShouldBe(NodeRouteAccess.ThisMachineOnly);
-    }
-
-    [Fact]
     public async Task ABatchIsRefused()
     {
         (await StatusAsync(Request("[" + Initialize + "]", _http.TokenFor("se1-x")))).ShouldBe(StatusCodes.Status400BadRequest);
@@ -215,26 +205,6 @@ public sealed class McpHttpTests : IDisposable
         var (settings, error) = NodeSettings.With(new NodeSettings(), NodeSettings.McpTransportKey, ["carrier-pigeon"]);
         settings.ShouldBeNull();
         error.ShouldNotBeNull().ShouldContain("mcp-transport takes");
-    }
-
-    [Fact]
-    public void TheGateOpensMcpOnItsLoopbackPortAndNothingElseThereAndRefusesItOffThatPort()
-    {
-        const int port = NodeWire.DefaultMcpPort;
-        NodeApp.Classify(NodeWire.McpRoute, "POST", port, IPAddress.Loopback, port).ShouldBe(NodeRouteAccess.Open);
-        // Every other route on that port is this machine's only, which a TCP request never is.
-        foreach (var path in new[] { NodeWire.NodeRoute, NodeWire.SessionsRoute, NodeWire.EventsRoute, NodeWire.GrantsRoute, NodeWire.CommandsRoute })
-        {
-            NodeApp.Classify(path, "GET", port, IPAddress.Loopback, port).ShouldBe(NodeRouteAccess.ThisMachineOnly, path);
-            NodeApp.Classify(path, "POST", port, IPAddress.Loopback, port).ShouldBe(NodeRouteAccess.ThisMachineOnly, path);
-        }
-        // /mcp from off this machine, and /mcp on another port or with no MCP port at all.
-        NodeApp.Classify(NodeWire.McpRoute, "POST", port, IPAddress.Parse("192.168.1.20"), port).ShouldBe(NodeRouteAccess.ThisMachineOnly);
-        NodeApp.Classify(NodeWire.McpRoute, "POST", 47731, IPAddress.Loopback, port).ShouldBe(NodeRouteAccess.ThisMachineOnly);
-        NodeApp.Classify(NodeWire.McpRoute, "POST", port, IPAddress.Loopback, 0).ShouldBe(NodeRouteAccess.ThisMachineOnly);
-        // The LAN port keeps its own rules.
-        NodeApp.Classify(NodeWire.NodeRoute, "GET", 47731, IPAddress.Parse("192.168.1.20"), port).ShouldBe(NodeRouteAccess.Open);
-        NodeApp.Classify(NodeWire.SessionsRoute, "GET", 47731, IPAddress.Parse("192.168.1.20"), port).ShouldBe(NodeRouteAccess.Command);
     }
 
     [Fact]

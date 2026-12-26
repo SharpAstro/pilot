@@ -1,10 +1,9 @@
 using System.Net;
+using System.Net.Sockets;
+using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using LAN.Lib;
-using Microsoft.AspNetCore.Http.Metadata;
-using Microsoft.AspNetCore.Routing;
-using Microsoft.Extensions.DependencyInjection;
-using Node.Lib.Hosting;
 using Pilot.Commands;
 using Pilot.Contracts;
 using Shouldly;
@@ -17,7 +16,7 @@ namespace Pilot.Node.Tests;
 /// people run them; a client on loopback stands in for another machine, as in <see cref="LanTests"/>.
 /// </summary>
 [Collection(ClientGrantsCollection.Name)]
-public sealed class UnpairedTests : IDisposable
+public sealed partial class UnpairedTests : IDisposable
 {
     private const string PairFirst = "another machine needs a grant to see this node and to command it: pilot connect <host:port> asks this node's person for one";
 
@@ -86,20 +85,185 @@ public sealed class UnpairedTests : IDisposable
         (all.Unpaired, all.DataFolder, all.ProcessId).ShouldBe((null, node.Options.DataFolder, Environment.ProcessId));
     }
 
-    /// <summary>Every route the node has is looked at, so one that is added is closed until somebody opens it here.</summary>
-    [Fact]
-    public async Task OnlyWhatAPairingNeedsIsOpenToIt()
+    [GeneratedRegex(@"\{\w+\}")]
+    private static partial Regex Named();
+
+    /// <summary>One path in the ways it can be written: as it is, with a slash at its end, in capitals, and with a letter of its last word as that letter's code.</summary>
+    private static string[] Spellings(string path)
+    {
+        var last = path.LastIndexOf('/') + 1;
+        return [path, path + "/", path.ToUpperInvariant(), $"{path[..last]}%{(int)path[last]:X2}{path[(last + 1)..]}"];
+    }
+
+    /// <summary>What talks encrypted to the node with the key <paramref name="node"/>, as a machine that has a key of its own can, whoever it is.</summary>
+    private static SocketsHttpHandler WithAKey(LanDeviceKey own, LanPeerKey node) => new()
+    {
+        ConnectCallback = async (context, cancellationToken) =>
+        {
+            var socket = new Socket(SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
+            await socket.ConnectAsync(context.DnsEndPoint, cancellationToken);
+            return await SealedConnection.AskAsync(new NetworkStream(socket, ownsSocket: true), own, node, "SE1", cancellationToken);
+        },
+    };
+
+    /// <summary>
+    /// Every route the node has is asked for, so one that is added is closed until somebody opens it. A key that the node does not know opens one more, the one the machines of a fleet talk over, which tells
+    /// such a machine only that the two are not paired.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task OnlyWhatAPairingNeedsIsOpenToItHoweverItIsWritten(bool withAKey)
     {
         await using var node = await StartAsync();
-        var routes = node.App.Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>()
-            .SelectMany(e => e.Metadata.GetRequiredMetadata<IHttpMethodMetadata>().HttpMethods.Select(m => (Method: m, Path: e.RoutePattern.RawText.ShouldNotBeNull().Replace("{id}", "1", StringComparison.Ordinal))))
-            .ToList();
-
-        var open = routes.Where(r => NodeApp.Classify(r.Path, r.Method, NodeWire.DefaultLanPort, IPAddress.Parse("192.168.1.20"), mcpPort: 0) == NodeRouteAccess.Open);
-
+        using var own = LanDeviceKey.Create();
+        PairedNode.TryRead(await _laptop.PairWithAsync(node, "LE2"), out var key).ShouldBeTrue();
+        using var http = new HttpClient(withAKey ? WithAKey(own, key.ShouldNotBeNull()) : new SocketsHttpHandler());
+        var routes = OpenRoutesTests.RoutesOf(node);
         routes.Count.ShouldBeGreaterThan(30);
-        open.Select(r => $"{r.Method} {r.Path}").Order(StringComparer.Ordinal)
-            .ShouldBe(["GET /api/v1/grants/1", "GET /api/v1/node", "POST /api/v1/fleet", "POST /api/v1/grants", "POST /api/v1/grants/1/key", "POST /api/v1/pair-back"]);
+        var (open, uneven) = (new List<string>(), new List<string>());
+
+        foreach (var (method, path) in routes)
+        {
+            var answers = new List<HttpStatusCode>();
+            foreach (var written in Spellings(Named().Replace(path, "1")))
+            {
+                // As it is written: Uri would put a letter for its code.
+                using var asking = new HttpRequestMessage(new HttpMethod(method), new Uri($"http://{At(node)}{written}", new UriCreationOptions { DangerousDisablePathAndQueryCanonicalization = true }));
+                using var answer = await http.SendAsync(asking, Ct);
+                answers.Add(answer.StatusCode);
+            }
+            if (answers.Distinct().Count() > 1)
+            {
+                uneven.Add($"{method} {path}: {string.Join(", ", answers)}");
+            }
+            if (answers.Any(a => a != HttpStatusCode.Forbidden))
+            {
+                open.Add($"{method} {path}");
+            }
+        }
+
+        uneven.ShouldBeEmpty();
+        open.Order(StringComparer.Ordinal).ShouldBe([.. OpenRoutesTests.Anybody, .. withAKey ? OpenRoutesTests.Proven : []], ignoreOrder: true);
+    }
+
+    /// <summary>A connection that has said what the test gives it and says no more, and what the node answers until it closes it.</summary>
+    private static async Task<(TcpClient Connection, Task<string> Answer)> SayAsync(NodeHarness node, string said)
+    {
+        var connection = new TcpClient();
+        await connection.ConnectAsync(IPAddress.Loopback, node.Options.LanPort, Ct);
+        var stream = connection.GetStream();
+        await stream.WriteAsync(Encoding.ASCII.GetBytes(said), Ct);
+        return (connection, HearAsync(stream));
+    }
+
+    private static async Task<string> HearAsync(Stream stream)
+    {
+        var heard = new MemoryStream();
+        try
+        {
+            await stream.CopyToAsync(heard, Ct);
+        }
+        catch (IOException)
+        {
+            // Closed with some of what was sent not read: a reset.
+        }
+        return Encoding.UTF8.GetString(heard.ToArray());
+    }
+
+    /// <summary>One answer of the node's, to its end: they come in pieces, the last of which is empty.</summary>
+    private static async Task<string> AnswerAsync(Stream stream)
+    {
+        var (heard, buffer) = (new StringBuilder(), new byte[4096]);
+        while (!heard.ToString().EndsWith("\r\n0\r\n\r\n", StringComparison.Ordinal))
+        {
+            var read = await stream.ReadAsync(buffer, Ct);
+            read.ShouldBeGreaterThan(0, $"the connection ended after: {heard}");
+            heard.Append(Encoding.ASCII.GetString(buffer, 0, read));
+        }
+        return heard.ToString();
+    }
+
+    public enum Asker
+    {
+        WithoutAKey,
+        WithAKeyNobodyKnows,
+        Paired,
+        ThisMachine,
+    }
+
+    /// <summary>
+    /// A refusal goes out before anybody has looked at the body. After a short one the connection goes on, and the next request over it is answered. A long one is not read on, and the connection ends. For this
+    /// machine and for one that is let in it goes on all the same, so they get to read why they are refused, however much they are still sending.
+    /// </summary>
+    [Theory]
+    // With a slash, as the test's node reads what comes to the route without one before its gate does.
+    [InlineData(NodeWire.CommandsRoute + "/", Asker.WithoutAKey, false, 10_000, 403, false)]
+    [InlineData(NodeWire.CommandsRoute + "/", Asker.WithoutAKey, true, 10_000, 403, false)]
+    [InlineData(NodeWire.CommandsRoute + "/", Asker.WithoutAKey, false, 1_000, 403, true)]
+    [InlineData(NodeWire.CommandsRoute + "/", Asker.WithoutAKey, true, 1_000, 403, true)]
+    [InlineData(NodeWire.HooksRoute, Asker.WithAKeyNobodyKnows, false, 10_000, 403, false)]
+    [InlineData(NodeWire.FleetRoute, Asker.WithAKeyNobodyKnows, false, 10_000, 409, false)]
+    [InlineData(NodeWire.PairBackRoute, Asker.WithAKeyNobodyKnows, false, 10_000, 413, false)]
+    [InlineData(NodeWire.AttachmentsRoute + "?ext=txt", Asker.Paired, false, 10_000, 400, true)]
+    [InlineData(NodeWire.AttachmentsRoute + "?ext=txt", Asker.ThisMachine, false, 10_000, 400, true)]
+    public async Task AfterARefusalALongBodyIsReadOnOnlyFromWhoIsLetIn(string route, Asker asker, bool inPieces, int bytes, int status, bool goesOn)
+    {
+        await using var node = await StartAsync();
+        using var unknown = LanDeviceKey.Create();
+        PairedNode.TryRead(await _laptop.PairWithAsync(node, "LE2"), out var key).ShouldBeTrue();
+        var here = asker is Asker.ThisMachine;
+        using var socket = here ? new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified) : new Socket(SocketType.Stream, ProtocolType.Tcp);
+        await socket.ConnectAsync(here ? new UnixDomainSocketEndPoint(node.SocketPath) : new IPEndPoint(IPAddress.Loopback, node.Options.LanPort), Ct);
+        await using var plain = new NetworkStream(socket);
+        await using Stream stream = asker switch
+        {
+            Asker.WithAKeyNobodyKnows => await SealedConnection.AskAsync(plain, unknown, key.ShouldNotBeNull(), "SE1", Ct),
+            Asker.Paired => await SealedConnection.AskAsync(plain, await _laptop.Keys.ReadOrMakeAsync(Ct), key.ShouldNotBeNull(), "SE1", Ct),
+            _ => plain,
+        };
+        var (said, body) = inPieces ? ("Transfer-Encoding: chunked", $"{bytes:x}\r\n{new string('a', bytes)}\r\n0\r\n\r\n") : ($"Content-Length: {bytes}", new string('a', bytes));
+
+        // Where the connection is to end, the body is sent once the answer is there, which could go with it otherwise.
+        await stream.WriteAsync(Encoding.ASCII.GetBytes($"POST {route} HTTP/1.1\r\nHost: x\r\n{said}\r\n\r\n{(goesOn ? body : "")}"), Ct);
+        (await AnswerAsync(stream).WaitAsync(TimeSpan.FromSeconds(20), Ct)).ShouldStartWith($"HTTP/1.1 {status} ");
+        try
+        {
+            await stream.WriteAsync(Encoding.ASCII.GetBytes($"{(goesOn ? "" : body)}GET {NodeWire.NodeRoute} HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n"), Ct);
+        }
+        catch (IOException)
+        {
+            // It has ended.
+        }
+
+        var next = await HearAsync(stream).WaitAsync(TimeSpan.FromSeconds(20), Ct);
+        (next.Length > 0 ? next[..13] : next).ShouldBe(goesOn ? "HTTP/1.1 200 " : "");
+        OpenRoutesTests.LogOf(node).ShouldNotContain("An unhandled exception was thrown by the application");
+    }
+
+    /// <summary>Whether a body says how long it is or comes in pieces, whoever sends it is told at once and has nothing kept here: it is refused before the rest of it is sent, which here never is.</summary>
+    [Theory]
+    [InlineData(NodeWire.GrantsRoute, "Content-Length: 29000000\r\n\r\n{\"label\":\"")]
+    [InlineData(NodeWire.GrantsRoute + "/1/key", "Content-Length: 4097\r\n\r\n{\"key\":\"")]
+    [InlineData(NodeWire.GrantsRoute, "Transfer-Encoding: chunked\r\n\r\nffff\r\n{\"label\":\"*")]
+    [InlineData(NodeWire.GrantsRoute + "/1/key", "Transfer-Encoding: chunked\r\n\r\nffff\r\n{\"key\":\"*")]
+    public async Task WhatItSendsIsShortOrRefusedBeforeItHasArrived(string route, string sent)
+    {
+        await using var node = await StartAsync();
+
+        var (connection, answer) = await SayAsync(node, $"POST {route} HTTP/1.1\r\nHost: x\r\n{sent.Replace("*", new string('a', 4096), StringComparison.Ordinal)}");
+
+        using (connection)
+        {
+            var said = await answer.WaitAsync(TimeSpan.FromSeconds(20), Ct);
+            said.ShouldStartWith("HTTP/1.1 413 ");
+            said.ShouldContain("The body is too long: this route reads 4096 bytes at most");
+        }
+        node.State.Cards().ShouldBeEmpty();
+        // What anybody can do as often as they like is no line in the log.
+        OpenRoutesTests.LogOf(node).ShouldNotContain("An unhandled exception was thrown by the application");
+        // The next one asks as if it had not been there.
+        await _laptop.AskAsync(node, "LE2");
     }
 
     [Fact]

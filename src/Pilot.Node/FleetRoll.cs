@@ -29,6 +29,9 @@ internal sealed record FleetRoll
     /// <summary>How many entries are read of one word: more than an honest one has.</summary>
     public const int MostTold = 2_000;
 
+    /// <summary>How many bytes are read of one word (<see cref="OpenRoutes.ReadsAtMost"/>). With as many removals as there may be (<see cref="MostOut"/>), each with all that it came by, one has some 1.5 MB.</summary>
+    public const int MostInWord = 4 * 1024 * 1024;
+
     /// <summary>How many machines are kept of those that a word came by, the last ones.</summary>
     public const int MostVia = 8;
 

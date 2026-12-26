@@ -308,7 +308,7 @@ public sealed partial class GhCli
     }
 
     /// <summary>The <c>--json</c> list of <c>gh pr view &lt;number&gt; -R</c> (<see cref="PullRequestOfAsync"/>).</summary>
-    internal const string PullRequestByNumberFields = "number,state,headRefOid,url,title,author,baseRefName,headRefName,isDraft,isCrossRepository";
+    internal const string PullRequestByNumberFields = "number,state,headRefOid,url,title,author,baseRefName,headRefName,isDraft,isCrossRepository,labels";
 
     /// <summary><see cref="PullRequestByNumberFields"/>' answer as a <see cref="PullRequest"/>; its list never asks for mergedAt.</summary>
     internal static PullRequest ParsePullRequestByNumber(string json)
@@ -320,6 +320,9 @@ public sealed partial class GhCli
             Title: root.TryGetProperty("title", out var title) ? title.GetString() ?? "" : "",
             Author: root.TryGetProperty("author", out var author) && author.ValueKind == JsonValueKind.Object && author.TryGetProperty("login", out var login) ? login.GetString() ?? "" : "",
             Base: root.TryGetProperty("baseRefName", out var baseRef) ? baseRef.GetString() ?? "" : "",
+            Labels: root.TryGetProperty("labels", out var labels) && labels.ValueKind == JsonValueKind.Array
+                ? [.. labels.EnumerateArray().Select(l => TextOf(l, "name")).OfType<string>()]
+                : null,
             Draft: root.TryGetProperty("isDraft", out var draft) && draft.ValueKind == JsonValueKind.True,
             HeadRef: root.TryGetProperty("headRefName", out var headRef) ? headRef.GetString() ?? "" : "",
             Fork: root.TryGetProperty("isCrossRepository", out var cross) && cross.ValueKind == JsonValueKind.True);

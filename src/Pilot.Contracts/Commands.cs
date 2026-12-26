@@ -25,6 +25,7 @@ public sealed record CommandRequest
     /// Whether a Claude session sent it: the <c>pilot</c> CLI sets it when <c>CLAUDECODE</c> is in its environment, and
     /// <c>pilot mcp</c> always does (an MCP client is a Claude session). A GUI click never does. With <see cref="Who"/> it
     /// tells the node who is asking (the person, an assistant, the lookout, a flight's session): see <c>Standing</c> on the node.
+    /// Without it nobody is the person yet: the node looks at the process where that matters (<see cref="Seen"/>).
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool Agent { get; init; }
@@ -39,6 +40,13 @@ public sealed record CommandRequest
     /// <summary>The key of the machine that <see cref="Grant"/> is of, set by the node's route as well: what it has the node go on with ends when the machine may not command this one any more. Null as that is.</summary>
     [JsonIgnore]
     public string? Machine { get; init; }
+
+    /// <summary>
+    /// Whether the machine whose <see cref="Grant"/> it is belongs to this one's fleet (<c>NodeLan.IsOfFleet</c>), set by the node's route as that is and never read from the wire. A grant lets a machine
+    /// command this node. What the machines of a fleet do together, keeping one count and handing flights over, is for those of the fleet.
+    /// </summary>
+    [JsonIgnore]
+    public bool OfFleet { get; init; }
 
     /// <summary>
     /// The message the sender acted on, in its own words (<c>pilot merge … --why "…"</c>): what an assistant says it was
@@ -82,6 +90,13 @@ public sealed record CommandRequest
     /// </summary>
     [JsonIgnore]
     public string? PersonsWord { get; init; }
+
+    /// <summary>
+    /// Set by the node when it saw an assistant behind a command that did not say so (<c>CallerChain</c>): what it went by, which the refusal or the Handled line says too, as it may be the person who reads it.
+    /// Never read from the wire.
+    /// </summary>
+    [JsonIgnore]
+    public string? Seen { get; init; }
 }
 
 /// <summary>What became of a command: the response to its post, and a <see cref="CommandResultEvent"/> on the stream.</summary>
@@ -367,7 +382,7 @@ public static class Verbs
 
     /// <summary>
     /// <c>receive-flight flight/&lt;code&gt; &lt;FlightMove as JSON&gt;</c> (#376): another node of the fleet hands this one a flight, with its whole
-    /// record (<see cref="FlightMove"/>). Only under a LAN grant, and only by a node that is not in maintenance and has
+    /// record (<see cref="FlightMove"/>). Only from a machine of the fleet (<see cref="CommandRequest.OfFleet"/>; a node over SSH, which is in none, takes it under a grant), and only by a node that is not in maintenance and has
     /// <c>accept-fleet-flights</c> on. The node makes the plane from the pushed branch, puts the flight, its legs and its open
     /// cards, records where it came from (<see cref="FlightRow.MovedFrom"/>), and the flight goes on with its next leg.
     /// </summary>
@@ -375,7 +390,8 @@ public static class Verbs
 
     /// <summary>
     /// <c>admission-claim node &lt;node&gt; &lt;key&gt; &lt;label&gt; &lt;model&gt; &lt;role&gt; [flight]</c>: a node of the fleet asks the node that holds the Opus count for a slot
-    /// (a lease, kept while the sender renews it with <see cref="AdmissionSync"/>). Answered ok when the lease is taken, else refused with the wait's reason.
+    /// (a lease, kept while the sender renews it with <see cref="AdmissionSync"/>). Answered ok when the lease is taken, else refused with the wait's reason. Taken from a machine of the fleet alone
+    /// (<see cref="CommandRequest.OfFleet"/>), as the other verbs of the shared counts are.
     /// </summary>
     public const string AdmissionClaim = "admission-claim";
 
@@ -393,7 +409,7 @@ public static class Verbs
 
     /// <summary>
     /// <c>ci-reserve node &lt;repo&gt; &lt;branch&gt; &lt;head&gt; &lt;jobs&gt;</c> (PIL987): a node asks the keeper of the fleet's CI reservations for room for the
-    /// jobs of a run about to start. Answered ok when reserved, else refused with the words that say why. Only under a grant.
+    /// jobs of a run about to start. Answered ok when reserved, else refused with the words that say why. From a machine of the fleet alone.
     /// </summary>
     public const string CiReserve = "ci-reserve";
 
@@ -412,7 +428,7 @@ public static class Verbs
     /// <c>adopt-flight flight/&lt;code&gt; &lt;node&gt;</c> (#894): take over a flight whose node has been silent longer than <c>adopt-after</c>, from
     /// this node's last copy of that node's flights and legs. The plane is made from the branch the old node pushed, the flight says it was
     /// adopted from that node (<see cref="FlightMoved.Adopted"/>), a leg that was flying there is planned again so it restarts here, and
-    /// the issue and the PR say who adopted it from whom. Refused while the node answers or was heard within <c>adopt-after</c>.
+    /// the issue and the PR say who adopted it from whom. Refused while the node answers or was heard within <c>adopt-after</c>, and for a node of a machine outside the fleet.
     /// </summary>
     public const string AdoptFlight = "adopt-flight";
 

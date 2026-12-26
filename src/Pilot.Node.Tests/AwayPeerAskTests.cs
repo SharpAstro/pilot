@@ -53,6 +53,8 @@ internal sealed class AskedPeer(IFleetPeer inner) : IFleetPeer
 
     public bool HasGrant => inner.HasGrant;
 
+    public bool InFleet => inner.InFleet;
+
     public Task<NodeInfo> NodeAsync(CancellationToken cancellationToken)
     {
         lock (_reached)

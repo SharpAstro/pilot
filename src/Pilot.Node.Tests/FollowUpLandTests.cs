@@ -469,6 +469,8 @@ public sealed class FollowUpLandTests : PackageWaitTestsBase
 
         public bool HasGrant => true;
 
+        public bool InFleet => true;
+
         public RepoInfo[] Repos { get; init; } = [];
 
         /// <summary>The flights this peer lists, of any repo.</summary>

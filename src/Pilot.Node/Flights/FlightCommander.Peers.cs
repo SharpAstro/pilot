@@ -7,18 +7,20 @@ namespace Pilot.Node.Flights;
 /// A flight connected to a flight another node flies (#375): held until that node says the flight landed (or its PR merged). The
 /// wait is the flight's (<see cref="FlightRow.PeerConnections"/>), so a restart loses none; <see cref="PeerConnectionWatch"/> looks at
 /// it on a cycle. A node that cannot be asked keeps the flight held and the reason is shown on the wait (<see cref="PeerConnection.Note"/>).
+/// A flight goes on by the word of a machine of the fleet or by GitHub's. A machine outside it (<see cref="IFleetPeer.InFleet"/>) says that there is
+/// something to look at, and GitHub's record of the waited-for flight's own branch then ends the wait or not.
 /// </summary>
 public sealed partial class FlightCommander
 {
-    /// <summary>A flight a peer node flies, as that node reports it.</summary>
-    public sealed record PeerFound(string Node, FlightRow Flight);
+    /// <summary>A flight a peer node flies, as that node reports it, and whether that node is of this one's fleet.</summary>
+    public sealed record PeerFound(string Node, FlightRow Flight, bool InFleet);
 
     /// <summary>
     /// What one peer said: the node's name and its flights, or why it could not be asked. A peer that did not answer still carries the
     /// name it was last known by (<see cref="_peerNames"/>), when it ever answered; <paramref name="Unanswered"/> tells one that was asked
-    /// and did not answer from one that was never asked (no grant held, or refused).
+    /// and did not answer from one that was never asked (no grant held, or refused), and <paramref name="InFleet"/> one of the fleet from any other.
     /// </summary>
-    private sealed record PeerRead(string? Node, FlightRow[]? Flights, string? Why, bool Unanswered = false);
+    private sealed record PeerRead(string? Node, FlightRow[]? Flights, string? Why, bool Unanswered = false, bool InFleet = false);
 
     /// <summary>
     /// The node name each peer endpoint last answered with, remembered in memory from every answered read, so a peer that stops answering
@@ -39,8 +41,17 @@ public sealed partial class FlightCommander
     /// <summary>The last copy of each granted peer's flights and legs, fed by every read that answers (#894); null for a node built without one.</summary>
     public FleetCopy? Copy { get; set; }
 
-    /// <summary>What wakes the watchtower on autopilot: told which peer answers and which does not (PIL1285); null for a node built without.</summary>
+    /// <summary>What wakes the watchtower on autopilot: told which machine of the fleet answers and which does not (PIL1285); null for a node built without.</summary>
     public AutopilotWakes? Wakes { get; set; }
+
+    // One outside the fleet may come and go as it likes: that wakes nobody here.
+    private void NotePeer(IFleetPeer peer, string node, bool answers)
+    {
+        if (peer.InFleet)
+        {
+            Wakes?.NotePeer(node, answers);
+        }
+    }
 
     /// <summary>
     /// Reads every granted peer once under <see cref="PeerBudget"/>, which keeps <see cref="Copy"/> fresh (<see cref="FleetCopyWatch"/>).
@@ -84,12 +95,12 @@ public sealed partial class FlightCommander
                 why.Add(read.Why);
             }
             var rows = read.Node is { } readNode
-                ? (read.Flights ?? []).Where(f => string.Equals(f.Code, code, StringComparison.OrdinalIgnoreCase)).Select(f => new PeerFound(readNode, f)).ToList()
+                ? (read.Flights ?? []).Where(f => string.Equals(f.Code, code, StringComparison.OrdinalIgnoreCase)).Select(f => new PeerFound(readNode, f, read.InFleet)).ToList()
                 : [];
             if (rows.Count == 0 && read.Flights is not null && read.Node is { } archivedNode && await ArchivedOnPeerAsync(peers[i], gitHub, code, budget.Token, cancellationToken) is { } archived)
             {
                 // A flight the peer archived is no longer in its snapshot, but it is the landed flight it was: the peer is asked for it by name.
-                rows.Add(new PeerFound(archivedNode, archived));
+                rows.Add(new PeerFound(archivedNode, archived, read.InFleet));
             }
             found.AddRange(rows);
         }
@@ -116,16 +127,20 @@ public sealed partial class FlightCommander
 
     /// <summary>
     /// Whether flight <paramref name="code"/> of the peer <paramref name="node"/> has landed, as <see cref="LookAtPeerConnectionsAsync"/> reads a
-    /// wait: the peer says its row landed (not moved to another node, not folded into a flight), or its PR is merged on GitHub. The peers are
-    /// asked under <see cref="PeerBudget"/>, so a slow one never holds the caller; a peer that does not answer, or lists no such flight, is
+    /// wait: the peer says its row landed (not moved to another node, not folded into a flight), or its PR is merged on GitHub, which alone counts for a machine
+    /// outside the fleet. The peers are asked under <see cref="PeerBudget"/>, so a slow one never holds the caller; a peer that does not answer, or lists no such flight, is
     /// false (not landed as far as is known), never an error. Does not take the lock.
     /// </summary>
     public async Task<bool> PeerFlightLandedAsync(FlightRow flight, string code, string node, CancellationToken cancellationToken)
     {
         var (found, _) = await FindOnPeersAsync(flight.RepoPath, code, cancellationToken);
-        if (found.FirstOrDefault(p => string.Equals(p.Node, node, StringComparison.OrdinalIgnoreCase)) is not { Flight: var row })
+        if (found.Where(p => string.Equals(p.Node, node, StringComparison.OrdinalIgnoreCase)).MaxBy(p => p.InFleet) is not { Flight: var row } peer)
         {
             return false;
+        }
+        if (!peer.InFleet)
+        {
+            return MayHaveLanded(row) && (await GitHubSaysAsync(flight.RepoPath, WaitFor(peer), cancellationToken)).Ended;
         }
         if (row.State == FlightState.Landed)
         {
@@ -147,7 +162,7 @@ public sealed partial class FlightCommander
         {
             if (read.Node is { } readNode)
             {
-                found.AddRange((read.Flights ?? []).Where(f => string.Equals(f.Code, code, StringComparison.OrdinalIgnoreCase)).Select(f => new PeerFound(readNode, f)));
+                found.AddRange((read.Flights ?? []).Where(f => string.Equals(f.Code, code, StringComparison.OrdinalIgnoreCase)).Select(f => new PeerFound(readNode, f, read.InFleet)));
             }
         }
         why.AddRange(reads.Where(r => r.Why is not null && (r.Node is null || string.Equals(r.Node, node, StringComparison.OrdinalIgnoreCase))).Select(r => r.Why).OfType<string>());
@@ -168,16 +183,16 @@ public sealed partial class FlightCommander
             }
             var info = await peer.NodeAsync(budget);
             var node = Learn(peer, info);
-            Wakes?.NotePeer(node, true);
+            NotePeer(peer, node, true);
             // A peer that does not hold the repo flies nothing of it: the wait is then for the flight to show.
             var checkout = gitHub is null ? null : repos.FirstOrDefault(r => string.Equals(r.GitHub, gitHub, StringComparison.OrdinalIgnoreCase))?.Path;
             if (checkout is null)
             {
-                return new PeerRead(node, [], null);
+                return new PeerRead(node, [], null, InFleet: peer.InFleet);
             }
             var load = await peer.LoadAsync(budget);
             Copy?.Record(node, load);
-            return new PeerRead(node, [.. load.Flights.Where(f => SamePath(f.RepoPath, checkout))], null);
+            return new PeerRead(node, [.. load.Flights.Where(f => SamePath(f.RepoPath, checkout))], null, InFleet: peer.InFleet);
         }
         catch (NotPairedException refused)
         {
@@ -185,7 +200,7 @@ public sealed partial class FlightCommander
         }
         catch (Exception ex) when (ex is HttpRequestException or IOException or TimeoutException or OperationCanceledException or WebSocketException && !caller.IsCancellationRequested)
         {
-            Wakes?.NotePeer(NameOf(peer) ?? peer.Name, false);
+            NotePeer(peer, NameOf(peer) ?? peer.Name, false);
             return new PeerRead(NameOf(peer), null, $"{peer.Name}: it did not answer ({FirstLineOf(ex.Message)})", Unanswered: true);
         }
     }
@@ -231,9 +246,10 @@ public sealed partial class FlightCommander
             found.AddRange(named);
             why.AddRange(namedWhy);
         }
-        if (found.FirstOrDefault() is { } peer)
+        // Where a machine outside the fleet lists it too, the one of the fleet counts.
+        if (found.MaxBy(p => p.InFleet) is { } peer)
         {
-            if (peer.Flight.State == FlightState.Landed)
+            if (peer is { InFleet: true, Flight.State: FlightState.Landed })
             {
                 return (null, $"{peer.Flight.Code} has landed on {peer.Node} already: {selfCode} has nothing to wait for");
             }
@@ -246,7 +262,7 @@ public sealed partial class FlightCommander
             {
                 throw new FlightException($"{selfCode} cannot wait for {peer.Flight.Code} on {peer.Node}: it already waits for {selfCode} on {Machine}, so neither would leave");
             }
-            return (new PeerConnection { Code = peer.Flight.Code, Node = peer.Node, Since = time.GetUtcNow(), Branch = peer.Flight.Branch, PullRequest = peer.Flight.PullRequest, Issue = peer.Flight.Issue, Repo = peer.Flight.Repo }, null);
+            return (WaitFor(peer), null);
         }
         if (knownNode is not null && why.Count > 0)
         {
@@ -254,6 +270,20 @@ public sealed partial class FlightCommander
         }
         throw new FlightException($"There is no flight {code} on this node{(why.Count > 0 ? $", and a node could not be asked: {string.Join("; ", why)}" : " or on a reachable one")}");
     }
+
+    /// <summary>
+    /// The wait for <paramref name="peer"/>'s flight, with what GitHub is asked about it. Of a machine outside the fleet only a branch that is the flight's own is kept: the PR, the issue and the repo are
+    /// its word alone, and what ends the wait then is GitHub's record of that branch.
+    /// </summary>
+    private PeerConnection WaitFor(PeerFound peer)
+    {
+        var wait = new PeerConnection { Code = peer.Flight.Code, Node = peer.Node, Since = time.GetUtcNow() };
+        return peer.InFleet ? wait with { Branch = peer.Flight.Branch, PullRequest = peer.Flight.PullRequest, Issue = peer.Flight.Issue, Repo = peer.Flight.Repo }
+            : wait with { Branch = IsOwnBranch(peer.Flight.Code, peer.Flight.Branch) ? peer.Flight.Branch : null };
+    }
+
+    // Whether a flight of a machine outside the fleet is worth a question to GitHub: one still flying without a PR has nothing to show there.
+    private static bool MayHaveLanded(FlightRow row) => row.State == FlightState.Landed || row.PullRequest is not null;
 
     /// <summary>
     /// One look at every wait for a flight of another node: each peer is asked once what it flies, a wait whose flight landed (or whose
@@ -344,10 +374,10 @@ public sealed partial class FlightCommander
         {
             var info = await peer.NodeAsync(budget);
             var node = Learn(peer, info);
-            Wakes?.NotePeer(node, true);
+            NotePeer(peer, node, true);
             var load = await peer.LoadAsync(budget);
             Copy?.Record(node, load);
-            return new PeerRead(node, load.Flights, null);
+            return new PeerRead(node, load.Flights, null, InFleet: peer.InFleet);
         }
         catch (NotPairedException refused)
         {
@@ -355,7 +385,7 @@ public sealed partial class FlightCommander
         }
         catch (Exception ex) when (ex is HttpRequestException or IOException or TimeoutException or WebSocketException or OperationCanceledException && !caller.IsCancellationRequested)
         {
-            Wakes?.NotePeer(NameOf(peer) ?? peer.Name, false);
+            NotePeer(peer, NameOf(peer) ?? peer.Name, false);
             return new PeerRead(NameOf(peer), null, $"{peer.Name}: it did not answer ({FirstLineOf(ex.Message)})", Unanswered: true);
         }
     }
@@ -385,7 +415,7 @@ public sealed partial class FlightCommander
         {
             wait = wait with { Branch = null, PullRequest = null, Issue = null };
         }
-        var read = reads.FirstOrDefault(r => r.Flights is not null && string.Equals(r.Node, wait.Node, StringComparison.OrdinalIgnoreCase));
+        var read = reads.Where(r => r.Flights is not null && string.Equals(r.Node, wait.Node, StringComparison.OrdinalIgnoreCase)).MaxBy(r => r.InFleet);
         if (read is null)
         {
             // GitHub is the record both nodes share: a merged PR or a closed issue ends the wait whether or not the node answers (#753).
@@ -422,6 +452,23 @@ public sealed partial class FlightCommander
                 return (null, true, false);
             }
             return (wait with { Note = $"{wait.Node} lists no flight {wait.Code}", UnreachableSince = null }, false, false);
+        }
+        if (!read.InFleet)
+        {
+            if (!MayHaveLanded(row))
+            {
+                return (wait with { Note = null, UnreachableSince = null }, false, false);
+            }
+            var (merged, _, said) = await GitHubSaysAsync(WaitRepoPath(flight, wait), wait, cancellationToken);
+            if (merged)
+            {
+                return (null, true, true);
+            }
+            // A folded flight's own branch normally gets no merged PR, and this node does not follow the fold on the word of one outside the fleet.
+            var note = row.State != FlightState.Landed ? null
+                : row.FoldedInto is { } survived ? $"{wait.Node} says it was folded into {survived}, but is outside this fleet, so the wait does not follow it: mcp__pilot__flight_disconnect ends it ({said})"
+                : $"{wait.Node} says it landed, but is outside this fleet: the wait ends once its PR is merged on GitHub ({said})";
+            return (wait with { Note = note, UnreachableSince = null }, false, false);
         }
         // What the node last said of the flight is kept on the wait, for the look that cannot ask it.
         wait = wait with { UnreachableSince = null, Branch = row.Branch, PullRequest = row.PullRequest ?? wait.PullRequest, Issue = row.Issue, Repo = row.Repo };
