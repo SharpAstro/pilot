@@ -442,7 +442,7 @@ public sealed class SshTunnels(SshNodeFile file, ITunnelLauncher launcher, Tunne
         catch (Exception ex) when (ex is not OutOfMemoryException && !cancellationToken.IsCancellationRequested)
         {
             another = SealedRefusedException.In(ex) is not null;
-            failure = SealedRefusedException.In(ex)?.Message ?? FleetAdmission.FirstLine(ex.Message);
+            failure = NodeClient.WhyNot(ex);
         }
         lock (_gate)
         {
@@ -676,7 +676,7 @@ public sealed class SshTunnels(SshNodeFile file, ITunnelLauncher launcher, Tunne
         }
         catch (Exception ex) when (ex is HttpRequestException or IOException or JsonException && SealedRefusedException.In(ex) is null)
         {
-            return $"{node.Name} did not answer through {node.Local}: {FleetAdmission.FirstLine(ex.Message)}";
+            return $"{node.Name} did not answer through {node.Local}: {NodeClient.WhyNot(ex)}";
         }
     }
 }

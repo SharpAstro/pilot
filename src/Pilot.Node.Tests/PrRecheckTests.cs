@@ -258,7 +258,7 @@ public abstract class PrRecheckTestsBase : IDisposable
 
         public bool HasGrant => true;
 
-        public bool InFleet => true;
+        public bool InFleet { get; init; } = true;
 
         public bool Unreachable { get; init; }
 
@@ -436,6 +436,8 @@ public sealed class PrRecheckTests1 : PrRecheckTestsBase
     {
         _fleet.Peers.Add(new Peer("a.local:1") { Flights = [Flight("AA1", own: false, number: 8)] });
         _fleet.Peers.Add(new Peer("b.local:1") { Unreachable = true });
+        // One that is only commanded from here holds up nothing by what it says.
+        _fleet.Peers.Add(new Peer("c.local:1") { InFleet = false, Flights = [Flight("AA2", own: false)] });
 
         await LookAsync();
 

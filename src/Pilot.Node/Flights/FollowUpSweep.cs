@@ -288,12 +288,15 @@ public sealed class FollowUpSweep(NodeState state, IGitHub? github, TimeProvider
         }
     }
 
-    /// <summary>The (repo, issue) of every flight a reachable peer last published, and whether every peer answered.</summary>
+    /// <summary>
+    /// The (repo, issue) of every flight a reachable machine of the fleet last published, and whether every one of them answered. One that is only commanded from here is not asked (<see cref="IFleetPeer.InFleet"/>): neither what it
+    /// says it flies nor its silence keeps a ring back.
+    /// </summary>
     private async Task<(List<(string Repo, int Issue)> Flights, bool Complete)> PeerFlightsAsync(CancellationToken cancellationToken)
     {
         var found = new List<(string, int)>();
         var complete = true;
-        foreach (var peer in Fleet?.Invoke()?.Peers() ?? [])
+        foreach (var peer in (Fleet?.Invoke()?.Peers() ?? []).Where(p => p.InFleet))
         {
             try
             {
@@ -301,7 +304,7 @@ public sealed class FollowUpSweep(NodeState state, IGitHub? github, TimeProvider
             }
             catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
             {
-                // A peer that is down counts nothing and the sweep holds its rings; its flights count again at the next sweep it answers. One that does not let this
+                // A machine of the fleet that is down counts nothing and the sweep holds its rings; its flights count again at the next sweep it answers. One that does not let this
                 // machine in any more is not waited for, as one nothing is held for is not: it would hold them for good.
                 complete &= !peer.HasGrant || ex is NotPairedException;
             }

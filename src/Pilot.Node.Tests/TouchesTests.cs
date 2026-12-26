@@ -203,6 +203,7 @@ public sealed class TouchesTests : IDisposable
         _fleet.Peers.Add(new FakePeer("DE1") { Unreachable = true });
         _fleet.Peers.Add(new FakePeer("DE2") { HasGrantHeld = false });
         _fleet.Peers.Add(new FakePeer("DE3") { NotPaired = true });
+        _fleet.Peers.Add(new FakePeer("VM1") { InFleet = false, Unreachable = true });
 
         var result = await Touches(Mine);
 
@@ -210,6 +211,7 @@ public sealed class TouchesTests : IDisposable
         lines.ShouldContain("DE1: unknown, this node did not answer (connection refused), so its flights are not known");
         lines.ShouldContain("DE2: unknown, no grant is held for this node, so its flights are not known");
         lines.ShouldContain("DE3: unknown, DE3 no longer lets this machine in: pair the two again, so its flights are not known");
+        lines.ShouldContain("VM1: unknown, it is not in this machine's fleet, so what it says of its flights is not taken");
     }
 
     [Fact]
@@ -401,6 +403,8 @@ public sealed class TouchesTests : IDisposable
         public bool HasGrantHeld { get; init; } = true;
 
         public bool HasGrant => HasGrantHeld;
+
+        public bool InFleet { get; init; } = true;
 
         public bool Unreachable { get; init; }
 

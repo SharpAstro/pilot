@@ -22,11 +22,11 @@ public sealed class NodeClient : IDisposable
     private readonly bool _held;
     private readonly string? _heldName;
 
-    /// <summary>How long this machine's node has to say who is speaking.</summary>
-    private static readonly TimeSpan SpeakerLimit = TimeSpan.FromSeconds(3);
+    /// <summary>How long this machine's node has to say who is speaking: a busy machine's takes its time, and one that does not run refuses at once.</summary>
+    private static readonly TimeSpan SpeakerLimit = TimeSpan.FromSeconds(10);
 
     /// <summary>
-    /// The socket of this machine's node, which a window of pilot's sets once as it starts: each command it sends to another machine's node then says who this one saw at the window (<see cref="SaysAssistantAsync"/>).
+    /// The socket of this machine's node, which a window of pilot's sets once as it starts: each command it sends to another machine's node then says who this one saw at the window (<see cref="SeesAssistantAsync"/>).
     /// Null in a program that asks by itself, as the CLI does.
     /// </summary>
     public static string? WindowSocket { get; set; }
@@ -35,25 +35,35 @@ public sealed class NodeClient : IDisposable
     public string? SpeakerSocket { get; set; } = WindowSocket;
 
     /// <summary>
-    /// Whether this machine's node, at <paramref name="socket"/>, takes this program for an assistant's (<c>GET /api/v1/caller</c>). False where none answers, or an older one: what the command says is all there is then.
+    /// Whether this machine's node, at <paramref name="socket"/>, takes this program for an assistant's (<c>GET /api/v1/caller</c>). Null where it does not say, as none answers there, or an older one: a command then goes
+    /// out as an assistant's (<see cref="CommandRequest.Agent"/>), since nobody saw a person send it.
     /// </summary>
-    public static async Task<bool> SaysAssistantAsync(string socket, CancellationToken cancellationToken)
+    public static async Task<bool?> SeesAssistantAsync(string socket, CancellationToken cancellationToken)
     {
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         limit.CancelAfter(SpeakerLimit);
         try
         {
             using var own = new NodeClient(socket);
-            return (await own.CallerAsync(limit.Token).ConfigureAwait(false)).Response is { Agent: true };
+            return (await own.CallerAsync(limit.Token).ConfigureAwait(false)).Response?.Agent;
         }
         catch (Exception ex) when (ex is HttpRequestException or SocketException or IOException or OperationCanceledException && !cancellationToken.IsCancellationRequested)
         {
-            return false;
+            return null;
         }
     }
 
     /// <summary>How long a node has to take a connection.</summary>
     private static readonly TimeSpan ConnectLimit = TimeSpan.FromSeconds(5);
+
+    /// <summary>How long a node has for an answer that nothing is held for.</summary>
+    private static readonly TimeSpan UnpairedLimit = TimeSpan.FromSeconds(30);
+
+    /// <summary>The most that is read of one answer or event of a node, in bytes. The largest, a snapshot, are some tens of MB; one without an end would fill this machine's memory.</summary>
+    internal const int MostOfAnswer = 256 * 1024 * 1024;
+
+    /// <summary>The most that is read of an answer before the two machines are paired, in bytes: those of a pairing are far below one KB, and what an older node says of itself some KB.</summary>
+    internal const int MostUnpaired = 64 * 1024;
 
     /// <param name="socketPath">The node's socket; <see cref="NodeSocket.Resolve"/> finds the one to use.</param>
     public NodeClient(string socketPath)
@@ -71,10 +81,12 @@ public sealed class NodeClient : IDisposable
         _heldName = heldName;
         _held = PairedNode.Is(pairing);
         _handler = PairedNode.Is(pairing) ? PairedHandler(pairing, heldName ?? endpoint, keys ?? DeviceKeys.OfUser)
-            // To the node itself: a proxy that the environment names has no part in a pairing, and leads to no forward on this machine.
-            : new SocketsHttpHandler { UseProxy = false, ConnectTimeout = ConnectLimit };
+            // To the node itself: a proxy that the environment names has no part in a pairing, and leads to no forward on this machine. And a node sends nobody elsewhere. Whatever answers in its place could, and would have this
+            // machine ask there and name that place in what it says of it.
+            : new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = false, ConnectTimeout = ConnectLimit };
         _sends = _held ? _handler : new PairingOnly(_handler, NothingSent(endpoint));
-        _http = new HttpClient(_sends, disposeHandler: false) { BaseAddress = baseAddress, Timeout = Timeout.InfiniteTimeSpan };
+        // Before the two are paired nothing is asked that takes long, and whatever answers there may let this machine wait.
+        _http = new HttpClient(_sends, disposeHandler: false) { BaseAddress = baseAddress, Timeout = _held ? Timeout.InfiniteTimeSpan : UnpairedLimit, MaxResponseContentBufferSize = MostOfAnswer };
         _events = new Uri($"ws://{baseAddress.Authority}{NodeWire.EventsRoute}");
         IsRemote = true;
     }
@@ -146,16 +158,75 @@ public sealed class NodeClient : IDisposable
     /// What goes to a node that nothing is held for: the question who it is, and the pairing, which are said in the clear as neither knows the other yet. The rest is refused here, in the way that node would
     /// refuse it. It would be read on the way, and anybody can answer to a node's name and address.
     /// </summary>
+    /// <remarks>
+    /// What comes back is anybody's too, and a person follows what pilot shows while they pair. So no sentence of it goes any further than this client: a refusal is worded here by its status
+    /// (<see cref="SaidNo"/>), a failure by its kind (<see cref="WhyNot"/>), and only what the pairing needs is taken of what a node says of itself (<see cref="OpenPart"/>).
+    /// </remarks>
     private sealed class PairingOnly(HttpMessageHandler inner, string why) : DelegatingHandler(inner)
     {
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
-            NodeWire.IsOfPairing(request.Method, request.RequestUri?.AbsolutePath ?? "") ? base.SendAsync(request, cancellationToken)
-                : Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.Forbidden)
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            if (!NodeWire.IsOfPairing(request.Method, request.RequestUri?.AbsolutePath ?? ""))
+            {
+                return new NotSent
                 {
                     RequestMessage = request,
                     Content = JsonContent.Create(ResponseEnvelope<CommandResult>.Fail(why, 403), PilotJsonContext.Default.ResponseEnvelopeCommandResult),
-                });
+                };
+            }
+            HttpResponseMessage? response = null;
+            try
+            {
+                response = await base.SendAsync(request, cancellationToken).ConfigureAwait(false);
+                await response.Content.LoadIntoBufferAsync(MostUnpaired, cancellationToken).ConfigureAwait(false);
+            }
+            // Nothing was read when no connection came about, and what says so may be asked for its kind (whether to wait for that node, NodeWait).
+            catch (Exception ex) when (ex is HttpRequestException or IOException && SocketIn(ex) is null)
+            {
+                response?.Dispose();
+                throw new HttpRequestException(ex is HttpRequestException { HttpRequestError: var kind } ? kind : HttpRequestError.InvalidResponse, WhyNot(ex));
+            }
+            catch
+            {
+                response?.Dispose();
+                throw;
+            }
+            // The status by its own name, not by the one that came with it.
+            response.ReasonPhrase = null;
+            return response;
+        }
     }
+
+    // The answer to a request that went nowhere, which is this machine's own.
+    private sealed class NotSent() : HttpResponseMessage(System.Net.HttpStatusCode.Forbidden);
+
+    // Whether what answers has not proved who it is, as nothing is held for it: it may be any machine.
+    private bool IsAnybody => IsRemote && !_held;
+
+    private static string SaidNo(int status) => $"the node there refused (status {status}). What it says itself is shown once the two are paired";
+
+    private static SocketException? SocketIn(Exception? ex)
+    {
+        while (ex is not null and not SocketException)
+        {
+            ex = ex.InnerException;
+        }
+        return ex as SocketException;
+    }
+
+    /// <summary>
+    /// Why a request to another machine's node came to nothing, in words of this machine. An exception's own may quote what came: a status line, a header, a name in the JSON that cannot be read.
+    /// </summary>
+    public static string WhyNot(Exception ex) =>
+        SealedRefusedException.In(ex) is { } refused ? refused.Message
+        : NotPairedException.In(ex) is { } unpaired ? unpaired.Message
+        // The system's words for its error code.
+        : SocketIn(ex) is { } socket ? socket.Message
+        : ex is OperationCanceledException or TimeoutException ? "it did not answer in time"
+        : ex is HttpRequestException { StatusCode: { } status } ? $"it answered with status {(int)status}"
+        : ex is HttpRequestException { HttpRequestError: HttpRequestError.NameResolutionError } ? "no machine of that name is known here"
+        : ex is HttpRequestException { HttpRequestError: HttpRequestError.ConfigurationLimitExceeded } ? "its answer was longer than a node's is"
+        : "what answers there is no node of pilot's, or the connection was cut";
 
     /// <summary>What a refusal of the grant held under <paramref name="name"/> says: it was taken back there.</summary>
     public static string RefusedHeldGrant(string name) => $"{name} no longer lets this machine in: pair the two again";
@@ -267,6 +338,11 @@ public sealed class NodeClient : IDisposable
             {
                 if (JsonSerializer.Deserialize(body, type) is { } envelope)
                 {
+                    // The number in the envelope is as much what somebody wrote as the sentence is: the status is HTTP's own, of three digits.
+                    if (IsAnybody && response is not NotSent)
+                    {
+                        return envelope.Success ? envelope with { Error = "", StatusCode = status } : ResponseEnvelope<T>.Fail(SaidNo(status), status);
+                    }
                     return !envelope.Success && envelope.StatusCode is 401 or 403 && _heldName is not null && _held && envelope.Error != NodeWire.HereOnly
                         ? envelope with { Error = RefusedHeldGrant(_heldName) }
                         : IsRemote && envelope.Error is { } error ? envelope with { Error = _held ? PlainText.Of(error) : PlainText.Line(error) }
@@ -278,13 +354,18 @@ public sealed class NodeClient : IDisposable
                 excerpt = ": " + PlainText.Line(body, 200);
             }
         }
+        if (IsAnybody)
+        {
+            return ResponseEnvelope<T>.Fail($"what answers there is no node of pilot's (status {status})", status);
+        }
         return ResponseEnvelope<T>.Fail($"status {status}: the node sent no answer; the command may have run: check pilot status{excerpt}", status);
     }
 
     /// <summary><c>GET /api/v1/jobs/&lt;id&gt;/artifacts/&lt;name&gt;</c>: a file a job left: its status, content type and bytes (none unless 200).</summary>
     public async Task<(System.Net.HttpStatusCode Status, string? ContentType, byte[] Bytes)> GetJobArtifactAsync(string jobId, string name, CancellationToken cancellationToken)
     {
-        using var response = await _http.GetAsync(NodeWire.JobArtifactRoute(jobId, name), cancellationToken).ConfigureAwait(false);
+        // However long it is: a file is asked for by its name, and the list beside it says how large it is.
+        using var response = await _http.GetAsync(NodeWire.JobArtifactRoute(jobId, name), HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
         var bytes = response.IsSuccessStatusCode ? await response.Content.ReadAsByteArrayAsync(cancellationToken).ConfigureAwait(false) : [];
         return (response.StatusCode, response.Content.Headers.ContentType?.MediaType, bytes);
     }
@@ -317,6 +398,11 @@ public sealed class NodeClient : IDisposable
     /// </summary>
     public async Task<NodeInfo> GetNodeAsync(CancellationToken cancellationToken)
     {
+        if (IsAnybody)
+        {
+            return OpenPart(await GetEnvelopeAsync(NodeWire.NodeRoute, PilotJsonContext.Default.ResponseEnvelopeNodeInfo, cancellationToken).ConfigureAwait(false) is { Success: true, Response: { } said } ? said
+                : throw new HttpRequestException(HttpRequestError.InvalidResponse, "what answers there does not say that it is a node of pilot's"));
+        }
         var envelope = await _http.GetFromJsonAsync(NodeWire.NodeRoute, PilotJsonContext.Default.ResponseEnvelopeNodeInfo, cancellationToken).ConfigureAwait(false);
         if (envelope is not { Success: true, Response: { } info })
         {
@@ -327,7 +413,29 @@ public sealed class NodeClient : IDisposable
             return info;
         }
         var says = MachinePrefixes.Normalise(info.MachinePrefix) ?? "";
-        return info with { MachinePrefix = (_held ? _heldName : null) ?? says, CallsItself = says, MachineName = PlainText.Line(info.MachineName, 80) };
+        return info with { MachinePrefix = _heldName ?? says, CallsItself = says, MachineName = PlainText.Line(info.MachineName, 80) };
+    }
+
+    // What is taken of what a machine says that has not proved who it is: a name in its form, and what the pairing with it needs. It could say anything in the rest, and that it lets this machine in.
+    private static NodeInfo OpenPart(NodeInfo info)
+    {
+        var says = MachinePrefixes.Normalise(info.MachinePrefix) ?? "";
+        return new NodeInfo
+        {
+            Unpaired = true,
+            WireVersion = info.WireVersion is > 0 and < 10_000 ? info.WireVersion : 0,
+            MachinePrefix = says,
+            CallsItself = says,
+            MachineName = MachinePrefixes.ShownHost(info.MachineName),
+            CanPair = info.CanPair,
+            LanPort = info.LanPort,
+            Version = "",
+            ProcessId = 0,
+            StartedAt = default,
+            DataFolder = "",
+            SocketPath = "",
+            Stream = "",
+        };
     }
 
     /// <summary>A session's transcript: the entries after <paramref name="after"/>, or its last ones for a negative one.</summary>
@@ -470,7 +578,7 @@ public sealed class NodeClient : IDisposable
     public async Task<ResponseEnvelope<CommandResult>> SendAsync(CommandRequest command, CancellationToken cancellationToken)
     {
         // The node there sees no process of this machine; a window does not know by itself who opened it.
-        if (IsRemote && !command.Agent && SpeakerSocket is { } speaker && await SaysAssistantAsync(speaker, cancellationToken).ConfigureAwait(false))
+        if (IsRemote && !command.Agent && SpeakerSocket is { } speaker && await SeesAssistantAsync(speaker, cancellationToken).ConfigureAwait(false) != false)
         {
             command = command with { Agent = true };
         }
@@ -555,7 +663,10 @@ public sealed class NodeEventStream : IAsyncDisposable
     // kept the biggest for its life. A fleet peer read one every five seconds (pilot #1443).
     private const int SegmentSize = 64 * 1024;
 
-    internal NodeEventStream(ClientWebSocket socket) => _socket = socket;
+    private readonly int _most;
+
+    /// <param name="most">The most that is read of one event, in bytes.</param>
+    internal NodeEventStream(ClientWebSocket socket, int most = NodeClient.MostOfAnswer) => (_socket, _most) = (socket, most);
 
     /// <summary>The next event, or null once the node has closed the stream (a client that fell behind is closed and resyncs).</summary>
     public async ValueTask<NodeEvent?> ReadAsync(CancellationToken cancellationToken)
@@ -568,6 +679,10 @@ public sealed class NodeEventStream : IAsyncDisposable
             {
                 if (segments.Count == 0 || last == SegmentSize)
                 {
+                    if ((long)segments.Count * SegmentSize >= _most)
+                    {
+                        throw new IOException($"the node sent an event of more than {_most / (1024 * 1024)} MB, which is not read");
+                    }
                     segments.Add(ArrayPool<byte>.Shared.Rent(SegmentSize));
                     last = 0;
                 }
