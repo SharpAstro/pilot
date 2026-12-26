@@ -261,7 +261,7 @@ public sealed partial class NodeLan(NodeState state, NodeOptions options, TimePr
             [
                 new CardChoice { Label = $"Allow {name} to run commands", Verb = Verbs.AnswerGrant, Target = Verbs.NodeTarget, Args = [invite.Id, "allow"] },
                 new CardChoice { Label = $"Refuse {name}", Verb = Verbs.AnswerGrant, Target = Verbs.NodeTarget, Args = [invite.Id, "deny"] },
-            ]);
+            ], cause: invite.Id);
         return ResponseEnvelope<GrantTicket>.Ok(new GrantTicket { Id = invite.Id, Outcome = "pending", Card = card.Id });
     }
 

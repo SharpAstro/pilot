@@ -402,6 +402,26 @@ public sealed class GrantAskCardTests : IDisposable
         AskCard().Choices.Select(c => c.Args[0]).ShouldAllBe(id => id == third.Id);
         state.Cards().Count(c => c.Kind == NodeLan.AskedKind).ShouldBe(3);
     }
+
+    /// <summary>A dismissed card was one ask's. When the same machine asks again over SSH, a card rings again, though its title is the same.</summary>
+    [Fact]
+    public void AMachineWhoseSshAskWasDismissedMayAskAgain()
+    {
+        var time = new Pilot.Node.Tests.Sessions.ManualTime(new DateTimeOffset(2026, 12, 26, 9, 0, 0, TimeSpan.Zero));
+        var state = new NodeState(new InMemoryJournal(), time);
+        using var lan = new NodeLan(state, new NodeOptions("/s", _data, LanLoopbackOnly: true), time);
+        var first = lan.Ask("SE2").Response.ShouldNotBeNull();
+        state.CloseCard(state.Cards(openOnly: true).ShouldHaveSingleItem().Id, "dismissed", "gui").ShouldBeTrue();
+        time.Advance(NodeLan.PresenceLapse + TimeSpan.FromSeconds(1));
+        lan.Sweep();
+
+        var again = lan.Ask("SE2").Response.ShouldNotBeNull();
+
+        again.Id.ShouldNotBe(first.Id);
+        var card = state.Cards(openOnly: true).ShouldHaveSingleItem();
+        card.Id.ShouldBe(again.Card);
+        card.Choices.Select(c => c.Args[0]).ShouldAllBe(id => id == again.Id);
+    }
 }
 
 /// <summary>Which node <c>--node</c> names: a node's prefix, its announced name or its host; this machine's own is its socket.</summary>
