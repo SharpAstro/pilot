@@ -87,6 +87,7 @@ public sealed class AttachmentGalleryTests
         var (chrome, renderer) = FlightPage(line);
         using var _ = renderer;
         var painted = Wire(chrome, renderer);
+        chrome.Flights.OnOpenPath = _ => { };
 
         Draw(chrome, line);
 

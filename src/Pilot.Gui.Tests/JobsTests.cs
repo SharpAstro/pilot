@@ -274,7 +274,7 @@ public sealed class JobsTests
         jobs.CanCommand = true;
         var cancelled = new List<string>();
         jobs.OnCancel = job => { cancelled.Add(job.Id); return Task.FromResult<string?>(null); };
-        jobs.OnOpen = _ => { };
+        jobs.OnOpenPath = _ => { };
 
         var arranged = Layout.Engine.Arrange(jobs.Tree(Screen()), new Rect<int>(0, 0, 160, 50), CellMeasureContext.PixelAuthored);
         var described = Cells(arranged);
@@ -622,7 +622,8 @@ public sealed class JobsTests
     {
         using var vessel = new RgbaImageRenderer(1, 1);
         var (_, jobs) = Chrome(vessel);
-        jobs.OnOpen = _ => { };
+        var opened = new List<string>();
+        jobs.OnOpenPath = path => opened.Add(path.Path);
         var le1 = new NodeMark("le1.local:47731", "le1.local:47731", "LE1", Here: false);
         var se1 = new NodeMark("node.sock", "node.sock", "SE1", Here: true);
         var remote = JobLine.Build([Job("j14", JobState.Running, Live.At.AddMinutes(-11))], Live.At).Single() with { Node = le1 };
@@ -637,7 +638,14 @@ public sealed class JobsTests
         var onHere = new JobsScreen([local], "live", Live.At);
         Cells(jobs, onHere).ShouldContain("Open log");
         jobs.OpenMenu(local, 0, new PointerPress(10f, 10f, MouseButton.Right, InputModifier.None, 1));
-        jobs.MenuItems.Select(i => i.Label).ShouldContain("Open its log");
+        jobs.MenuItems.Single(i => i.Label == "Open its log").OnChoose.ShouldNotBeNull()();
+        opened.ShouldBe(["/data/jobs/j15.log"]);
+
+        // A job that runs on another node for one of this node's sessions has its log and its folder over there.
+        var mirror = local with { Row = local.Row with { Node = "LE1", RemoteId = "j3" } };
+        jobs.CopyText = _ => { };
+        jobs.OpenMenu(mirror, 0, new PointerPress(10f, 10f, MouseButton.Right, InputModifier.None, 1));
+        jobs.MenuItems.Select(i => i.Label).ShouldBe(["Copy j15", "Copy its command"]);
     }
 
     [Fact]
@@ -651,7 +659,7 @@ public sealed class JobsTests
         var cancelled = new List<string>();
         jobs.OnCancel = job => { cancelled.Add(job.Id); return Task.FromResult<string?>(null); };
         jobs.OnSession = job => sessions.Add(job.Owner.ShouldNotBeNull());
-        jobs.OnOpen = _ => { };
+        jobs.OnOpenPath = _ => { };
         jobs.CopyText = copied.Add;
         var screen = Screen();
         jobs.Tree(screen);

@@ -53,7 +53,7 @@ internal static class GhAnswers
 
     /// <summary>
     /// What <c>PullRequestOfAsync</c> returns: the recording of <paramref name="state"/> (open, draft, merged, closed, fork) with the
-    /// named fields changed. Its list has no mergedAt, mergeCommit, mergeable or labels, so none is settable (a <paramref name="raw"/> key outside it throws).
+    /// named fields changed. Its list has no mergedAt, mergeCommit or mergeable, so none is settable (a <paramref name="raw"/> key outside it throws).
     /// </summary>
     public static PullRequest PullRequestByNumber(string state = "open", int? number = null, string? head = null, string? url = null, string? title = null,
         string? author = null, string? baseBranch = null, string? headRef = null, bool? draft = null, string? prState = null, bool? fork = null,

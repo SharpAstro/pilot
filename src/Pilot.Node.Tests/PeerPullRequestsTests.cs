@@ -43,6 +43,8 @@ public sealed class PeerPullRequestsTests : IDisposable
 
         public bool HasGrant => true;
 
+        public bool InFleet { get; set; } = true;
+
         public string? HeldAs { get; set; } = "a-token";
 
         public void Push(PullRequestsRow row) => _stream.Writer.TryWrite(row);
@@ -200,6 +202,29 @@ public sealed class PeerPullRequestsTests : IDisposable
 
         peer.Loads.ShouldBe(0);
         peer.Opened.ShouldBe(1);
+        await cache.StopAsync(Ct);
+    }
+
+    [Fact]
+    public async Task OnlyAMachineOfTheFleetIsFollowedAndOneThatLeavesItIsLetGo()
+    {
+        var peer = new StreamPeer { InFleet = false };
+        using var cache = Cache(peer);
+        await cache.StartAsync(Ct);
+
+        cache.Follow(Ct);
+        peer.Opened.ShouldBe(0, "it is held here, and in no fleet with this machine");
+
+        peer.InFleet = true;
+        cache.Follow(Ct);
+        peer.Push(RowOf(Noon, 7));
+        await Until(cache, () => cache.RowOf("B1") is not null);
+
+        peer.InFleet = false;
+        cache.Follow(Ct);
+
+        cache.RowOf("B1").ShouldBeNull();
+        await peer.Closed.Task.WaitAsync(TimeSpan.FromSeconds(10), Ct);
         await cache.StopAsync(Ct);
     }
 

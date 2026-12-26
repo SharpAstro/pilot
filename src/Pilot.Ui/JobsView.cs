@@ -400,8 +400,11 @@ internal sealed class JobsView<TSurface>(Renderer<TSurface> renderer) : PilotWid
     /// <summary>Opens the session a job wakes (its transcript, on the Sessions page); null where there is none to open.</summary>
     public Action<JobRow>? OnSession { get; set; }
 
-    /// <summary>Opens a file on the machine: a job's log, its folder.</summary>
+    /// <summary>Opens a web page: a job's CI run.</summary>
     public Action<string>? OnOpen { get; set; }
+
+    /// <summary>Opens a file or a folder of this node: a job's log, its folder. Null in a window on a node of another machine.</summary>
+    public Action<OwnPath>? OnOpenPath { get; set; }
 
     /// <summary>Puts text on the clipboard; the row menu's Copy entries. Null where the host has no clipboard.</summary>
     public Action<string>? CopyText { get; set; }
@@ -636,13 +639,11 @@ internal sealed class JobsView<TSurface>(Renderer<TSurface> renderer) : PilotWid
         {
             items.Add(new DropdownItem<string>("Its session", "session") { OnChoose = () => session(job) });
         }
-        if (OnOpen is { } open && IsHere(line))
+        // A mirror's log and folder are on the machine the job runs on.
+        if (OnOpenPath is { } open && IsHere(line) && !job.IsMirror)
         {
-            if (!job.IsMirror)
-            {
-                items.Add(new DropdownItem<string>("Open its log", "log") { OnChoose = () => open(job.LogPath) });
-            }
-            items.Add(new DropdownItem<string>("Open its folder", "folder") { OnChoose = () => open(job.Cwd) });
+            items.Add(PlaneLink.MenuItem("Open its log", "log", job.LogPath, line.Node, open));
+            items.Add(PlaneLink.MenuItem("Open its folder", "folder", job.Cwd, line.Node, open));
         }
         if (CopyText is { } copy)
         {
@@ -1029,10 +1030,10 @@ internal sealed class JobsView<TSurface>(Renderer<TSurface> renderer) : PilotWid
             buttons.Add(Layout.Builder.Button("Its session", Layout.ButtonKind.Standard, () => session(job), UiThemes.Current, hit: new HitResult.ButtonHit($"job:{job.Id}:session")));
         }
         // The log's path is on the job's own machine, so there is nothing to open for a job on another node.
-        if (OnOpen is { } open && IsHere(line) && !job.IsMirror && !job.IsOnCi)
+        if (OnOpenPath is { } open && !job.IsMirror && !job.IsOnCi && OwnPath.Of(line.Node, job.LogPath) is { } log)
         {
             // Open log stays a word for want of a glyph: SharpAstro/DIR.Lib#151.
-            buttons.Add(Layout.Builder.Button("Open log", Layout.ButtonKind.Standard, () => open(job.LogPath), UiThemes.Current, hit: new HitResult.ButtonHit($"job:{job.Id}:log")));
+            buttons.Add(Layout.Builder.Button("Open log", Layout.ButtonKind.Standard, () => open(log), UiThemes.Current, hit: new HitResult.ButtonHit($"job:{job.Id}:log")));
         }
 
         return Panel(facts, line, buttons);

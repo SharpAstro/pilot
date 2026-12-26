@@ -329,6 +329,30 @@ public sealed class BuddyChatCardIdTests
         File.WriteAllBytes(Path.Combine(OutFolder, "pil953-after-cat-bubble.png"), PngWriter.Encode(renderer.Surface.Pixels, 480, 900));
     }
 
+    /// <summary>The card of a pairing only leads to it: its title, which names the machine, its summary whole, and one button.</summary>
+    [Fact]
+    public void ARevealedPairingOffersOneWayToOpenItAndNoChoice()
+    {
+        var pairing = PairingCards.Asked(OpenId, PairingCards.TakesPlace("DE1"));
+        var rig = new Rig(cards: [pairing], answer: Paragraphs);
+        rig.OpenChat();
+        rig.Click(rig.Hit("card:" + OpenId));
+        var card = rig.Card;
+
+        card.Hits.ShouldNotContain(h => h.Id.StartsWith("cardchoice:", StringComparison.Ordinal));
+        card.Lines.Count(l => l.Text.StartsWith("Open", StringComparison.Ordinal)).ShouldBe(1);
+        var words = string.Join(' ', card.Lines.Select(l => l.Text.Trim()));
+        words.ShouldContain($"{pairing.Title}. {pairing.Summary} {ChoiceListRule.OpenLabel}");
+        words.ShouldNotContain("one fleet");
+        rig.Click(rig.Hit("cardgui:" + OpenId), async: true);
+
+        rig.Gui.Links.ShouldBe(["pilot://card/" + OpenId]);
+        lock (rig.Node.Answers)
+        {
+            rig.Node.Answers.ShouldBeEmpty();
+        }
+    }
+
     // The hits of one id in layout order (the asked line first), so a test names a copy.
     private static List<CardHit> Copies(ChatCard card, string id) => card.Hits.Where(h => h.Id == "card:" + id).OrderBy(h => h.Nth).ToList();
 

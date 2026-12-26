@@ -26,7 +26,8 @@ public abstract record PrReadPlan(string Repo)
 /// Which of the fleet reads a repo's PRs from GitHub (#834). Per tracked repo: a peer's read younger than one pace is taken (the newer
 /// of two); else one reader is chosen (ReadShare.Reader, shared with the repo read, #1503) among the nodes that track it and answer, the one flying a flight in it first, else the lowest
 /// machine name, and every other node leaves it to that reader while the reader's own read is younger than <see cref="Grace"/> paces
-/// (a pace to take, then a pace of grace for the reader to read again), unless this node holds none of the repo's PRs. Pure.
+/// (a pace to take, then a pace of grace for the reader to read again), unless this node holds none of the repo's PRs. The peers are the machines of the fleet and no
+/// others (<see cref="IFleetPeer.InFleet"/>), and what is taken saves reading a list, never the read of the one PR that something is done to. Pure.
 /// </summary>
 public static class PrReadShare
 {

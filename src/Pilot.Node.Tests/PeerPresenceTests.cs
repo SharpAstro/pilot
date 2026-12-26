@@ -39,6 +39,8 @@ public sealed class PeerPresenceTests
 
         public bool HasGrant { get; set; } = true;
 
+        public bool InFleet => HasGrant;
+
         /// <summary>What a failed node read says, as the transport phrases it.</summary>
         public string FailMessage { get; set; } = "Unable to connect to the remote server";
 
@@ -144,16 +146,18 @@ public sealed class PeerPresenceTests
     [Fact]
     public async Task NotCountedNames_are_those_of_the_peers_that_did_not_answer_whatever_their_failure_says()
     {
-        // Peers and reads are zipped by index: LE1 answers, DE1 has no grant, PIL2 fails with a message that reads like a wait's own reason.
+        // Peers and reads are zipped by index: LE1 answers, DE1 lets this machine in no more, PIL2 fails with a message that reads like a wait's own reason. VM1, which is in no fleet, is no part of it.
         var answers = new FakePeer("LE1") { Down = false };
-        var nameless = new FakePeer("DE1") { HasGrant = false };
+        var outside = new FakePeer("VM1") { HasGrant = false };
+        var refuses = new FakePeer("DE1") { Down = false, Refuses = true };
         var failing = new FakePeer("PIL2") { FailMessage = "refused; PIL1 busy" };
-        var admission = new FleetAdmission("AA1", _clock) { Fleet = new ManyFleet(answers, nameless, failing) };
+        var admission = new FleetAdmission("AA1", _clock) { Fleet = new ManyFleet(answers, outside, refuses, failing) };
 
         var view = await admission.RefreshAsync(Ct);
 
         view.NotCounted.Count.ShouldBe(2);
         view.NotCountedNames.ShouldBe(["DE1", "PIL2"]);
+        outside.Calls.ShouldBe(0);
     }
 
     [Fact]

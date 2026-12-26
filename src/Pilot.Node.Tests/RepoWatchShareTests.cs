@@ -74,6 +74,8 @@ public sealed class RepoWatchShareTests : IDisposable
 
         public bool HasGrant => true;
 
+        public bool InFleet { get; set; } = true;
+
         public Task<NodeInfo> NodeAsync(CancellationToken cancellationToken) => throw new NotSupportedException();
 
         public Task<RepoInfo[]?> ReposAsync(CancellationToken cancellationToken) => throw new NotSupportedException();
@@ -288,6 +290,24 @@ public sealed class RepoWatchShareTests : IDisposable
         {
             NothingReadOnGitHub(name);
         }
+    }
+
+    [Fact]
+    public async Task ThisNodeReadsTheRepoItselfWhenTheOnlyReaderIsOutsideTheFleet()
+    {
+        var name = NameOnPhase(0);
+        Seed(name);
+        var peer = AddPeer("AA1", name);
+        peer.Reads[Owner + name] = PeerRead(name);
+        await FollowAsync();
+        // Its last list is still here when it is no machine of the fleet any more.
+        peer.InFleet = false;
+
+        await Watch().RefreshAsync(Ct);
+
+        peer.Asks.ShouldBeEmpty();
+        ReadOnGitHub(name);
+        _state.Issues().ShouldNotContain(i => i.Title == "from the peer");
     }
 
     [Fact]

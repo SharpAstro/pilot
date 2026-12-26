@@ -43,13 +43,7 @@ internal static partial class CardMarkdown
 
         private Layout.MarkdownStyle Style() => TranscriptEntryView.Prose with
         {
-            OnLink = url =>
-            {
-                if (TranscriptEntryView.WebLink(url) is { } web)
-                {
-                    open()?.Invoke(web);
-                }
-            },
+            OnLink = url => open()?.Invoke(url),
         };
 
         // A table's cell in the cards panel holds some fifteen characters: a word of twelve is cut at its separators and humps, where a

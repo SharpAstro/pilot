@@ -33,8 +33,9 @@ public abstract record RepoReadPlan(string Repo)
 
 /// <summary>
 /// Which node reads each repo's issues, milestones and Ideas from GitHub (#1503): one reader per repo, chosen as the PR read's is (<see cref="ReadShare"/>),
-/// among this node and the peers whose PR rows say they track the repo; every other node asks the reader and uses its read. A peer with no row
-/// (away, its stream down, not yet followed) is no candidate, so a repo only it tracks is read here. Pure.
+/// among this node and the machines of the fleet (<see cref="IFleetPeer.InFleet"/>) whose PR rows say they track the repo; every other node asks the reader and uses its read. A peer with no row
+/// (away, its stream down, not yet followed) is no candidate, so a repo only it tracks is read here. A taken read is a list as the PR read is: whatever takes a hold off or puts one on because of it reads that
+/// one issue from GitHub first. Pure.
 /// </summary>
 public static class RepoReadShare
 {

@@ -232,8 +232,11 @@ internal sealed class SessionsView<TSurface>(Renderer<TSurface> renderer) : Pilo
     // Whether the rows come from more than one node, and so have a Node column; set by Tree.
     private bool _marked;
 
-    /// <summary>Opens a session's folder the platform's way (a file manager); the menu's Open its folder.</summary>
+    /// <summary>Opens a web page: a link in a transcript, a session's answer in the browser.</summary>
     public Action<string>? OnOpen { get; set; }
+
+    /// <summary>Opens a session's folder in the file manager, the menu's Open its folder. Null in a window on a node of another machine.</summary>
+    public Action<OwnPath>? OnOpenPath { get; set; }
 
     /// <summary>Opens the new-flight wizard with a repo chosen (by its name): the menu's New flight in it.</summary>
     public Action<string>? OnNewFlight { get; set; }
@@ -743,9 +746,9 @@ internal sealed class SessionsView<TSurface>(Renderer<TSurface> renderer) : Pilo
                 ? new DropdownItem<string>("Restore", "restore") { OnChoose = () => _ = Run(line.Key, $"session:{line.Key}:restore", $"restore {line.Name}", new FlightAction($"restore {line.Name}", Pilot.Contracts.Verbs.Archive, target, ["undo"]) { Node = line.Node }) }
                 : new DropdownItem<string>("Archive", "archive") { OnChoose = () => _ = Run(line.Key, $"session:{line.Key}:archive", $"archive {line.Name}", new FlightAction($"archive {line.Name}", Pilot.Contracts.Verbs.Archive, target, []) { Node = line.Node }) });
         }
-        if (OnOpen is { } open && row.Cwd.Length > 0)
+        if (OnOpenPath is { } open && row.Cwd.Length > 0)
         {
-            items.Add(new DropdownItem<string>("Open its folder", "folder") { OnChoose = () => open(row.Cwd) });
+            items.Add(PlaneLink.MenuItem("Open its folder", "folder", row.Cwd, line.Node, open));
         }
         if (CopyText is { } copy)
         {

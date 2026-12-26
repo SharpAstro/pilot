@@ -148,8 +148,11 @@ internal sealed partial class FlightsView<TSurface>(Renderer<TSurface> renderer)
     private const float PullRequestChipHeight = 20f;
     private const float CardChipWidth = 130f;
 
-    /// <summary>Opens an artifact: a file on the machine, or a URL.</summary>
+    /// <summary>Opens a web page: a PR, a review, a page that a leg made.</summary>
     public Action<string>? OnOpen { get; set; }
+
+    /// <summary>Opens a file or a folder of this node: a plane, a repo, what a leg made. Null in a window on a node of another machine.</summary>
+    public Action<OwnPath>? OnOpenPath { get; set; }
 
     /// <summary>The header's ? card: which pilot this is and where its things are.</summary>
     public AboutCard? About { get; set; }

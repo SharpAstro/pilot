@@ -325,8 +325,12 @@ public sealed record Artifact
 {
     public required string Title { get; init; }
 
-    /// <summary>A path on the machine, or a URL.</summary>
+    /// <summary>A path on the machine it was made on, or a URL.</summary>
     public required string Location { get; init; }
+
+    /// <summary>The node on whose machine it was made, when its flight came here from there: a path is one of that machine's then. Null for what was made on this one.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? MadeOn { get; init; }
 
     public required DateTimeOffset At { get; init; }
 

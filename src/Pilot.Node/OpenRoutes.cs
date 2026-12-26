@@ -32,14 +32,14 @@ internal enum Callers
 /// </summary>
 internal static class OpenRoutes
 {
-    /// <summary>The longest body that is read from anybody. An ask to be paired has less than 1 KB, and so has the key that follows it.</summary>
+    /// <summary>The longest body that is read from anybody. An ask to be paired has less than 1 KB, and so have the key that follows it and the end of the pairing.</summary>
     public const int MostInAsk = 4 * 1024;
 
     private sealed record Open(Callers To);
 
-    private sealed class ShortBody : IRequestSizeLimitMetadata
+    private sealed class BodyLimit(long bytes) : IRequestSizeLimitMetadata
     {
-        public long? MaxRequestBodySize => MostInAsk;
+        public long? MaxRequestBodySize => bytes;
     }
 
     /// <summary>
@@ -48,8 +48,11 @@ internal static class OpenRoutes
     public static RouteGroupBuilder OpenTo(this IEndpointRouteBuilder routes, Callers callers)
     {
         var open = routes.MapGroup("").WithMetadata(new Open(callers));
-        return callers is Callers.Anybody ? open.WithMetadata(new ShortBody()) : open;
+        return callers is Callers.Anybody ? open.WithMetadata(new BodyLimit(MostInAsk)) : open;
     }
+
+    /// <summary>Has the route read no longer body than that, as one that is open to a proven key alone has to: whoever wants a key can make one.</summary>
+    public static RouteHandlerBuilder ReadsAtMost(this RouteHandlerBuilder route, long bytes) => route.WithMetadata(new BodyLimit(bytes));
 
     /// <summary>Who <paramref name="route"/> is open to beside this machine: null for one that is not, and where there is no route at all.</summary>
     public static Callers? ToWhom(Endpoint? route) => route?.Metadata.GetMetadata<Open>()?.To;

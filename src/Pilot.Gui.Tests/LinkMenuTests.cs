@@ -234,6 +234,7 @@ public sealed class LinkMenuTests
         var chrome = NewChrome(renderer);
         var flights = chrome.Flights;
         flights.CopyText = copied.Add;
+        flights.OnOpenPath = _ => { };
         chrome.Show(PilotPage.Flights);
         flights.OpenDetail("TIA1611");
         chrome.Render(new SessionsScreen([], "test", Now), FlightsScreenOf(), new RectF32(0, 0, 1280, 800));
@@ -361,10 +362,12 @@ public sealed class LinkMenuTests
         var chrome = NewChrome(renderer);
         chrome.Flights.CopyText = _ => { };
         chrome.Flights.OnOpen = _ => { };
+        chrome.Flights.OnOpenPath = _ => { };
         chrome.Sessions.CopyText = _ => { };
         chrome.Sessions.OnOpen = _ => { };
         chrome.Repos.CopyText = _ => { };
         chrome.Repos.OnOpen = _ => { };
+        chrome.Repos.OnOpenPath = _ => { };
         var flights = FlightsScreenOf();
 
         // The flights list, with its selected flight's panel under it; then the flight's own page.
