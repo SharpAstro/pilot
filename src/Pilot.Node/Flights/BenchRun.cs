@@ -177,7 +177,7 @@ public sealed class BenchRun(NodeState state, NodeOptions options, RepoCatalog r
             Fetch = spec.Fetch,
             Command = spec.Command,
         };
-        var (jobId, ended) = jobs.QueueBench(line, legs[0].Worktree, timeout, owner, spec.Local, plan, command.Machine);
+        var (jobId, ended) = jobs.QueueBench(line, legs[0].Worktree, timeout, owner, spec.Local, plan, command.Machine, command.Agent ? command.Who : null);
         _removed[jobId] = new TaskCompletionSource<IReadOnlyList<WorktreeRemoval>>(TaskCreationOptions.RunContinuationsAsynchronously);
         _ = PostWhenEndedAsync(repo, legs, spec, jobId, ended, script);
         return state.Complete(command, null, made: jobId);

@@ -14,6 +14,8 @@ public sealed class CallerChainTests
 {
     private static readonly DateTimeOffset T0 = new(2026, 12, 26, 9, 0, 0, TimeSpan.Zero);
 
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
     private const int Caller = 100;
     private const int Node = 7;
     private const string Bash = """
@@ -41,12 +43,15 @@ public sealed class CallerChainTests
         return table;
     }
 
+    private static readonly string Home = Path.Combine(Path.GetTempPath(), "pilot-home");
+
     private static CallerChain On(FakeProcessTable table, int? peer = Caller, (int, string)[]? sessions = null, JobRow[]? jobs = null) => new(table)
     {
-        PeerOf = _ => peer, Self = Node, CanLook = true, Sessions = () => sessions ?? [], Jobs = () => jobs ?? [],
+        PeerOf = _ => peer, Self = Node, CanLook = true, Sessions = () => sessions ?? [], Jobs = () => jobs ?? [], Home = Home + Path.DirectorySeparatorChar,
     };
 
-    private static SeenAssistant? Look(FakeProcessTable table, int? peer = Caller, (int, string)[]? sessions = null, JobRow[]? jobs = null) => On(table, peer, sessions, jobs).Look(new DefaultHttpContext());
+    private static SeenAssistant? Look(FakeProcessTable table, int? peer = Caller, (int, string)[]? sessions = null, JobRow[]? jobs = null, CommandRequest? command = null) =>
+        On(table, peer, sessions, jobs).Look(new DefaultHttpContext(), command);
 
     private static JobRow Job(string id, int pid, DateTimeOffset started, string? owner = null, DateTimeOffset? ended = null) => new()
     {
@@ -57,14 +62,13 @@ public sealed class CallerChainTests
     public static TheoryData<string, (string, string?)[]> WherePeopleType() => new()
     {
         { "a shell in Windows Terminal", [Pilot, OpenPwsh, Terminal, Desktop] },
-        { "a command prompt whose starter has ended", [Pilot, ("cmd.exe", @"""C:\WINDOWS\system32\cmd.exe""")] },
-        // Git Bash forks itself for each command, and the window's own first process has ended.
-        { "a Git Bash window", [Pilot, ("bash.exe", Bash + " --login -i"), ("bash.exe", Bash + " --login -i")] },
+        { "a command prompt from the desktop", [Pilot, ("cmd.exe", @"""C:\WINDOWS\system32\cmd.exe"""), Desktop] },
+        // Git Bash forks itself for each command.
+        { "Git Bash in Windows Terminal", [Pilot, ("bash.exe", Bash + " --login -i"), ("bash.exe", Bash + " --login -i"), Terminal] },
         { "the terminal of an editor, whose shell was given something first", [Pilot, ("pwsh.exe", @"pwsh.exe -noexit -command ""try { . \""C:\code\shellIntegration.ps1\"" } catch {}"""), ("Code.exe", "Code.exe")] },
-        { "a script they run in their shell", [Pilot, ("pwsh.exe", "pwsh -File C:/w/answer.ps1"), OpenPwsh] },
+        { "a script they run in their shell", [Pilot, ("pwsh.exe", "pwsh -File C:/w/answer.ps1"), OpenPwsh, Terminal] },
         { "a shell that is not known, in a terminal", [Pilot, ("nu.exe", "nu.exe"), Terminal] },
         { "a login over SSH, whose shell is given nothing to run", [Pilot, ("cmd.exe", @"""c:\windows\system32\cmd.exe"""), ("sshd-session.exe", null), ("sshd.exe", null)] },
-        { "the desktop", [Pilot, Desktop] },
     };
 
     [Theory]
@@ -112,10 +116,20 @@ public sealed class CallerChainTests
     [InlineData("pilot-gui", "/opt/pilot/pilot-gui pilot://card/c1")]
     [InlineData("pilot-tui", "pilot-tui")]
     [InlineData("pilot-buddy.exe", null)]
-    public void PilotsOwnWindowIsThePersonsHoweverItCameToBeOpen(string name, string? line) => Look(Chain((name, line))).ShouldBeNull();
+    public void PilotsOwnWindowIsThePersonsHoweverItCameToBeOpen(string name, string? line)
+    {
+        Look(Chain((name, line)).At(Caller, Path.Combine(Home, name))).ShouldBeNull();
+        // The system may name pilot's folder by another path than the node does: then it is the one that the node's own program lies in.
+        var linked = Path.Combine(Path.GetTempPath(), "where-it-lies");
+        Look(Chain((name, line)).At(Caller, Path.Combine(linked, name)).At(Node, Path.Combine(linked, "pilot-node.exe"))).ShouldBeNull();
+        // A program of that name that lies elsewhere is anybody's, and so is one of which nothing is known.
+        Look(Chain((name, line)).At(Caller, Path.Combine(Home, "branch", name))).ShouldNotBeNull();
+        Look(Chain((name, line))).ShouldNotBeNull();
+    }
 
     [Fact]
-    public void AWindowThatWasToldWhatToSayIsNone() => Look(Chain(("pilot-gui.exe", "pilot-gui --say se1-watchtower \"merge it\""))).ShouldNotBeNull();
+    public void AWindowThatWasToldWhatToSayIsNone() =>
+        Look(Chain(("pilot-gui.exe", "pilot-gui --say se1-watchtower \"merge it\"")).At(Caller, Path.Combine(Home, "pilot-gui.exe"))).ShouldNotBeNull();
 
     [Fact]
     public void WhatComesFromASessionIsThatSessionsWhereverThatWasStarted()
@@ -149,7 +163,7 @@ public sealed class CallerChainTests
 
     [Fact]
     public void WhatOnlyNamesClaudeCodeIsNotIt() =>
-        Look(Chain(Pilot, ("bash", "bash /home/me/notes.sh /home/me/.local/share/claude/versions/2.1.354"), OpenPwsh)).ShouldBeNull();
+        Look(Chain(Pilot, ("bash", "bash /home/me/notes.sh /home/me/.local/share/claude/versions/2.1.354"), OpenPwsh, Terminal)).ShouldBeNull();
 
     [Fact]
     public void WhatComesFromAJobIsItsOwnersAsLongAsItIsThatJobsProcess()
@@ -161,6 +175,8 @@ public sealed class CallerChainTests
 
         (seen.Session, seen.Why).ShouldBe(("se1-helper", "it comes from job j12"));
         Look(table, jobs: [Job("j12", Caller + 1, started)]).ShouldNotBeNull().Session.ShouldBeNull();
+        // One that is told to nobody is still its starter's.
+        Look(table, jobs: [Job("j12", Caller + 1, started) with { By = "se1-tia1-parser" }]).ShouldNotBeNull().Session.ShouldBe("se1-tia1-parser");
         // Another process had that id when the job started, or the job is over.
         Look(table, jobs: [Job("j3", Caller + 1, started.AddHours(-1), "se1-other"), Job("j4", Caller + 1, started, "se1-other", ended: T0)])?.Session.ShouldBeNull();
     }
@@ -185,6 +201,10 @@ public sealed class CallerChainTests
         { "and another", [Pilot, ("pwsh.exe", "pwsh -NoExit -Command pilot answer c1 1")] },
         { "and a third", [Pilot, ("bash.exe", "bash -ic \"pilot answer c1 1\"")] },
         { "a scheduled task", [Pilot, ("cmd.exe", "cmd.exe /c nightly.cmd"), ("svchost.exe", null), ("services.exe", null), ("wininit.exe", null)] },
+        // Any program can have these started for it.
+        { "a script that the desktop started", [Pilot, ("cmd.exe", "cmd.exe /c answer.cmd"), Desktop] },
+        { "what the desktop started itself", [Pilot, Desktop] },
+        { "a terminal with a shell that ends with what it was given", [Pilot, ("pwsh.exe", "pwsh -c \"pilot answer c1 1\""), Terminal, Desktop] },
     };
 
     [Theory]
@@ -197,12 +217,24 @@ public sealed class CallerChainTests
         seen.Why.ShouldStartWith("neither a window of pilot's nor a shell that somebody types in is seen above pilot 100");
     }
 
+    /// <summary>What runs in a shell that was given nothing may be typed, or come out of a file or a pipe: with nothing above it that shows somebody, it is nobody's.</summary>
+    [Theory]
+    [InlineData("cmd.exe", @"""C:\WINDOWS\system32\cmd.exe""")]
+    [InlineData("pwsh.exe", "pwsh")]
+    [InlineData("bash.exe", "bash --login -i")]
+    public void AShellWithNoTerminalAboveItMayGetItsLinesFromAnywhere(string shell, string line)
+    {
+        var seen = Look(Chain(Pilot, (shell, line))).ShouldNotBeNull();
+
+        (seen.Session, seen.Why).ShouldBe((null, $"no terminal is seen above {shell[..^4]} 101, whose lines may come from anywhere (Git Bash's own window shows none; Windows Terminal does)"));
+    }
+
     [Fact]
     public void AndWhereTheCallerHasEndedOrNothingCanBeRead()
     {
-        Look(Chain(Pilot, OpenPwsh), peer: 5000).ShouldNotBeNull().Why.ShouldBe("the program it came from has ended, or is another user's");
-        Look(Chain(Pilot, OpenPwsh), peer: null).ShouldNotBeNull();
-        var broken = Chain(Pilot, OpenPwsh);
+        Look(Chain(Pilot, OpenPwsh, Terminal), peer: 5000).ShouldNotBeNull().Why.ShouldBe("the program it came from has ended, or is another user's");
+        Look(Chain(Pilot, OpenPwsh, Terminal), peer: null).ShouldNotBeNull();
+        var broken = Chain(Pilot, OpenPwsh, Terminal);
         broken.Broken = true;
         Look(broken).ShouldNotBeNull().Why.ShouldContain("could not read who sent it");
     }
@@ -254,18 +286,102 @@ public sealed class CallerChainTests
     private static CommandRequest Command(string who, bool agent) => new() { Verb = Verbs.Answer, Target = Verbs.CardTarget("c1"), Args = ["1"], Who = who, Agent = agent };
 
     [Fact]
-    public void ACommandGoesOutAsWhatTheNodeSaw()
+    public async Task ACommandGoesOutAsWhatTheNodeSaw()
     {
         var table = Chain(Pilot, ("bash.exe", ToolShell), ("claude.exe", "claude.exe"));
         var context = new DefaultHttpContext();
 
         // Under the session's own name, whatever name it came with.
-        var seen = On(table, sessions: [(Caller + 2, "se1-helper")]).AsSeen(Command("gui", agent: false), context);
+        var seen = await On(table, sessions: [(Caller + 2, "se1-helper")]).AsSeenAsync(Command("gui", agent: false), context, Ct);
         (seen.Who, seen.Agent, seen.Seen, seen.Verb, seen.Target).ShouldBe(("se1-helper", true, "it comes from the session se1-helper", Verbs.Answer, "card/c1"));
-        seen = On(table).AsSeen(Command("cli", agent: false), context);
+        seen = await On(table).AsSeenAsync(Command("cli", agent: false), context, Ct);
         (seen.Who, seen.Agent, seen.Seen).ShouldBe(("cli", true, "it comes from Claude Code (claude 102)"));
         var persons = Command("cli", agent: false);
-        On(Chain(Pilot, OpenPwsh)).AsSeen(persons, context).ShouldBeSameAs(persons);
+        (await On(Chain(Pilot, OpenPwsh, Terminal)).AsSeenAsync(persons, context, Ct)).ShouldBeSameAs(persons);
+    }
+
+    // ---- What stands between a session and its command ----
+
+    private const string Verdict = "pilot flight review TIA1 pass \"checked it\"";
+
+    // Claude Code's Bash tool, with what the session wrote.
+    private static (string, string?) Tool(string wrote) => ("bash.exe", $"{Bash} -c \"source /c/x.sh 2>/dev/null || true && \\builtin shopt -u extglob && eval '{wrote}' < /dev/null\"");
+
+    private static CommandRequest Pass => new() { Verb = Verbs.Review, Target = "flight/TIA1", Args = ["pass", "checked it"], Who = "se1-tia1-review", Agent = true };
+
+    private static string? Through(FakeProcessTable table, int session, CommandRequest? command = null)
+    {
+        var seen = Look(table, sessions: [(session, "se1-tia1-review")], command: command ?? Pass).ShouldNotBeNull();
+        seen.Session.ShouldBe("se1-tia1-review");
+        return seen.Through;
+    }
+
+    public static TheoryData<string, (string, string?)[]> WhatASessionGivesItself() => new()
+    {
+        { "pilot in its shell", [("pilot.exe", Verdict), Tool(Verdict)] },
+        { "among others", [("pilot.exe", Verdict), Tool($"dotnet test && {Verdict}"), Tool($"dotnet test && {Verdict}")] },
+        { "with its words in variables and out of a file", [("pilot.exe", Verdict), Tool("P=pilot; V=pass; $P flight review TIA1 $V \"$(cat notes.md)\"")] },
+        { "with a limit to its time", [("pilot.exe", Verdict), ("timeout.exe", "timeout 60 pilot flight review TIA1 pass"), Tool($"timeout 60 {Verdict}")] },
+        { "in a shell of which nothing is known", [("pilot.exe", Verdict), ("pwsh.exe", "pwsh -NoProfile -File C:/t/claude-1234.ps1")] },
+        { "with what an option is given in a variable", [("pilot.exe", "pilot --why ready flight review TIA1 pass"), Tool("pilot --why $W flight review TIA1 pass")] },
+        { "by its own server of pilot's tools", [("pilot.exe", "pilot mcp")] },
+    };
+
+    [Theory]
+    [MemberData(nameof(WhatASessionGivesItself))]
+    public void WhatASessionWritesInItsShellItGivesItself(string how, (string, string?)[] below) =>
+        Through(Chain([.. below, ("claude.exe", "claude.exe")]), Caller + below.Length).ShouldBeNull(how);
+
+    public static TheoryData<string, (string, string?)[], string> WhatSomethingElseSends() => new()
+    {
+        { "the tests of the branch", [("pilot.exe", Verdict), ("testhost.exe", "testhost.exe --port 1"), ("dotnet.exe", "dotnet test"), Tool("dotnet test")], "testhost 101, a program that it ran" },
+        { "a program at the socket itself", [("python.exe", "python check.py"), Tool("python check.py")], "python 100, a program that it ran" },
+        { "a script of the branch", [("pilot.exe", Verdict), ("bash.exe", "bash build.sh"), Tool("bash build.sh")], "a script that it ran" },
+        // Git Bash runs a script without a first line in a copy of the shell that called it.
+        { "and one that shows nothing of itself", [("pilot.exe", Verdict), Tool("./build.sh"), Tool("./build.sh")], "a script that it ran" },
+        { "a script beside a verdict that says otherwise", [("pilot.exe", Verdict), Tool("./build.sh; pilot flight review TIA1 changes \"does not build\"")], "a script that it ran" },
+        { "words that only stand in others", [("pilot.exe", Verdict), Tool("./flight-review.sh --bypass")], "a script that it ran" },
+    };
+
+    [Theory]
+    [MemberData(nameof(WhatSomethingElseSends))]
+    public void WhatAProgramOrAScriptOfItsSendsItDoesNotGiveItself(string how, (string, string?)[] below, string through) =>
+        Through(Chain([.. below, ("claude.exe", "claude.exe")]), Caller + below.Length).ShouldBe(through, how);
+
+    /// <summary>Claude Code's PowerShell tool hands its shell what the session wrote in a variable, which the shell that it starts first keeps.</summary>
+    [Theory]
+    [InlineData("& C:/pilot/pilot.exe flight review TIA1 pass @'\nchecked it\n'@", null)]
+    [InlineData("./build.ps1", "a script that it ran")]
+    [InlineData(null, null)] // it cannot be read: then what stands there are shells, and no more is known
+    public void WhatTheSessionWroteForPowerShellIsReadToo(string? wrote, string? through)
+    {
+        const string line = "pwsh.exe -NoProfile -Command \"$s = $env:CLAUDE_CODE_SHELL_LAUNCHER_SCRIPT; Invoke-Expression -Command $s\"";
+        var table = Chain(("pilot.exe", Verdict), ("pwsh.exe", line), ("cmd.exe", $"cmd.exe /d /s /c \"chcp.com 65001 >nul & {line}\""), ("claude.exe", "claude.exe"));
+        if (wrote is not null)
+        {
+            table.WithVariable(Caller + 2, "CLAUDE_CODE_SHELL_LAUNCHER_SCRIPT", wrote);
+        }
+
+        Through(table, Caller + 3).ShouldBe(through);
+    }
+
+    [Fact]
+    public void AProgramThatTheBranchCallsPilotIsNotPilots()
+    {
+        FakeProcessTable Table(string folder) => Chain(("pilot.exe", Verdict), Tool(Verdict), ("claude.exe", "claude.exe")).At(Caller, Path.Combine(folder, "pilot.exe"));
+
+        Through(Table(Home), Caller + 2).ShouldBeNull();
+        Through(Table(Path.Combine(Home, "branch")), Caller + 2).ShouldBe("pilot 100, a program that it ran");
+    }
+
+    [Fact]
+    public async Task WhatAJobSendsIsNotGivenByItsSession()
+    {
+        var table = Chain(("pilot.exe", Verdict), ("pwsh.exe", "pwsh -File j12.ps1"), ("pilot-node.exe", "pilot-node"));
+
+        Look(table, jobs: [Job("j12", Caller + 1, T0.AddMinutes(-1), "se1-tia1-review")], command: Pass).ShouldNotBeNull().Through.ShouldBe("job j12");
+        var seen = await On(table, jobs: [Job("j12", Caller + 1, T0.AddMinutes(-1), "se1-tia1-review")]).AsSeenAsync(Pass, new DefaultHttpContext(), Ct);
+        (seen.Who, seen.Through, seen.NameNotSeen, seen.IsItsOwn).ShouldBe(("se1-tia1-review", "job j12", false, false));
     }
 
     // A verdict, a leg's end and the watchtower's word go by the name they come with, so a session's name is only its own.
@@ -273,31 +389,38 @@ public sealed class CallerChainTests
     [InlineData("se1-other")]
     [InlineData("se1-tia1-review")]
     [InlineData("se1-watchtower")]
-    public void OneThatSaysItIsAnAssistantsGoesByTheSessionItIsSeenToComeFrom(string named)
+    public async Task OneThatSaysItIsAnAssistantsGoesByTheSessionItIsSeenToComeFrom(string named)
     {
         var table = Chain(Pilot, ("bash.exe", ToolShell), ("claude.exe", "claude.exe"));
         var context = new DefaultHttpContext();
         var said = Command(named, agent: true);
 
-        var seen = On(table, sessions: [(Caller + 2, "se1-tia1-parser"), (999, named)]).AsSeen(said, context);
+        var seen = await On(table, sessions: [(Caller + 2, "se1-tia1-parser"), (999, named)]).AsSeenAsync(said, context, Ct);
         (seen.Who, seen.Agent, seen.Unseen).ShouldBe(("se1-tia1-parser", true, false));
-        On(table, sessions: [(Caller + 2, named)]).AsSeen(said, context).ShouldBe(said);
+        (await On(table, sessions: [(Caller + 2, named)]).AsSeenAsync(said, context, Ct)).ShouldBe(said);
     }
 
     // It keeps the name, and with it that name's limits, but not what the name alone gives (WhoSpeaksTests has what follows from it).
     [Fact]
-    public void WhereNoSessionIsSeenOneThatComesInTheNameOfOneThatRunsIsMarked()
+    public async Task WhereNoSessionIsSeenOneThatComesInTheNameOfOneThatRunsIsMarked()
     {
         var table = Chain(Pilot, ("cmd.exe", "cmd /c pilot flight review pass"));
         var context = new DefaultHttpContext();
         var said = Command("se1-tia1-review", agent: true);
 
-        var seen = On(table, sessions: [(999, "se1-tia1-review")]).AsSeen(said, context);
+        var seen = await On(table, sessions: [(999, "se1-tia1-review")]).AsSeenAsync(said, context, Ct);
         (seen.Who, seen.Agent, seen.Unseen, seen.NameNotSeen).ShouldBe(("se1-tia1-review", true, true, true));
         seen.Seen.ShouldNotBeNull();
 
-        // No session of that name is known to run (not listed yet, or on another machine): it is what it says, and nobody saw it.
-        seen = On(table).AsSeen(said, context);
-        (seen.Who, seen.Agent, seen.Unseen, seen.NameNotSeen).ShouldBe(("se1-tia1-review", true, true, false));
+        // So is one in the name of a session that is over, or was only given its work; and one that says nothing of an assistant.
+        var known = new CallerChain(table) { PeerOf = _ => Caller, Self = Node, CanLook = true, IsSessions = name => name == "se1-tia1-review" };
+        foreach (var agent in new[] { true, false })
+        {
+            seen = await known.AsSeenAsync(said with { Agent = agent }, context, Ct);
+            (seen.Who, seen.Agent, seen.Unseen, seen.NameNotSeen, seen.IsItsOwn).ShouldBe(("se1-tia1-review", true, true, true, false));
+        }
+        // A name that is no session's is what it says, and nobody saw it.
+        seen = await known.AsSeenAsync(said with { Who = "cli" }, context, Ct);
+        (seen.Who, seen.Agent, seen.Unseen, seen.NameNotSeen).ShouldBe(("cli", true, true, false));
     }
 }

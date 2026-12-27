@@ -50,6 +50,14 @@ internal static class OwnUserOnly
         OperatingSystem.IsWindows() ? WindowsOwnerOf(client, server) is { } owner && owner == WindowsUserOf(Environment.ProcessId)
         : !OperatingSystem.IsLinux() || LinuxOwnerOf(client, server) == geteuid();
 
+    /// <summary>
+    /// The process at the <paramref name="client"/> end of the connection to <paramref name="server"/>; null when there is none, or the system does not say. Windows lists it with the connection. Linux lists a socket there, and which
+    /// process holds that one is seen from the process: <paramref name="first"/> says where to look before all others of this user's.
+    /// </summary>
+    public static int? ProcessOf(IPEndPoint client, IPEndPoint server, IEnumerable<int> first) =>
+        OperatingSystem.IsWindows() ? ProcessIn(AfInet, client, server) ?? ProcessIn(AfInet6, client, server)
+        : OperatingSystem.IsLinux() ? LinuxProcessOf(client, server, first) : null;
+
     private static IPEndPoint Plain(IPEndPoint at) => at.Address.IsIPv4MappedToIPv6 ? new IPEndPoint(at.Address.MapToIPv4(), at.Port) : at;
 
     // ---- Linux: the kernel lists each connection with the user its socket belongs to ----
@@ -57,16 +65,18 @@ internal static class OwnUserOnly
     [DllImport("libc")]
     private static extern uint geteuid();
 
-    private static uint? LinuxOwnerOf(IPEndPoint client, IPEndPoint server)
+    private static uint? LinuxOwnerOf(IPEndPoint client, IPEndPoint server) => LinuxSocketOf(client, server)?.Owner;
+
+    private static (uint Owner, string Inode)? LinuxSocketOf(IPEndPoint client, IPEndPoint server)
     {
         // A client may use an IPv6 socket for an IPv4 address, which is listed in the other table.
         foreach (var table in new[] { "/proc/net/tcp", "/proc/net/tcp6" })
         {
             try
             {
-                if (OwnerIn(File.ReadLines(table), client, server) is { } owner)
+                if (SocketIn(File.ReadLines(table), client, server) is { } socket)
                 {
-                    return owner;
+                    return socket;
                 }
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -77,18 +87,46 @@ internal static class OwnUserOnly
         return null;
     }
 
+    private static int? LinuxProcessOf(IPEndPoint client, IPEndPoint server, IEnumerable<int> first)
+    {
+        if (LinuxSocketOf(client, server) is not { } socket)
+        {
+            return null;
+        }
+        var held = $"socket:[{socket.Inode}]";
+        var others = Directory.EnumerateDirectories("/proc").Select(folder => int.TryParse(Path.GetFileName(folder), NumberStyles.None, CultureInfo.InvariantCulture, out var pid) ? pid : 0).Where(pid => pid > 0);
+        foreach (var pid in first.Concat(others))
+        {
+            try
+            {
+                if (Directory.EnumerateFileSystemEntries($"/proc/{pid}/fd").Any(open => new FileInfo(open).LinkTarget == held))
+                {
+                    return pid;
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // It has ended, or is another user's.
+            }
+        }
+        return null;
+    }
+
     /// <summary>The user that owns the socket at the <paramref name="client"/> end of the connection to <paramref name="server"/>, from the lines of <c>/proc/net/tcp</c> or <c>tcp6</c>; null when the connection is not there.</summary>
-    internal static uint? OwnerIn(IEnumerable<string> lines, IPEndPoint client, IPEndPoint server)
+    internal static uint? OwnerIn(IEnumerable<string> lines, IPEndPoint client, IPEndPoint server) => SocketIn(lines, client, server)?.Owner;
+
+    /// <summary>As <see cref="OwnerIn"/>, with the number that the system knows the socket by.</summary>
+    internal static (uint Owner, string Inode)? SocketIn(IEnumerable<string> lines, IPEndPoint client, IPEndPoint server)
     {
         var (from, to) = (Plain(client), Plain(server));
         foreach (var line in lines)
         {
-            // sl local_address rem_address st tx_queue:rx_queue tr:tm->when retrnsmt uid ...
+            // sl local_address rem_address st tx_queue:rx_queue tr:tm->when retrnsmt uid timeout inode ...
             var fields = line.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-            if (fields.Length > 7 && AddressIn(fields[1]) is { } local && local.Equals(from) && AddressIn(fields[2]) is { } remote && remote.Equals(to)
+            if (fields.Length > 9 && AddressIn(fields[1]) is { } local && local.Equals(from) && AddressIn(fields[2]) is { } remote && remote.Equals(to)
                 && uint.TryParse(fields[7], NumberStyles.None, CultureInfo.InvariantCulture, out var owner))
             {
-                return owner;
+                return (owner, fields[9]);
             }
         }
         return null;

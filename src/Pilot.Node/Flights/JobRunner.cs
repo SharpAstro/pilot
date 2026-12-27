@@ -1468,6 +1468,7 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
             Cwd = cwd,
             Owner = owner?.Id,
             OwnerName = owner?.Name,
+            By = owner is null && command.Agent ? command.Who : null,
             Machine = command.Machine,
             Flight = owner?.Flight,
             Leg = owner?.Leg,
@@ -1695,6 +1696,7 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
             Command = command,
             Cwd = cwd,
             Kind = JobKind.Check,
+            By = state.Legs(flight).FirstOrDefault(l => l.Name == leg)?.Worker,
             FailFast = true,
             Flight = flight,
             Leg = leg,
@@ -1780,9 +1782,9 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
     /// completes with the ended row when the job ends however it ends. <paramref name="owner"/>, when given, is woken as for any job.
     /// <paramref name="local"/> keeps the benchmark on this machine (<c>--local</c>) and is kept on the row as <see cref="JobRow.Local"/>.
     /// <paramref name="cloud"/> is what a spot VM needs to run it instead, when the settings send it there (#823); without it the bench runs here.
-    /// <paramref name="machine"/> is the key of the machine that asked for it (<see cref="JobRow.Machine"/>).
+    /// <paramref name="machine"/> is the key of the machine that asked for it (<see cref="JobRow.Machine"/>), <paramref name="by"/> the session that did (<see cref="JobRow.By"/>).
     /// </summary>
-    public (string Id, Task<JobRow> Ended) QueueBench(string command, string cwd, TimeSpan timeout, SessionRow? owner, bool local = false, CloudBenchPlan? cloud = null, string? machine = null)
+    public (string Id, Task<JobRow> Ended) QueueBench(string command, string cwd, TimeSpan timeout, SessionRow? owner, bool local = false, CloudBenchPlan? cloud = null, string? machine = null, string? by = null)
     {
         var jobId = state.NextJobId();
         var folder = Path.Combine(options.DataFolder, "jobs");
@@ -1796,6 +1798,7 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
             Cwd = cwd,
             Owner = owner?.Id,
             OwnerName = owner?.Name,
+            By = owner is null ? by : null,
             Machine = machine,
             Flight = owner?.Flight,
             Leg = owner?.Leg,

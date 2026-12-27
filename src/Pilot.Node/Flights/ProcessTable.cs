@@ -41,6 +41,15 @@ public interface IProcessTable
     /// <summary>How the process <paramref name="pid"/> was started and where it works; null when the table has nothing to read or the process is gone.</summary>
     ProcessDetail? DetailsOf(int pid) => null;
 
+    /// <summary>The whole command line of the process <paramref name="pid"/>, for a reader that looks for words in it; null as in <see cref="DetailsOf"/>, whose line may be cut.</summary>
+    string? LineOf(int pid) => DetailsOf(pid)?.CommandLine;
+
+    /// <summary>What the process <paramref name="pid"/> has in the environment variable <paramref name="name"/>; null when it has none, is gone or cannot be read.</summary>
+    string? VariableOf(int pid, string name) => null;
+
+    /// <summary>The program file that the process <paramref name="pid"/> runs, with its folder; null when it is gone or cannot be read.</summary>
+    string? PathOf(int pid) => null;
+
     /// <summary>
     /// One process's entry read on its own, not from the whole table: what a walk up from a process that started after the
     /// last <see cref="Snapshot"/> needs. Null when it is gone, cannot be read, or the table cannot read one process alone.
@@ -196,6 +205,12 @@ public sealed class OsProcessTable : IProcessTable
         var (commandLine, workingDirectory) = ProcessDetails.Read(pid);
         return commandLine is null && workingDirectory is null ? null : new ProcessDetail(commandLine, workingDirectory);
     }
+
+    public string? LineOf(int pid) => ProcessDetails.ReadFullCommandLine(pid);
+
+    public string? VariableOf(int pid, string name) => ProcessDetails.VariableOf(pid, name);
+
+    public string? PathOf(int pid) => ProcessDetails.PathOf(pid);
 
     public ProcessEntry? EntryOf(int pid) =>
         ProcessDetails.EntryOf(pid) is var (parent, name) ? new ProcessEntry(pid, parent, name) : null;
