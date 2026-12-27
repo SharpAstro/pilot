@@ -110,13 +110,15 @@
          (text drawn by Raster's sweep) and Codecs 4.7 (#442); 14.6 ships DIR.Lib.RowDrag and the DragCapture cancel that InputRouter runs on Escape (#443). -->
     <!-- DIR 14.14.17071 (from 14.13.16941, pilot #2209; SharpAstro/DIR.Lib#457): the rule for where a Chinese or Japanese line may break is DIR.Lib.UnspacedText, which its
          Markdown uses itself, and a selection measures a run in the faces it was drawn with, so a copy of wrapped Chinese has no spaces in it. -->
-    <PackageVersion Include="SharpAstro.DIR" Version="14.14.17071" />
-    <PackageVersion Include="SharpAstro.DIR.Debug" Version="14.14.17071" />
+    <!-- DIR 14.15.17151 (from 14.14.17071, pilot #2217; SharpAstro/DIR.Lib#456, SharpAstro/Fonts.Lib#61): a font file is mapped and opened once in a process, whoever
+         looks a character up in it or draws it. SharpAstro.Fonts 3.7 comes in through DIR, so pilot pins no Fonts of its own. -->
+    <PackageVersion Include="SharpAstro.DIR" Version="14.15.17151" />
+    <PackageVersion Include="SharpAstro.DIR.Debug" Version="14.15.17151" />
     <!-- Pilot.Contracts takes it (PIL1703): HtmlPrototype, a design written in HTML and CSS. -->
-    <PackageVersion Include="SharpAstro.DIR.Html" Version="14.14.17071" />
+    <PackageVersion Include="SharpAstro.DIR.Html" Version="14.15.17151" />
     <!-- Pilot.Gui.Tests takes it (PIL1735): HandMadeTextButtonScan, the shared scan of EveryTextButtonIsABuilderButtonTests (SharpAstro/DIR.Lib#395).
          It rides the DIR.Lib pin above (same version, 11.139). -->
-    <PackageVersion Include="SharpAstro.DIR.Testing" Version="14.14.17071" />
+    <PackageVersion Include="SharpAstro.DIR.Testing" Version="14.15.17151" />
     <!-- LAN 3.4 (from 3.3): an announce has a length, 4096 characters (SharpAstro/LAN.Lib#25), so what the peer table holds and the node lists draw of
          one has too. Of the rest that 3.4 brought, LanSessionStream and LanDeviceKeys, pilot has its own.
          3.4.781 (SharpAstro/LAN.Lib#26, pilot #2174) reads grants.json without keeping a writer out; the number is exact because 3.4.* may restore one without it. -->
@@ -130,7 +132,7 @@
     <!-- SdlVulkan 9.8.7821 and DIR 14.12.16871 (from 9.2.7291 and 14.6.16131; all twins together): 9.8 draws what an input method composes (Pinyin, Kana) in the
          field that has the keyboard and puts its candidates beside it (SharpAstro/SdlVulkan.Renderer#255); before, the pinyin stood in a system box in the window's
          corner. A window with a loop of its own, the buddy's, has to draw it (BuddyDesk.TextComposed). It needs DIR 14.10; 14.11 keeps an emoji's dark parts apart in the
-         night reds, and 14.12 looks no control character up in the faces of WindowFonts (SharpAstro/DIR.Lib#458), which a tab in a tool's output had read whole. What else these bring to pilot: a text field in a disabled node is disabled with it, disabled controls are in an ink that reads 3:1 and every switch
+         night reds, and 14.12 looks no control character up in the faces of WindowFonts (SharpAstro/DIR.Lib#458), where a tab in a tool's output had then read each file whole. What else these bring to pilot: a text field in a disabled node is disabled with it, disabled controls are in an ink that reads 3:1 and every switch
          knob is one size (14.7), no label ends in an ellipsis in a box made for it (14.9) and no emoji has a dark rim (14.10). -->
     <!-- SdlVulkan 9.9.7871 and DIR 14.13.16941 (from 9.8.7821 and 14.12.16871; all twins together): a window lays text out at once and other threads make the pictures of
          characters it has not drawn yet (emoji excepted), those on screen first (SharpAstro/SdlVulkan.Renderer#256, SharpAstro/DIR.Lib#459); an answer in Chinese had held it
