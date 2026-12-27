@@ -141,7 +141,7 @@ public sealed class NodeTrafficTests
     {
         var traffic = new NodeTraffic();
         // git stands in for gh: "git api ..." fails, which the feed answers with nothing, and the run is counted all the same.
-        var feed = new GhReleaseFeed("SharpAstro/pilot", "git", traffic: traffic);
+        var feed = new GhReleaseFeed("SharpAstro/pilot", NodeUpdater.Workflows, "git", traffic: traffic);
 
         (await feed.LatestAsync(Ct)).ShouldBeNull();
 

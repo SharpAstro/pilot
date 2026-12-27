@@ -311,8 +311,9 @@ a `say` whose resume outlasts the stop that its words still reach the session, s
 retried by the next node, so it is told to run again).
 `pilot status <code>` of a code that is no flight says `there is no flight <code> on <node>` and exits 1.
 `pilot update` installs the latest now, whatever the policy; `pilot update --check` only says. An install downloads the
-runtime's zip into `update/` beside the binaries, checks it against the SHA-256 GitHub lists, runs the staged
-`pilot-node --version`, then renames each file it replaces (and each of the old release's the new one lacks) to
+runtime's zip into `update/` beside the binaries, checks it against the SHA-256 GitHub lists, has gh say who built it
+(below), unpacks it, runs the staged `pilot-node --version`, then renames each file it replaces (and each of the old
+release's the new one lacks) to
 `<name>~old-<n>`, a name nothing has: `n` counts up past every aside that exists, and an aside is never deleted to be
 reused, since a process (`pilot mcp` in every session, a hook, a worker's CLI) may still hold it. The new file is copied
 in, the marker last. The swap is all or nothing: a file that cannot be replaced fails the whole install, every rename is
@@ -322,6 +323,16 @@ and stops; the new one waits for it and takes the socket. Flights, legs and card
 resume their stream, workers, the watchtower and jobs keep running. A GUI or TUI open at the time runs on from its renamed
 binary until it is reopened. At every start the node sweeps each aside it finds (`~old`, `~old<n>` of older installs,
 `~old-<n>`), deleting those nothing holds any more and leaving the held ones for the start after.
+
+**Who built it** (`ReleaseBuilder`). Both workflows attest the zips they publish (GitHub's artifact attestations), and a
+node installs no other: `gh attestation verify` has to say that this very file was built on a GitHub-hosted runner by this
+repository's `release.yml` on the tag of its version, or for the beta by its `dotnet.yml` on main, and the node reads those
+names in the certificate gh verified. A zip without that is not unpacked, and the card *pilot 2.3.0 could not be installed*
+says that it has no valid attestation. It says so too of a gh older than 2.68, which cannot say who built one. When gh gives
+no answer for another reason (no network, GitHub or Sigstore down, gh missing or signed out), nothing is installed and no
+card is raised: the log gives each reason once, the next look asks again, and `pilot update` by hand answers with it. What this disk already holds is not asked about: the release an update goes back to,
+and a folder given by `--release-feed`. A node asks for the two workflow files by name, so renaming one leaves the nodes that
+are out there without a build they take.
 
 **Going back** (`UpdateRollback`). An update to a version that cannot start does not stop the node for good. Before the
 swap an install keeps the release it replaces, the files its `VERSION` marker lists with the marker, in `previous/` beside
@@ -336,7 +347,7 @@ twice; back on 2.0.12*, with the last error, and auto-update (and `ask`) does no
 release, or `pilot update` by hand, still installs. If `previous/` cannot be written the install is refused, since it
 would have no way back.
 
-The update code (`Pilot.Node/Updates`: `ReleaseFeed`, `ReleaseInstall`, `UpdatePolicy`) holds no pilot type: it began
+The update code (`Pilot.Node/Updates`: `ReleaseFeed`, `ReleaseBuilder`, `ReleaseInstall`, `UpdatePolicy`) holds no pilot type: it began
 as a copy of YtPlayer's self-update and is meant to move to SharpAstro.AppShell once a second app updates itself the
 same way. `NodeUpdater` is pilot's use of it.
 
@@ -523,6 +534,7 @@ house rules (work in the plane, commit, never push). A leg is done only with eve
 by the node in the plane, passing. A go-around stops the worker and starts a fresh one told why and what the plane
 holds (its commits and diff), never the last worker's conversation. A worker's row is measured against its leg's
 budget.
+
 **Go-around cap.** A leg's go-arounds are capped whatever their reason (a failed check, a conflict, red CI, a review): 5 by
 default, set with `pilot set node max-go-arounds <n>` (1 to 50, in force at once). Each round's reason and sender is kept on the
 leg (`GoAroundReasons`). Past the cap the watchtower and the node's own sends (the lookout of legs, the open-conflict send) are
@@ -531,6 +543,13 @@ and **Accept** (the leg as it stands: a failed leg is marked done anyway, a flyi
 that only the person may press. A person's own go-around passes the cap. The review's own cap (`MaxReviewGoArounds`, 8 rounds
 on its findings) is the runaway guard; a review that makes progress goes on past three rounds, and one that stops making
 progress is held earlier (`ReviewConvergence`). A leg's go-arounds are still capped by `max-go-arounds` (default 5, whatever the reason), so at the default settings a converging review ends at the sixth round with a `go-around-cap` card (the person's) before the runaway guard can fire.
+
+**A stale leg** is one with more than 2 go-arounds, or more than 6 h flown. The time flown is the sum of its rounds: each
+one from a worker's start to the moment the leg left flying (or started afresh), and the current one up to now. Time the
+leg was done, in review, held or planned does not count, nor does time the machine slept within a round, nor time the
+flight was grounded (recorded on the leg at the release, `Grounded`). A leg whose worker ended or stalled stays flying
+until someone restarts it, so that wait does count. The rounds are kept on the leg (`Rounds`); a leg planned again starts
+with none. The `leg-stale` card, the digest and the stale lines all read the same sum.
 
 **A go-around that touches none of the files its findings name is not pushed** (a file counts as named by its path or by its name, by a type the Blocking section names in backticks, or by the test file `<Name>Tests` of either). A review round with changes counts towards the loop's 8-round runaway guard; the loop is otherwise held only when it stops making progress (`ReviewConvergence`). When the last leg finishes a go-around on that round's findings, the node lists the files the leg's own commits changed since the round's head (first-parent, no merges, so a base merge does not count). If the Blocking findings name files and none was changed (nor a type or test file as above), the finish is refused before any base merge, check rerun or push: the leg stays flying, no reviewer starts and the round count is unchanged. The refusal names the files and quotes the Blocking items. Finishing again at the same head with a report saying why no named file needs a change goes through, and a Handled card quotes that report. A round whose findings name no file, a first review and a leg that is not a review go-around are never gated, and a failed leg's self-finish applies the same rule.
 

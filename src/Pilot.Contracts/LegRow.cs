@@ -175,6 +175,26 @@ public sealed record LegRow
     public string? TickerJob { get; init; }
 
     public DateTimeOffset? FinishedAt { get; init; }
+
+    /// <summary>
+    /// The rounds that have ended, oldest first: the one in the air is <see cref="StartedAt"/> to now, and is not here. The node
+    /// records them when it puts the leg (#2172), so the time a leg was done, in review or held is not counted as flown.
+    /// </summary>
+    public LegRound[] Rounds { get; init => field = value ?? []; } = [];
+
+    /// <summary>
+    /// The spans its flight was on the owner's hold (<see cref="FlightRow.OnHold"/>), each recorded at the release: a grounded leg stays
+    /// flying, its worker ended and a fresh one started after the release, so those spans are taken out of its rounds (#2172).
+    /// </summary>
+    public LegRound[] Grounded { get; init => field = value ?? []; } = [];
+}
+
+/// <summary>A span of a leg's time: a round that has ended (<see cref="LegRow.Rounds"/>, the machine's sleep not taken out) or a hold of its flight (<see cref="LegRow.Grounded"/>).</summary>
+public sealed record LegRound
+{
+    public required DateTimeOffset From { get; init; }
+
+    public required DateTimeOffset To { get; init; }
 }
 
 /// <summary>A leg's finish held for GitHub's pause: who asked it, what they said, since when, and until when the node waits before running it.</summary>

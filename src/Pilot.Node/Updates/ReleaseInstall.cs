@@ -25,7 +25,7 @@ public sealed record ReleaseLayout(string Product, IReadOnlyList<string> Require
 /// running build's version is an installed release, and only the files a marker lists are ever replaced or removed.
 /// <list type="number">
 /// <item><see cref="StageAsync"/> downloads the zip for the install's runtime into <c>update/</c> beside it, checks it
-/// against the SHA-256 GitHub lists, and unpacks it there.</item>
+/// against the SHA-256 GitHub lists, makes sure who built it (<see cref="IReleaseFeed.VerifyBuilderAsync"/>), and unpacks it there.</item>
 /// <item><see cref="Swap"/> renames each file it replaces to <c>&lt;name&gt;~old-&lt;n&gt;</c>, a name nothing has (a
 /// running executable may be renamed, never overwritten, on Windows; on Linux a rename leaves the running one its inode;
 /// an aside is never deleted to be reused, as a process may hold it) and copies the new one in, the marker last. The old
@@ -118,6 +118,9 @@ public static class ReleaseInstall
             {
                 throw new ReleaseInstallException($"{asset.Name} is not the file GitHub lists (its SHA-256 differs)");
             }
+            // It is the file on the release. Whose build it is, the feed says, before anything of it is unpacked.
+            step = $"asking who built {asset.Name}";
+            await feed.VerifyBuilderAsync(release, asset, zip, cancellationToken).ConfigureAwait(false);
             step = $"unpacking {zip} into {staging}";
             var build = Unpack(zip, staging, release.Version, rid, layout);
             step = $"deleting {zip}";

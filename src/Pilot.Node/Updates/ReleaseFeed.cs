@@ -22,7 +22,7 @@ public sealed record ReleaseAsset(string Name, string Url, string? Sha256)
     public string? ApiUrl { get; init; }
 }
 
-/// <summary>Where releases come from: the latest one, and a download of one of its assets.</summary>
+/// <summary>Where releases come from: the latest one, a download of one of its assets, and who built that.</summary>
 public interface IReleaseFeed
 {
     /// <summary>The latest release (never a draft, nor a prerelease off the beta channel); null when there is no answer to be had. Never throws
@@ -32,6 +32,12 @@ public interface IReleaseFeed
     /// <summary>Downloads <paramref name="asset"/> of <paramref name="release"/> to <paramref name="file"/>.</summary>
     /// <exception cref="IOException">It could not be had.</exception>
     Task DownloadAsync(Release release, ReleaseAsset asset, string file, CancellationToken cancellationToken);
+
+    /// <summary>Returns once it is certain that <paramref name="file"/>, the download of <paramref name="asset"/>, was built by the one who builds
+    /// this feed's releases. Asked before anything of the file is unpacked.</summary>
+    /// <exception cref="ReleaseInstallException">Nothing valid says so.</exception>
+    /// <exception cref="ReleaseBuilderUnknownException">Nobody could be asked now.</exception>
+    Task VerifyBuilderAsync(Release release, ReleaseAsset asset, string file, CancellationToken cancellationToken);
 }
 
 /// <summary>Versions as a release's tag and a build's informational version spell them.</summary>
@@ -107,7 +113,8 @@ public static class ReleaseVersions
 /// <summary>
 /// Releases as zips in a folder, <c>&lt;product&gt;-&lt;version&gt;-&lt;rid&gt;.zip</c>, the latest the highest version
 /// there (prereleases left out, as GitHub's latest leaves them): for a machine with no way to GitHub, and for trying an
-/// update end to end without publishing one. The folder is trusted, so a zip's SHA-256 is its own.
+/// update end to end without publishing one. The folder is given by hand on this computer and trusted: a zip's SHA-256 is its own,
+/// and nobody is asked who built it.
 /// </summary>
 public sealed class FolderReleaseFeed(string folder, string product) : IReleaseFeed
 {
@@ -132,17 +139,21 @@ public sealed class FolderReleaseFeed(string folder, string product) : IReleaseF
         File.Copy(Path.Combine(folder, asset.Name), file, overwrite: true);
         return Task.CompletedTask;
     }
+
+    public Task VerifyBuilderAsync(Release release, ReleaseAsset asset, string file, CancellationToken cancellationToken) => Task.CompletedTask;
 }
 
 /// <summary>
 /// A GitHub repo's releases through the <c>gh</c> CLI: <c>gh api repos/&lt;repo&gt;/releases/latest</c> and
 /// the asset's REST download (<c>gh api -H "Accept: application/octet-stream" repos/&lt;repo&gt;/releases/assets/&lt;id&gt;</c>, never
 /// <c>gh release download</c>, which asks GraphQL), so a private repo works with the login gh already has, and no token is read here.
+/// Who built a download, GitHub's attestations say (<see cref="ReleaseBuilder"/>).
 /// </summary>
 /// <param name="repo"><c>owner/name</c>.</param>
+/// <param name="workflows">The workflow files that build the repo's zips: no other file's build is one of its releases.</param>
 /// <param name="channel">On <see cref="UpdateChannel.Beta"/>, the <see cref="BetaTag"/> prerelease is looked at too, and
 /// the newer of it and the latest release is the latest.</param>
-public sealed class GhReleaseFeed(string repo, string gh = "gh", UpdateChannel channel = UpdateChannel.Stable, NodeTraffic? traffic = null) : IReleaseFeed
+public sealed class GhReleaseFeed(string repo, ReleaseWorkflows workflows, string gh = "gh", UpdateChannel channel = UpdateChannel.Stable, NodeTraffic? traffic = null) : IReleaseFeed
 {
     /// <summary>The tag of the prerelease every push to main replaces the zips of; its title is their version.</summary>
     public const string BetaTag = "beta";
@@ -150,15 +161,19 @@ public sealed class GhReleaseFeed(string repo, string gh = "gh", UpdateChannel c
     /// <summary>Where a release's page must be for it to count as one of this repo's.</summary>
     public string ReleasesPage { get; } = $"https://github.com/{repo}/releases/";
 
+    /// <summary>Runs gh for its exit code and the text it writes; -1 and why, when it did not start or took too long. A test replaces it, so that no
+    /// gh starts. A download, which is bytes, does not go through it.</summary>
+    public Func<string[], TimeSpan, CancellationToken, Task<(int Exit, string Output, string Error)>> Run { get => field ??= RunAsync; init; }
+
     public async Task<Release?> LatestAsync(CancellationToken cancellationToken)
     {
-        var (exit, output, _) = await RunAsync(["api", $"repos/{repo}/releases/latest"], TimeSpan.FromSeconds(30), cancellationToken).ConfigureAwait(false);
+        var (exit, output, _) = await Run(["api", $"repos/{repo}/releases/latest"], TimeSpan.FromSeconds(30), cancellationToken).ConfigureAwait(false);
         var latest = exit == 0 ? ParseLatest(output, ReleasesPage) : null;
         if (channel != UpdateChannel.Beta)
         {
             return latest;
         }
-        var (betaExit, betaOutput, _) = await RunAsync(["api", $"repos/{repo}/releases/tags/{BetaTag}"], TimeSpan.FromSeconds(30), cancellationToken).ConfigureAwait(false);
+        var (betaExit, betaOutput, _) = await Run(["api", $"repos/{repo}/releases/tags/{BetaTag}"], TimeSpan.FromSeconds(30), cancellationToken).ConfigureAwait(false);
         var beta = betaExit == 0 ? ParseBeta(betaOutput, ReleasesPage) : null;
         return Newer(latest, beta);
     }
@@ -322,6 +337,19 @@ public sealed class GhReleaseFeed(string repo, string gh = "gh", UpdateChannel c
         }
     }
 
+    /// <summary>Who builds <paramref name="release"/>'s zips: the release workflow on the tag of its version, or, for the <see cref="BetaTag"/>
+    /// prerelease, the beta's workflow on main.</summary>
+    public ReleaseBuilder BuilderOf(Release release) => release.Tag == BetaTag
+        ? new ReleaseBuilder(repo, workflows.Beta, "refs/heads/main")
+        : new ReleaseBuilder(repo, workflows.Release, "refs/tags/v" + release.Version);
+
+    public async Task VerifyBuilderAsync(Release release, ReleaseAsset asset, string file, CancellationToken cancellationToken)
+    {
+        var builder = BuilderOf(release);
+        var (exit, output, error) = await Run(builder.VerifyArgs(file), TimeSpan.FromMinutes(2), cancellationToken).ConfigureAwait(false);
+        builder.Read(asset.Name, exit, output, error);
+    }
+
     /// <summary>Reads GitHub's answer for the latest release; null when it is not one, or its page is not under
     /// <paramref name="releasesPage"/>.</summary>
     public static Release? ParseLatest(string json, string releasesPage)
@@ -398,7 +426,7 @@ public sealed class GhReleaseFeed(string repo, string gh = "gh", UpdateChannel c
     // The core limit's reset as gh answered CoreResetArgs; null when it did not answer.
     private async Task<string?> CoreResetAsync(CancellationToken cancellationToken)
     {
-        var (exit, output, _) = await RunAsync([.. CoreResetArgs], TimeSpan.FromSeconds(30), cancellationToken).ConfigureAwait(false);
+        var (exit, output, _) = await Run([.. CoreResetArgs], TimeSpan.FromSeconds(30), cancellationToken).ConfigureAwait(false);
         return exit == 0 ? output : null;
     }
 

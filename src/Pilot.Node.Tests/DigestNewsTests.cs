@@ -158,6 +158,24 @@ public sealed class DigestNewsTests
     }
 
     [Fact]
+    public void AStaleLegsLineSaysItsRoundsAndIsKeyedDespiteTheCommaAfterStale()
+    {
+        Flight("PIL6", FlightState.Flying);
+        _state.PutLeg(new LegRow { Flight = "PIL6", Name = "parser", Order = 1, Goal = "g", DoneWhen = "d", State = LegState.Flying, StartedAt = Start });
+        for (var round = 0; round < 2; round++)
+        {
+            _time.Advance(TimeSpan.FromHours(3));
+            _state.PutLeg(_state.Legs("PIL6").Single() with { StartedAt = _time.GetUtcNow() });
+        }
+        _time.Advance(TimeSpan.FromHours(1));
+
+        var card = Raise();
+
+        card.Detail.ShouldNotBeNull().ShouldContain("in 3 rounds");
+        News(card).ShouldContain("stale:PIL6/parser, stale");
+    }
+
+    [Fact]
     public void AStaleLineIsKeyedBySubjectAndWordEvenWhenItsSummaryNamesAnotherWord()
     {
         Flight("PIL5", FlightState.Held);

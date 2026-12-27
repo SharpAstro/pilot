@@ -17,7 +17,7 @@ public abstract class ReviewTestsBase : IDisposable
     private protected static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     private protected readonly string _root = Path.Combine(Path.GetTempPath(), "p2r-" + Guid.NewGuid().ToString("N")[..8]);
-    private protected readonly NodeState _state = new(new InMemoryJournal(), TimeProvider.System);
+    private protected readonly NodeState _state;
     private protected readonly FakeWorkers _workers = new();
     private protected readonly FakeGitHub _github = new();
     private protected readonly FakeChecks _checks = new();
@@ -37,8 +37,10 @@ public abstract class ReviewTestsBase : IDisposable
     /// about 50, so a class of a few dozen flights took minutes there. Tests that check what the node decides run on <see cref="FakeRepoGit"/>;
     /// a class that checks what git does (a rebase, a conflict a person resolves) passes <paramref name="realGit"/>. See <see cref="TestGit"/>.
     /// </summary>
-    protected ReviewTestsBase(bool realGit = false)
+    /// <param name="oneClock">The state reads <see cref="_clock"/> too, for a test that reads how long a leg flew; else it reads the system's.</param>
+    protected ReviewTestsBase(bool realGit = false, bool oneClock = false)
     {
+        _state = new(new InMemoryJournal(), oneClock ? _clock : TimeProvider.System);
         // Real: a repo with a bare origin, so a flight's push is a real one: the seed, built once a run and copied.
         _git = _testGit = new TestGit(_root, realGit, () => SeedRepo.Make(_root));
         _flights = new FlightCommander(_state, new Planes(_git), TimeProvider.System, _workers, _github);

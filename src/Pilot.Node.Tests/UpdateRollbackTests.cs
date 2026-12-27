@@ -605,6 +605,8 @@ public sealed class UpdateRollbackTests : IDisposable
             File.Copy(zip, file, overwrite: true);
             return Task.CompletedTask;
         }
+
+        public Task VerifyBuilderAsync(Release release, ReleaseAsset asset, string file, CancellationToken cancellationToken) => Task.CompletedTask;
     }
 
     private sealed class FakeLifetime : IHostApplicationLifetime

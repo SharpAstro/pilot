@@ -745,6 +745,8 @@ public sealed class UpdateTests : IDisposable
             OnDownload?.Invoke(Downloads);
             return Failure is { } failure ? Task.FromException(failure) : inner.DownloadAsync(release, asset, file, cancellationToken);
         }
+
+        public Task VerifyBuilderAsync(Release release, ReleaseAsset asset, string file, CancellationToken cancellationToken) => Task.CompletedTask;
     }
 
     private NodeUpdater Updater(NodeState state, IReleaseFeed feed, UpdatePolicy policy, out List<string> successors, out FakeLifetime lifetime, string version = "2.0.1", bool systemd = false, TimeProvider? clock = null, Func<DateTimeOffset?>? heldUntil = null, Func<string, bool>? startSuccessor = null)
@@ -830,6 +832,8 @@ public sealed class UpdateTests : IDisposable
             File.Copy(zip, file, overwrite: true);
             return Task.CompletedTask;
         }
+
+        public Task VerifyBuilderAsync(Release release, ReleaseAsset asset, string file, CancellationToken cancellationToken) => Task.CompletedTask;
     }
 
     private sealed class FailingFeed(Release release, Exception failure) : IReleaseFeed
@@ -837,6 +841,8 @@ public sealed class UpdateTests : IDisposable
         public Task<Release?> LatestAsync(CancellationToken cancellationToken) => Task.FromResult<Release?>(release);
 
         public Task DownloadAsync(Release release, ReleaseAsset asset, string file, CancellationToken cancellationToken) => Task.FromException(failure);
+
+        public Task VerifyBuilderAsync(Release release, ReleaseAsset asset, string file, CancellationToken cancellationToken) => Task.CompletedTask;
     }
 
     private sealed class FakeLifetime : IHostApplicationLifetime

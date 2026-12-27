@@ -348,6 +348,11 @@ jobs:
           - { os: ubuntu-latest,  rid: linux-x64 }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
+    # id-token and attestations are for the zip's attestation: the run's identity to sign with, and leave to store what it signed.
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
     env:
       CODECS: ${{ needs.changes.outputs.codecs }}
       CODEC_PACKAGES: ${{ needs.changes.outputs.codec-packages }}
@@ -379,6 +384,12 @@ jobs:
         python .github/release-zip.py publish "$VERSION" ${{ matrix.rid }} "dist/pilot-$VERSION-${{ matrix.rid }}.zip"
         ls -l dist
         echo "$VERSION" > dist/version.txt
+    - name: Attest the zip
+      # GitHub's word that this workflow file, run on main, built the zip. A node installs no beta without it, and asks for it by this file's
+      # name (NodeUpdater.Workflows): renaming dotnet.yml leaves the nodes that are out there without a beta they take.
+      uses: actions/attest-build-provenance@v4
+      with:
+        subject-path: dist/*.zip
     - uses: actions/upload-artifact@v7
       with:
         name: beta-${{ matrix.rid }}

@@ -61,6 +61,8 @@ namespace Pilot.Contracts;
 [JsonSerializable(typeof(LegWait))]
 [JsonSerializable(typeof(GoAroundReason))]
 [JsonSerializable(typeof(GoAroundReason[]))]
+[JsonSerializable(typeof(LegRound))]
+[JsonSerializable(typeof(LegRound[]))]
 [JsonSerializable(typeof(SubTask))]
 [JsonSerializable(typeof(SubTaskItem))]
 [JsonSerializable(typeof(LegRecheck))]

@@ -5,31 +5,83 @@ using Pilot.Contracts;
 namespace Pilot.Node.Flights;
 
 /// <summary>
+/// The time a leg has flown: the sum over its rounds, the awake time and the slept time apart, and how many rounds it was.
+/// </summary>
+public readonly record struct TimeFlown(TimeSpan Awake, TimeSpan Slept, int Rounds)
+{
+    /// <summary>The awake sum in words, followed by <c>(slept 2 h)</c> when a sleep fell in a round, as <see cref="AwakeTime.Say"/> writes it.</summary>
+    public string Say(Func<TimeSpan, string> say) => Slept >= TimeSpan.FromMinutes(1) ? $"{say(Awake)} (slept {say(Slept)})" : say(Awake);
+}
+
+/// <summary>
 /// A leg that has gone round too often or flown too long is stale (#752 want 5): past <see cref="MostGoArounds"/> go-arounds or
-/// <see cref="MostFlying"/> since its first start. The card the leg watch raises for it carries a table of the leg's check runs, so the
-/// cause shows without the job logs: job, start, duration, result, and what failed with whether it was the flight's.
+/// <see cref="MostFlying"/> flown, summed over its rounds (#2172). The card the leg watch raises for it carries a table of the leg's
+/// check runs, so the cause shows without the job logs: job, start, duration, result, and what failed with whether it was the flight's.
 /// </summary>
 public static class StaleLegs
 {
     /// <summary>A leg is stale once it is past this many go-arounds (so at the third).</summary>
     public const int MostGoArounds = 2;
 
-    /// <summary>A leg is stale once it has flown longer than this since its first start.</summary>
+    /// <summary>A leg is stale once its rounds add up to more than this. Time it was done, in review, held, grounded or planned is not flown.</summary>
     public static readonly TimeSpan MostFlying = TimeSpan.FromHours(6);
 
+    /// <summary>
+    /// The time the leg has flown: its ended rounds (<see cref="LegRow.Rounds"/>) and, while it flies, the one in the air, less the
+    /// spans its flight was on hold (<see cref="LegRow.Grounded"/>).
+    /// </summary>
+    public static TimeFlown Flown(LegRow leg, DateTimeOffset now, IReadOnlyList<SleptSpan>? slept = null)
+    {
+        var awake = TimeSpan.Zero;
+        var asleep = TimeSpan.Zero;
+        var rounds = 0;
+        void Add(DateTimeOffset from, DateTimeOffset to)
+        {
+            // What is left of the round once the holds are cut out of it, so a sleep during a hold is not taken out twice.
+            List<(DateTimeOffset From, DateTimeOffset To)> pieces = [(from, to)];
+            foreach (var hold in leg.Grounded)
+            {
+                pieces = [.. pieces.SelectMany(p => new[] { (From: p.From, To: Earlier(p.To, hold.From)), (From: Later(p.From, hold.To), To: p.To) }).Where(p => p.To > p.From)];
+            }
+            foreach (var piece in pieces)
+            {
+                awake += AwakeTime.Between(piece.From, piece.To, slept);
+                asleep += AwakeTime.SleptIn(piece.From, piece.To, slept);
+            }
+            rounds++;
+        }
+
+        foreach (var round in leg.Rounds)
+        {
+            Add(round.From, round.To);
+        }
+        if (leg is { State: LegState.Flying, StartedAt: { } started })
+        {
+            Add(started, now);
+        }
+        return new TimeFlown(awake, asleep, rounds);
+    }
+
+    private static DateTimeOffset Earlier(DateTimeOffset a, DateTimeOffset b) => a < b ? a : b;
+
+    private static DateTimeOffset Later(DateTimeOffset a, DateTimeOffset b) => a > b ? a : b;
+
     /// <summary>Why the leg is stale, or null when it is under both limits.</summary>
-    public static string? Why(LegRow leg, IEnumerable<JobRow> checks, DateTimeOffset now, IReadOnlyList<SleptSpan>? slept = null)
+    public static string? Why(LegRow leg, DateTimeOffset now, IReadOnlyList<SleptSpan>? slept = null)
     {
         if (leg.GoArounds > MostGoArounds)
         {
             return $"it is at go-around {leg.GoArounds}";
         }
-        // The first start: the earliest of its own start and its check jobs, in case a go-around moved the leg's start forward.
-        var first = checks.Select(j => (DateTimeOffset?)j.StartedAt).Append(leg.StartedAt).Min();
         // Awake time only (#1889): a sleep does not make a leg stale.
-        return first is { } started && AwakeTime.Between(started, now, slept) > MostFlying
-            ? $"it has been flying {AwakeTime.Say(started, now, slept, Waited.Say)} since it started"
-            : null;
+        var flown = Flown(leg, now, slept);
+        if (flown.Awake <= MostFlying)
+        {
+            return null;
+        }
+        return flown.Rounds <= 1
+            ? $"it has been flying {flown.Say(Waited.Say)} since it started"
+            : $"it has flown {flown.Say(Waited.Say)} in {flown.Rounds} rounds";
     }
 
     /// <summary>
