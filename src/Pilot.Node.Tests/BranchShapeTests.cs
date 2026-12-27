@@ -114,6 +114,43 @@ public sealed class BranchShapeTests() : ReviewTestsBase(realGit: true)
         F(flight.Code).Review.ShouldNotBeNull().ReviewedHead.ShouldBe(_github.PrOrThrow.Head);
     }
 
+    // A worker took the base in, and it had changed a file of the flight's own at its other end. git puts the two together by itself and nobody read them so: that stays unread in
+    // whatever shape the node then pushes the branch.
+    [Fact]
+    public async Task AReviewDoesNotCarryToAShapeInWhichTheBaseChangedAFileOfTheFlightsOwn()
+    {
+        static string Lines(string first, string last) => $"1{first}\n2\n3\n4\n5\n6\n7\n8\n9{last}\n";
+        void Committed(string folder, string text)
+        {
+            File.WriteAllText(Path.Combine(folder, "both.txt"), text);
+            Git(folder, "add", ".");
+            Commit(folder, "both.txt");
+        }
+        _github.MergeQueueMethod = "REBASE";
+        _github.Queues = true;
+        Committed(Repo, Lines("", ""));
+        Git(Repo, "push", "-q", "origin", "main");
+        var (flight, _) = await Passed("1");
+        var plane = flight.Worktree;
+        Committed(plane, Lines(" of the flight", ""));
+        Git(plane, "push", "-q", "origin", flight.Branch);
+        ReadAsPushed(flight);
+        var reviewed = F(flight.Code).Review.ShouldNotBeNull().ReviewedHead.ShouldNotBeNull();
+        Committed(Repo, Lines("", " of the base"));
+        Git(Repo, "push", "-q", "origin", "main");
+        Git(plane, "fetch", "-q", "origin");
+        Git(plane, "-c", "user.email=t@example.com", "-c", "user.name=t", "merge", "--no-ff", "-q", "-m", "take main", "origin/main");
+        Git(plane, "push", "-q", "origin", flight.Branch);
+        PrHeadAsPushed(flight);
+
+        var merge = await Run(Verbs.Merge, Verbs.FlightTarget(flight.Code), "controller", _github.PrOrThrow.Head);
+
+        merge.Error.ShouldNotBeNull().ShouldContain("its review did not carry");
+        _github.Merged.ShouldBeEmpty();
+        F(flight.Code).Review.ShouldNotBeNull().ReviewedHead.ShouldBe(reviewed);
+        File.ReadAllText(Path.Combine(plane, "both.txt")).ReplaceLineEndings("\n").ShouldBe(Lines(" of the flight", " of the base"));
+    }
+
     [Fact]
     public async Task ALaidHeadItsReviewDoesNotCarryToIsNotMerged()
     {

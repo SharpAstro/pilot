@@ -65,13 +65,6 @@ public sealed partial class LegCommander
         return (laid, old);
     }
 
-    /// <summary>
-    /// Whether <paramref name="laid"/> is <paramref name="reviewed"/> with only its base come in, file by file (<see cref="TreeDiff.PastTheBaseAsync"/>).
-    /// What a review read is then what the laid commit holds.
-    /// </summary>
-    private async Task<bool> SameFlightFilesAsync(string plane, string baseRef, string reviewed, string laid, CancellationToken cancellationToken) =>
-        await TreeDiff.PastTheBaseAsync(git, plane, baseRef, reviewed, laid, cancellationToken) is { Count: 0 };
-
     private int _probes;
 
     /// <summary>How many rebase probes have run (for tests that show a queue is never probed).</summary>
