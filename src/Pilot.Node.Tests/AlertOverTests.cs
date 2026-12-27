@@ -78,13 +78,15 @@ public sealed class AlertOverTests : IDisposable
 
     private static string Head(char c) => new(c, 40);
 
-    private void Flight(string code, int pr, string[]? armed = null, LegState leg = LegState.Done)
+    // Its review passed at the head `read`: what is queued again without a look is only that.
+    private void Flight(string code, int pr, string[]? armed = null, LegState leg = LegState.Done, char? read = null)
     {
         _state.PutFlight(new FlightRow
         {
             Code = code, Repo = "tianwen", RepoPath = "/r/tianwen", Issue = int.Parse(code[3..], CultureInfo.InvariantCulture), Branch = $"flight/{code.ToLowerInvariant()}",
             Worktree = Path.Combine(_root, "plane", code), Base = "origin/main", State = FlightState.Flying, CreatedAt = _time.GetUtcNow(),
             PullRequest = pr, PullRequestUrl = $"https://github.com/x/tianwen/pull/{pr}", MergeWhenGreen = armed,
+            Review = read is { } head ? new ReviewRow { State = ReviewState.Passed, Reviewer = "du1-review", StartedAt = _time.GetUtcNow(), ReviewedHead = Head(head) } : null,
         });
         _state.PutLeg(new LegRow { Flight = code, Name = "a", Order = 1, Goal = "g", DoneWhen = "d", State = leg, Check = "dotnet test" });
     }
@@ -127,7 +129,7 @@ public sealed class AlertOverTests : IDisposable
     public async Task WithdrawingAnInvestigationReleasesEveryHoldAtTheNextLookAndSaysWithdrawnNotLanded()
     {
         // One hold of each: a queue removal, a failed CI run and a leg check.
-        Flight("TIA71", 71);
+        Flight("TIA71", 71, read: 'a');
         _github.PrFiles[71] = ["src/Pilot.Node/Flights/PrChecks.cs"];
         _github.PrOf["flight/tia71"] = GhAnswers.PullRequestByBranch(number: 71, head: Head('a'), url: "https://github.com/x/tianwen/pull/71");
         _github.FailedRuns[(71, true)] = new FailedRun(5001, "https://github.com/x/tianwen/actions/runs/5001", ["build"], Log);
