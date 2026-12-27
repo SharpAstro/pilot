@@ -17,9 +17,9 @@ public sealed class ChatOtherScriptsTests
 {
     private static readonly DateTimeOffset At = new(2026, 12, 27, 8, 48, 0, TimeSpan.Zero);
 
-    private const string Question = "请检查一下今天早上合并队列里失败的那几个拉取请求，看看是不是同一个原因造成的，如果是的话就把修复放在一个分支里，然后把结果告诉我。";
+    internal const string Question = "请检查一下今天早上合并队列里失败的那几个拉取请求，看看是不是同一个原因造成的，如果是的话就把修复放在一个分支里，然后把结果告诉我。";
 
-    private const string Answer =
+    internal const string Answer =
         "你好！三个失败的拉取请求都是**同一个原因**，测试在 Windows 上比 Linux 慢十一倍。修复在 `src/Pilot.Ui/WindowFonts.cs`，分支 `chinese-glyphs`。\n\n"
         + "- 第一步：先把字体的回退顺序改好，让中文、日文和韩文都能显示出来（以前是空白的）。\n- 第二步：输入法的候选窗口跟着光标走。\n\n"
         + "日本語もテストしました。한국어도 확인했습니다. A symbol a tool prints: ⎿";
@@ -151,7 +151,7 @@ public sealed class ChatOtherScriptsTests
     private static bool MayStandAlone(string line) => !"，。）！？」、".Contains(line.TrimStart()[0]) && !"（「".Contains(line.TrimEnd()[^1]);
 
     // Every character as wide as the font size, so the buddy's lines are the same on a machine with no face for them.
-    private sealed class WideRenderer() : RgbaImageRenderer(16, 16)
+    internal sealed class WideRenderer() : RgbaImageRenderer(16, 16)
     {
         public override (float Width, float Height) MeasureText(ReadOnlySpan<char> text, string fontFamily, float fontSize) => (text.Length * fontSize, fontSize * 1.3f);
     }

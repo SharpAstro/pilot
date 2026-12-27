@@ -10,12 +10,100 @@ namespace Pilot.Gui.Tests;
 /// Chinese and Japanese put no space between words, and every view here wraps at spaces: a sentence was one word, cut every 24 characters, so its lines were half
 /// empty and some began with a comma. The rule where such a line may break (<see cref="UnspacedText"/>), and each view that wraps by it.
 /// </summary>
-public sealed class UnspacedTextTests
+public sealed class ChineseLinesTests
 {
     private const string Sentence = "请检查一下今天早上合并队列里失败的那几个拉取请求，看看是不是同一个原因造成的（如果是的话，就把修复放在一个分支里）。";
 
     // What no line may begin and end with, of the marks the texts here hold.
     private const string Closing = "，。）！？」、ーっ", Opening = "（「";
+
+    // The answer and the question of ChatOtherScriptsTests, line by line: the window's Markdown at the body's width on the Chat page 500 and 1400 wide,
+    // and the buddy's at its card's text width and at a wider one. What these lines are is what a person reads, so a change to the rule shows here.
+    [Fact]
+    public void TheLinesOfAnAnswerAndAQuestionAreThese()
+    {
+        WindowLines(ChatOtherScriptsTests.Answer, 290).ShouldBe(
+        [
+            "你好！三个失败的拉取请求都是同一个原因，",
+            "测试在 Windows 上比 Linux ",
+            "慢十一倍。修复在 src/Pilot.Ui/",
+            "WindowFonts.cs，分支 ",
+            "chinese-glyphs。 ",
+            "•第一步：先把字体的回退顺序改好，让中文、",
+            "日文和韩文都能显示出来（以前是空白的）。 ",
+            "•第二步：输入法的候选窗口跟着光标走。 ",
+            "日本語もテストしました。한국어도 ",
+            "확인했습니다. A symbol a ",
+            "tool prints: ⎿ ",
+        ]);
+        WindowLines(ChatOtherScriptsTests.Answer, 980).ShouldBe(
+        [
+            "你好！三个失败的拉取请求都是同一个原因，测试在 Windows 上比 Linux 慢十一倍。修复在 src/Pilot.Ui/WindowFonts.",
+            "cs，分支 chinese-glyphs。 ",
+            "•第一步：先把字体的回退顺序改好，让中文、日文和韩文都能显示出来（以前是空白的）。 ",
+            "•第二步：输入法的候选窗口跟着光标走。 ",
+            "日本語もテストしました。한국어도 확인했습니다. A symbol a tool prints: ⎿ ",
+        ]);
+        BuddyLines(ChatOtherScriptsTests.Answer, 303).ShouldBe(
+        [
+            "你好！三个失败的拉取请求都是同一个原因，测试在",
+            "Windows 上比 Linux 慢十一倍。",
+            "修复在",
+            "src/Pilot.Ui/WindowFont",
+            "s.cs，分支chinese-glyphs。",
+            "•第一步：先把字体的回退顺序改好，让中文、",
+            "日文和韩文都能显示出来（以前是空白的）。",
+            "•第二步：输入法的候选窗口跟着光标走。",
+            "日本語もテストしました。한국어도",
+            "확인했습니다. A symbol a tool",
+            "prints: ⎿",
+        ]);
+        BuddyLines(ChatOtherScriptsTests.Answer, 700).ShouldBe(
+        [
+            "你好！三个失败的拉取请求都是同一个原因，测试在 Windows 上比 Linux 慢十一倍。修复在",
+            "src/Pilot.Ui/WindowFonts.cs，分支chinese-glyphs。",
+            "•第一步：先把字体的回退顺序改好，让中文、日文和韩文都能显示出来（以前是空白的）。",
+            "•第二步：输入法的候选窗口跟着光标走。",
+            "日本語もテストしました。한국어도 확인했습니다. A symbol a tool prints: ⎿",
+        ]);
+        WindowLines(ChatOtherScriptsTests.Question, 290).ShouldBe(
+        [
+            "请检查一下今天早上合并队列里失败的那几个",
+            "拉取请求，看看是不是同一个原因造成的，",
+            "如果是的话就把修复放在一个分支里，然后把结",
+            "果告诉我。 ",
+        ]);
+        WindowLines(ChatOtherScriptsTests.Question, 980).ShouldBe(
+        [
+            "请检查一下今天早上合并队列里失败的那几个拉取请求，看看是不是同一个原因造成的，如果是的话就把修复放在一个分支里，然后把结果告诉我。 ",
+        ]);
+        BuddyLines(ChatOtherScriptsTests.Question, 303).ShouldBe(
+        [
+            "请检查一下今天早上合并队列里失败的那几个",
+            "拉取请求，看看是不是同一个原因造成的，如果是的",
+            "话就把修复放在一个分支里，然后把结果告诉我。",
+        ]);
+        BuddyLines(ChatOtherScriptsTests.Question, 700).ShouldBe(
+        [
+            "请检查一下今天早上合并队列里失败的那几个拉取请求，看看是不是同一个原因造成的，如果是的话就把修复放在一",
+            "个分支里，然后把结果告诉我。",
+        ]);
+    }
+
+    // The window's Markdown, with the text selectable as the Chat page has it.
+    private static List<string> WindowLines(string text, int width)
+    {
+        var tree = SelectableTree.Of(Layout.Builder.Markdown(text, TranscriptEntryView.Prose), breakLongWords: true);
+        return Lines(Layout.Engine.Arrange(tree, new Rect<float>(0, 0, width, 4000), new WideMeasure()));
+    }
+
+    private static List<string> BuddyLines(string text, int width)
+    {
+        using var renderer = new ChatOtherScriptsTests.WideRenderer();
+        var pen = new Pen<RgbaImage>(renderer, SessionsCapture.FontPath, 0, 0, 1f);
+        var md = ChatMarkdown.Layout(pen, text, 0, 0, width, 13f, 18f, int.MaxValue);
+        return [.. md.Lines.GroupBy(l => l.Y).OrderBy(g => g.Key).Select(g => string.Concat(g.OrderBy(l => l.X).Select(l => l.Text)))];
+    }
 
     [Theory]
     [InlineData(Sentence)]
