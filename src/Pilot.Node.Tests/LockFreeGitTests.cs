@@ -181,6 +181,79 @@ public sealed class LockFreeGitTests : ReviewTestsBase
         (await rebase).ShouldBeNull();
     }
 
+    /// <summary>A head that only merged its base keeps the pass; where the base is, GitHub says, and what the review became meanwhile stands.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [Trait("Category", "Slow")]
+    public async Task KeepingAPassHeldInGitHubLeavesAnotherFlightsCommandsAnsweringAtOnceAndKeepsThatPassAlone(bool reviewedAnewMeanwhile)
+    {
+        var (flight, _) = await Passed("1");
+        var other = await OtherFlight();
+        File.WriteAllText(Path.Combine(Repo, "later.txt"), "later\n");
+        Git(Repo, "add", ".");
+        Git(Repo, "commit", "-q", "-m", "later on main");
+        Git(Repo, "push", "-q", "origin", "main");
+        Git(flight.Worktree, "fetch", "-q", "origin");
+        Git(flight.Worktree, "-c", "user.email=t@example.com", "-c", "user.name=t", "merge", "-q", "--no-edit", flight.Base);
+        var head = Git(flight.Worktree, "rev-parse", "HEAD");
+        var gate = new Gate();
+        _github.OnCall = call => call == nameof(IGitHub.BranchTipAsync) ? gate.PassAsync() : Task.CompletedTask;
+
+        var start = Run(Verbs.StartReview, Verbs.FlightTarget(flight.Code), "controller");
+        await Within(gate.Reached, "GitHub was asked where the base is");
+        await AnOtherFlightsCommandsAnswerAtOnce(other, start);
+        const string another = "0123456789012345678901234567890123456789";
+        if (reviewedAnewMeanwhile)
+        {
+            _state.PutFlight(F(flight.Code) with { Review = F(flight.Code).Review.ShouldNotBeNull() with { ReviewedHead = another } });
+        }
+        var reviewers = _workers.Started.Count(s => s.Name == Reviewer(flight.Code));
+        gate.Open();
+        var asked = await start;
+
+        _state.Cards().Any(c => c.Kind == "review-kept").ShouldBe(!reviewedAnewMeanwhile);
+        F(flight.Code).Review.ShouldNotBeNull().ShouldSatisfyAllConditions(
+            r => r.State.ShouldBe(ReviewState.Passed),
+            r => r.ReviewedHead.ShouldBe(reviewedAnewMeanwhile ? another : head));
+        asked.Way.ShouldBe(reviewedAnewMeanwhile ? RefusalWays.Moved : null, asked.Error);
+        await Started(_legs, flight.Code);
+        _workers.Started.Count(s => s.Name == Reviewer(flight.Code)).ShouldBe(reviewers, "and no reviewer is started over it");
+    }
+
+    /// <summary>Two starts of one flight's review, the first held while GitHub is asked: the second one's reviewer is the one that reads, and the first is told so.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [Trait("Category", "Slow")]
+    public async Task AReviewAskedForAgainWhileTheFirstAskIsHeldInGitHubIsStartedOnce(bool secondIsUpAlready)
+    {
+        var (flight, _) = await Passed("1");
+        File.WriteAllText(Path.Combine(flight.Worktree, "own.txt"), "a commit of the branch's own\n");
+        Git(flight.Worktree, "add", ".");
+        Git(flight.Worktree, "commit", "-q", "-m", "one more");
+        var reviewers = _workers.Started.Count(s => s.Name == Reviewer(flight.Code));
+        var gate = new Gate();
+        var asks = 0;
+        _github.OnCall = call => call == nameof(IGitHub.BranchTipAsync) && Interlocked.Increment(ref asks) == 1 ? gate.PassAsync() : Task.CompletedTask;
+
+        var first = Run(Verbs.StartReview, Verbs.FlightTarget(flight.Code), "controller");
+        await Within(gate.Reached, "GitHub was asked where the base is");
+        (await Run(Verbs.StartReview, Verbs.FlightTarget(flight.Code), "controller")).Error.ShouldBeNull();
+        if (secondIsUpAlready)
+        {
+            await Started(_legs, flight.Code);
+        }
+        gate.Open();
+        var told = await first;
+        await Started(_legs, flight.Code);
+
+        told.Error.ShouldBeNull();
+        told.Made.ShouldNotBeNull().ShouldContain(LegCommander.AlreadyInProgress);
+        _workers.Started.Count(s => s.Name == Reviewer(flight.Code)).ShouldBe(reviewers + 1);
+        F(flight.Code).Review.ShouldNotBeNull().State.ShouldBe(ReviewState.Reviewing);
+    }
+
     // Pilot #871: an open-pr that met another step's call out for its flight (the sweep's push, a check rerun, a rebase) was refused as busy,
     // and failed a loaded run of MergedUnderLegTests; it waits for the flight to be free, as the node's own rebase does, and then opens.
     [Fact]

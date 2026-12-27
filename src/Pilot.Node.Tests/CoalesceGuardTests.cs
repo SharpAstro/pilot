@@ -178,6 +178,23 @@ public sealed class CoalesceGuardTests : ReviewTestsBase
         await Started(legs, flight.Code);
     }
 
+    /// <summary>The node's own start, after a PR open say, meets one that is out: that one goes on, and nothing is written over it.</summary>
+    [Fact]
+    public async Task ANodesOwnReviewerStartLeavesTheOneThatIsOutAlone()
+    {
+        var (flight, legs, gate) = await ReviewerStarting(TimeSpan.FromMinutes(10));
+        var before = F(flight.Code).Review;
+
+        (await Ask(legs, Verbs.OpenPr, flight.Code)).Error.ShouldBeNull();
+
+        legs.Starting(flight.Code).ShouldBeTrue("the first start is still out");
+        F(flight.Code).Review.ShouldBe(before, "no start failed");
+        gate.SetResult();
+        await Started(legs, flight.Code);
+        F(flight.Code).Review.ShouldNotBeNull().State.ShouldBe(ReviewState.Reviewing);
+        _workers.Started.Count(s => s.Name == Reviewer(flight.Code)).ShouldBe(1);
+    }
+
     [Fact]
     public async Task AReviewerStartOutForTheStuckLimitIsRefusedAsBefore()
     {

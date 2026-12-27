@@ -86,8 +86,9 @@ public sealed partial class LegCommander
             && reviewed.StartsWith(head, StringComparison.OrdinalIgnoreCase))
         {
             await git.RunAsync(["fetch", "--quiet", "origin"], flight.Worktree, cancellationToken);
-            var words = await HeadWords.DescribeAsync(git, flight.Worktree, flight.Base, $"origin/{BaseBranch(flight)}", reviewed, pr.Head, cancellationToken);
-            if (words.Repinnable && words.Relation != HeadRelation.Unknown)
+            var tip = await BaseTip.AskAsync(git, github, flight.Worktree, flight.Base, cancellationToken);
+            var words = await HeadWords.DescribeAsync(git, flight.Worktree, flight.Base, tip ?? $"origin/{BaseBranch(flight)}", reviewed, pr.Head, cancellationToken);
+            if (tip is not null && words.Repinnable && words.Relation != HeadRelation.Unknown)
             {
                 Record(flight.Code, f => f with { Review = f.Review is { } held ? held with { ReviewedHead = pr.Head, StatusState = null } : null });
                 await _marks.ApplyAsync(flight.Code, cancellationToken);

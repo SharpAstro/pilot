@@ -72,9 +72,11 @@ public sealed class TimePacedFramesTests
         {
             _feed = new NodeFeed(Here.Open, "node.sock", TimeSpan.FromMilliseconds(20), nodeInfo: _ => Task.FromResult(Info()));
             _fleet = new FleetWatch(_ => throw new InvalidOperationException("no other node is known to this test"));
+            var known = FakeNode.Known(_feed);
             _feed.Start();
             _fleet.Know(Array.Empty<(string Endpoint, string? Name)>());
             await Here.Opened(1);
+            await known;
             var rows = withRow
                 ? new[] { Live.Row("se1000001", "se1-pil1-worker", SessionState.Working) with { LastResponseAt = Clock.GetUtcNow() - (heardAgo ?? TimeSpan.FromSeconds(5)), StartedAt = Clock.GetUtcNow() - TimeSpan.FromHours(1) } }
                 : [];

@@ -182,8 +182,8 @@ public sealed class MergeBatchTests
         node.GitHub.Merged.ShouldHaveSingleItem().Number.ShouldBe(9);
         // The base was asked whether it takes the node's push before anything was built.
         node.GitHub.ProtectionAsked.ShouldBe(["main"]);
-        // The flights' base is origin/main: the batch starts from it, its draft PR goes into main and the base pushed is main.
-        git.Calls.ShouldContain(c => c.StartsWith($"worktree add -B {Batch1} ", StringComparison.Ordinal) && c.EndsWith(" origin/main", StringComparison.Ordinal));
+        // The flights' base is origin/main: the batch starts from where GitHub has it, its draft PR goes into main and the base pushed is main.
+        git.Calls.ShouldContain(c => c.StartsWith($"worktree add -B {Batch1} ", StringComparison.Ordinal) && c.EndsWith($" {FakeGitHub.MadeUpTip}", StringComparison.Ordinal));
         git.Calls.ShouldNotContain(c => c.Contains("origin/origin/", StringComparison.Ordinal) || c.Contains("refs/heads/origin/", StringComparison.Ordinal));
         git.Calls.Count(c => c.StartsWith("merge --no-edit ", StringComparison.Ordinal)).ShouldBe(2);
         git.Calls.ShouldContain($"push --quiet origin {Batch1}");

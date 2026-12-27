@@ -378,7 +378,7 @@ public sealed class PlaneGitTests : IAsyncLifetime
         File.Exists(Path.Combine(PlanePath, "mine.txt")).ShouldBeTrue();
         runs.ShouldAllBe(r => r.Cwd == Path.GetFullPath(PlanePath));
         runs.Select(r => r.Args).ShouldContain("fetch origin");
-        runs.Select(r => r.Args).ShouldContain("merge --no-edit origin/main");
+        runs.Select(r => r.Args).ShouldContain(a => a.StartsWith("merge --no-edit -m Merge remote-tracking branch 'origin/main' into flight/") && a.EndsWith(" origin/main"));
         runs.Select(r => r.Args).ShouldNotContain("submodule update --init --recursive");
         Main().ShouldBe(before);
     }
@@ -395,7 +395,7 @@ public sealed class PlaneGitTests : IAsyncLifetime
         output.ShouldContain("submodules updated to the merged pins");
         var args = runs.Select(r => r.Args).ToList();
         args.ShouldContain("submodule update --init --recursive");
-        args.IndexOf("submodule update --init --recursive").ShouldBeGreaterThan(args.IndexOf("merge --no-edit origin/main"));
+        args.IndexOf("submodule update --init --recursive").ShouldBeGreaterThan(args.FindIndex(a => a.StartsWith("merge --no-edit ")));
     }
 
     [Fact]

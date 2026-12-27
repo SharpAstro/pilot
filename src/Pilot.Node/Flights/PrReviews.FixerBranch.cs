@@ -86,7 +86,8 @@ public sealed partial class PrReviews
                 return (false, $"{branch} is not at the head read from GitHub ({CommitRefs.Short(read.Head)}), so it is left alone");
             }
             worktree = await planes.PinAsync(clone, worktree, read.Head, cancellationToken);
-            var merge = await git.RunAsync(["merge", "--no-edit", $"origin/{read.Base}"], worktree, cancellationToken);
+            var onto = await BaseTip.AskAsync(git, github, clone, read.Base, cancellationToken);
+            var merge = await BaseTip.MergeAsync(git, worktree, $"origin/{read.Base}", onto, branch, cancellationToken);
             if (!merge.Ok)
             {
                 // Only unmerged files make a conflict a fixer can resolve; another refusal (no identity, a hook) starts none.

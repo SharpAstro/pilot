@@ -27,14 +27,26 @@ public sealed partial class LegCommander
     }
 
     /// <summary>
-    /// The branch was at <paramref name="old"/> and is now at <paramref name="shaped"/>. A passed review goes with it where the first is the very head that was read, or
-    /// where nothing but the base came in since that one and touched no file of the flight's own (<see cref="HeadWords.OnlyTheBaseCameInAsync"/>); status and label are set again.
+    /// The plane's head, as it was just pushed, where it holds what <paramref name="read"/> did and the base at <paramref name="tip"/> and no more; null where there is more. A session may work in the plane, and what it put there
+    /// meanwhile nobody has read.
     /// </summary>
-    private async Task<bool> CarryReviewAsync(FlightRow flight, string old, string shaped, CancellationToken cancellationToken)
+    private async Task<string?> HeadOfOnlyAsync(FlightRow flight, string read, string tip, CancellationToken cancellationToken)
     {
-        if (flight.Review is { State: ReviewState.Passed, ReviewedHead: { Length: > 0 } read }
-            && (string.Equals(read, old, StringComparison.OrdinalIgnoreCase)
-                || await OffLockAsync(null, () => HeadWords.OnlyTheBaseCameInAsync(git, flight.Worktree, $"origin/{BaseBranch(flight)}", read, shaped, cancellationToken))))
+        var head = (await git.RunAsync(["rev-parse", "HEAD"], flight.Worktree, cancellationToken)).Output.Trim();
+        return await TreeDiff.PastTheBaseAsync(git, flight.Worktree, tip, read, head, cancellationToken) is { Count: 0 } ? head : null;
+    }
+
+    /// <summary>
+    /// The branch was at <paramref name="old"/> and is now at <paramref name="shaped"/>, laid or rebased by the node onto <paramref name="tip"/>, its base as GitHub has it (null where it did not say, and no
+    /// pass goes along). A passed review goes with it where it holds what git makes of the head that was read and the base, and that head was <paramref name="old"/> itself or the base touched no
+    /// file of the flight's own (<see cref="HeadWords.OnlyTheBaseCameInAsync"/>); status and label are set again.
+    /// </summary>
+    private async Task<bool> CarryReviewAsync(FlightRow flight, string old, string shaped, string? tip, CancellationToken cancellationToken)
+    {
+        if (tip is not null && flight.Review is { State: ReviewState.Passed, ReviewedHead: { Length: > 0 } read }
+            && await OffLockAsync(null, async () => string.Equals(read, old, StringComparison.OrdinalIgnoreCase)
+                ? await TreeDiff.PastTheBaseAsync(git, flight.Worktree, tip, read, shaped, cancellationToken) is { Count: 0 }
+                : await HeadWords.OnlyTheBaseCameInAsync(git, flight.Worktree, tip, read, shaped, cancellationToken)))
         {
             Record(flight.Code, f => f with { Review = f.Review is { } held ? held with { ReviewedHead = shaped, StatusState = null } : null });
             await OffLockAsync(null, () => _marks.ApplyAsync(flight.Code, cancellationToken));
@@ -80,12 +92,13 @@ public sealed partial class LegCommander
         bool carried;
         try
         {
-            (shaped, old, laidFiles) = await OffLockAsync(null, () => RebaseOrLayAsync(flight, cancellationToken));
+            var tip = await OffLockAsync(null, () => BaseTip.AskAsync(git, github, plane, baseRef, cancellationToken));
+            (shaped, old, laidFiles) = await OffLockAsync(null, () => RebaseOrLayAsync(flight, tip ?? baseRef, cancellationToken));
             if (string.Equals(shaped, old, StringComparison.OrdinalIgnoreCase))
             {
                 return head;
             }
-            carried = await CarryReviewAsync(flight, old, shaped, cancellationToken);
+            carried = await CarryReviewAsync(flight, old, shaped, tip, cancellationToken);
         }
         catch (FlightException ex)
         {
@@ -134,20 +147,19 @@ public sealed partial class LegCommander
     }
 
     /// <summary>
-    /// Rebases the plane's branch onto its base and lease-pushes it; a rebase that conflicts is aborted and the branch laid as one commit
+    /// Rebases the plane's branch onto <paramref name="onto"/>, its base, and lease-pushes it; a rebase that conflicts is aborted and the branch laid as one commit
     /// instead (the files it stopped at come back). The plane is put back at the old head on any failure.
     /// </summary>
-    private async Task<(string Shaped, string Old, IReadOnlyList<string>? LaidFiles)> RebaseOrLayAsync(FlightRow flight, CancellationToken cancellationToken)
+    private async Task<(string Shaped, string Old, IReadOnlyList<string>? LaidFiles)> RebaseOrLayAsync(FlightRow flight, string onto, CancellationToken cancellationToken)
     {
         var plane = flight.Worktree;
-        var baseRef = $"origin/{BaseBranch(flight)}";
         await PlaneSubmodules.HealStaleAsync(git, plane, cancellationToken);
         if ((await git.RunAsync(["status", "--porcelain"], plane, cancellationToken)).Output.Trim().Length > 0)
         {
             throw new FlightException("its plane holds changes not committed");
         }
         var old = (await git.RunAsync(["rev-parse", "HEAD"], plane, cancellationToken)).Output.Trim();
-        var rebase = await git.RunAsync(["rebase", baseRef], plane, cancellationToken);
+        var rebase = await git.RunAsync(["rebase", onto], plane, cancellationToken);
         if (!rebase.Ok)
         {
             var unmerged = await git.RunAsync(["diff", "--name-only", "--diff-filter=U"], plane, cancellationToken);
@@ -155,7 +167,7 @@ public sealed partial class LegCommander
             await git.RunAsync(["rebase", "--abort"], plane, CancellationToken.None);
             await git.RunAsync(["reset", "--hard", "--quiet", old], plane, CancellationToken.None);
             await PlaneSubmodules.SyncAsync(git, plane, CancellationToken.None);
-            var (laid, _) = await LayOnBaseAsync(flight, cancellationToken);
+            var (laid, _) = await LayOnBaseAsync(flight, onto, cancellationToken);
             return (laid, old, files.Length > 0 ? files : ["(see the rebase)"]);
         }
         await PlaneSubmodules.SyncAsync(git, plane, cancellationToken);

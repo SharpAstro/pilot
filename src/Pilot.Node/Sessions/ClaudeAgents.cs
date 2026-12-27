@@ -200,6 +200,9 @@ public static class ClaudeCli
             start.Environment[TestGuard.SessionVariable] = marked;
         }
 
+        // A session reads what the commits hold, as the node's own git does (Flights/Planes.cs), and nothing that the clone was told to show in its place.
+        start.Environment["GIT_NO_REPLACE_OBJECTS"] = "1";
+
         // The build environment, which a worker session's own builds (its Bash and PowerShell tools, and the jobs it
         // starts) inherit, so they leave no reused nodes behind and size themselves as a job's builds do.
         return BuildEnvironment.Apply(start);
