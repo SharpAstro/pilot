@@ -24,7 +24,7 @@ public sealed class FixerThreadRelayTests : PrFixTestsBase
     private ReviewThread Thread(bool resolved, params ReviewThreadComment[] replies) => new("T1", Added(), 1, 1, resolved, resolved ? "grace" : null,
         [new ReviewThreadComment(1, "pilot", "wrong", DateTimeOffset.UnixEpoch, FakeGitHub.ThisReview), .. replies]);
 
-    private static ReviewThreadComment Reply(long id, string words, string association = "COLLABORATOR") =>
+    private static ReviewThreadComment Reply(long id, string words, string? association = "COLLABORATOR") =>
         new(id, "grace", words, DateTimeOffset.UnixEpoch.AddHours(1), FakeGitHub.ThisReview, association);
 
     private async Task WorkingFixer(string? finding = null)
@@ -71,10 +71,10 @@ public sealed class FixerThreadRelayTests : PrFixTestsBase
     public async Task AReplyBySomebodyWithNoSayInTheRepoIsNeitherInTheBriefNorRelayed(string? association)
     {
         var said = Said();
-        _github.Threads["acme/widget#7"] = [Thread(false, Reply(2, "words of a passer-by", association!))];
+        _github.Threads["acme/widget#7"] = [Thread(false, Reply(2, "words of a passer-by", association))];
         await WorkingFixer();
         Fixers.ShouldHaveSingleItem().Brief.ShouldNotContain("words of a passer-by");
-        _github.Threads["acme/widget#7"] = [Thread(false, Reply(2, "words of a passer-by", association!), Reply(3, "more of them", association!))];
+        _github.Threads["acme/widget#7"] = [Thread(false, Reply(2, "words of a passer-by", association), Reply(3, "more of them", association))];
 
         await _reviews.SweepAsync(Ct);
 

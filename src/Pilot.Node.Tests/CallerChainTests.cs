@@ -284,18 +284,20 @@ public sealed class CallerChainTests
         On(table, sessions: [(Caller + 2, named)]).AsSeen(said, context).ShouldBe(said);
     }
 
+    // It keeps the name, and with it that name's limits, but not what the name alone gives (WhoSpeaksTests has what follows from it).
     [Fact]
-    public void WhereNoSessionIsSeenTheNameOfOneThatRunsIsNotTakenAndAnyOtherIsKept()
+    public void WhereNoSessionIsSeenOneThatComesInTheNameOfOneThatRunsIsMarked()
     {
         var table = Chain(Pilot, ("cmd.exe", "cmd /c pilot flight review pass"));
         var context = new DefaultHttpContext();
         var said = Command("se1-tia1-review", agent: true);
 
         var seen = On(table, sessions: [(999, "se1-tia1-review")]).AsSeen(said, context);
-        (seen.Who, seen.Agent, seen.Unseen).ShouldBe((CallerChain.Unseen("se1-tia1-review"), true, true));
+        (seen.Who, seen.Agent, seen.Unseen, seen.NameNotSeen).ShouldBe(("se1-tia1-review", true, true, true));
+        seen.Seen.ShouldNotBeNull();
 
         // No session of that name is known to run (not listed yet, or on another machine): it is what it says, and nobody saw it.
         seen = On(table).AsSeen(said, context);
-        (seen.Who, seen.Agent, seen.Unseen).ShouldBe(("se1-tia1-review", true, true));
+        (seen.Who, seen.Agent, seen.Unseen, seen.NameNotSeen).ShouldBe(("se1-tia1-review", true, true, false));
     }
 }

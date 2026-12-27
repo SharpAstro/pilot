@@ -22,6 +22,7 @@ public static partial class Briefs
         text.AppendLine("Your ceiling is a few minutes and about thirty tool calls; past it, answer with what you have.");
         text.Append(NamingRule(machine, flight.Code.ToLowerInvariant()));
         text.Append(LfsRule(flight.Worktree));
+        text.Append(BaseRulesRule(flight.Base, flight.RepoPath));
         if (Trackers.Reading(flight.Tracker).Reminder(flight.Item) is { } item)
         {
             text.AppendLine(item);

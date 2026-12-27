@@ -257,7 +257,7 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
         // runs passes the checks keyed on the watchtower's name too. Without that word the watchtower is fenced as ever.
         // PIL1913: the same word marks a failed leg done anyway (finish accepted on a leg that exists), which has no card choice.
         var wordRecord = default((string Subject, string Title, string Words)?);
-        if (command.PersonsWord is null && command.Who == watchtower.Name)
+        if (command.PersonsWord is null && command.Who == watchtower.Name && !command.NameNotSeen)
         {
             if (command.Verb is Verbs.Answer or Verbs.Dismiss
                 && command.Target.StartsWith(Verbs.CardTargetPrefix, StringComparison.Ordinal)
@@ -278,13 +278,14 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
                 wordRecord = (command.Target, $"{command.Who} marked {legFlight}/{legName} done anyway at the person's word in the chat", finishWords);
             }
         }
-        var standing = command.PersonsWord is not null ? Standing.Person : Standing.Of(command, state, watchtower.Name, watchtower.ActingForPerson);
+        var standing = command.PersonsWord is not null ? Standing.Person : Standing.Of(command, state, watchtower.Name, watchtower.ActingForPerson && !command.NameNotSeen);
         // The watchtower sees a flight's work in as the person's assistant would, whoever woke it: the person on
         // Remote Control talks to it past the node, so its turn never read as theirs and it was refused the merge they asked for
         // (#344, DE1, 2026-10-28). Its own merge and landing are then run and recorded; an ask's Allow stays the person's.
         // PIL1285: with autopilot on, the watchtower runs the verbs of its standing goal too, on a --why that names evidence; each is a Handled line.
+        // Neither lift is for one that only came in the name of the watchtower or of an investigator (NameNotSeen).
         var goalVerb = false;
-        if (standing.Kind == StandingKind.Lookout && Standing.LookoutOnGoal.Contains(command.Verb) && watchtower.Models.Autopilot
+        if (standing.Kind == StandingKind.Lookout && !command.NameNotSeen && Standing.LookoutOnGoal.Contains(command.Verb) && watchtower.Models.Autopilot
             && !DecisionSources.IsOverride(command, ReviewerOfTarget(command)))
         {
             if (!Standing.NamesEvidence(command.Why))
@@ -302,7 +303,7 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
             {
                 return state.Complete(command, DecisionSources.OverrideIsThePersons(command));
             }
-            if (Standing.InvestigatorActs.Contains(command.Verb) && watchtower.Models.Autopilot)
+            if (Standing.InvestigatorActs.Contains(command.Verb) && watchtower.Models.Autopilot && !command.NameNotSeen)
             {
                 if (!Standing.NamesEvidence(command.Why))
                 {
@@ -313,7 +314,7 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
                 goalVerb = true;
             }
         }
-        if (standing.Kind == StandingKind.Lookout && Standing.LookoutOnAutopilot.Contains(command.Verb))
+        if (standing.Kind == StandingKind.Lookout && !command.NameNotSeen && Standing.LookoutOnAutopilot.Contains(command.Verb))
         {
             standing = new Standing(StandingKind.Assistant);
             // Its fixer is marked as the node's, so the node's own guards on fixers hold for it (PrReviews.FixAsync).
@@ -326,7 +327,7 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
         // it before it runs, whatever --why it gives, and with the line that says whose it is (ahead of the standing's own refusal,
         // which says only that the verb is the controller's). It is refused on a card's answer too (the choice runs again as this
         // verb). An assistant acting on the person's message keeps the --why rule below.
-        if (command.PersonsWord is null && command.Who == watchtower.Name && !watchtower.ActingForPerson
+        if (command.PersonsWord is null && command.Who == watchtower.Name && (command.NameNotSeen || !watchtower.ActingForPerson)
             && DecisionSources.IsOverride(command, ReviewerOfTarget(command))
             && command.Verb != Verbs.CreateFlight)
         {
@@ -335,6 +336,11 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
         if (standing.Refusal(command, state) is { } refused)
         {
             return state.Complete(command, WithWhatWasSeen(refused, command));
+        }
+        // The limits of the name it came in hold for it (above); what that session gives by its name is not taken from it.
+        if (command.NameNotSeen && standing.Kind is StandingKind.FlightSession or StandingKind.Investigator && Standing.ByName.Contains(command.Verb))
+        {
+            return state.Complete(command, $"{command.Verb} is {command.Who}'s own to give, and that session was not seen above this command: {command.Seen}. Send it from the session itself, not from a program that it left behind");
         }
         // A gate override (PIL702) needs a reason of the session's own, from anyone but the person and the node: the black box
         // keeps it. A card choice's canned words never count, so a card's answer is held to the same rule through its Why.
@@ -347,7 +353,7 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
         }
         // What waits on the person's card (Allow runs it as them): an override from a caller that the node saw no session above, which may be any program, a worker's own among them; and a
         // session's flight on an issue that somebody with no say in the repo opened.
-        if (standing.Kind == StandingKind.Assistant)
+        if (standing.Kind is StandingKind.Assistant or StandingKind.Lookout)
         {
             try
             {
@@ -427,7 +433,9 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
 
     // What is refused because an assistant asks says what the node went by, when the command itself had not said that one does: it may be the person who reads it, in a window or a shell that an assistant opened.
     private static string WithWhatWasSeen(string refused, CommandRequest command) =>
-        command.Seen is { } seen ? $"{refused}. This counts as an assistant's, as {seen}; it is yours from pilot's window or a terminal, opened by yourself" : refused;
+        command.Seen is not { } seen ? refused
+        : command.NameNotSeen ? $"{refused}. It came in {command.Who}'s name, and that session was not seen above it: {seen}"
+        : $"{refused}. This counts as an assistant's, as {seen}; it is yours from pilot's window or a terminal, opened by yourself";
 
     // The card whose answer runs a command, set around that command, so its own run does not record a second decision (it flows with the call).
     private static readonly AsyncLocal<CardRow?> _fromCard = new();

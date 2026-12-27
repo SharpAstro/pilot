@@ -34,7 +34,7 @@ public static partial class Briefs
         text.Append(CommandShapeRule);
         text.Append(NamingRule(machine, $"review-{review.Number}"));
         text.Append(LfsRule(review.Worktree, "worktree"));
-        text.Append(BaseRulesRule($"origin/{review.Base}"));
+        text.Append(BaseRulesRule($"origin/{review.Base}", review.ClonePath));
         // As for a flight's review (20 Oct): one session's reading, very light on subagents; its depth follows #74 later.
         text.AppendLine("Do the review yourself, in this session: no subagents, or one at most for a single narrow question. Fanning");
         text.AppendLine("out reviewers costs many times the tokens and is not what this review is for.");

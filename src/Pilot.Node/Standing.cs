@@ -156,6 +156,15 @@ public sealed record Standing(StandingKind Kind, string? Flight = null, string? 
     };
 
     /// <summary>
+    /// What a session gives by its name alone: the end of its leg and the steps it ticks, its flight's or PR's verdict, its answer to a leg's brief, its plan, its investigation's outcome. From one that came
+    /// in the name and was not seen to have it (<see cref="CommandRequest.NameNotSeen"/>) none of these is taken.
+    /// </summary>
+    public static readonly IReadOnlySet<string> ByName = new HashSet<string>(StringComparer.Ordinal)
+    {
+        Verbs.FinishLeg, Verbs.Check, Verbs.ValidateLeg, Verbs.Review, Verbs.PrVerdict, Verbs.Planned, Verbs.NothingToPlan, Verbs.Investigated,
+    };
+
+    /// <summary>
     /// Whether the person gave <paramref name="command"/>: at their window or in a terminal, or by their own word to the watchtower that sends it. What a session
     /// sends by itself is not, nor is a step of the node's own.
     /// </summary>

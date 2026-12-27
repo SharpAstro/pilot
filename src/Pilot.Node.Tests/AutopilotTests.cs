@@ -129,6 +129,37 @@ public sealed class AutopilotTests
         node.State.Flights().ShouldHaveSingleItem().Issue.ShouldBe(41);
     }
 
+    // The watchtower on its own is held to it as well, with autopilot on (where it makes flights on evidence) and off.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task TheWatchtowersFlightOnSuchAnIssueWaitsToo(bool autopilot)
+    {
+        var (node, repo) = await WithAnOutsidersIssueAsync();
+        await using var _ = node;
+        (await Send(node, Command(Verbs.Set, Verbs.NodeTarget, "gui", args: [NodeSettings.AutopilotKey, autopilot ? "on" : "off"]))).Error.ShouldBeNull();
+
+        var asked = await Send(node, Command(Verbs.CreateFlight, Verbs.RepoTarget(repo), Lookout(node), agent: true, "it looks right, see #41", "41"));
+
+        asked.Error.ShouldNotBeNull().ShouldContain("waits on their card");
+        node.State.Flights().ShouldBeEmpty();
+        Ask(node).Title.ShouldContain("make a flight on 41");
+    }
+
+    [Fact]
+    public async Task AsksAboutTwoIssuesStandBesideEachOther()
+    {
+        var (node, repo) = await WithAnOutsidersIssueAsync();
+        await using var _ = node;
+        node.GitHub.Issues[43] = "Another one";
+        node.GitHub.IssueWriters[43] = "NONE";
+
+        await Send(node, Command(Verbs.CreateFlight, Verbs.RepoTarget(repo), Assistant, agent: true, "see #41", "41"));
+        await Send(node, Command(Verbs.CreateFlight, Verbs.RepoTarget(repo), Assistant, agent: true, "see #43", "43"));
+
+        node.State.Cards(openOnly: true).Where(c => c.Kind == CardKinds.AssistantAsk).Select(c => c.Choices[0].Args[0]).ShouldBe(["41", "43"], ignoreOrder: true);
+    }
+
     [Theory]
     [InlineData("gui", false, "41")]
     [InlineData(Assistant, true, "42")]

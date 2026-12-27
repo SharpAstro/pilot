@@ -108,7 +108,7 @@ public sealed class Autopilot(NodeState state, IServiceProvider services)
         }
     }
 
-    /// <summary>What a card is about: the flight, PR or card the command is on, so a landing closes the flight's asks; a node-wide command by verb (and a setting by key).</summary>
+    /// <summary>What a card is about: the flight, PR or card the command is on, so a landing closes the flight's asks; a node-wide command by verb (and a setting by key, a new flight by its issue).</summary>
     private static string Subject(CommandRequest command)
     {
         var target = command.Target;
@@ -117,7 +117,13 @@ public sealed class Autopilot(NodeState state, IServiceProvider services)
         {
             return target;
         }
-        return command.Verb == Verbs.Set && command.Args is [{ } key, ..] ? $"{target}/{command.Verb}/{key.Trim().ToLowerInvariant()}" : $"{target}/{command.Verb}";
+        // A setting is by its key and a new flight by its issue, so an ask about one does not take the place of an ask about another.
+        return command.Verb switch
+        {
+            Verbs.Set when command.Args is [{ } key, ..] => $"{target}/{command.Verb}/{key.Trim().ToLowerInvariant()}",
+            Verbs.CreateFlight when command.Args.FirstOrDefault(a => !a.StartsWith("--", StringComparison.Ordinal)) is { } issue => $"{target}/{command.Verb}/{issue.Trim().ToLowerInvariant()}",
+            _ => $"{target}/{command.Verb}",
+        };
     }
 
     private static bool Same(CardChoice choice, CommandRequest command) =>

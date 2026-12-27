@@ -65,8 +65,18 @@ public sealed class RepoVoicesTests
             ClonePath = "/r", Worktree = "/r/w", Reviewer = "r", State = PrReviewState.Reviewing, StartedAt = DateTimeOffset.UnixEpoch,
         };
 
-        Briefs.Review(flight, [], new Briefs.PlaneState("", ""), "pilot").ShouldContain("git show origin/main:CLAUDE.md");
-        Briefs.ReviewPr(review, new Briefs.PlaneState("", ""), null, "pilot").ShouldContain("git show origin/stable:CLAUDE.md");
+        var leg = new LegRow { Flight = "PIL1", Name = "parser", Order = 2, Goal = "g", DoneWhen = "d", State = LegState.Planned };
+
+        foreach (var (brief, at) in new[]
+        {
+            (Briefs.Review(flight, [], new Briefs.PlaneState("", ""), "pilot"), "origin/main"), (Briefs.Validate(flight, leg, [leg], "pilot"), "origin/main"),
+            (Briefs.ReviewPr(review, new Briefs.PlaneState("", ""), null, "pilot"), "origin/stable"),
+        })
+        {
+            brief.ShouldContain($"git show {at}:CLAUDE.md");
+            // It is started without the files that Claude Code loads by itself, the person's own above the repo among them.
+            brief.ShouldContain("`CLAUDE.md` in a folder above `/r`");
+        }
     }
 
     [Theory]

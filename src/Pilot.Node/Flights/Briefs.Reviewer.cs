@@ -32,7 +32,7 @@ public static partial class Briefs
         text.Append(CommandShapeRule);
         text.Append(NamingRule(machine, flight.Code.ToLowerInvariant()));
         text.Append(LfsRule(flight.Worktree));
-        text.Append(BaseRulesRule(flight.Base));
+        text.Append(BaseRulesRule(flight.Base, flight.RepoPath));
         text.Append(PilotMdSection(pilotMd));
         text.Append(DesignVersion(flight, DesignRole.Reviewer, design));
         var reading = Trackers.Reading(flight.Tracker);

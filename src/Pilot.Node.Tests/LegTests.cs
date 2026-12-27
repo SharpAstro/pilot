@@ -2464,7 +2464,7 @@ public sealed class LegCommanderTests1 : LegCommanderTestsBase
 
         var planner = _workers.Started.ShouldHaveSingleItem();
         (planner.Name, planner.Plane).ShouldBe(("du1-tia1-plan", Path.GetFileName(flight.Worktree)));
-        planner.Brief.ShouldContain("gh issue view 1");
+        planner.Brief.ShouldContain(RepoVoices.ReadIssue(1));
         planner.Brief.ShouldContain("leg plan TIA1 <name>");
         planner.Brief.ShouldContain("flight planned TIA1");
         planner.Brief.ShouldContain("- parser (planned): Parse the ephemeris");

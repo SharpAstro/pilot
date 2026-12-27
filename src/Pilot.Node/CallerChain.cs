@@ -47,7 +47,7 @@ public sealed class CallerChain(IProcessTable table, ILogger<CallerChain>? logge
 
     /// <summary>
     /// <paramref name="command"/> as the node has it once it has looked at who sent it: an assistant's where one was seen, under its session's name, whatever name it came with. One that says itself that it is an assistant's is
-    /// one; the name of a session that runs here is only that session's, so where that was not seen above the caller the name is not taken (a review's verdict, a leg's end and the watchtower's word go by it).
+    /// one. Where it came in the name of a session that runs here and that one was not seen above it, the command says so (<see cref="CommandRequest.NameNotSeen"/>): it keeps the limits of that name and gets nothing by it.
     /// </summary>
     public CommandRequest AsSeen(CommandRequest command, HttpContext context)
     {
@@ -58,14 +58,12 @@ public sealed class CallerChain(IProcessTable table, ILogger<CallerChain>? logge
         if (command.Agent)
         {
             return seen.Session is { } name ? command with { Who = name }
-                : command with { Unseen = true, Who = Sessions().Any(s => string.Equals(s.Name, command.Who, StringComparison.Ordinal)) ? Unseen(command.Who) : command.Who };
+                : Sessions().Any(s => string.Equals(s.Name, command.Who, StringComparison.Ordinal)) ? command with { Unseen = true, NameNotSeen = true, Seen = seen.Why }
+                : command with { Unseen = true };
         }
         logger?.LogInformation("{Verb} {Target} from {Who} counts as an assistant's: {Why}", command.Verb, command.Target, command.Who, seen.Why);
         return command with { Agent = true, Who = seen.Session ?? command.Who, Seen = seen.Why, Unseen = seen.Session is null };
     }
-
-    /// <summary>What a caller is called that gave the name of the session <paramref name="session"/> and was not seen to be it.</summary>
-    internal static string Unseen(string session) => $"somebody as {session}";
 
     /// <summary>The assistant behind a request on the node's socket; null when the person is, or when the node calls itself.</summary>
     public SeenAssistant? Look(HttpContext context)
