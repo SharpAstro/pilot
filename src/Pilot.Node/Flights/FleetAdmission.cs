@@ -180,6 +180,7 @@ public sealed class FleetAdmission(string machine, TimeProvider time)
                 Priority = IssuePriorities.IsPriority(f.HasPriorityField, f.IssuePriority, f.GitHubLabel),
                 Level = level,
                 Place = QueueOrder.LiveRank(f.QueuePlace, level),
+                Given = f.QueuePlace?.Given == true,
                 Since = f.CreatedAt,
                 ReviewNext = AdmissionPhases.ReviewNext(f, legs),
                 ByPlannerOnly = byPlannerOnly,

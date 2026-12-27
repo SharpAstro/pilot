@@ -147,7 +147,7 @@ public sealed class AdmissionTests
     {
         var input = Repo(
             Flight("TIA2", "tianwen", AdmissionPhase.Ready, age: 0) with { Level = IssuePriority.High },
-            Flight("TIA4", "tianwen", AdmissionPhase.Ready, age: 5) with { Level = IssuePriority.High, Place = 0 });
+            Flight("TIA4", "tianwen", AdmissionPhase.Ready, age: 5) with { Level = IssuePriority.High, Place = 0, Given = true });
         Admission.Decide(input, Start("TIA4")).ShouldBeOfType<AdmissionDecision.Admit>();
         Admission.Decide(input, Start("TIA2")).ShouldBeOfType<AdmissionDecision.Wait>().Why.ShouldContain("TIA4 goes first");
     }
@@ -157,7 +157,7 @@ public sealed class AdmissionTests
     {
         var input = Repo(
             Flight("TIA2", "tianwen", AdmissionPhase.Ready, age: 5) with { Level = IssuePriority.Urgent },
-            Flight("TIA4", "tianwen", AdmissionPhase.Ready, age: 0) with { Level = IssuePriority.High, Place = 0 });
+            Flight("TIA4", "tianwen", AdmissionPhase.Ready, age: 0) with { Level = IssuePriority.High, Place = 0, Given = true });
         Admission.Decide(input, Start("TIA2")).ShouldBeOfType<AdmissionDecision.Admit>();
         Admission.Decide(input, Start("TIA4")).ShouldBeOfType<AdmissionDecision.Wait>();
     }
@@ -167,8 +167,8 @@ public sealed class AdmissionTests
     {
         // TIA3 waits for TIA6 and TIA4 is review-next, yet the person put TIA2 first in the level.
         var input = Repo(
-            Flight("TIA2", "tianwen", AdmissionPhase.Ready, age: 9) with { Level = IssuePriority.High, Place = 0 },
-            Flight("TIA6", "tianwen", AdmissionPhase.Ready, age: 0) with { Level = IssuePriority.High, Place = 1 },
+            Flight("TIA2", "tianwen", AdmissionPhase.Ready, age: 9) with { Level = IssuePriority.High, Place = 0, Given = true },
+            Flight("TIA6", "tianwen", AdmissionPhase.Ready, age: 0) with { Level = IssuePriority.High, Place = 1, Given = true },
             Flight("TIA4", "tianwen", AdmissionPhase.Ready, age: 1) with { Level = IssuePriority.High, ReviewNext = true },
             Flight("TIA3", "tianwen", AdmissionPhase.Held, age: 2, waits: new FlightWait("DE1", "TIA6", WaitKind.Connection)) with { Level = IssuePriority.High });
         Admission.Decide(input, Start("TIA2")).ShouldBeOfType<AdmissionDecision.Admit>();
