@@ -78,9 +78,13 @@ public sealed partial class TestProcessesTests
             // The proof that the pid cannot be handed on while held: a dead process is still openable by its pid only while a handle is open.
             CanOpen(pid).ShouldBeTrue("Hold keeps a kernel handle open, so Windows cannot give the pid to another process");
 
+            // Taken only now: reading SafeHandle opens the handle when Hold did not.
+            // Only Hold's own handle is checked. The pid may stay taken, since any program that lists processes may have the ended process open for a moment (#2098).
+            var handle = held.SafeHandle;
+            handle.IsClosed.ShouldBeFalse("Hold's own handle is open until Dispose");
             held.Dispose();
             held = null;
-            CanOpen(pid).ShouldBeFalse("with the last handle closed the pid is free");
+            handle.IsClosed.ShouldBeTrue("Dispose closes Hold's own handle");
         }
         finally
         {
