@@ -156,12 +156,12 @@ public sealed record Standing(StandingKind Kind, string? Flight = null, string? 
     };
 
     /// <summary>
-    /// What a session gives by its name alone: the end of its leg and the steps it ticks, its flight's or PR's verdict, its answer to a leg's brief, its plan, its investigation's outcome. From one that came
-    /// in the name and was not seen to have it (<see cref="CommandRequest.NameNotSeen"/>) none of these is taken.
+    /// What a session gives by its name alone: the end of its leg and the steps it ticks, its flight's or PR's verdict, its answer to a leg's brief, its plan, the end of its fix, its investigation's outcome and
+    /// its own state. From one that came in the name and was not seen to have it (<see cref="CommandRequest.NameNotSeen"/>) none of these is taken, and in the watchtower's name nothing at all.
     /// </summary>
     public static readonly IReadOnlySet<string> ByName = new HashSet<string>(StringComparer.Ordinal)
     {
-        Verbs.FinishLeg, Verbs.Check, Verbs.ValidateLeg, Verbs.Review, Verbs.PrVerdict, Verbs.Planned, Verbs.NothingToPlan, Verbs.Investigated,
+        Verbs.FinishLeg, Verbs.Check, Verbs.ValidateLeg, Verbs.Review, Verbs.PrVerdict, Verbs.Planned, Verbs.NothingToPlan, Verbs.EndFix, Verbs.Investigated, Verbs.ReportState,
     };
 
     /// <summary>

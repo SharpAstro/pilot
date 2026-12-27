@@ -337,8 +337,10 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
         {
             return state.Complete(command, WithWhatWasSeen(refused, command));
         }
-        // The limits of the name it came in hold for it (above); what that session gives by its name is not taken from it.
-        if (command.NameNotSeen && standing.Kind is StandingKind.FlightSession or StandingKind.Investigator && Standing.ByName.Contains(command.Verb))
+        // The limits of the name it came in hold for it (above); what that session gives by its name is not taken from it, and of the watchtower's nothing is. An assistant's override is no matter of
+        // its name: it waits on the person's card, below.
+        if (command.NameNotSeen && (standing.Kind == StandingKind.Lookout
+            || Standing.ByName.Contains(command.Verb) && !(standing.Kind == StandingKind.Assistant && DecisionSources.IsOverride(command, ReviewerOfTarget(command)))))
         {
             return state.Complete(command, $"{command.Verb} is {command.Who}'s own to give, and that session was not seen above this command: {command.Seen}. Send it from the session itself, not from a program that it left behind");
         }

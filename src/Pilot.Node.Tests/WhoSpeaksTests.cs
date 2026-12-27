@@ -215,7 +215,12 @@ public sealed class WhoSpeaksTests
     {
         await using var rig = await Rig.StartAsync();
         var tower = rig.Node.App.Services.GetRequiredService<Watchtower>();
-        rig.Others.AddRange(["du1-tia1-parser", "du1-tia1-review", tower.Name]);
+        rig.Others.AddRange(["du1-tia1-parser", "du1-tia1-review", "du1-fix-widget-7", tower.Name]);
+        rig.Node.State.PutPrReview(new PrReviewRow
+        {
+            Repo = "acme/widget", Number = 7, Url = "https://github.com/acme/widget/pull/7", Base = "main", Head = "cafe0000", ClonePath = "/r/widget", State = PrReviewState.Reviewed, Reviewer = "du1-review-widget-7",
+            Worktree = "/r/review7", StartedAt = DateTimeOffset.UtcNow, Fixer = "du1-fix-widget-7",
+        });
         rig.Node.State.PutFlight(new FlightRow
         {
             Code = "TIA1", Repo = "tianwen", RepoPath = "/r", Issue = 1, Branch = "flight/tia1", Worktree = "/r/TIA1", Base = "main", State = FlightState.Flying, CreatedAt = DateTimeOffset.UtcNow,
@@ -231,13 +236,16 @@ public sealed class WhoSpeaksTests
         foreach (var refused in new[]
         {
             await As("du1-tia1-review", Verbs.Review, "flight/TIA1", "pass", "checked it"), await As("du1-tia1-parser", Verbs.FinishLeg, "flight/TIA1/parser", "accepted"),
-            await As("du1-tia1-parser", Verbs.Check, "flight/TIA1/parser", "1"),
+            await As("du1-tia1-parser", Verbs.Check, "flight/TIA1/parser", "1"), await As("du1-fix-widget-7", Verbs.EndFix, "pr/acme/widget#7", "--superseded", "x"),
+            await As("du1-tia1-parser", Verbs.ReportState, Verbs.NodeTarget, "done"), await As(tower.Name, Verbs.Raise, Verbs.NodeTarget, "ring", "come", "now"),
         })
         {
             refused.ShouldContain("that session was not seen above this command");
         }
         rig.Node.State.Flights().Single().Review.ShouldNotBeNull().State.ShouldBe(ReviewState.Reviewing);
         rig.Node.State.Legs("TIA1").Single().State.ShouldBe(LegState.Flying);
+        rig.Node.State.PrReviews().Single().Fixer.ShouldBe("du1-fix-widget-7");
+        rig.Node.State.Cards().ShouldBeEmpty();
     }
 
     [Fact]

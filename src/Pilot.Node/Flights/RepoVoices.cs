@@ -39,7 +39,8 @@ public static class RepoVoices
     // Who wrote it stands beside the text, which stays inside its own JSON string. gh's own views print a text out as it is, between lines that anybody may write as well.
     private const string Writer = "by: .user.login, association: .author_association";
 
-    private static string Api(string? repo, string path) => $"gh api repos/{repo ?? "{owner}/{repo}"}/{path}";
+    // In quotes: PowerShell takes gh's {owner} for a script of its own.
+    private static string Api(string? repo, string path) => $"gh api 'repos/{repo ?? "{owner}/{repo}"}/{path}'";
 
     private static string Text(int number) => number.ToString(System.Globalization.CultureInfo.InvariantCulture);
 
@@ -48,8 +49,8 @@ public static class RepoVoices
         $"`{Api(null, $"issues/{Text(number)}")} --jq '{{{Writer}, title, labels: [.labels[].name], body}}'`, and its comments with "
         + $"`{Api(null, $"issues/{Text(number)}/comments")} --paginate --jq '.[] | {{{Writer}, body}}'`";
 
-    /// <summary>The same of PR <paramref name="number"/> of <paramref name="repo"/> (<c>owner/name</c>): its description, its discussion and what its reviews said.</summary>
-    public static string ReadPr(string repo, int number) =>
+    /// <summary>The same of PR <paramref name="number"/> of <paramref name="repo"/> (<c>owner/name</c>; null for the one the session is in): its description, its discussion and what its reviews said.</summary>
+    public static string ReadPr(string? repo, int number) =>
         $"`{Api(repo, $"pulls/{Text(number)}")} --jq '{{{Writer}, title, body}}'`; `{Api(repo, $"issues/{Text(number)}/comments")} --paginate --jq '.[] | {{{Writer}, body}}'`; "
         + $"`{Api(repo, $"pulls/{Text(number)}/reviews")} --paginate --jq '.[] | {{{Writer}, state, body}}'`";
 

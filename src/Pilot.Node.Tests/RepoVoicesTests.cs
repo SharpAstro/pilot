@@ -47,6 +47,8 @@ public sealed class RepoVoicesTests
         }
         Briefs.Plan(github, [], "pilot").ShouldContain(RepoVoices.ReadIssue(1));
         Briefs.ReviewPr(review, plane, null, "pilot").ShouldContain(RepoVoices.ReadPr("acme/widget", 7));
+        Briefs.Review(github, [], plane, "pilot").ShouldContain(RepoVoices.ReadIssue(1));
+        Briefs.Review(github with { PullRequest = 9 }, [], plane, "pilot").ShouldContain(RepoVoices.ReadPr(null, 9));
         // A story in a tracker that only the team writes to needs no such rule.
         Briefs.Plan(github with { Tracker = TrackerKind.Shortcut }, [], "pilot").ShouldNotContain(RepoVoices.Rule);
     }

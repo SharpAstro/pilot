@@ -42,7 +42,7 @@ public static partial class Briefs
         }
         if (reading.Voices is { } voices)
         {
-            text.AppendLine($"Where you read the {reading.Noun} or the PR's discussion: {voices}");
+            text.AppendLine($"Where you read the {reading.Noun} ({reading.Read(flight.Issue)}){(flight.PullRequest is { } number ? $" or the PR's discussion ({RepoVoices.ReadPr(null, number)})" : "")}: {voices}");
         }
         // The controller's rule of 20 Oct is the standard depth: one session's reading, very light on subagents. The node
         // picks a lighter or deeper one from usage headroom, priority and the diff (#74), and says which, and why.

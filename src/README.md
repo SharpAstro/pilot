@@ -3595,7 +3595,7 @@ about a millisecond. The first of these that holds decides:
    shell that waits for it, or that stays, so this is not how a person's looks, and a yes that is theirs is not taken on a guess. Little is
    lost where the guess is wrong: most of what is asked runs all the same, with a Handled line. A gate's override (`DecisionSources.IsOverride`)
    waits on the person's card. One that comes in the name of a session that runs here is held to that session's limits, and what the name alone
-   gives is not taken from it (`Standing.ByName`: a leg's end and its steps, a verdict, a plan; the watchtower's word and what autopilot lets it do).
+   gives is not taken from it (`Standing.ByName`: a leg's end and its steps, a verdict, a plan, a fix's end, its state). In the watchtower's name nothing is.
 
 A refusal that rests on this says what the node went by, and so do the Handled line and `node.log`. A window or a terminal that a session
 opened is the session's as long as that one stands above it, so open your own for a yes that is yours. On Windows an id is handed out
