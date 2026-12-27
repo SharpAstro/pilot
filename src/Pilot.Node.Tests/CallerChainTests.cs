@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Logging;
 using Pilot.Contracts;
 using Pilot.Node.Flights;
 using Shouldly;
@@ -370,6 +371,80 @@ public sealed class CallerChainTests
         }
 
         Through(table, Caller + 3).ShouldBe(through);
+    }
+
+    // What Claude Code 2.1.358 hands a PowerShell that it started beforehand: a wrapper that fetches the command. The outer shell keeps the two handover variables; the wrapper clears them only in its own.
+    private const string PowerShellWrapper = "try { $__claudeCode = @{ Path = $env:CLAUDE_CODE_SHELL_HANDOVER_PATH; Mac = [Convert]::FromBase64String($env:CLAUDE_CODE_SHELL_HANDOVER_KEY) }";
+    private const string HandoverVariable = "CLAUDE_CODE_SHELL_HANDOVER_PATH";
+
+    // The same for Bash: the line reads the command into a variable and evals that.
+    private const string BashWrapper = """
+        "C:\Program Files\Git\bin\..\usr\bin\bash.exe" -c "\builtin read -r -N "$__claude_bytes" __claude_line && \builtin printf . >> "$__CLAUDE_MARK_PATH" && SECONDS=0; eval "\builtin unset -v __CLAUDE_MARK_PATH __claude_bytes __claude_line; $__claude_line"
+        """;
+
+    private static readonly CommandRequest[] ASessionsOwnCommands =
+    [
+        new() { Verb = Verbs.CreateFlight, Target = Verbs.RepoTarget("tianwen"), Args = ["7", "Parser"], Who = "se1-tia1-review", Agent = true },
+        new() { Verb = Verbs.Investigated, Target = Verbs.RepoTarget("tianwen"), Args = ["ring", "tried"], Who = "se1-tia1-review", Agent = true },
+        Pass,
+    ];
+
+    private static FakeProcessTable PowerShellChain(string variable, bool handover)
+    {
+        const string line = "pwsh.exe -NoProfile -Command \"$s = $env:CLAUDE_CODE_SHELL_LAUNCHER_SCRIPT; Invoke-Expression -Command $s\"";
+        var table = Chain(("pilot.exe", "pilot flight create 7 Parser"), ("pwsh.exe", line), ("cmd.exe", $"cmd.exe /d /s /c \"chcp.com 65001 >nul & {line}\""), ("claude.exe", "claude.exe"))
+            .WithVariable(Caller + 2, "CLAUDE_CODE_SHELL_LAUNCHER_SCRIPT", variable);
+        return handover ? table.WithVariable(Caller + 2, HandoverVariable, @"C:\t\handover") : table;
+    }
+
+    private sealed class Warnings : ILogger<CallerChain>
+    {
+        public List<string> Said { get; } = [];
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+        {
+            if (logLevel == LogLevel.Warning)
+            {
+                Said.Add(formatter(state, exception));
+            }
+        }
+    }
+
+    /// <summary>A shell that Claude Code started beforehand does not show what the session wrote, so the command is taken and, where the session's name alone gives it, the log says so.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void WhatAShellStartedBeforehandRunsIsTheSessions(bool bash)
+    {
+        var table = bash
+            ? Chain(("pilot.exe", "pilot flight create 7 Parser"), ("bash.exe", BashWrapper), ("claude.exe", "claude.exe"))
+            : PowerShellChain(PowerShellWrapper, handover: true);
+        var session = bash ? Caller + 2 : Caller + 3;
+        var warnings = new Warnings();
+        var chain = new CallerChain(table, warnings) { PeerOf = _ => Caller, Self = Node, CanLook = true, Sessions = () => [(session, "se1-tia1-review")], Home = Home + Path.DirectorySeparatorChar };
+
+        foreach (var command in ASessionsOwnCommands)
+        {
+            warnings.Said.Clear();
+
+            var seen = chain.Look(new DefaultHttpContext(), command).ShouldNotBeNull();
+
+            (seen.Session, seen.Through).ShouldBe(("se1-tia1-review", null), command.Verb);
+            warnings.Said.Count.ShouldBe(Standing.ByName.Contains(command.Verb) ? 1 : 0, command.Verb);
+            warnings.Said.ShouldAllBe(said => said.Contains("what the session wrote is not to be seen"));
+        }
+    }
+
+    /// <summary>A session may write the handover's names in a command of its own: what tells a wrapper is what the shell has, and where the name stands in Bash's line.</summary>
+    [Fact]
+    public void ACommandThatOnlyNamesTheHandoverIsStillRead()
+    {
+        Through(PowerShellChain($"echo {HandoverVariable}; ./build.ps1", handover: false), Caller + 3).ShouldBe("a script that it ran");
+        Through(Chain(("pilot.exe", Verdict), Tool("echo __CLAUDE_MARK_PATH; ./build.sh"), ("claude.exe", "claude.exe")), Caller + 2).ShouldBe("a script that it ran");
     }
 
     [Fact]

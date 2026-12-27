@@ -182,6 +182,10 @@ public sealed class CallerChain(IProcessTable table, ILogger<CallerChain>? logge
     // Claude Code hands its PowerShell what to run in this variable. Its Bash has it on its own line, behind an eval.
     private const string ScriptVariable = "CLAUDE_CODE_SHELL_LAUNCHER_SCRIPT";
 
+    // A shell that Claude Code started beforehand is handed its command later: what its line or variable holds then only fetches it. The first is the PowerShell's variable, the second stands on the Bash's line.
+    private const string HandoverVariable = "CLAUDE_CODE_SHELL_HANDOVER_PATH";
+    private const string HandoverOnBashsLine = "__CLAUDE_MARK_PATH";
+
     /// <summary>
     /// What sent a session's command in the session's place, or null where the session gave it itself: pilot, started by a shell, with nothing between the session and pilot but shells and what hands a command on (<see cref="HandsOn"/>).
     /// A shell that speaks to the node without pilot does what a script says, so the caller itself is pilot.
@@ -215,11 +219,21 @@ public sealed class CallerChain(IProcessTable table, ILogger<CallerChain>? logge
         return null;
     }
 
-    /// <summary>What a session wrote for the shell that Claude Code started for it; null where that is not to be seen: for a hook's shell, and for any that is handed its work in a way that is not known here.</summary>
-    private string? Written(ProcessEntry shell) =>
-        table.LineOf(shell.Pid) is not { } line ? null
-        : line.Contains(ScriptVariable, StringComparison.Ordinal) ? table.VariableOf(shell.Pid, ScriptVariable)
-        : line.IndexOf(" eval ", StringComparison.Ordinal) is var at and >= 0 ? line[at..] : null;
+    /// <summary>What a session wrote for the shell that Claude Code started for it; null where that is not to be seen: for a hook's shell, for one started beforehand (<see cref="HandoverVariable"/>), and for any that is handed its work in a way that is not known here.</summary>
+    private string? Written(ProcessEntry shell)
+    {
+        if (table.LineOf(shell.Pid) is not { } line)
+        {
+            return null;
+        }
+        if (line.Contains(ScriptVariable, StringComparison.Ordinal))
+        {
+            // The shell has the variable: what it runs clears it for itself only. A command that only names it is read as any other.
+            return table.VariableOf(shell.Pid, HandoverVariable) is null ? table.VariableOf(shell.Pid, ScriptVariable) : null;
+        }
+        // Only what stands before the eval is Claude Code's; behind it a session may name the same.
+        return line.IndexOf(" eval ", StringComparison.Ordinal) is var at and >= 0 && !line[..at].Contains(HandoverOnBashsLine, StringComparison.Ordinal) ? line[at..] : null;
+    }
 
     // The words that make the command, which a session writes as they are: pilot's own up to what is given with it, and of a verdict that too. What follows, and what an option is given, may come out of a variable or a file.
     private IEnumerable<string> WordsOf(ProcessEntry caller, CommandRequest command)
