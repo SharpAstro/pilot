@@ -228,6 +228,8 @@ internal sealed class BuddyHost : IBuddyWindow, IBuddySurface, IDisposable
             Volatile.Write(ref _fromDisk, changed);
             Wake();
         });
+        // The faces for Chinese, other scripts and symbols are looked for while SDL and the device come up, so the first measure below has them without waiting.
+        _ = Task.Run(WindowFonts.Find);
         _app = SdlVulkanApp.Create(appMetadata: new SdlAppMetadata(Name: "pilot-buddy", Version: null, Identifier: "com.sharpastro.pilot.buddy"));
         // No ordinary hidden window first (the probe makes one): CreateTransparentWindow makes the shared device from its own surface, so the extra window,
         // its swapchain and its context are memory the cat never needed (#1381 section 11).
@@ -237,6 +239,7 @@ internal sealed class BuddyHost : IBuddyWindow, IBuddySurface, IDisposable
         // The scale drawn is Windows' text size, cut only as far as the tallest card needs to fit above the cat on its display (decided below, once the
         // window says how many window units a design pixel is). The window first opens at the plain 1.0 measure.
         DesktopTextScale.LogOnce(_log);
+        _log($"pilot-buddy: {WindowFonts.Find()}");
         var largestCat = BuddySettings.SizeScales.Max();
         var (designWidth, designHeight) = BuddyWindowSize.Measure(_font, largestCat);
         var window = _app.CreateTransparentWindow("pilot-buddy", (int)designWidth, (int)designHeight, borderless: true, alwaysOnTop: true, focusable: true, hidden: true);
@@ -346,9 +349,10 @@ internal sealed class BuddyHost : IBuddyWindow, IBuddySurface, IDisposable
     private BuddyGlyphWarmer? _warmer;
 
     // The renderer's atlas as the warmer sees it; an SDF glyph is rasterised at one size and scaled, so the size passed is only the key's.
+    // Each glyph in the face Pen draws it from: one the UI face lacks would be warmed as nothing and come a frame late.
     private sealed class RendererAtlas(VkRenderer renderer, string font) : IBuddyAtlas
     {
-        public void PreWarm(System.Text.Rune glyph) => renderer.PreWarmSdfGlyph(font, 14, glyph);
+        public void PreWarm(System.Text.Rune glyph) => renderer.PreWarmSdfGlyph(WindowFonts.For(font)?.TryResolveFont(glyph) ?? font, 14, glyph);
     }
 
     /// <summary>The memory report the cat's MCP tool serves (read under the gate, so the window and the mirror are not changing).</summary>
@@ -463,6 +467,7 @@ internal sealed class BuddyHost : IBuddyWindow, IBuddySurface, IDisposable
                 }
                 // In Free the cat walks off the nearest side and its paw badge sits on that screen edge: the window follows the phase (the dropped place comes back with the cat).
                 _open?.Stage.Turn();
+                PlaceCandidates();
                 wakeAt = _policy.NextWake;
             }
             var now = _time.GetUtcNow();
@@ -544,6 +549,10 @@ internal sealed class BuddyHost : IBuddyWindow, IBuddySurface, IDisposable
                 break;
             case EventType.TextInput:
                 _desk.TextTyped(System.Runtime.InteropServices.Marshal.PtrToStringUTF8(evt.Text.Text) ?? string.Empty);
+                break;
+            case EventType.TextEditing:
+                // SdlVulkan has SDL leave the composition to the window (SDL_IME_IMPLEMENTED_UI): it shows nowhere unless the card draws it.
+                _desk.TextComposed(System.Runtime.InteropServices.Marshal.PtrToStringUTF8(evt.Edit.Text) ?? string.Empty, evt.Edit.Start);
                 break;
             case EventType.KeyDown:
                 switch (evt.Key.Key)
@@ -804,6 +813,25 @@ internal sealed class BuddyHost : IBuddyWindow, IBuddySurface, IDisposable
         else
         {
             StopTextInput(window.Handle);
+        }
+    }
+
+    // Where the platform was last told that text is typed, in window coordinates.
+    private (int X, int Y, int W, int H) _typingAt;
+
+    // On the loop's thread, after the turn's frame: an input method opens its candidates under the text as it was drawn.
+    private void PlaceCandidates()
+    {
+        if (_open?.Window is not { } window || _desk.Geometry?.Typing is not { } typing)
+        {
+            return;
+        }
+        int Units(float pixels) => (int)MathF.Round(pixels / _density);
+        var at = (Units(typing.X), Units(typing.Y), Math.Max(1, Units(typing.W)), Math.Max(1, Units(typing.H)));
+        if (at != _typingAt)
+        {
+            _typingAt = at;
+            window.SetTextInputArea(_typingAt.X, _typingAt.Y, _typingAt.W, _typingAt.H, 0);
         }
     }
 

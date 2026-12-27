@@ -10,7 +10,7 @@ namespace Pilot.Gui.Tests;
 
 /// <summary>
 /// A symbol the UI face lacks (⏸ ⏳ ⌛ ⌚ ⏹ ✋) is drawn from the OS emoji face by coverage (PIL1966), through one resolver over the UI face first and
-/// the emoji face second, so every glyph the UI face has still comes from it. CPU-rendered, no window.
+/// the emoji face second, so every glyph the UI face has still comes from it; then come the machine's own faces for symbols and other scripts. CPU-rendered, no window.
 /// </summary>
 public sealed class FontFallbackTests
 {
@@ -60,6 +60,60 @@ public sealed class FontFallbackTests
         WindowFonts.Resolver(ui, emoji).ShouldBeSameAs(resolver, "one resolver per pair of faces");
     }
 
+    // The bundled faces stand in for a machine's: the monospace one lacks ∮, which the UI face has.
+    [Fact]
+    public void WhatNeitherFaceHasIsAskedOfTheMachinesOwnFacesInTheirOrder()
+    {
+        var ui = SessionsCapture.FontPath;
+        var mono = Path.Combine(Path.GetDirectoryName(ui).ShouldNotBeNull(), "DejaVuSansMono.ttf");
+        var integral = new Rune('∮');
+
+        WindowFonts.Chain(mono, "", [ui]).ShouldNotBeNull().TryResolveFont(integral).ShouldBe(ui, "no emoji face: the machine's own is asked");
+        WindowFonts.Chain(mono, ui, [Path.Combine("nowhere", "other.ttf")]).ShouldNotBeNull().TryResolveFont(integral).ShouldBe(ui, "the emoji face comes before the machine's own");
+        WindowFonts.Chain(mono, "", [ui]).ShouldNotBeNull().TryResolveFont(new Rune('→')).ShouldBe(mono, "what the UI face has stays in it");
+        WindowFonts.Chain(mono, "", [Path.Combine("nowhere", "other.ttf")]).ShouldBeNull("nothing beside the UI face is on disk");
+    }
+
+    // The words a person typed into the chat and saw nothing of (你好), and a symbol a tool prints: on a machine that has a face for them, as Windows does.
+    [Fact]
+    public void ChineseJapaneseKoreanAndAToolsSymbolAreInkedFromTheMachinesFaces()
+    {
+        var ui = SessionsCapture.FontPath;
+        var fonts = WindowFonts.For(ui);
+        string[] texts = [.. new[] { "你", "好", "の", "한", "⎿" }.Where(t => fonts?.CanRender(t) == true)];
+        if (texts.Length == 0)
+        {
+            return;
+        }
+
+        InkOf(new FontFaces(ui, FontResolver.ResolveEmojiFont(), fonts), texts).ShouldAllBe(ink => ink > 8, string.Join(' ', texts));
+        InkOf(new FontFaces(ui, null, null), texts).ShouldAllBe(ink => ink == 0, "in the UI face alone they are blank");
+    }
+
+    // A tab in code or in a tool's output, beside a character past ASCII (the ellipsis that ends a cut line is one): no face has it, so looking for it would read
+    // every face of the machine, tens of megabytes. A face that was read is kept, so with its file gone it would still answer for ∮.
+    [Fact]
+    public void ATabOrAnEscapeReadsNoFaceOfTheMachine()
+    {
+        var ui = SessionsCapture.FontPath;
+        var mono = Path.Combine(Path.GetDirectoryName(ui).ShouldNotBeNull(), "DejaVuSansMono.ttf");
+        var machines = Path.Combine(Path.GetTempPath(), $"pilot-face-{Guid.NewGuid():N}.ttf");
+        File.Copy(ui, machines);
+        try
+        {
+            var fonts = WindowFonts.Chain(mono, "", [machines]).ShouldNotBeNull();
+            using var renderer = new RgbaImageRenderer(16, 16);
+            fonts.Measure(renderer, "\tcp \u001b[32mbuild…\r", 13f).Width.ShouldBeGreaterThan(0f);
+
+            File.Delete(machines);
+            fonts.TryResolveFont(new Rune('∮')).ShouldBeNull();
+        }
+        finally
+        {
+            File.Delete(machines);
+        }
+    }
+
     [Fact]
     public void EveryWidgetTheChromeHoldsCarriesTheOneResolver()
     {
@@ -90,16 +144,18 @@ public sealed class FontFallbackTests
     private readonly record struct FontFaces(string Ui, string? Emoji, FontFallbackResolver? Fallback);
 
     // The inked pixels in each symbol's box, one box per symbol in a row.
-    private static int[] InkOf(FontFaces faces)
+    private static int[] InkOf(FontFaces faces) => InkOf(faces, Symbols);
+
+    private static int[] InkOf(FontFaces faces, string[] symbols)
     {
         const int height = 80;
-        var width = Symbols.Length * Box;
+        var width = symbols.Length * Box;
         using var renderer = new RgbaImageRenderer((uint)width, height);
         var widget = new Widget(renderer) { FontPath = faces.Ui, EmojiFontPath = faces.Emoji, FontFallback = faces.Fallback };
-        var tree = Layout.Builder.HStack([.. Symbols.Select(s => Layout.Builder.Text(s, 28f).WFixed(Box))]);
+        var tree = Layout.Builder.HStack([.. symbols.Select(s => Layout.Builder.Text(s, 28f).WFixed(Box))]);
         widget.Paint(tree, width, height);
         var pixels = renderer.Surface.Pixels;
-        return [.. Symbols.Select((_, i) =>
+        return [.. symbols.Select((_, i) =>
         {
             var count = 0;
             for (var y = 0; y < height; y++)

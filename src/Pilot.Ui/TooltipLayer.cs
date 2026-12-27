@@ -80,7 +80,10 @@ internal sealed class TooltipLayer<TSurface>(Renderer<TSurface> renderer) : Pilo
         return PaintedBoxes.Union(LastBox, next);
     }
 
-    private Func<string, float>? Measure() => FontPath is { Length: > 0 } font ? text => Renderer.MeasureText(text.AsSpan(), font, Style.FontSize).Width : null;
+    // As the text is drawn, what the UI face lacks in the face that has it: Chinese is wider than the gap the UI face leaves for it.
+    private Func<string, float>? Measure() => FontPath is { Length: > 0 } font
+        ? text => (FontFallback is { } fonts ? fonts.Measure(Renderer, text, Style.FontSize) : Renderer.MeasureText(text.AsSpan(), font, Style.FontSize)).Width
+        : null;
 
     // The tooltip's own box among the arranged nodes: every node smaller than the window (the tree's root may be the window-sized layer the box is
     // anchored in), joined, padded for the border; null when none is smaller.
@@ -165,9 +168,10 @@ internal sealed class TooltipLayer<TSurface>(Renderer<TSurface> renderer) : Pilo
         return lines;
     }
 
-    // A word in pieces that each fit a line: cut by Chunks, and a piece of wide glyphs still too wide halved until it fits.
+    // A word in pieces that each fit a line: Chinese and Japanese where their lines may break, any other cut by Chunks, and a piece of wide glyphs still
+    // too wide halved until it fits.
     private static IEnumerable<string> Pieces(string word, Func<string, float> width) =>
-        Chunks(word).SelectMany(chunk => Halve(chunk, width));
+        (UnspacedText.In(word) ? UnspacedText.Pieces(word) : [word]).SelectMany(Chunks).SelectMany(chunk => Halve(chunk, width));
 
     // A piece that fits whole, else its two halves each measured and halved in turn; a single glyph is never cut, and
     // a cut never falls inside a surrogate pair (it moves off the low surrogate), so no piece holds half of one.

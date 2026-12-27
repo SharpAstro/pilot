@@ -1,6 +1,7 @@
 using DIR.Lib;
 using DIR.Lib.Markdown;
 using Pilot.Contracts;
+using Pilot.Ui;
 
 namespace Pilot.Buddy;
 
@@ -385,7 +386,7 @@ public static class ChatMarkdown
     {
         if (link >= 0 || !CardIds.FreeText().IsMatch(word))
         {
-            tokens.Add(new Token(word, tone, link, glued, false));
+            AddText(tokens, word, tone, link, glued);
             return;
         }
         var at = 0;
@@ -393,7 +394,7 @@ public static class ChatMarkdown
         {
             if (m.Index > at)
             {
-                tokens.Add(new Token(word[at..m.Index], tone, link, glued, false));
+                AddText(tokens, word[at..m.Index], tone, link, glued);
                 glued = true;
             }
             tokens.Add(new Token(m.Value, tone, link, glued, false, m.Value));
@@ -402,9 +403,23 @@ public static class ChatMarkdown
         }
         if (at < word.Length)
         {
-            tokens.Add(new Token(word[at..], tone, link, true, false));
+            AddText(tokens, word[at..], tone, link, true);
         }
     }
+
+    // One token, or for Chinese and Japanese, which put no space between words, a token for each piece a line may break between, glued.
+    private static void AddText(List<Token> tokens, string text, CardTone tone, int link, bool glued)
+    {
+        foreach (var piece in UnspacedText.In(text) ? UnspacedText.Pieces(text) : [text])
+        {
+            tokens.Add(new Token(piece, tone, link, glued, false));
+            glued = true;
+        }
+    }
+
+    // Whether a line may not break between two tokens of a Chinese or Japanese sentence: a comma after a name stays on the name's line.
+    private static bool StaysWith(Token before, Token after) =>
+        after.Glued && (UnspacedText.In(before.Text) || UnspacedText.In(after.Text)) && !UnspacedText.MayBreak(before.Text, after.Text);
 
     private static float Gap(Token token, float space) => token.Glued ? 0 : space;
 
@@ -442,10 +457,21 @@ public static class ChatMarkdown
                 var gap = line.Count == 0 ? 0 : Gap(piece, space);
                 if (line.Count > 0 && x + gap + w > room)
                 {
-                    lines.Add(line);
-                    line = [];
-                    x = 0;
-                    gap = 0;
+                    // What may not begin a line takes the words before it along, unless that leaves none behind or they do not fit beside it.
+                    var stays = line.Count;
+                    while (stays > 0 && StaysWith(line[stays - 1], stays < line.Count ? line[stays] : piece))
+                    {
+                        stays--;
+                    }
+                    var along = line[stays..];
+                    if (stays == 0 || LineWidth(pen, along, size, space) + Gap(piece, space) + w > room)
+                    {
+                        along = [];
+                    }
+                    lines.Add(line[..(line.Count - along.Count)]);
+                    line = along;
+                    x = LineWidth(pen, line, size, space);
+                    gap = line.Count == 0 ? 0 : Gap(piece, space);
                 }
                 line.Add(piece);
                 x += gap + w;
