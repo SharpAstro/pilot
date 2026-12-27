@@ -39,7 +39,8 @@ internal static class SelectableTree
     /// The words of a paragraph's line, a long one (<see cref="WrappedProse.LongWord"/> characters or more, its styled parts
     /// together) in pieces the wrap can break between: a word is one leaf, or a row of leaves for parts styled differently, and
     /// each leaf is cut into one leaf per piece with its colour, size and link kept, so the pieces run on with no space the word
-    /// did not have and the copy of them is the word. A sentence in Chinese or Japanese is one such word and is cut whatever its length (<see cref="UnspacedText"/>).
+    /// did not have and the copy of them is the word. A sentence in Chinese or Japanese comes from Markdown already in pieces, so only a word that is long is
+    /// cut here, and a mark after a cut one stays on its line (<see cref="UnspacedText.MayBreak"/>).
     /// </summary>
     private static ImmutableArray<Layout.Node> BreakLong(ImmutableArray<Layout.Node> words, int longWord)
     {
@@ -53,7 +54,7 @@ internal static class SelectableTree
                 _ => default,
             };
             var isLong = !parts.IsDefaultOrEmpty && parts.Sum(p => ((Layout.Content.Text)((Layout.Node.Leaf)p).Content).Value.TrimEnd().Length) >= longWord;
-            if (parts.IsDefaultOrEmpty || (!isLong && !parts.Any(p => UnspacedText.In(((Layout.Content.Text)((Layout.Node.Leaf)p).Content).Value))))
+            if (!isLong)
             {
                 result.Add(word);
                 continue;
@@ -63,8 +64,7 @@ internal static class SelectableTree
             {
                 var leaf = (Layout.Node.Leaf)part;
                 var run = (Layout.Content.Text)leaf.Content;
-                // A name or a code span in a short Chinese word stays whole, as it does alone.
-                string[] pieces = isLong || UnspacedText.In(run.Value) ? [.. WrappedProse.Break(run.Value, longWord)] : [run.Value];
+                string[] pieces = [.. WrappedProse.Break(run.Value, longWord)];
                 for (var i = 0; i < pieces.Length; i++)
                 {
                     var next = leaf with { Content = run with { Value = pieces[i] } };
