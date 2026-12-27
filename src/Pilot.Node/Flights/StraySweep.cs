@@ -151,7 +151,7 @@ public sealed class StraySweep(NodeState state, IProcessTable table, TimeProvide
         var buildAlive = new Lazy<bool>(() => CompilerServer.BuildAlive(table.Snapshot(), LineOf, table.StartOf));
 
         // The toolchain helpers first, as one's conhost can have the lower pid: those ended now, and those held for a build.
-        var gone = new Dictionary<int, DateTimeOffset>();
+        var helpersEnded = new Dictionary<int, DateTimeOffset>();
         var held = new Dictionary<int, DateTimeOffset>();
         var handled = new HashSet<string>(StringComparer.Ordinal);
         foreach (var stray in reading.Strays.Where(s => !NeverEnded(s.Name)))
@@ -182,7 +182,7 @@ public sealed class StraySweep(NodeState state, IProcessTable table, TimeProvide
             }
             if (outcome is EndOutcome.Ended)
             {
-                gone[stray.Pid] = start;
+                helpersEnded[stray.Pid] = start;
             }
         }
 
@@ -195,7 +195,7 @@ public sealed class StraySweep(NodeState state, IProcessTable table, TimeProvide
             held[console.Pid] = console.Start ?? default;
             handled.Add(KeyOf(console));
         }
-        foreach (var console in reading.Strays.Where(s => IsConsoleOf(s, gone)))
+        foreach (var console in reading.Strays.Where(s => IsConsoleOf(s, helpersEnded)))
         {
             handled.Add(KeyOf(console));
         }
