@@ -334,6 +334,29 @@ public sealed class LandedFlightStrayTests : IDisposable
         _state.Cards().Count(c => c.Kind == StraySweep.KilledKind).ShouldBe(0);
     }
 
+    [Fact]
+    public void ALandingAndTheSweepsAfterItHoldASharedHelperWhileABuildIsAlive()
+    {
+        EndedWorker("w1", "PIL1270", SessionStartReasons.FlightReview);
+        _table.Add(605, 1, "VBCSCompiler.exe", Began.AddMinutes(3), folder: Plane);
+        _table.Add(606, 605, "conhost.exe", Began.AddMinutes(3), folder: Plane);
+        _table.Add(900, 1, "MSBuild.exe", Began.AddMinutes(3));
+        _table.Add(901, 900, "csc.exe", Began.AddMinutes(4));
+        var flight = Flight("PIL1270", Plane, FlightState.Flying);
+        _state.PutFlight(flight);
+        _time.Advance(StrayFinder.EndedGrace + TimeSpan.FromMinutes(1));
+
+        _sweep.EndOfLanded(flight).ShouldBeEmpty();
+        _state.PutFlight(flight with { State = FlightState.Landed, LandedAt = _time.GetUtcNow() });
+        _sweep.SweepOnce().ShouldBeEmpty();
+        _table.Killed.ShouldBeEmpty();
+        Open(StraySweep.Kind).ShouldBeEmpty();
+
+        _table.Remove(901);
+        _sweep.SweepOnce().ShouldBeEmpty();
+        _table.Killed.ShouldContain(605);
+    }
+
     private static string Git(string cwd, params string[] args)
     {
         return HelperGit.Run(cwd, args);

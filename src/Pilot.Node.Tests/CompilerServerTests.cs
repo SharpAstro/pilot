@@ -35,6 +35,12 @@ public sealed class CompilerServerTests
     [InlineData("dotnet.exe", MsBuildWorker, false)]
     [InlineData("dotnet.exe", null, false)]
     [InlineData("python.exe", "python build.py dotnet build", false)]
+    [InlineData("csc.exe", "csc.exe @out.rsp", true)]
+    [InlineData("vbc.exe", null, true)]
+    [InlineData("dotnet.exe", Dotnet + @" exec ""C:\sdk\Roslyn\bincore\csc.dll"" @out.rsp", true)]
+    [InlineData("dotnet", "dotnet /usr/share/dotnet/sdk/Roslyn/bincore/vbc.dll @out.rsp", true)]
+    [InlineData("dotnet.exe", "dotnet app.cs", true)]
+    [InlineData("dotnet.exe", "dotnet app.cs --no-build", false)]
     public void A_build_is_alive_by_its_command_line(string name, string? commandLine, bool alive) =>
         Alive((100, 1, name, Began, commandLine)).ShouldBe(alive);
 
@@ -49,6 +55,12 @@ public sealed class CompilerServerTests
     [InlineData("testhost.exe", "testhost.exe --port 5", false)]
     public void A_run_is_past_its_build_once_it_has_a_child_that_is_no_build_tool(string child, string? childLine, bool stillBuilding) =>
         Alive((100, 1, "dotnet.exe", Began, "dotnet run --project x"), (101, 100, child, Began.AddSeconds(5), childLine)).ShouldBe(stillBuilding);
+
+    [Theory]
+    [InlineData("conhost.exe", null, true)]
+    [InlineData("app.exe", "app.exe", false)]
+    public void A_dotnet_file_run_is_past_its_build_like_a_dotnet_run(string child, string? childLine, bool stillBuilding) =>
+        Alive((100, 1, "dotnet.exe", Began, "dotnet app.cs"), (101, 100, child, Began.AddSeconds(5), childLine)).ShouldBe(stillBuilding);
 
     [Fact]
     public void A_process_older_than_a_run_is_not_its_child()
