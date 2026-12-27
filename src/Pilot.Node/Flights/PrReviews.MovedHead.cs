@@ -77,7 +77,7 @@ public sealed partial class PrReviews
 
     private static string OtherBaseWords(PrReviewRow review, PullRequest read) => $"goes into {read.Base} now, and its review read it against {review.Base}";
 
-    /// <summary>The new head in words against the reviewed one, from the PR's clone with both fetched; null when the clone cannot say.</summary>
+    /// <summary>The new head in words against the reviewed one, from the PR's clone with both fetched; null when the clone, or GitHub of the base, cannot say.</summary>
     private async Task<HeadWords?> DescribeMovedAsync(PrReviewRow review, PullRequest read, CancellationToken cancellationToken)
     {
         if (!Directory.Exists(review.ClonePath))
@@ -86,17 +86,21 @@ public sealed partial class PrReviews
         }
         await git.RunAsync(["fetch", "--quiet", "origin", $"pull/{review.Number}/head"], review.ClonePath, cancellationToken);
         await git.RunAsync(["fetch", "--quiet", "origin", read.Base], review.ClonePath, cancellationToken);
+        if (await BaseTip.AskAsync(git, github, review.ClonePath, read.Base, cancellationToken) is not { } tip)
+        {
+            return null;
+        }
         if (!SameBase(review, read))
         {
             // Into another base the PR brings what lies between the two as well. Only where it brings the very files that were read is it the same;
             // that is so when the old base went into the new one and the PR's branch was brought up to date with it. The old base may be gone: its last fetch stands.
             await git.RunAsync(["fetch", "--quiet", "origin", review.Base], review.ClonePath, cancellationToken);
             return await TreeDiff.OwnAsync(git, review.ClonePath, $"origin/{review.Base}", review.Head, cancellationToken) is { } was
-                && await TreeDiff.OwnAsync(git, review.ClonePath, $"origin/{read.Base}", read.Head, cancellationToken) is { } now && was.SequenceEqual(now)
+                && await TreeDiff.OwnAsync(git, review.ClonePath, tip, read.Head, cancellationToken) is { } now && was.SequenceEqual(now)
                 ? new HeadWords(HeadRelation.UpToDateWithBase, $"goes into {read.Base} now and brings the same files there", $"{CommitRefs.Short(read.Head)} · reviewed {CommitRefs.Short(review.Head)}", true)
                 : null;
         }
-        return await HeadWords.DescribeAsync(git, review.ClonePath, read.Base, $"origin/{read.Base}", review.Head, read.Head, cancellationToken);
+        return await HeadWords.DescribeAsync(git, review.ClonePath, read.Base, tip, review.Head, read.Head, cancellationToken);
     }
 
     /// <summary>

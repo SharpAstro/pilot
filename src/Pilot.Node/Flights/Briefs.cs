@@ -72,7 +72,14 @@ public static partial class Briefs
     }
 
     /// <summary>What the plane holds so far, for a go-around's brief: its commits past the base and the files they touch.</summary>
-    public sealed record PlaneState(string Commits, string DiffStat);
+    public sealed record PlaneState(string Commits, string DiffStat)
+    {
+        /// <summary>The commit that a reviewer compares with, the base as GitHub has it (<see cref="BaseTip"/>), by its whole id, which no name in the clone stands before; null where it did not say.</summary>
+        public string? Base { get; init; }
+
+        /// <summary>What a reviewer names the base by in a git command: that commit, else the remote's branch in full.</summary>
+        internal string Against(string baseRef) => Base ?? RemoteNames.Full(baseRef);
+    }
 
     /// <summary>A re-review's brief: the last round, and the commits and stat of its head to the plane's HEAD.</summary>
     public sealed record ReReview(ReviewRound Last, PlaneState Range)

@@ -153,7 +153,7 @@ public sealed class PushTests : IDisposable
         pushed.ShouldBe(Git(Plane, "rev-parse", "HEAD"));
         Git(Remote, "merge-base", "--is-ancestor", mine, Branch).ShouldBe("");
         Git(Remote, "merge-base", "--is-ancestor", "main", Branch).ShouldBe("");
-        _git.Calls.ShouldContain(c => c.SequenceEqual(new[] { "merge", "--no-edit", "origin/main" }));
+        _git.Calls.ShouldContain(c => c.SequenceEqual(new[] { "merge", "--no-edit", "-m", $"Merge remote-tracking branch 'origin/main' into {Branch}", Git(Remote, "rev-parse", "main") }));
         _git.Calls.ShouldContain(c => c.SequenceEqual(new[] { "push", "-u", "origin", Branch }));
         _git.Calls.ShouldNotContain(c => c.Contains("rebase"));
         _git.Calls.ShouldNotContain(c => c.Any(a => a.StartsWith("--force", StringComparison.Ordinal) || a == "-f"));

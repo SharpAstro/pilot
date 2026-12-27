@@ -68,11 +68,14 @@ public sealed class RepoVoicesTests
         };
 
         var leg = new LegRow { Flight = "PIL1", Name = "parser", Order = 2, Goal = "g", DoneWhen = "d", State = LegState.Planned };
+        const string tip = "0123456789abcdef0123456789abcdef01234567";
 
         foreach (var (brief, at) in new[]
         {
-            (Briefs.Review(flight, [], new Briefs.PlaneState("", ""), "pilot"), "origin/main"), (Briefs.Validate(flight, leg, [leg], "pilot"), "origin/main"),
-            (Briefs.ReviewPr(review, new Briefs.PlaneState("", ""), null, "pilot"), "origin/stable"),
+            // The commit that GitHub says the base is at, and where it did not say, the base's name in full.
+            (Briefs.Review(flight, [], new Briefs.PlaneState("", "") { Base = tip }, "pilot"), tip), (Briefs.ReviewPr(review, new Briefs.PlaneState("", "") { Base = tip }, null, "pilot"), tip),
+            (Briefs.Review(flight, [], new Briefs.PlaneState("", ""), "pilot"), "refs/remotes/origin/main"), (Briefs.Validate(flight, leg, [leg], "pilot"), "refs/remotes/origin/main"),
+            (Briefs.ReviewPr(review, new Briefs.PlaneState("", ""), null, "pilot"), "refs/remotes/origin/stable"),
         })
         {
             brief.ShouldContain($"git show {at}:CLAUDE.md");

@@ -159,9 +159,11 @@ public sealed partial class PrReviews
             PointsOnPr = fixNow?.PointsOnPr,
             StartedAt = time.GetUtcNow(),
         };
-        var commits = await git.RunAsync(["log", "--oneline", $"origin/{read.Base}..HEAD"], worktree, cancellationToken);
-        var stat = await git.RunAsync(["diff", "--stat", $"origin/{read.Base}...HEAD"], worktree, cancellationToken);
-        var brief = Briefs.ReviewPr(row, new Briefs.PlaneState(commits.Ok ? commits.Output : "", stat.Ok ? stat.Output : ""),
+        var tip = await BaseTip.AskAsync(git, github, clone, read.Base, cancellationToken);
+        var against = tip ?? $"origin/{read.Base}";
+        var commits = await git.RunAsync(["log", "--oneline", $"{against}..HEAD"], worktree, cancellationToken);
+        var stat = await git.RunAsync(["diff", "--stat", $"{against}...HEAD"], worktree, cancellationToken);
+        var brief = Briefs.ReviewPr(row, new Briefs.PlaneState(commits.Ok ? commits.Output : "", stat.Ok ? stat.Output : "") { Base = tip },
             await github.LoginAsync(cancellationToken), Briefs.Run(Cli, Socket), options.Machine, row.Rounds,
             RebootFileOfPr(row, "reviewer") is { } rebootFile ? (RebootPrep.ReadPathOf(rebootFile.File), rebootFile.Text) : null);
         var rebootRead = RebootFileOfPr(row, "reviewer");

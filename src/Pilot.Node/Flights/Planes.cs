@@ -171,10 +171,12 @@ public sealed class GitCli(NodeTraffic? traffic = null, TimeSpan? budget = null)
             UseShellExecute = false,
             CreateNoWindow = true,
         };
-        foreach (var arg in args)
+        foreach (var arg in RemoteNames.InFull(args))
         {
             start.ArgumentList.Add(arg);
         }
+        // What a commit holds is what its id says, whatever this clone was told to show in its place (git replace).
+        start.Environment["GIT_NO_REPLACE_OBJECTS"] = "1";
         // A folder under <repo>/.claude/worktrees that its removal left empty has no .git, so git would walk up to the checkout around it and
         // answer for that (pilot #1564). The ceiling stops the walk at the worktrees folder: an emptied plane fails instead of lying.
         if (CeilingFor(cwd) is { } ceiling)
@@ -353,7 +355,7 @@ public sealed partial class Planes(IGit git, RemovalQueue? queue = null)
         async Task<string?> OriginHeadAsync()
         {
             var head = await git.RunAsync(["symbolic-ref", "--short", "refs/remotes/origin/HEAD"], repoPath, cancellationToken);
-            return head.Ok && head.Output.Trim().Length > 0 ? head.Output.Trim() : null;
+            return head.Ok && RemoteNames.Short(head.Output) is { Length: > 0 } named ? named : null;
         }
     }
 
@@ -511,9 +513,9 @@ public sealed partial class Planes(IGit git, RemovalQueue? queue = null)
     private async Task<string?> ResolveDefaultRefAsync(string repoPath, CancellationToken cancellationToken)
     {
         var head = await git.RunAsync(["symbolic-ref", "--short", "refs/remotes/origin/HEAD"], repoPath, cancellationToken);
-        if (head.Ok && head.Output.Trim().Length > 0)
+        if (head.Ok && RemoteNames.Short(head.Output) is { Length: > 0 } named)
         {
-            return head.Output.Trim();
+            return named;
         }
         foreach (var guess in new[] { "origin/main", "origin/master" })
         {
