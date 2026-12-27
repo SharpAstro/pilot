@@ -685,4 +685,137 @@ public sealed class CiBudgetTests : ReviewTestsBase
         F(flight.Code).Ci.ShouldNotBeNull().CappedWhy.ShouldBeNull();
         CapCards().ShouldBeEmpty();
     }
+
+    // The first log read of the count runs this once: what another writer does while the node waits on GitHub (pilot #2215).
+    private void WhileCounting(Func<Task> act) =>
+        _github.OnRunFailedLog = async _ =>
+        {
+            _github.OnRunFailedLog = null;
+            await act();
+        };
+
+    // A flight with an open PR and no review, and a review started for real while the count waits.
+    private async Task<FlightRow> OpenNoReview(string issue)
+    {
+        var flight = await NewFlight(issue, "parser");
+        await Fly(flight, "parser");
+        (await Run(Verbs.OpenPr, Verbs.FlightTarget(flight.Code), "controller")).Error.ShouldBeNull();
+        PrHeadAsPushed(flight);
+        _state.UpdateFlight(flight.Code, f => f with { Review = null });
+        _legs.Models = new RoleModels(new NodeSettings());
+        return F(flight.Code);
+    }
+
+    private async Task StartReviewNow(string code)
+    {
+        (await Run(Verbs.StartReview, Verbs.FlightTarget(code), "controller")).Error.ShouldBeNull();
+        await Started(_legs, code);
+    }
+
+    private async Task TheReviewStartedMeanwhileIsStillThereAndItsPassIsAccepted(string code)
+    {
+        var review = F(code).Review.ShouldNotBeNull();
+        review.State.ShouldBe(ReviewState.Reviewing);
+        review.ReviewerJob.ShouldNotBeNull();
+        var pass = new CommandRequest { Verb = Verbs.Review, Target = Verbs.FlightTarget(code), Args = ["pass", "fine"], Who = review.Reviewer };
+        Standing.Of(pass, _state, "du1-watchtower").Refusal(pass, _state).ShouldBeNull();
+        (await Run(Verbs.Review, Verbs.FlightTarget(code), review.Reviewer, "pass", "fine")).Error.ShouldBeNull();
+    }
+
+    [Fact]
+    [Trait("Category", "Slow")]
+    public async Task AReviewStartedWhileTheCiIsCountedIsNotWipedAndItsPassIsAccepted()
+    {
+        var flight = await OpenNoReview("80");
+        _github.CiRuns[flight.Branch] = [CiOf(1, 5, "failure", completed: DateTimeOffset.UtcNow.AddMinutes(-5))];
+        WhileCounting(() => StartReviewNow(flight.Code));
+
+        await Checks().LookAtCiAsync(Ct);
+
+        F(flight.Code).Ci.ShouldNotBeNull().Runs.ShouldBe(1);
+        await TheReviewStartedMeanwhileIsStillThereAndItsPassIsAccepted(flight.Code);
+    }
+
+    [Fact]
+    [Trait("Category", "Slow")]
+    public async Task AReviewStartedWhileTheCountSetsANewCapIsNotWipedAndTheCapAndItsOneCardAreSet()
+    {
+        var flight = await OpenNoReview("81");
+        SameFailure(flight);
+        WhileCounting(() => StartReviewNow(flight.Code));
+
+        await Checks().LookAtCiAsync(Ct);
+
+        var ci = F(flight.Code).Ci.ShouldNotBeNull();
+        ci.Runs.ShouldBe(3);
+        ci.CappedWhy.ShouldNotBeNull();
+        CapCards().ShouldHaveSingleItem().State.ShouldBe(CardState.Open);
+        await TheReviewStartedMeanwhileIsStillThereAndItsPassIsAccepted(flight.Code);
+    }
+
+    // A flight already capped, whose next count (by a fresh PrChecks, so it reads the logs again) sees one more run, a green one of another workflow.
+    private async Task<FlightRow> CappedWithANewRun(string issue)
+    {
+        var flight = await Flying(issue);
+        SameFailure(flight);
+        await Checks().LookAtCiAsync(Ct);
+        F(flight.Code).Ci.ShouldNotBeNull().CappedWhy.ShouldNotBeNull();
+        _github.CiRuns[flight.Branch] = [CiOf(9, 5, "success", "Labeler", DateTimeOffset.UtcNow.AddMinutes(-1)), .. _github.CiRuns[flight.Branch]];
+        return F(flight.Code);
+    }
+
+    [Fact]
+    [Trait("Category", "Slow")]
+    public async Task AContinueGivenWhileTheCiIsCountedIsKeptAndTheCountMovesOnlyTheNumbers()
+    {
+        var flight = await CappedWithANewRun("82");
+        WhileCounting(async () => (await Run(Verbs.CiBudget, Verbs.FlightTarget(flight.Code), "controller", Verbs.CiContinue)).Error.ShouldBeNull());
+
+        await Checks().LookAtCiAsync(Ct);
+
+        var ci = F(flight.Code).Ci.ShouldNotBeNull();
+        (ci.CappedWhy, ci.Extra, ci.Runs).ShouldBe((null, 1, 4));
+        ci.RedAcknowledgedAt.ShouldNotBeNull();
+        CapCards().ShouldNotContain(c => c.State == CardState.Open);
+    }
+
+    [Theory]
+    [InlineData(Verbs.CiLandGreen)]
+    [InlineData(Verbs.CiSplit)]
+    [Trait("Category", "Slow")]
+    public async Task ALandGreenOrSplitGivenWhileTheCiIsCountedKeepsTheAnswerAndTheStop(string answer)
+    {
+        var flight = await CappedWithANewRun(answer == Verbs.CiSplit ? "83" : "84");
+        WhileCounting(async () => (await Run(Verbs.CiBudget, Verbs.FlightTarget(flight.Code), "controller", answer)).Error.ShouldBeNull());
+
+        await Checks().LookAtCiAsync(Ct);
+
+        var ci = F(flight.Code).Ci.ShouldNotBeNull();
+        (ci.Answer, ci.Runs).ShouldBe((answer, 4));
+        ci.CappedWhy.ShouldNotBeNull();
+        CapCards().ShouldHaveSingleItem().State.ShouldBe(CardState.Closed);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    [Trait("Category", "Slow")]
+    public async Task AFlightThatLandedOrLetItsPrGoWhileTheCiIsCountedIsLeftAsItIsAndGetsNoCapCard(bool landed)
+    {
+        var flight = await Flying(landed ? "85" : "86");
+        SameFailure(flight);
+        WhileCounting(() =>
+        {
+            _state.UpdateFlight(flight.Code, f => landed ? f with { State = FlightState.Landed } : f with { PullRequest = null });
+            return Task.CompletedTask;
+        });
+
+        await Checks().LookAtCiAsync(Ct);
+
+        var now = F(flight.Code);
+        now.State.ShouldBe(landed ? FlightState.Landed : FlightState.Flying);
+        now.PullRequest.ShouldBe(landed ? flight.PullRequest : null);
+        now.Ci.ShouldBe(flight.Ci);
+        CapCards().ShouldBeEmpty();
+    }
 }

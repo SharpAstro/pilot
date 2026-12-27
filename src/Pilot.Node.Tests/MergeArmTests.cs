@@ -837,4 +837,32 @@ public sealed class MergeArmTests
         node.State.Flights().Single().MergeWhenGreen.ShouldBeNull();
         node.GitHub.Summary.ShouldNotBeNull().FailedName.ShouldBe("build (linux)");
     }
+
+    [Fact]
+    public async Task AWriteMadeWhileAnArmedMergesFailedChecksAreReadSurvivesTheMergeBeingDropped()
+    {
+        // pilot #2215: the look read the flight before it asked GitHub, so dropping the merge must not put that old row back.
+        await using var node = await NodeHarness.StartOnModelAsync(Ct);
+        Ready(node);
+        node.App.Services.GetRequiredService<PrChecks>().RerunFirst = false;
+        node.State.PutFlight(node.State.Flights().Single() with { MergeWhenGreen = [PrHead, "squash", "", LegCommander.ArmedByRules] });
+        node.GitHub.Summary = GhAnswers.ChecksWithStatus(("fail", "build (linux)"));
+        var written = false;
+        node.GitHub.OnCall = _ =>
+        {
+            if (!written)
+            {
+                written = true;
+                node.State.UpdateFlight("TIA1", f => f with { Title = "renamed meanwhile" });
+            }
+            return Task.CompletedTask;
+        };
+
+        await Look(node);
+
+        written.ShouldBeTrue();
+        var flight = node.State.Flights().Single();
+        flight.MergeWhenGreen.ShouldBeNull();
+        flight.Title.ShouldBe("renamed meanwhile");
+    }
 }

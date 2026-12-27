@@ -1337,15 +1337,25 @@ internal sealed partial class FakeGitHub : IGitHub
     /// <summary>How many run logs were asked for.</summary>
     public int RunLogReads { get; private set; }
 
-    public Task<string?> RunFailedLogAsync(string repoPath, long runId, CancellationToken cancellationToken)
+    /// <summary>
+    /// Awaited as RunFailedLogAsync begins, with the run id: a gh that takes as long as the test says (pilot #2215). A hook of its own, not
+    /// <see cref="OnCall"/>, so a test that sets that one sees no new call. Null answers at once.
+    /// </summary>
+    public Func<long, Task>? OnRunFailedLog { get; set; }
+
+    public async Task<string?> RunFailedLogAsync(string repoPath, long runId, CancellationToken cancellationToken)
     {
+        if (OnRunFailedLog is { } hook)
+        {
+            await hook(runId);
+        }
         RunLogReads++;
         if (RunLogFails)
         {
             throw new FlightException("gh could not reach GitHub");
         }
         // gh refuses the failed log of a run that is still in progress ("logs will be available when it is complete") and exits 1.
-        return Task.FromResult(!ServeLogOfRunsStillGoing && RunStates.TryGetValue(runId, out var state) && !state.Completed ? null : RunLogs.GetValueOrDefault(runId));
+        return !ServeLogOfRunsStillGoing && RunStates.TryGetValue(runId, out var state) && !state.Completed ? null : RunLogs.GetValueOrDefault(runId);
     }
 
     public Task<FailedRun?> FailedRunAsync(string repoPath, int number, bool mergeGroup, CancellationToken cancellationToken) =>
