@@ -144,8 +144,46 @@ internal static class WrappedProse
     /// </summary>
     internal static IEnumerable<string> Break(string word, int longWord = LongWord) =>
         UnspacedText.In(word)
-            ? UnspacedText.Pieces(word).SelectMany(piece => piece.Length < longWord ? [piece] : AtSeparators(piece, longWord))
+            ? KeepMarks(UnspacedText.Pieces(word).SelectMany(piece => piece.Length < longWord ? [piece] : AtSeparators(piece, longWord)))
             : AtSeparators(word, longWord);
+
+    /// <summary>
+    /// <paramref name="pieces"/> of one word, with every cut left out that would begin a line with a closing mark of Chinese or Japanese, or end one with an
+    /// opening mark: a name or path is cut after a separator or by its length without a look at what follows (<c>docs/…/，</c>). A cut with none of those
+    /// scripts beside it stays.
+    /// </summary>
+    internal static IEnumerable<string> KeepMarks(IEnumerable<string> pieces)
+    {
+        string? held = null;
+        foreach (var piece in pieces)
+        {
+            if (held is null)
+            {
+                held = piece;
+            }
+            else if (Parts(held, piece))
+            {
+                yield return held;
+                held = piece;
+            }
+            else
+            {
+                held += piece;
+            }
+        }
+        if (held is not null)
+        {
+            yield return held;
+        }
+    }
+
+    // Whether a line may end after `before` and begin with `after`: MayBreak answers only for those scripts, so a cut between two others is left to the caller.
+    private static bool Parts(string before, string after)
+    {
+        var last = before.Length > 1 && char.IsLowSurrogate(before[^1]) ? 2 : 1;
+        var first = after.Length > 1 && char.IsHighSurrogate(after[0]) ? 2 : 1;
+        return !(UnspacedText.In(before.AsSpan(before.Length - last)) || UnspacedText.In(after.AsSpan(0, first))) || UnspacedText.MayBreak(before, after);
+    }
 
     private static IEnumerable<string> AtSeparators(string word, int longWord)
     {

@@ -171,7 +171,7 @@ internal sealed class TooltipLayer<TSurface>(Renderer<TSurface> renderer) : Pilo
     // A word in pieces that each fit a line: Chinese and Japanese where their lines may break, any other cut by Chunks, and a piece of wide glyphs still
     // too wide halved until it fits.
     private static IEnumerable<string> Pieces(string word, Func<string, float> width) =>
-        (UnspacedText.In(word) ? UnspacedText.Pieces(word) : [word]).SelectMany(Chunks).SelectMany(chunk => Halve(chunk, width));
+        WrappedProse.KeepMarks((UnspacedText.In(word) ? UnspacedText.Pieces(word) : [word]).SelectMany(Chunks)).SelectMany(chunk => Halve(chunk, width));
 
     // A piece that fits whole, else its two halves each measured and halved in turn; a single glyph is never cut, and
     // a cut never falls inside a surrogate pair (it moves off the low surrogate), so no piece holds half of one.

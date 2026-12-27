@@ -36,7 +36,9 @@ internal readonly record struct LegNamed(string Code, string Leg);
 /// </summary>
 internal static partial class LegWords
 {
-    private static readonly char[] Around = ['\'', '"', '`', '(', ')', '[', ']', '{', '}', '<', '>', ',', '.', ':', ';', '!', '?', '*', '“', '”', '‘', '’'];
+    private static readonly char[] Around = ['\'', '"', '`', '(', ')', '[', ']', '{', '}', '<', '>', ',', '.', ':', ';', '!', '?', '*', '“', '”', '‘', '’',
+        // Chinese and Japanese ones too: DIR.Lib's Markdown keeps a mark with the word before it, with no space between.
+        '，', '。', '、', '：', '；', '！', '？', '（', '）', '「', '」', '『', '』', '【', '】', '《', '》'];
 
     [GeneratedRegex(@"^(?<code>[A-Za-z]+\d+)/(?<leg>[a-z0-9][a-z0-9-]*)$")]
     private static partial Regex Qualified();

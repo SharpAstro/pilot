@@ -8,7 +8,7 @@ namespace Pilot.Gui.Tests;
 
 /// <summary>
 /// Chinese and Japanese put no space between words, and every view here wraps at spaces: a sentence was one word, cut every 24 characters, so its lines were half
-/// empty and some began with a comma. The rule where such a line may break (<see cref="UnspacedText"/>), and each view that wraps by it.
+/// empty and some began with a comma. Where such a line may break is DIR.Lib's rule (<see cref="UnspacedText"/>, tested there); these are the views that wrap by it.
 /// </summary>
 public sealed class ChineseLinesTests
 {
@@ -105,48 +105,6 @@ public sealed class ChineseLinesTests
         return [.. md.Lines.GroupBy(l => l.Y).OrderBy(g => g.Key).Select(g => string.Concat(g.OrderBy(l => l.X).Select(l => l.Text)))];
     }
 
-    [Theory]
-    [InlineData(Sentence)]
-    [InlineData("コンピューターでテストしました。「ちょっと待って」と言った。")]
-    [InlineData("修复在src/Pilot.Ui/WindowFonts.cs里，版本2.2.1已经发布了！")]
-    public void ThePiecesJoinedAreTheWordAndNoneBeginsWithAClosingMarkOrEndsWithAnOpeningOne(string word)
-    {
-        var pieces = UnspacedText.Pieces(word).ToArray();
-
-        string.Concat(pieces).ShouldBe(word);
-        pieces.Where(p => UnspacedText.In(p)).ShouldAllBe(p => p.Length <= 7, "it breaks all along");
-        pieces.ShouldAllBe(p => MayStandAlone(p));
-    }
-
-    [Fact]
-    public void AnotherScriptInItStaysWhole()
-    {
-        UnspacedText.Pieces("测试在Windows上慢11倍").ShouldBe(["测试在", "Windows", "上慢", "11", "倍"]);
-        UnspacedText.Pieces("WindowFonts").ShouldBe(["WindowFonts"]);
-        // Korean puts spaces between its words: a word of it is one, as in English.
-        UnspacedText.In("확인했습니다").ShouldBeFalse();
-        UnspacedText.Pieces("확인했습니다").ShouldBe(["확인했습니다"]);
-    }
-
-    [Fact]
-    public void ACharacterOfTwoCodeUnitsAndAnAccentAreNeverCutFromWhatTheyBelongTo()
-    {
-        // 𠮷 and 𡨸 are outside the basic plane, か with a combining voiced mark, 葛 with a variation selector.
-        var word = "𠮷𡨸𠮷か\u3099葛\U000E0100々木";
-
-        var pieces = UnspacedText.Pieces(word).ToArray();
-
-        string.Concat(pieces).ShouldBe(word);
-        pieces.ShouldAllBe(p => !char.IsLowSurrogate(p[0]) && p[0] != '\u3099' && p[0] != '々' && !p.StartsWith("\U000E0100", StringComparison.Ordinal));
-    }
-
-    [Fact]
-    public void ASpaceAfterItStaysWithTheLastPiece()
-    {
-        // Markdown's words end in their space: a piece of its own could begin a line.
-        UnspacedText.Pieces("把结果告诉我。 ").ShouldBe(["把结果告", "诉我。 "]);
-    }
-
     [Fact]
     public void ProseBreaksASentenceOfAnyLengthAndALongPathInItAtItsSeparators()
     {
@@ -157,6 +115,20 @@ public sealed class ChineseLinesTests
     [Fact]
     public void AnIdeaKeepsItWholeForTheTreeToBreakSinceASpaceWouldShow()
         => IdeasView<RgbaImage>.Soften(Sentence).ShouldBe(Sentence);
+
+    // A name or path is cut after its separators and by length, which looked at nothing that follows: a comma after one could begin a line.
+    [Theory]
+    [InlineData("docs/aaaaaaaaaaaaaaaaaaaaaaaa/，")]
+    [InlineData("aaaaaaaaaaaaaaaaaaaaaaaa，然后")]
+    [InlineData("修复在docs/aaaaaaaaaaaaaaaaaaaaaaaa，")]
+    public void ProseLeavesOutACutThatWouldBeginALineWithAComma(string word)
+    {
+        var pieces = WrappedProse.Break(word).ToArray();
+
+        string.Concat(pieces).ShouldBe(word);
+        pieces.ShouldAllBe(p => !p.StartsWith('，'));
+        pieces.Length.ShouldBeGreaterThan(1);
+    }
 
     // Every width a column can have, so a mark that would begin a line does so at some of them.
     [Fact]
@@ -197,19 +169,57 @@ public sealed class ChineseLinesTests
         wrapped.Lines[0].Length.ShouldBeGreaterThan(15, "the sentence begins on the line of the word before it");
     }
 
+    // The tooltip cuts at its own length, 40 characters; each narrow enough here that nothing is halved.
+    [Theory]
+    [InlineData("docs/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/，看看")]
+    [InlineData("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa，看看")]
+    public void ATooltipLeavesOutSuchACutToo(string word)
+    {
+        var lines = TooltipLayer<RgbaImage>.Lines(word, text => text.Length * 8f).ToArray();
+
+        string.Concat(lines).ShouldBe(word);
+        lines.ShouldAllBe(l => !l.StartsWith('，'));
+    }
+
+    [Fact]
+    public void ALegNamedInsideAChineseSentenceHasItsTip()
+    {
+        var walk = new LegText(Legs());
+
+        var tree = walk.Walk(Layout.Builder.Markdown("请看PIL1/parser，然后把PIL1/parser的结果告诉我。", TranscriptEntryView.Prose));
+        var tipped = Layout.Engine.Arrange(tree, new Rect<float>(0, 0, 2000, 4000), new WideMeasure())
+            .Where(a => a.Node.Tooltip is not null)
+            .Select(a => ((Layout.Content.Text)((Layout.Node.Leaf)a.Node).Content).Value)
+            .ToList();
+
+        tipped.Count.ShouldBe(2);
+        tipped.ShouldAllBe(t => t.Contains("PIL1/parser"));
+    }
+
+    // DIR.Lib's Markdown cuts the sentence, so the page's own cut of long words adds no leaf to it.
+    [Fact]
+    public void TheTreeOfAChineseParagraphHasTheLeavesMarkdownMadeAndNoMore()
+    {
+        var parsed = Layout.Builder.Markdown(Sentence, TranscriptEntryView.Prose);
+
+        var made = Texts(parsed);
+        Texts(SelectableTree.Of(parsed, breakLongWords: true)).ShouldBe(made);
+
+        made.Count.ShouldBeGreaterThan(10);
+    }
+
+    private static List<string> Texts(Layout.Node tree) =>
+        [.. Layout.Engine.Arrange(tree, new Rect<float>(0, 0, 200, 4000), new WideMeasure())
+            .Select(a => ((a.Node as Layout.Node.Leaf)?.Content as Layout.Content.Text)?.Value)
+            .OfType<string>()];
+
     // The Summary card of Home and a flight's page is a Markdown view too, with and without the walk for the legs it names.
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public void TheSummaryCardsSentenceStaysInTheCard(bool namesALeg)
     {
-        var flight = new Pilot.Contracts.FlightRow
-        {
-            Code = "PIL1", Repo = "pilot", RepoPath = "/r/pilot", Issue = 1, Title = "Fix it", Branch = "flight/PIL1",
-            Worktree = "/r/pilot/w", Base = "main", State = Pilot.Contracts.FlightState.Flying, CreatedAt = Live.At,
-        };
-        var leg = new Pilot.Contracts.LegRow { Flight = "PIL1", Name = "parser", Order = 1, Goal = "g", DoneWhen = "d", State = Pilot.Contracts.LegState.Flying };
-        var legs = namesALeg ? LegBook.For([FlightLine.Build([flight], [], Live.At, [leg]).Single()], null) : null;
+        var legs = namesALeg ? Legs() : null;
         var card = new SummaryCard();
 
         var tree = card.Parsed((namesALeg ? "PIL1/parser " : "") + Sentence, Palette.Standard, legs);
@@ -220,6 +230,17 @@ public sealed class ChineseLinesTests
         card.Walks.ShouldBe(namesALeg ? 1 : 0);
         leaves.Count.ShouldBeGreaterThan(1);
         leaves.ShouldAllBe(a => a.Bounds.X >= 0 && a.Bounds.X + a.Bounds.Width <= 400);
+    }
+
+    private static LegBook Legs()
+    {
+        var flight = new Pilot.Contracts.FlightRow
+        {
+            Code = "PIL1", Repo = "pilot", RepoPath = "/r/pilot", Issue = 1, Title = "Fix it", Branch = "flight/PIL1",
+            Worktree = "/r/pilot/w", Base = "main", State = Pilot.Contracts.FlightState.Flying, CreatedAt = Live.At,
+        };
+        var leg = new Pilot.Contracts.LegRow { Flight = "PIL1", Name = "parser", Order = 1, Goal = "g", DoneWhen = "d", State = Pilot.Contracts.LegState.Flying };
+        return LegBook.For([FlightLine.Build([flight], [], Live.At, [leg]).Single()], null);
     }
 
     // A space the text does not have never shows in a cut one, between the pieces of a sentence or of a word broken by character.
