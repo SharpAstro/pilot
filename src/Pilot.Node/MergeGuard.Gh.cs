@@ -81,9 +81,16 @@ public static partial class MergeGuard
     [GeneratedRegex(@"\b(?:(?<merges>mergePullRequest|enqueuePullRequest|enablePullRequestAutoMerge|mergeBranch)|(?<writes>createCommitOnBranch|updateRefs?|createRef|deleteRef))\b", RegexOptions.IgnoreCase)]
     private static partial Regex Mutation();
 
-    // A repository's address in GitHub's REST API, which tells cases apart, and what is asked of it. The repository can be one word of a script's ("repos/$REPO/merges"), so what follows it says where it ends.
-    [GeneratedRegex(@"^(?:repos/(?<repo>[^/]*/[^/]*|[^/]*)|repositories/[^/]*)(?:/(?<rest>(?:pulls|merges|merge-upstream|contents|git|branches|releases)(?:/.*)?))?$")]
+    // What is asked of a repository, by the part of its address that follows the repository.
+    private const string RepositoryParts = "pulls|merges|merge-upstream|contents|git|branches|releases";
+
+    // A repository's address in GitHub's REST API, which tells cases apart, and what is asked of it. The repository is owner/name, or one word of a script's ("repos/$REPO/merges", or nothing where a substitution stood)
+    // when one of those parts follows right behind it.
+    [GeneratedRegex(@"^(?:repos/(?<repo>(?:[^/]*[$%][^/]*)?(?=/(?:" + RepositoryParts + @")(?:/|$))|[^/]*/[^/]*|[^/]*)|repositories/[^/]*)(?:/(?<rest>(?:" + RepositoryParts + @")(?:/.*)?))?$")]
     private static partial Regex RepositoryPath();
+
+    [GeneratedRegex("^(?:" + RepositoryParts + ")$")]
+    private static partial Regex RepositoryPart();
 
     [GeneratedRegex(@"^(?:[a-z][a-z0-9+.-]*://)?[^/]*\.[^/]*/+(?:api/(?:v3/)?)?", RegexOptions.IgnoreCase)]
     private static partial Regex ApiHost();
@@ -244,6 +251,11 @@ public static partial class MergeGuard
                         yield return ("", args[i]);
                         continue;
                     }
+                    // PowerShell's -Method:Put, a name and its value in one word.
+                    if (flag.IndexOf(':') is > 2 and var colon && colon + 1 < flag.Length && names.Any(n => n[1] != '-' && n.StartsWith(flag[..colon], StringComparison.OrdinalIgnoreCase)))
+                    {
+                        (flag, value) = (flag[..colon], args[i] with { Text = flag[(colon + 1)..] });
+                    }
                     // PowerShell takes any case of a parameter's name, and any start of it that is no other's.
                     var named = names.FirstOrDefault(n => n == flag) ?? names.FirstOrDefault(n => n[1] != '-' && flag.Length > 2 && n.StartsWith(flag.TrimEnd(':'), StringComparison.OrdinalIgnoreCase));
                     if (named is null && flag.StartsWith("--", StringComparison.Ordinal))
@@ -275,7 +287,7 @@ public static partial class MergeGuard
                 return null;
             }
             var address = ApiHost().Replace(call.Path, "").TrimStart('/').Split('?', 2);
-            var path = Uri.UnescapeDataString(address[0]).TrimEnd('/');
+            var path = Rooted(Uri.UnescapeDataString(address[0]).TrimEnd('/'));
             if (path.Equals("graphql", StringComparison.OrdinalIgnoreCase))
             {
                 return GraphQlReason(command, call);
@@ -318,6 +330,21 @@ public static partial class MergeGuard
                 (_, null) => $"writes to the branch that its `{field}` names, which cannot be read before it runs",
                 (_, { } value) => Protected(Placed(value, repository), repository) is { } name ? $"writes to `{name}`" : null,
             };
+        }
+
+        /// <summary>
+        /// An address from where it says something. One that begins with a variable that is not known here, or with a substitution, which leaves nothing ("$API/pulls/5/merge"), is a repository's where a part of such
+        /// an address follows.
+        /// </summary>
+        private static string Rooted(string path)
+        {
+            var parts = path.Split('/');
+            bool Unknown(int until) => parts[..until].Any(part => part.Contains('$') || part.Contains('%'));
+            if (Array.FindIndex(parts, part => part is "repos" or "repositories" or "graphql") is >= 0 and var known)
+            {
+                return known > 0 && Unknown(known) ? string.Join('/', parts[known..]) : path;
+            }
+            return Array.FindIndex(parts, RepositoryPart().IsMatch) is >= 0 and var at && (at == 0 || Unknown(at)) ? $"repos/$/{string.Join('/', parts[at..])}" : path;
         }
 
         // gh's own words for the branch the folder is on.

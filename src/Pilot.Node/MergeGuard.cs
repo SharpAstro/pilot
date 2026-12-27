@@ -147,7 +147,7 @@ public static partial class MergeGuard
                 return null;
             }
             var folder = cwd ?? Environment.CurrentDirectory;
-            return Guarded(folder, watchtowerFolder) || isNodeSession?.Invoke() == true ? Reason(command, folder, powershell, git, ghAlias, machine) : null;
+            return Guarded(folder, watchtowerFolder) || isNodeSession?.Invoke() == true ? Reason(command, folder, powershell, git, ghAlias, machine, JobFolder(hookJson)) : null;
         }
         catch (JsonException)
         {
@@ -165,6 +165,15 @@ public static partial class MergeGuard
         && root["tool_input"] is JsonObject input
         && Text(input["command"]) is { Length: > 0 } command
             ? (command, tool == PowerShell, Text(root["cwd"]) is { Length: > 0 } cwd ? cwd : null)
+            : null;
+
+    /// <summary>
+    /// The folder that Claude Code gives the background session of a PreToolUse input for what it makes meanwhile, which its lines name as <c>CLAUDE_JOB_DIR</c>: under the config folder, by the start of the
+    /// session's id. The variable is in the session's environment, not in the one the guard runs in.
+    /// </summary>
+    internal static string? JobFolder(string hookJson) =>
+        Text((JsonNode.Parse(hookJson) as JsonObject)?["session_id"]) is { Length: >= 8 } session && session[..8].All(char.IsAsciiLetterOrDigit)
+            ? Path.Combine(Flights.ClaudeProjectFolders.ConfigDir(), "jobs", session[..8])
             : null;
 
     internal static string? Text(JsonNode? node) => node?.GetValueKind() == JsonValueKind.String ? node.GetValue<string>() : null;

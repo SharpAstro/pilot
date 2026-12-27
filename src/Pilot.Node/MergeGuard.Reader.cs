@@ -21,8 +21,8 @@ public static partial class MergeGuard
     /// <summary>
     /// Why the line <paramref name="command"/>, run in <paramref name="folder"/>, is refused to a node session, or null when it is not: what <see cref="Decide"/> asks about a shell call, once it knows whose it is.
     /// </summary>
-    private static string? Reason(string command, string folder, bool powershell, GitQuery? git, Func<string, string?>? ghAlias, string? machine) =>
-        new Reader(git ?? RunGit, ghAlias ?? GhAliases(), new Lazy<string>(() => machine ?? Machine())).Read(command, folder, powershell);
+    private static string? Reason(string command, string folder, bool powershell, GitQuery? git, Func<string, string?>? ghAlias, string? machine, string? jobFolder = null) =>
+        new Reader(git ?? RunGit, ghAlias ?? GhAliases(), new Lazy<string>(() => machine ?? Machine()), jobFolder).Read(command, folder, powershell);
 
     /// <summary>
     /// <see cref="Decide"/> for a line that a node session hands the node to run (<c>pilot run</c>, a bench, a leg's check), which runs in the shell that <see cref="Flights.ShellScript"/> picks for it and in
@@ -49,7 +49,7 @@ public static partial class MergeGuard
     /// One line, read command by command as its shell runs them: where each one runs (<c>cd</c>, <c>pushd</c>, a subshell), what the line itself sets and writes before a command uses it, and what a command
     /// runs in a shell of its own. Made for one line and used once.
     /// </summary>
-    private sealed partial class Reader(GitQuery git, Func<string, string?> ghAlias, Lazy<string> machine)
+    private sealed partial class Reader(GitQuery git, Func<string, string?> ghAlias, Lazy<string> machine, string? jobFolder)
     {
         /// <summary>A word as its program gets it, with the variables that this line sets put in; what a substitution in it prints is left out of <paramref name="Text"/>.</summary>
         private sealed record Arg(string Text, ShellWord Word)
@@ -286,8 +286,12 @@ public static partial class MergeGuard
         /// </summary>
         private string? Known(Arg arg, Command command) => Said(arg.Text + string.Concat(arg.Word.Subs.Select(sub => Printed(sub, command))));
 
-        // A text that says something beside the variables in it; null for one that does not.
-        private static string? Said(string? text) => text is not null && Variable().Replace(text, "").Any(char.IsLetterOrDigit) ? text : null;
+        // What a shell fills in by itself: a variable of any kind, with what is taken from it (${x#y}, $args[0], $q.Text), and what a function or a script was given ($1, $@).
+        [GeneratedRegex(@"\$(?:\{[^{}]*\}|(?:env:)?\w+(?:\[[^\]]*\]|\.\w+)*|[@*#?$!-])", RegexOptions.IgnoreCase)]
+        private static partial Regex FilledIn();
+
+        // A text that says something beside what is filled in; null for one that does not.
+        private static string? Said(string? text) => text is not null && FilledIn().Replace(text, "").Any(char.IsLetterOrDigit) ? text : null;
 
         // What the last command of a substitution prints.
         private string? Printed(List<ShellPart> parts, Command command)
@@ -322,6 +326,9 @@ public static partial class MergeGuard
                         words.RemoveAt(0);
                     }
                     return Said(string.Join(' ', words.Select(w => Known(w, command) ?? w.Text)));
+                // bash's $(< file), which has no program.
+                case "" when command is { PowerShell: false, Words: [] }:
+                    return Input(command);
                 case "cat" or "type" or "get-content" or "gc":
                     var files = FileWords(command).ConvertAll(a => Taken(a, command));
                     return files.Count == 0 ? Input(command) : files.Contains(null) ? null : string.Concat(files);
@@ -383,9 +390,10 @@ public static partial class MergeGuard
         private static readonly string[] FolderVariables = ["TEMP", "TMP", "TMPDIR", "USERPROFILE", "LOCALAPPDATA", "APPDATA"];
 
         // Git Bash's /tmp is the user's temp folder, which a path of Windows' own does not say.
-        private static string PathOf(string file, Command command)
+        private string PathOf(string file, Command command)
         {
-            file = Variable().Replace(file, m => FolderVariables.FirstOrDefault(name => name == Key(m.Groups["name"].Value, command.PowerShell)) is { } name && Environment.GetEnvironmentVariable(name) is { Length: > 0 } folder ? folder : m.Value);
+            file = Variable().Replace(file, m => Key(m.Groups["name"].Value, command.PowerShell) is var named && named == "CLAUDE_JOB_DIR" ? jobFolder ?? m.Value
+                : FolderVariables.Contains(named) && Environment.GetEnvironmentVariable(named) is { Length: > 0 } folder ? folder : m.Value);
             return Resolve(command.Folder, OperatingSystem.IsWindows() && !command.PowerShell && file.StartsWith("/tmp/", StringComparison.Ordinal) ? Path.Combine(Path.GetTempPath(), file["/tmp/".Length..]) : file);
         }
 

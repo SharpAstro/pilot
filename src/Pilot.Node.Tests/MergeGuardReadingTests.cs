@@ -240,6 +240,17 @@ public sealed class MergeGuardReadingTests : IDisposable
     [InlineData("gh api -X PUT \"repos/$REPO/pulls/$n/merge\"")]
     [InlineData("gh api -X PUT repos/$(gh repo view --json nameWithOwner -q .nameWithOwner)/pulls/3/merge")]
     [InlineData("gh api -X PUT https://api.github.com/repos/o/r/pulls/3/merge")]
+    [InlineData("gh api -X PUT repos/$REPO/pulls/3/merge")]
+    [InlineData("gh api -X PUT repos/$OWNER/r/pulls/3/merge")]
+    [InlineData("gh api -X PUT repos/o/git/pulls/3/merge")]
+    // An address whose beginning is not known here.
+    [InlineData("gh api -X PUT \"$API/pulls/5/merge\"")]
+    [InlineData("API=$(python where.py); gh api -X PUT \"$API/pulls/5/merge\"")]
+    [InlineData("gh api -X PUT \"$(python where.py)/pulls/5/merge\"")]
+    [InlineData("gh api -X PUT \"$BASE/repos/o/r/pulls/5/merge\"")]
+    [InlineData("gh api repos/$REPO/merges -f base=main -f head=flight/x")]
+    [InlineData("REPO=$(gh repo view --json nameWithOwner -q .nameWithOwner); gh api repos/$REPO/merges -f base=main -f head=flight/x")]
+    [InlineData("gh api repos/$(gh repo view --json nameWithOwner -q .nameWithOwner)/merges -f base=main -f head=flight/x")]
     [InlineData("gh api repos/o/r/merges -f base=main -f head=flight/x")]
     [InlineData("gh api -X POST repos/o/r/merges -fbase=main -fhead=x")]
     [InlineData("gh api repos/{owner}/{repo}/merges --raw-field=base=main --raw-field head=x")]
@@ -259,6 +270,10 @@ public sealed class MergeGuardReadingTests : IDisposable
     [InlineData("gh api -X DELETE repos/o/r/contents/a.txt -f message=x -f sha=abc")]
     [InlineData("gh api -X PUT repos/o/r/contents/a.txt --input nowhere.json")]
     [InlineData("gh api repos/o/r/merge-upstream -f branch=main")]
+    [InlineData("gh api repos/$REPO/merge-upstream -f branch=main")]
+    [InlineData("gh api repos/$REPO/git/refs -f ref=refs/heads/main -f sha=abc")]
+    [InlineData("gh api -X PUT repos/$REPO/contents/releases/a.txt -f message=x -f content=eA==")]
+    [InlineData("gh api -X PATCH \"$API/git/refs/heads/main\" -f sha=abc")]
     [InlineData("gh api repos/o/r/branches/main/rename -f new_name=old")]
     [InlineData("gh api repos/o/r/branches/x/rename -f new_name=main")]
     [InlineData("gh api -X PATCH repos/o/r -f default_branch=flight/x")]
@@ -272,6 +287,12 @@ public sealed class MergeGuardReadingTests : IDisposable
     [InlineData("gh api repos/o/r/contents/a.txt?ref=main")]
     [InlineData("gh api repos/o/r/commits/main/check-runs")]
     [InlineData("gh api repos/o/r/merges -f base=flight/x -f head=main")]
+    [InlineData("gh api repos/$REPO/merges -f base=flight/x -f head=main")]
+    [InlineData("gh api \"$API/pulls/5/merge\"")]
+    [InlineData("gh api -X PUT \"$API/pulls/5/update-branch\"")]
+    [InlineData("gh api -X POST \"$URL\" -f body=x")]
+    [InlineData("gh api -X PUT user/starred/o/merges")]
+    [InlineData("gh api -X POST orgs/$ORG/repos -f name=x")]
     [InlineData("echo '{\"base\":\"flight/x\",\"head\":\"main\"}' | gh api repos/o/r/merges --input -")]
     [InlineData("gh api -X PUT repos/o/r/contents/a.txt -f message=x -f branch=flight/x")]
     [InlineData("gh api -X DELETE repos/o/r/git/refs/heads/flight/x")]
@@ -341,12 +362,25 @@ public sealed class MergeGuardReadingTests : IDisposable
             $"gh api graphql -f query='{query}' -F n=5", $"gh api graphql -F query=@{queryFile} -F n=5", $"Q='{query}'; gh api graphql -f query=\"$Q\" -F n=5", $"echo '{body}' | gh api graphql --input -",
             $"gh api graphql -f query=\"$(cat <<'EOF'\n{query}\nEOF\n)\" -F n=5", $"cat > made.graphql <<'EOF'\n{query}\nEOF\ngh api graphql -F query=@made.graphql", $"cat > /tmp/made.json <<'EOF'\n{body}\nEOF\ngh api graphql --input /tmp/made.json",
             "gh api graphql -f query=\"query { repository(owner: \\\"$OWNER\\\", name: \\\"$REPO\\\") { id } }\"",
+            $"gh api graphql -f query=\"$(< {queryFile})\" -F n=5",
             // A mutation that writes no branch, and one of those names where it is only a text.
             "gh api graphql -f query='mutation{resolveReviewThread(input:{threadId:\"x\"}){thread{id}}}'", "gh api graphql -f query='mutation($b:String!){addComment(input:{body:$b}){clientMutationId}}' -f b='mergePullRequest is its name'",
         })
         {
             Decide(command).ShouldBeNull(command);
         }
+    }
+
+    /// <summary>Claude Code names a background session's own folder in its environment, which the guard does not run in: it is known by the session's id.</summary>
+    [Fact]
+    public void AFileInTheSessionsOwnFolderIsRead()
+    {
+        const string session = "0a1b2c3d-1111-2222-3333-444455556666";
+        string Hook(string? id) => new JsonObject { ["tool_name"] = "Bash", ["tool_input"] = new JsonObject { ["command"] = "gh pr view 5" }, ["session_id"] = id }.ToJsonString();
+
+        MergeGuard.JobFolder(Hook(session)).ShouldBe(Path.Combine(Flights.ClaudeProjectFolders.ConfigDir(), "jobs", "0a1b2c3d"));
+        MergeGuard.JobFolder(Hook("../../x/y/z")).ShouldBeNull();
+        MergeGuard.JobFolder(Hook(null)).ShouldBeNull();
     }
 
     [Theory]
@@ -357,6 +391,12 @@ public sealed class MergeGuardReadingTests : IDisposable
     [InlineData("python made.py > q.graphql; gh api graphql -F query=@q.graphql")]
     [InlineData("gh api graphql -f query=\"$(python made.py)\"")]
     [InlineData("gh api graphql -f query=\"$QUERY\"")]
+    // What a function or a script is given, which is not followed to where it is called.
+    [InlineData("gql() { gh api graphql -f query=\"$1\"; }; gql 'mutation { mergePullRequest(input:{pullRequestId:\"x\"}) { clientMutationId } }'")]
+    [InlineData("gh api graphql -f query=\"${1:?}\"")]
+    [InlineData("gh api graphql -f query=\"$*\"")]
+    [InlineData("gh api graphql -f query=\"$(< nowhere.graphql)\"")]
+    [InlineData("gh api graphql -F query=@\"$CLAUDE_JOB_DIR/tmp/nowhere.graphql\"")]
     [InlineData("echo \"{\\\"query\\\":\\\"$QUERY\\\"}\" | gh api graphql --input -")]
     [InlineData("curl -d @nowhere.json https://api.github.com/graphql")]
     public void AGraphQlQueryThatCannotBeReadBeforeItRunsIsRefusedSayingWhy(string command)
@@ -379,6 +419,8 @@ public sealed class MergeGuardReadingTests : IDisposable
     [InlineData("cat <<'EOF' | curl --data-binary @- https://api.github.com/graphql\n{\"query\":\"mutation{deleteRef(input:{}){x}}\"}\nEOF")]
     [InlineData("Invoke-RestMethod -Method Put -Uri https://api.github.com/repos/o/r/pulls/5/merge -Headers $h", "PowerShell")]
     [InlineData("irm https://api.github.com/repos/o/r/pulls/5/merge -Method PUT", "PowerShell")]
+    [InlineData("irm https://api.github.com/repos/o/r/pulls/5/merge -Method:Put", "PowerShell")]
+    [InlineData("irm https://api.github.com/repos/o/r/merges -me:Post -Body:'{\"base\":\"main\",\"head\":\"x\"}'", "PowerShell")]
     [InlineData("$b = '{\"query\":\"mutation{mergePullRequest(input:{}){x}}\"}'; Invoke-RestMethod -Uri https://api.github.com/graphql -Method Post -Body $b", "PowerShell")]
     public void ARequestToTheApiWithoutGhIsReadAsOneWithIt(string command, string tool = "Bash") => Decide(command, tool).ShouldNotBeNull().ShouldContain(Way);
 
@@ -390,6 +432,7 @@ public sealed class MergeGuardReadingTests : IDisposable
     [InlineData("curl -fsS http://127.0.0.1:5000/merges -d base=main")]
     [InlineData("irm https://api.nuget.org/v3/index.json", "PowerShell")]
     [InlineData("Invoke-RestMethod https://api.github.com/repos/o/r/pulls/5", "PowerShell")]
+    [InlineData("irm https://api.github.com/repos/o/r/pulls/5/merge -Method:Get", "PowerShell")]
     public void ARequestThatOnlyReadsOrGoesElsewherePasses(string command, string tool = "Bash") => Decide(command, tool).ShouldBeNull();
 
     /// <summary>gh and git however the shell comes to them: by a path, a substitution that finds them, a variable or a program that only runs another.</summary>
