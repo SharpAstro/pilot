@@ -872,7 +872,7 @@ public sealed class MergeArmTests
         await using var node = await NodeHarness.StartOnModelAsync(Ct);
         Ready(node);
         node.App.Services.GetRequiredService<PrChecks>().RerunFirst = false;
-        node.State.PutFlight(node.State.Flights().Single() with { MergeWhenGreen = [PrHead, "squash", "", LegCommander.ArmedByRules] });
+        node.State.PutFlight(node.State.Flights().Single() with { MergeWhenGreen = [PrHead, "squash"] });
         node.GitHub.Summary = GhAnswers.ChecksWithStatus(("fail", "build (linux)"));
         var written = false;
         node.GitHub.OnCall = _ =>
