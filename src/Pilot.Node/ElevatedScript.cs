@@ -19,8 +19,8 @@ internal static class ElevatedScript
     internal const int LongestArguments = 30_000;
 
     /// <summary>
-    /// What every script begins with: PowerShell looks for the modules that its commands come from in its own folder, in those of Program Files and in the system's, which only an administrator writes to. It would look in the person's own folder first,
-    /// which any program of theirs writes to. No command stands in it, as that one would still be looked for there.
+    /// What every script begins with: PowerShell looks for the modules that its commands come from in its own folder, in those of Program Files and in the system's, which only an administrator writes to, and nowhere else. No command stands in it,
+    /// as that one would be looked for before the folders are named.
     /// </summary>
     internal const string SystemModulesOnly =
         "$env:PSModulePath = [string]::Join(';', @([IO.Path]::Combine($PSHOME, 'Modules'), "

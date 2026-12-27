@@ -203,7 +203,8 @@ public static partial class DefenderExclusions
         live.Readable || record is null ? live : live with { Readable = true, Paths = record.Paths, Processes = record.Processes };
 
     /// <summary>
-    /// Loads Defender's commands from the system's folder. Left to find them itself, pwsh 7 takes a module that is not marked for it through Windows PowerShell, and loads what it wrote for that from the temporary folder of the person.
+    /// Loads Defender's commands from the system's folder, by the path of their module and into this very process: the module is marked for Windows PowerShell only,
+    /// hence <c>-SkipEditionCheck</c>.
     /// </summary>
     internal const string LoadDefender =
         "Import-Module -SkipEditionCheck -ErrorAction Stop -Name ([IO.Path]::Combine([Environment]::GetFolderPath('System'), 'WindowsPowerShell', 'v1.0', 'Modules', 'Defender', 'Defender.psd1'))\n";

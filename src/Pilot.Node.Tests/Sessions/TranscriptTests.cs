@@ -137,6 +137,14 @@ public sealed class TranscriptTests : IDisposable
         return Read().PersonPromptAt;
     }
 
+    /// <summary>What the node or another session says stands as a typed line once it resumed the session, and is no prompt of the person's.</summary>
+    [Theory]
+    [InlineData("[node] A card opened: c1")]
+    [InlineData("[session de1-helper] carry on")]
+    [InlineData("[program cli] carry on")]
+    public void AResumedLineOfSomebodyElsesSetsNoPersonPrompt(string said) =>
+        PersonPromptOf(Prompt(Human, System.Text.Json.JsonSerializer.Serialize(said))).ShouldBeNull();
+
     [Fact]
     public void AMainChainHumanTypedUserLineSetsThePersonPromptAndALaterNonPromptLineLeavesIt()
     {

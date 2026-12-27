@@ -588,18 +588,14 @@ public sealed partial class TranscriptBook(ClaudeProfile profile)
             }
         }
 
-        // A message as it is compared: without the relay's footer, the node's prefix or a session's mark, with its line endings
-        // and runs of whitespace as single spaces.
+        // A message as it is compared: without the relay's footer or the node's prefix, with its line endings and runs of
+        // whitespace as single spaces.
         internal static string Same(string text)
         {
             text = Unrelayed(text);
             if (text.StartsWith(NodeVoice.Prefix, StringComparison.Ordinal))
             {
                 text = text[NodeVoice.Prefix.Length..];
-            }
-            else if (SessionVoice.TryRead(text, out _, out var words))
-            {
-                text = words;
             }
             return WhiteSpace().Replace(text, " ").Trim();
         }

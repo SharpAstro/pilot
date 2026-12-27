@@ -310,6 +310,7 @@ public sealed class TranscriptBookTests : IDisposable
         // A resume delivers the words without the relay's footer, with no dequeue between.
         { ClaudeCliDelivery.RelayText("why did it fail?"), "why did it fail?", "relayed, resumed without the footer" },
         { ClaudeCliDelivery.RelayText("why did it fail?", "ab12cd34"), "why did it fail?", "relayed with a reply note, resumed" },
+        { ClaudeCliDelivery.RelayText("[session de1-helper] why did it fail?"), "[session de1-helper] why did it fail?", "another session's, resumed without the footer" },
         { CardForm("why did it fail?"), CardForm("why did it fail?"), "card context" },
         { ClaudeCliDelivery.RelayText(CardForm("why did it fail?")), CardForm("why did it fail?"), "card context relayed, resumed" },
         { ClaudeCliDelivery.RelayText(CardForm("why did it fail?")), ClaudeCliDelivery.RelayText(CardForm("why did it fail?")), "card context relayed, taken whole" },
