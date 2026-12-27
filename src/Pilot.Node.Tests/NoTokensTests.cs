@@ -140,23 +140,6 @@ public sealed class NoTokensTests
         after.State.Cards().Count(c => c.Kind == CardKinds.PairAgain).ShouldBe(lines.Count);
     }
 
-    // The node looks into a file that it could not read again and again, and for that moment nobody can write it.
-    private static async Task WriteOnceFreeAsync(string file, string text)
-    {
-        for (var left = 100; ; left--)
-        {
-            try
-            {
-                await File.WriteAllTextAsync(file, text, Ct);
-                return;
-            }
-            catch (IOException) when (left > 0)
-            {
-                await Task.Delay(20, Ct);
-            }
-        }
-    }
-
     [Fact]
     public async Task ADamagedGrantsFileDoesNotStopTheNodeAndIsReadAgain()
     {
@@ -173,9 +156,28 @@ public sealed class NoTokensTests
 
         (await node.Client.SendAsync(Note("on the socket"), Ct)).Success.ShouldBeTrue();
         node.State.Cards().ShouldContain(c => c.Kind == CardKinds.PairAgain, "what this machine held is another file");
-        await WriteOnceFreeAsync(file, whole);
+        await File.WriteAllTextAsync(file, whole, Ct);
         using var paired = NodeClient.Remote(At(node), pairing, "SE7", laptop.Keys);
         (await paired.SendAsync(Note("from the network"), Ct)).Success.ShouldBeTrue();
+    }
+
+    /// <summary>On Windows the node's read of grants.json keeps no writer out, and is not kept out by one (SharpAstro/LAN.Lib#26, pilot #2174).</summary>
+    [Fact]
+    public async Task TheGrantsFileIsReadWhileAnotherProgramHasItOpenToWrite()
+    {
+        using var laptop = new PairedTestMachine();
+        var before = await StartAsync(onTheNetwork: true);
+        var pairing = await laptop.PairWithAsync(before, "LE2");
+        await before.StopKeepingFolderAsync();
+        using var writer = new FileStream(Path.Combine(before.Options.DataFolder, "grants.json"), FileMode.Open, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete);
+
+        await using var node = await StartAsync(onTheNetwork: true, before.Folder);
+        // Closed before the node is disposed, which deletes the folder.
+        using var closedFirst = writer;
+
+        using var paired = NodeClient.Remote(At(node), pairing, "SE7", laptop.Keys);
+        var answer = await paired.SendAsync(Note("from the network"), Ct);
+        answer.Success.ShouldBeTrue(answer.Error);
     }
 
     [Fact]
