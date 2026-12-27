@@ -26,6 +26,7 @@ public sealed class InvariantTraitTests
         typeof(JobObjectCodeGuardTests),
         typeof(NoNullForgivingTests),
         typeof(NoCommittedPicturesTests),
+        typeof(PrChecksWritesTests),
     ];
 
     [Fact]
