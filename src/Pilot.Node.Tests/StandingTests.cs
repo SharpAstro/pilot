@@ -61,6 +61,84 @@ public sealed class StandingTests
         }
     }
 
+    /// <summary>A PR's fixer and a design's designer are kept to that, as a flight's sessions are to their flight; before their rows are known their names say it.</summary>
+    [Fact]
+    public void AFixerActsOnItsPrAndADesignerOnItsDesign()
+    {
+        var state = new NodeState(new InMemoryJournal(), TimeProvider.System);
+        state.PutPrReview(new PrReviewRow
+        {
+            Repo = "acme/widget", Number = 7, Url = "https://github.com/acme/widget/pull/7", Base = "main", Head = "cafe0000", ClonePath = "/r/widget", State = PrReviewState.Reviewed, Reviewer = "du1-review-widget-7",
+            Worktree = "/r/review7", StartedAt = DateTimeOffset.UtcNow, Fixer = "du1-fix-widget-7",
+        });
+        string? Refused(string who, string verb, string target, params string[] args)
+        {
+            var command = Command(verb, target, who, true, args);
+            return Standing.Of(command, state, "du1-watchtower").Refusal(command, state);
+        }
+
+        const string fixer = "du1-fix-widget-7";
+        Refused(fixer, Verbs.EndFix, "pr/acme/widget#7", "x").ShouldBeNull();
+        Refused(fixer, Verbs.PushFix, "pr/acme/widget#7").ShouldBeNull();
+        Refused(fixer, Verbs.Run, Verbs.NodeTarget, "/w", "0", "dotnet build").ShouldBeNull();
+        Refused(fixer, Verbs.ReportState, Verbs.NodeTarget, "working").ShouldBeNull();
+        Refused(fixer, Verbs.Say, "session/s1", "done, see the thread").ShouldBeNull();
+        var job = new JobRow { Id = "j1", Command = "dotnet test", Cwd = "/w", LogPath = "/w/j.log", Timeout = TimeSpan.FromMinutes(5), State = JobState.Running, StartedAt = DateTimeOffset.UtcNow };
+        state.PutJob(job with { OwnerName = fixer });
+        state.PutJob(job with { Id = "j2", By = fixer });
+        state.PutJob(job with { Id = "j3", OwnerName = "du1-tia1-parser" });
+        Refused(fixer, Verbs.CancelJob, "job/j1").ShouldBeNull();
+        Refused(fixer, Verbs.CancelJob, "job/j2").ShouldBeNull();
+        Refused(fixer, Verbs.CancelJob, "job/j3").ShouldNotBeNull().ShouldContain("is not this fix's job");
+        Refused(fixer, Verbs.EndFix, "pr/acme/widget#8", "x").ShouldBe("pr/acme/widget#8 is not the PR this fix is of (pr/acme/widget#7): a fixer acts on its own PR only");
+        Refused(fixer, Verbs.GoAround, "flight/TIA1").ShouldNotBeNull();
+        foreach (var verb in new[] { Verbs.Merge, Verbs.Set, Verbs.CreateFlight, Verbs.CreateIssue, Verbs.Order, Verbs.PostReview })
+        {
+            Refused(fixer, verb, verb == Verbs.Merge ? "flight/TIA1" : Verbs.NodeTarget, "x").ShouldNotBeNull($"{verb} is not a fixer's").ShouldContain("a flight session (the fix of PR pr/acme/widget#7)");
+        }
+        // One whose review went on without it has no PR any more.
+        Refused("du1-fix-widget-9", Verbs.EndFix, "pr/acme/widget#9", "x").ShouldNotBeNull().ShouldContain("none any more");
+
+        const string designer = "du1-dsn3-designer";
+        Refused(designer, Verbs.DesignPublish, "design/DSN-3").ShouldBeNull();
+        Refused(designer, Verbs.DesignShow, "design/DSN-4").ShouldBeNull();
+        Refused(designer, Verbs.ReportState, Verbs.NodeTarget, "working").ShouldBeNull();
+        // Its jobs run what its guard lets through (DesignerGuard), and those it sees to.
+        Refused(designer, Verbs.Run, Verbs.NodeTarget, "/w", "0", "pilot design render DSN-3").ShouldBeNull();
+        state.PutJob(job with { Id = "j4", By = designer });
+        Refused(designer, Verbs.CancelJob, "job/j4").ShouldBeNull();
+        Refused(designer, Verbs.CancelJob, "job/j1").ShouldNotBeNull().ShouldContain("is not this design's job");
+        Refused(designer, Verbs.DesignPublish, "design/DSN-4").ShouldBe("design-publish design/DSN-4 is not a designer's: du1-dsn3-designer works on design/DSN-3, and says how that stands");
+        foreach (var verb in new[] { Verbs.Merge, Verbs.Set, Verbs.Say, Verbs.Order, Verbs.CreateFlight })
+        {
+            Refused(designer, verb, Verbs.NodeTarget, "x").ShouldNotBeNull($"{verb} is not a designer's");
+        }
+    }
+
+    /// <summary>A session's name is known for one while it runs and after, and by what it says it is for.</summary>
+    [Theory]
+    [InlineData("du1-watchtower", true)]
+    [InlineData("du1-tia9-parser", true)]
+    [InlineData("du1-review-widget-7", true)]
+    [InlineData("du1-investigate-c12", true)]
+    [InlineData("the worker of a leg", true)]
+    [InlineData("an ended helper", true)]
+    [InlineData("gui", false)]
+    [InlineData("cli", false)]
+    public void ANameIsASessionsWhetherItRunsOrNot(string name, bool known)
+    {
+        var state = new NodeState(new InMemoryJournal(), TimeProvider.System);
+        state.PutFlight(Flight("TIA1"));
+        state.PutLeg(new LegRow { Flight = "TIA1", Name = "parser", Order = 1, Goal = "g", DoneWhen = "d", State = LegState.Done, Worker = "the worker of a leg" });
+        state.PutSession(new SessionRow
+        {
+            Id = "s1", SessionId = "s1-0", Name = "an ended helper", Kind = SessionKind.Interactive, Role = SessionRole.AdHoc, State = SessionState.Ended, Cwd = "/w", StartedAt = DateTimeOffset.UtcNow,
+            ContextTokens = 0, ContextWindow = 200_000, SpendWeighted = 0,
+        });
+
+        Standing.IsASessions(name, state, "du1-watchtower").ShouldBe(known);
+    }
+
     [Fact]
     public async Task AGuiClickAndAHumanRunCliMayMergeAsBefore()
     {

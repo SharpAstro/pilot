@@ -92,7 +92,9 @@ public static partial class NodeApp
         AddUpdates(builder, options);
         AddSettings(builder, options);
         AddSessions(builder, options, logWriter);
-        builder.Services.AddSingleton<McpHttp>();
+        builder.Services.AddSingleton(services => new SessionLooks(ct => services.GetRequiredService<SessionTracker>().PollAsync(ct), services.GetRequiredService<ILogger<SessionLooks>>(), services.GetRequiredService<TimeProvider>()));
+        builder.Services.AddSingleton(services => new McpCallers(LiveSessions(services), services.GetRequiredService<SessionLooks>()));
+        builder.Services.AddSingleton(services => new McpHttp(options, services.GetRequiredService<NodeState>(), services.GetRequiredService<ILogger<McpHttp>>()) { Callers = services.GetRequiredService<McpCallers>() });
         // The guard's git call: bounded at 2 s and run off the request thread by HookHttp; a test replaces it.
         builder.Services.AddSingleton<MergeGuard.GitQuery>(MergeGuard.RunGit);
         builder.Services.AddSingleton<HookHttp>();
@@ -471,7 +473,7 @@ public static partial class NodeApp
             // From this machine: before anybody counts as its person, the process is looked at.
             else if (Standing.AsksWhoSpeaks(command))
             {
-                command = callers.AsSeen(command, context);
+                command = await callers.AsSeenAsync(command, context, context.RequestAborted);
             }
 
             // A say takes seconds and runs off the state's lock. It is not cut short when its client goes: a session

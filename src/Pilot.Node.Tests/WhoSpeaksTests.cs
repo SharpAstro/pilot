@@ -22,7 +22,7 @@ public sealed class WhoSpeaksTests
     private static readonly DateTimeOffset T0 = new(2026, 12, 26, 9, 0, 0, TimeSpan.Zero);
 
     /// <summary>The callers a command can come from: a shell the person types in, a session the node knows, Claude Code that it does not know, a job of that session's, nobody, what came along with ssh, and a login over it.</summary>
-    private enum From { Terminal = 100, Session = 200, ClaudeCode = 300, Job = 400, Nobody = 500, Ssh = 600, Login = 700 }
+    private enum From { Terminal = 100, Session = 200, ClaudeCode = 300, Job = 400, Nobody = 500, Ssh = 600, Login = 700, Program = 800 }
 
     /// <summary>A node, and the process at the other end of its socket, which the test sets.</summary>
     private sealed class Rig : IAsyncDisposable
@@ -44,14 +44,16 @@ public sealed class WhoSpeaksTests
             .Add(400, 401, "pilot.exe", T0, "pilot").Add(401, 9, "pwsh.exe", T0.AddMinutes(-1), "pwsh -File j1.ps1")
             .Add(500, 9, "pilot.exe", T0, "pilot")
             .Add(600, 601, "pilot.exe", T0, "pilot").Add(601, 602, "cmd.exe", T0.AddMinutes(-1), "cmd.exe /c x").Add(602, 9, "sshd-session.exe", T0.AddMinutes(-2))
-            .Add(700, 701, "pilot.exe", T0, "pilot").Add(701, 602, "cmd.exe", T0.AddMinutes(-1), "cmd.exe");
+            .Add(700, 701, "pilot.exe", T0, "pilot").Add(701, 602, "cmd.exe", T0.AddMinutes(-1), "cmd.exe")
+            .Add(800, 801, "pilot.exe", T0, "pilot").Add(801, 201, "testhost.exe", T0.AddSeconds(-1), "testhost.exe --port 1");
 
         public static async Task<Rig> StartAsync(string session = "du1-helper", int? lanPort = null)
         {
             var rig = new Rig { Session = session };
-            rig._node = await NodeHarness.StartAsync(Ct, lanPort: lanPort, machine: "DU1", services: services => services.AddSingleton(new CallerChain(rig.Table)
+            rig._node = await NodeHarness.StartAsync(Ct, lanPort: lanPort, machine: "DU1", jobLauncher: new FakeJobLauncher(TimeProvider.System), services: services => services.AddSingleton(new CallerChain(rig.Table)
             {
                 PeerOf = _ => rig._caller, CanLook = true, Sessions = () => [(202, rig.Session), .. rig.Others.Select(name => (999, name))], Jobs = () => [rig.Job],
+                IsSessions = name => rig._node is { } node && Standing.IsASessions(name, node.State, node.App.Services.GetRequiredService<Watchtower>().Name),
             }));
             return rig;
         }
@@ -114,9 +116,12 @@ public sealed class WhoSpeaksTests
         {
             foreach (var typed in Typed())
             {
-                (await rig.RefusalAsync(from, typed)).ShouldNotBeNull().ShouldContain(NodeLan.CodesAreThePersons + ". This counts as an assistant's");
+                // Where no session was seen the card itself is refused, before anybody reads the code; it is asked for on no other card either.
+                var why = typed.Verb == Verbs.Answer && from is not (From.Session or From.Job) ? $"card/{Asked().Id} is the person's to answer: it stays open for them" : NodeLan.CodesAreThePersons;
+                (await rig.RefusalAsync(from, typed)).ShouldNotBeNull().ShouldContain(from == From.Job ? "this one was sent by job j1" : why + ". This counts as an assistant's");
             }
         }
+        rig.Node.State.Cards(openOnly: true).ShouldNotContain(c => c.Kind == CardKinds.AssistantAsk);
         rig.Node.State.Cards(openOnly: true).ShouldNotContain(c => c.Kind == CardKinds.PairReply);
 
         // On a machine where nobody sits, the person logs in and types it.
@@ -188,6 +193,137 @@ public sealed class WhoSpeaksTests
         var line = rig.Node.State.Cards().Single(c => c.Kind == CardKinds.NodeRan);
         line.Detail.ShouldBe("No message given\nIt counts as an assistant's, as it comes from job j1.");
         (await rig.Node.Client.GetNodeAsync(Ct)).Maintenance.ShouldBeFalse();
+    }
+
+    /// <summary>What a session runs, a test or a job, sends as that session's; what is the person's an assistant asks for itself.</summary>
+    [Fact]
+    public async Task WhatIsThePersonsAnAssistantAsksForItselfAndNoProgramOfItsDoes()
+    {
+        await using var rig = await Rig.StartAsync();
+        var set = Command(Verbs.Set, Verbs.NodeTarget, NodeSettings.MaxJobsKey, "3");
+        var order = Command(Verbs.Order, Verbs.NodeTarget, "merge what is green");
+        string? Saved() => NodeSettings.Read(rig.Node.Options.SettingsFile).Get(NodeSettings.MaxJobsKey) is { } values ? string.Join(' ', values) : null;
+
+        foreach (var (from, through) in new[] { (From.Program, "testhost 801, a program that it ran"), (From.Job, "job j1") })
+        {
+            foreach (var command in new[] { set, order, set with { Agent = true, Who = "du1-helper" } })
+            {
+                (await rig.RefusalAsync(from, command)).ShouldBe($"{command.Verb} is du1-helper's own to give, and this one was sent by {through}: give it yourself, by pilot's tool or by pilot in your own shell with its words written out, "
+                    + "and not from a program, a script or a job");
+            }
+            // What says nothing to anybody and decides nothing is taken.
+            (await rig.RefusalAsync(from, Command(Verbs.Note, Verbs.NodeTarget, "n"))).ShouldBeNull();
+        }
+        Saved().ShouldBeNull();
+        rig.Node.State.Cards().ShouldBeEmpty();
+        rig.Node.State.Snapshot().Notes.ShouldAllBe(n => n.Who == "du1-helper");
+
+        (await rig.RefusalAsync(From.Session, set)).ShouldBeNull();
+        Saved().ShouldBe("3");
+    }
+
+    /// <summary>A program that nobody is seen to have started may be anybody's: what is the person's it may ask them for.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task WhatIsThePersonsWaitsOnTheirCardWhereNobodyWasSeen(bool saysSo)
+    {
+        await using var rig = await Rig.StartAsync();
+        var set = Command(Verbs.Set, Verbs.NodeTarget, NodeSettings.MaxJobsKey, "3") with { Agent = saysSo, Why = saysSo ? "they said so" : null };
+        string? Saved() => NodeSettings.Read(rig.Node.Options.SettingsFile).Get(NodeSettings.MaxJobsKey) is { } values ? string.Join(' ', values) : null;
+
+        (await rig.RefusalAsync(From.Nobody, set)).ShouldNotBeNull().ShouldContain("set is the person's: it waits on their card");
+        (await rig.RefusalAsync(From.Nobody, Command(Verbs.Order, Verbs.NodeTarget, "merge what is green") with { Agent = saysSo })).ShouldNotBeNull().ShouldContain("order is the person's: it waits on their card");
+        (await rig.RefusalAsync(From.Ssh, Command(Verbs.LiftLimit, Verbs.NodeTarget, "go on") with { Agent = saysSo })).ShouldNotBeNull().ShouldContain("lift-limit is the person's: it waits on their card");
+        (await rig.RefusalAsync(From.Nobody, Command(Verbs.Note, Verbs.NodeTarget, "n") with { Agent = saysSo })).ShouldBeNull();
+        // What only keeps the node running needs nobody: it is what is sent along with ssh to a machine that nobody sits at.
+        (await rig.RefusalAsync(From.Ssh, Command(Verbs.Set, Verbs.NodeTarget, NodeSettings.MaintenanceKey, "on") with { Agent = saysSo })).ShouldBeNull();
+        (await rig.RefusalAsync(From.Ssh, Command(Verbs.LabelNode, Verbs.NodeTarget, "gpu=none") with { Agent = saysSo })).ShouldBeNull();
+        (await rig.Node.Client.GetNodeAsync(Ct)).Maintenance.ShouldBeTrue();
+
+        Saved().ShouldBeNull();
+        var asks = rig.Node.State.Cards(openOnly: true).Where(c => c.Kind == CardKinds.AssistantAsk).ToList();
+        asks.Count.ShouldBe(3);
+        asks.ShouldAllBe(c => c.Title.StartsWith("A program that calls itself gui asks to ") && c.Detail.ShouldNotBeNull().EndsWith("No session was seen to send it: it may come from any program on this machine."));
+        // The person's Allow does it, and nobody else's.
+        var ask = asks.Single(c => c.Choices[0].Verb == Verbs.Set);
+        (await rig.RefusalAsync(From.Session, Answer(ask, 0))).ShouldNotBeNull();
+        (await rig.RefusalAsync(From.Terminal, Answer(ask, 0))).ShouldBeNull();
+        Saved().ShouldBe("3");
+    }
+
+    /// <summary>A reviewer runs the work that it reviews. What that sends is no verdict, whatever name it gives; the reviewer's own is.</summary>
+    [Fact]
+    public async Task AVerdictIsWhatTheReviewerGivesAndNotWhatItRuns()
+    {
+        await using var rig = await Rig.StartAsync(session: "du1-tia1-review");
+        rig.Node.State.PutFlight(new FlightRow
+        {
+            Code = "TIA1", Repo = "tianwen", RepoPath = "/r", Issue = 1, Branch = "flight/tia1", Worktree = "/r/TIA1", Base = "main", State = FlightState.Flying, CreatedAt = DateTimeOffset.UtcNow,
+            Review = new ReviewRow { State = ReviewState.Reviewing, Reviewer = "du1-tia1-review", StartedAt = DateTimeOffset.UtcNow },
+        });
+        rig.Node.State.PutLeg(new LegRow { Flight = "TIA1", Name = "parser", Order = 1, Goal = "g", DoneWhen = "d", State = LegState.Done, Worker = "du1-tia1-parser" });
+        var pass = Command(Verbs.Review, "flight/TIA1", "pass", "checked it");
+
+        foreach (var from in new[] { From.Program, From.Job })
+        {
+            foreach (var command in new[] { pass, pass with { Agent = true, Who = "du1-tia1-review" } })
+            {
+                (await rig.RefusalAsync(from, command)).ShouldNotBeNull().ShouldContain("review is du1-tia1-review's own to give, and this one was sent by ");
+            }
+        }
+        rig.Node.State.Flights().Single().Review.ShouldNotBeNull().State.ShouldBe(ReviewState.Reviewing);
+
+        (await rig.RefusalAsync(From.Session, pass)).ShouldBeNull();
+        rig.Node.State.Flights().Single().Review.ShouldNotBeNull().State.ShouldBe(ReviewState.Passed);
+    }
+
+    /// <summary>A design has a key on its node and an id in its repo; its designer, which is briefed with the second, may act on it by both.</summary>
+    [Fact]
+    public async Task ADesignerActsOnItsDesignByEitherOfItsIds()
+    {
+        await using var rig = await Rig.StartAsync(session: "du1-dsn1-designer");
+        var store = rig.Node.App.Services.GetRequiredService<Designs.DesignStore>();
+        store.New("tianwen", "Sky map", "A map of the sky");
+        store.New("tianwen", "Moon", "The moon");
+        store.Update("DSN-1", r => r with { RepoId = "TIA-DSN3" });
+        store.Update("DSN-2", r => r with { RepoId = "TIA-DSN4" });
+
+        foreach (var own in new[] { "design/DSN-1", "design/TIA-DSN3", "design/tia-dsn3" })
+        {
+            (await rig.RefusalAsync(From.Session, Command(Verbs.DesignDraft, own, "replace"))).ShouldBeNull(own);
+        }
+        foreach (var other in new[] { "design/DSN-2", "design/TIA-DSN4", "design/TIA-DSN9" })
+        {
+            (await rig.RefusalAsync(From.Session, Command(Verbs.DesignDraft, other, "replace"))).ShouldNotBeNull(other).ShouldContain("is not a designer's: du1-dsn1-designer works on design/DSN-1");
+        }
+    }
+
+    /// <summary>A job speaks for its session and wakes it with its end, so nobody starts one for another.</summary>
+    [Fact]
+    public async Task AJobIsStartedByTheSessionItIsFor()
+    {
+        await using var rig = await Rig.StartAsync();
+        foreach (var name in new[] { "du1-helper", "du1-tia1-review" })
+        {
+            rig.Node.State.PutSession(new SessionRow
+            {
+                Id = $"id-{name}", SessionId = $"sid-{name}", Name = name, Kind = SessionKind.Background, Role = SessionRole.AdHoc, State = SessionState.Idle, Cwd = "/w", StartedAt = T0,
+                ContextTokens = 0, ContextWindow = 200_000, SpendWeighted = 0,
+            });
+        }
+        CommandRequest Run(string name) => Command(Verbs.Run, Verbs.SessionTarget($"id-{name}"), rig.Node.Folder, "0", "echo hello") with { Agent = true, Who = name };
+
+        (await rig.RefusalAsync(From.Session, Run("du1-tia1-review"))).ShouldBe("a job of du1-tia1-review's is that session's own to start: this one comes from du1-helper. Start it for yourself");
+        (await rig.RefusalAsync(From.Nobody, Run("du1-tia1-review"))).ShouldNotBeNull().ShouldContain("a job of du1-tia1-review's is that session's own to start: this one comes from a program in its name (");
+        (await rig.RefusalAsync(From.Session, Command(Verbs.FollowJob, "job/j1", "id-du1-tia1-review"))).ShouldNotBeNull().ShouldContain("that session's own to start");
+        rig.Node.State.Jobs().ShouldBeEmpty();
+
+        (await rig.RefusalAsync(From.Session, Run("du1-helper"))).ShouldBeNull();
+        rig.Node.State.Jobs().ShouldHaveSingleItem().OwnerName.ShouldBe("du1-helper");
+        // One that is told to nobody is still known as its.
+        (await rig.RefusalAsync(From.Session, Command(Verbs.Run, Verbs.NodeTarget, rig.Node.Folder, "0", "echo again"))).ShouldBeNull();
+        rig.Node.State.Jobs().Single(j => j.Owner is null).By.ShouldBe("du1-helper");
     }
 
     [Fact]

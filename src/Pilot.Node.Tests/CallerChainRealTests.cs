@@ -72,11 +72,17 @@ public sealed class CallerChainRealTests
             // env's own parent has ended by the time it runs the line, and the console leads on to the shell that waits.
             (await RefusalAsync(ofSession: true, bash, ["-c", $"read go; env GO=1 {line}"])).ShouldNotBeNull().ShouldContain("it comes from the session du1-helper");
         }
+        if (OperatingSystem.IsWindows())
+        {
+            // A shell that was given nothing to run gets its lines from this test, through a pipe.
+            (await RefusalAsync(ofSession: false, "cmd.exe", ["/d"], typed: line)).ShouldNotBeNull().ShouldContain("no terminal is seen above cmd");
+            node.State.Snapshot().Notes.ShouldBeEmpty();
+            return;
+        }
         node.State.Snapshot().Notes.ShouldBeEmpty();
 
-        // Typed at a shell that was given nothing to run; on Linux, which knows terminals, in one that script opens.
-        (OperatingSystem.IsWindows() ? await RefusalAsync(ofSession: false, "cmd.exe", ["/k"], typed: line)
-            : await RefusalAsync(ofSession: false, "/usr/bin/script", ["-qec", line, "/dev/null"])).ShouldBeNull();
+        // Linux knows terminals: script opens one.
+        (await RefusalAsync(ofSession: false, "/usr/bin/script", ["-qec", line, "/dev/null"])).ShouldBeNull();
         node.State.Snapshot().Notes.ShouldHaveSingleItem();
     }
 
