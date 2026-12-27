@@ -64,7 +64,8 @@ public sealed record StrayHistory(IReadOnlyDictionary<int, CpuSample> Cpu, IRead
 /// its session id is ended only when it spins, and only named when it is quiet (review of #1354).</param>
 /// <param name="Busy">Whether it is any process on the machine, the node's or not, that has computed without a break for
 /// <see cref="StraySweep.BusyFor"/> (<see cref="StraySweep.BusyKind"/>): it rings, and only a person ends it.</param>
-public sealed record Stray(int Pid, string Name, string? CommandLine, TimeSpan Age, TimeSpan? Cpu, string Owner, string Reason, string KillCommand, bool NodeLaunched, DateTimeOffset? Start = null, bool OwnerEnded = false, bool ByFolder = false, string? OwnerFlight = null, string? OwnerFolder = null, bool BySession = false, bool SpinningSession = false, bool Busy = false, bool Spinning = false);
+/// <param name="ParentPid">The parent the process table names, gone or not; null where it was not read.</param>
+public sealed record Stray(int Pid, string Name, string? CommandLine, TimeSpan Age, TimeSpan? Cpu, string Owner, string Reason, string KillCommand, bool NodeLaunched, DateTimeOffset? Start = null, bool OwnerEnded = false, bool ByFolder = false, string? OwnerFlight = null, string? OwnerFolder = null, bool BySession = false, bool SpinningSession = false, bool Busy = false, bool Spinning = false, int? ParentPid = null);
 
 /// <summary>What one finding came to: the strays, and the CPU of every process looked at, which the next finding gets as its history.</summary>
 public sealed record StrayReading(IReadOnlyList<Stray> Strays, IReadOnlyDictionary<int, CpuSample> Cpu);
@@ -283,7 +284,8 @@ public sealed partial class StrayFinder(IProcessTable table, TimeProvider time, 
                 // The only reason a live session's own process is a stray is the idle rule in Judge; a live watchtower's is named, never ended
                 // by the node, as the node has no second watchtower to speak for it while one restarts (review of #1354).
                 SpinningSession: found.Depth == 0 && owner.Kind == Kind.Session && owner.EndedAt is null && !owner.Watchtower,
-                Spinning: spinning));
+                Spinning: spinning,
+                ParentPid: byPid[pid].ParentPid));
         }
         return new StrayReading(strays, cpuNow);
     }

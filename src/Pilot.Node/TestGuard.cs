@@ -57,7 +57,7 @@ public static class TestGuard
     public static string? Decide(string hookJson, bool isNodeSession) => Decide(hookJson, () => isNodeSession);
 
     /// <summary>
-    /// Why the PreToolUse input <paramref name="hookJson"/> is refused, or null to let it through: a <c>Bash</c> or <c>PowerShell</c> call
+    /// Why the PreToolUse input <paramref name="hookJson"/> is refused, or null to let it through: a shell call (<see cref="MergeGuard.ShellCall"/>)
     /// whose command line has a part that is a <c>dotnet test</c>, or a <c>dotnet build</c> of a solution or test project, in a session
     /// <paramref name="isNodeSession"/> says is the node's (asked only once such a part is found). Anything else, and a line that is
     /// not JSON, passes.
@@ -66,14 +66,7 @@ public static class TestGuard
     {
         try
         {
-            if (JsonNode.Parse(hookJson) is not JsonObject root
-                || MergeGuard.Text(root["tool_name"]) is not (MergeGuard.Bash or MergeGuard.PowerShell)
-                || root["tool_input"] is not JsonObject input
-                || MergeGuard.Text(input["command"]) is not { Length: > 0 } command)
-            {
-                return null;
-            }
-            return Check(command, depth: 0, powershell: MergeGuard.Text(root["tool_name"]) == MergeGuard.PowerShell) is { } what && isNodeSession()
+            return MergeGuard.ShellCall(hookJson) is var (command, powershell, _) && Check(command, depth: 0, powershell) is { } what && isNodeSession()
                 ? Refusal(what)
                 : null;
         }

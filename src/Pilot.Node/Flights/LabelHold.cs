@@ -37,12 +37,13 @@ internal static class LabelHold
     /// <summary>
     /// The bodies of the hold comments pilot wrote on the flight's issue since its newest release, oldest first. A hold comment older than
     /// the newest <see cref="PilotMarks.OffHoldCommentStart"/> comment is spent: a label put on by hand after a release has no comment of
-    /// pilot's to say who or why, so it reads as held on GitHub by the owner, not as held by the earlier person for the earlier reason.
+    /// pilot's to say who or why, so it reads as held on GitHub by the owner, not as held by the earlier person for the earlier reason. A
+    /// comment that only begins like pilot's, by somebody with no say in the repo (<see cref="RepoVoices"/>), is none.
     /// </summary>
     /// <exception cref="FlightException">GitHub refused the read.</exception>
     public static async Task<string[]> CommentsAsync(IGitHub github, string repoPath, int issue, CancellationToken cancellationToken)
     {
-        var all = (await github.IssueCommentsAsync(repoPath, issue, cancellationToken)).OrderBy(c => c.CreatedAt).ToList();
+        var all = (await github.IssueCommentsAsync(repoPath, issue, cancellationToken)).Where(c => RepoVoices.HaveASay(c.Association)).OrderBy(c => c.CreatedAt).ToList();
         var released = all.LastOrDefault(c => c.Body.StartsWith(PilotMarks.OffHoldCommentStart, StringComparison.Ordinal))?.CreatedAt;
         return [.. all
             .Where(c => c.Body.StartsWith(PilotMarks.HoldCommentStart, StringComparison.Ordinal) && (released is null || c.CreatedAt > released))

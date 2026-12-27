@@ -67,8 +67,15 @@ public sealed partial class LegCommander
         try
         {
             var open = await OffLockAsync(null, () => github.IssuesAsync(flight.RepoPath, cancellationToken));
+            // Anybody may name a test in an issue. One that tells the node that a failure is known, or becomes its investigation, was opened by somebody with a say in the repo.
+            var known = new Dictionary<string, (IssueInfo? Test, IssueInfo? Class)>(StringComparer.Ordinal);
+            foreach (var test in found.Select(f => f.Test).Distinct(StringComparer.Ordinal))
+            {
+                var ofTest = await OffLockAsync(null, () => RepoVoices.FirstOpenedAsync(github, flight.RepoPath, UnrelatedFailures.NamingTest(open, test), cancellationToken));
+                known[test] = (ofTest, ofTest is null ? await OffLockAsync(null, () => RepoVoices.FirstOpenedAsync(github, flight.RepoPath, UnrelatedFailures.NamingClass(open, test), cancellationToken)) : null);
+            }
             // A failure no open issue names is someone else's only when it fails on the base too; else the leg fails as before.
-            var unknown = found.Where(f => UnrelatedFailures.Matching(open, f.Test) is null).Select(f => f.Test).ToList();
+            var unknown = known.Where(k => k.Value is (null, null)).Select(k => k.Key).ToList();
             if (unknown.Count > 0 && await OffLockAsync(null, () => PassingOnBaseAsync(flight, check, unknown, cancellationToken)) is { } passing)
             {
                 return (run with { Tail = $"{run.Tail}\nIt failed only on tests outside the flight's change, but {passing}, so it is taken as the flight's." }, null);
@@ -84,7 +91,7 @@ public sealed partial class LegCommander
                 if (investigations is not null)
                 {
                     var site = new FailureSite(flight.Repo, flight.RepoPath, flight.PullRequest, flight.Code, head, FailureWhere.PassedLegCheck, flight.PullRequestUrl);
-                    var named = UnrelatedFailures.MatchingTest(open, test);
+                    var named = known[test].Test;
                     if (await OffLockAsync(null, () => investigations.InvestigateTestAsync(site, test, output, named, cancellationToken)) is { Issue: > 0 } finding)
                     {
                         // A repeat of a failure another flight or PR hit is told to the tower, as one read from CI or the queue is. The
@@ -97,7 +104,7 @@ public sealed partial class LegCommander
                         continue;
                     }
                 }
-                var issue = UnrelatedFailures.Matching(open, test)
+                var issue = known[test].Test ?? known[test].Class
                     ?? await OffLockAsync(null, () => github.CreateIssueAsync(flight.RepoPath, UnrelatedFailures.IssueTitle(test, flight.Code),
                         UnrelatedFailures.IssueBody(test, flight.Code, leg.Name, job, output), cancellationToken));
                 listed.Add((test, issue.Number));

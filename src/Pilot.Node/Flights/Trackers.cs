@@ -121,6 +121,9 @@ public interface ITrackerReading
     /// <summary>How to read item <paramref name="id"/> with its description, comments and tasks; fits inside parentheses.</summary>
     string Read(int id);
 
+    /// <summary>Whose words in an item decide, as a sentence of its own; null where only the team writes.</summary>
+    string? Voices { get; }
+
     /// <summary>How to read another flight's item, whose tracker is that of its <c>status</c> display (#N or sc-N), in <c>repo</c>.</summary>
     string ReadOther { get; }
 
@@ -132,9 +135,11 @@ public sealed class GitHubReading : ITrackerReading
 {
     public string Noun => "issue";
 
-    public string Read(int id) => $"`gh issue view {id} --comments`";
+    public string Read(int id) => RepoVoices.ReadIssue(id);
 
-    public string ReadOther => "`gh issue view <number> -R <repo>`";
+    public string? Voices => RepoVoices.Rule;
+
+    public string ReadOther => "`gh api repos/<owner>/<repo>/issues/<number>` and its `/comments`";
 
     public string? Reminder(WorkItem item) => null;
 }
@@ -146,6 +151,8 @@ public sealed class ShortcutReading : ITrackerReading
     public string Read(int id) =>
         $"the Shortcut MCP tool `stories-get-by-id` with id {id} and full detail when this session has it, else " +
         $"`curl -s -H \"Shortcut-Token: ${ShortcutTracker.TokenVariable}\" {ShortcutTracker.Endpoint}{id}`; read its description, comments and tasks";
+
+    public string? Voices => null;
 
     public string ReadOther =>
         "a Shortcut story (shown as sc-N) with `stories-get-by-id` (full detail) or the curl above on its number, a GitHub issue (shown as #N) " +

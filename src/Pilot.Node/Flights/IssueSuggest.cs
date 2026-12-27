@@ -40,7 +40,7 @@ public sealed class ClaudeIssueReadinessChecker : IIssueReadinessChecker
         ClaudeRun run;
         try
         {
-            run = await ClaudeCli.RunAsync(["-p", "--model", Model], Prompt(issue), repoPath, Timeout, cancellationToken);
+            run = await ClaudeCli.RunAsync(OneShotCall.Args(Model, OneShotCall.Reading), Prompt(issue), repoPath, Timeout, cancellationToken);
         }
         catch (Exception ex) when (ex is TimeoutException or FileNotFoundException or InvalidOperationException)
         {
@@ -142,7 +142,7 @@ public sealed class ClaudeMilestoneSuggester : IMilestoneSuggester
         ClaudeRun run;
         try
         {
-            run = await ClaudeCli.RunAsync(["-p", "--model", Model], Prompt(items, open), repoPath, Timeout, cancellationToken);
+            run = await ClaudeCli.RunAsync(OneShotCall.Args(Model), Prompt(items, open), repoPath, Timeout, cancellationToken);
         }
         catch (Exception ex) when (ex is TimeoutException or FileNotFoundException or InvalidOperationException)
         {

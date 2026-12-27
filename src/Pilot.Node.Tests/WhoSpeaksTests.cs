@@ -32,6 +32,9 @@ public sealed class WhoSpeaksTests
 
         public string Session { get; private init; } = "du1-helper";
 
+        /// <summary>Sessions that run here too, and stand above none of the callers.</summary>
+        public List<string> Others { get; } = [];
+
         public NodeHarness Node => _node ?? throw new InvalidOperationException("the node has not started");
 
         public FakeProcessTable Table { get; } = new FakeProcessTable()
@@ -48,7 +51,7 @@ public sealed class WhoSpeaksTests
             var rig = new Rig { Session = session };
             rig._node = await NodeHarness.StartAsync(Ct, lanPort: lanPort, machine: "DU1", services: services => services.AddSingleton(new CallerChain(rig.Table)
             {
-                PeerOf = _ => rig._caller, CanLook = true, Sessions = () => [(202, rig.Session)], Jobs = () => [rig.Job], Watchtower = () => "du1-watchtower",
+                PeerOf = _ => rig._caller, CanLook = true, Sessions = () => [(202, rig.Session), .. rig.Others.Select(name => (999, name))], Jobs = () => [rig.Job],
             }));
             return rig;
         }
@@ -205,19 +208,62 @@ public sealed class WhoSpeaksTests
         tower.ActingForPerson.ShouldBeTrue();
     }
 
+    // A program that a session left behind, or anybody else's, may give any name. In the name of a session that runs here it is held to that one's limits, as ever, and gets nothing
+    // that goes by the name alone.
+    [Fact]
+    public async Task WhoComesInASessionsNameUnseenHasItsLimitsAndNothingThatTheNameGives()
+    {
+        await using var rig = await Rig.StartAsync();
+        var tower = rig.Node.App.Services.GetRequiredService<Watchtower>();
+        rig.Others.AddRange(["du1-tia1-parser", "du1-tia1-review", "du1-fix-widget-7", tower.Name]);
+        rig.Node.State.PutPrReview(new PrReviewRow
+        {
+            Repo = "acme/widget", Number = 7, Url = "https://github.com/acme/widget/pull/7", Base = "main", Head = "cafe0000", ClonePath = "/r/widget", State = PrReviewState.Reviewed, Reviewer = "du1-review-widget-7",
+            Worktree = "/r/review7", StartedAt = DateTimeOffset.UtcNow, Fixer = "du1-fix-widget-7",
+        });
+        rig.Node.State.PutFlight(new FlightRow
+        {
+            Code = "TIA1", Repo = "tianwen", RepoPath = "/r", Issue = 1, Branch = "flight/tia1", Worktree = "/r/TIA1", Base = "main", State = FlightState.Flying, CreatedAt = DateTimeOffset.UtcNow,
+            Review = new ReviewRow { State = ReviewState.Reviewing, Reviewer = "du1-tia1-review", StartedAt = DateTimeOffset.UtcNow },
+        });
+        rig.Node.State.PutLeg(new LegRow { Flight = "TIA1", Name = "parser", Order = 1, Goal = "g", DoneWhen = "d", State = LegState.Flying, Worker = "du1-tia1-parser" });
+        async Task<string> As(string name, string verb, string target, params string[] args) =>
+            (await rig.RefusalAsync(From.Nobody, Command(verb, target, args) with { Agent = true, Who = name, Why = "it is fine, see j962" })).ShouldNotBeNull();
+
+        (await As("du1-tia1-parser", Verbs.Merge, "flight/TIA1", "cafe0000")).ShouldContain("merge is the controller's, not a flight session's");
+        (await As("du1-tia1-parser", Verbs.Dismiss, "flight/TIA2")).ShouldContain("is not TIA1's");
+        (await As(tower.Name, Verbs.Merge, "flight/TIA1", "cafe0000")).ShouldContain("merge is the controller's, not the watchtower's");
+        foreach (var refused in new[]
+        {
+            await As("du1-tia1-review", Verbs.Review, "flight/TIA1", "pass", "checked it"), await As("du1-tia1-parser", Verbs.FinishLeg, "flight/TIA1/parser", "accepted"),
+            await As("du1-tia1-parser", Verbs.Check, "flight/TIA1/parser", "1"), await As("du1-fix-widget-7", Verbs.EndFix, "pr/acme/widget#7", "--superseded", "x"),
+            await As("du1-tia1-parser", Verbs.ReportState, Verbs.NodeTarget, "done"), await As(tower.Name, Verbs.Raise, Verbs.NodeTarget, "ring", "come", "now"),
+        })
+        {
+            refused.ShouldContain("that session was not seen above this command");
+        }
+        rig.Node.State.Flights().Single().Review.ShouldNotBeNull().State.ShouldBe(ReviewState.Reviewing);
+        rig.Node.State.Legs("TIA1").Single().State.ShouldBe(LegState.Flying);
+        rig.Node.State.PrReviews().Single().Fixer.ShouldBe("du1-fix-widget-7");
+        rig.Node.State.Cards().ShouldBeEmpty();
+    }
+
     [Fact]
     public async Task AReadIsNotLookedAtAndAllElseIsByTheCallersOwnChain()
     {
         await using var rig = await Rig.StartAsync();
 
         (await rig.RefusalAsync(From.Session, Command(Verbs.Orders, Verbs.NodeTarget))).ShouldBeNull();
-        (await rig.RefusalAsync(From.Session, Command(Verbs.Dismiss, "card/none") with { Agent = true, Who = "du1-other" })).ShouldNotBeNull();
-        rig.Table.EntryReads.ShouldBe(0, "a read is answered alike to everybody, and what says that an assistant sends it is taken at its word");
+        rig.Table.EntryReads.ShouldBe(0, "a read is answered alike to everybody");
 
         // A note is refused to nobody, and is still its writer's.
         (await rig.RefusalAsync(From.Session, Command(Verbs.Note, Verbs.NodeTarget, "n"))).ShouldBeNull();
         rig.Node.State.Snapshot().Notes.ShouldHaveSingleItem().Who.ShouldBe("du1-helper");
         (rig.Table.EntryReads, rig.Table.Snapshots).ShouldBe((3, 0), "the caller, its shell and the session above it, and nothing of the rest");
+
+        // Also what says itself that an assistant sends it, and gives another's name.
+        (await rig.RefusalAsync(From.Session, Command(Verbs.Note, Verbs.NodeTarget, "m") with { Agent = true, Who = "du1-other" })).ShouldBeNull();
+        rig.Node.State.Snapshot().Notes.ShouldAllBe(n => n.Who == "du1-helper");
     }
 
     /// <summary>

@@ -432,6 +432,23 @@ public sealed class DesignLockTests : IDisposable
         de1.Store.Find(design.Id).ShouldNotBeNull().LockHeld.ShouldBe(true);
     }
 
+    // Whoever opened an issue may edit its text for good. One of somebody with no say in the repo, linked before that was asked, says nothing on the owner's behalf.
+    [Fact]
+    public async Task AnEditOfAnIssueOfSomebodyWithNoSayIsNotReadBack()
+    {
+        var de1 = NodeOf("DE1");
+        var (design, issue) = await SyncedAsync(de1);
+        var draft = Path.Combine(de1.Store.FolderOf(design.Id), "draft", "DESIGN.md");
+        var before = File.Exists(draft) ? File.ReadAllText(draft) : null;
+        _github.IssueWriters[issue] = "NONE";
+
+        await EditBodyAsync(issue, "Shows the setting before a change.", "Shows it from GitHub.");
+        await de1.Lock.ReadBackAsync(design.Id, Ct);
+
+        de1.Store.Find(design.Id).ShouldNotBeNull().GitHubEdits.ShouldBeEmpty();
+        (File.Exists(draft) ? File.ReadAllText(draft) : null).ShouldBe(before);
+    }
+
     [Fact]
     public async Task AnIssueBodyEditWhileLockedIsKeptAsADraftForTheEditorAndNotApplied()
     {

@@ -58,7 +58,7 @@ public sealed class HttpHookInstallTests : IDisposable
             http.ContainsKey("async").ShouldBeFalse();
         }
 
-        var guard = hooks["PreToolUse"].ShouldNotBeNull().AsArray().Single(e => e.ShouldNotBeNull()["matcher"].ShouldNotBeNull().GetValue<string>() == "Bash|PowerShell").ShouldNotBeNull()["hooks"].ShouldNotBeNull()[0].ShouldNotBeNull().AsObject();
+        var guard = hooks["PreToolUse"].ShouldNotBeNull().AsArray().Single(e => e.ShouldNotBeNull()["matcher"].ShouldNotBeNull().GetValue<string>() == "Bash|PowerShell|Monitor").ShouldNotBeNull()["hooks"].ShouldNotBeNull()[0].ShouldNotBeNull().AsObject();
         guard["url"].ShouldNotBeNull().GetValue<string>().ShouldBe(Url(NodeWire.HooksGuardRoute));
         guard["headers"].ShouldNotBeNull()["X-Pilot-Session"].ShouldNotBeNull().GetValue<string>().ShouldBe("$PILOT_SESSION");
         guard["allowedEnvVars"].ShouldNotBeNull()[0].ShouldNotBeNull().GetValue<string>().ShouldBe("PILOT_SESSION");
@@ -76,6 +76,22 @@ public sealed class HttpHookInstallTests : IDisposable
         Handlers(updated).Count(h => h["args"]?[0]?.GetValue<string>() == "merge-guard").ShouldBe(0);
         Both(updated).ShouldBeSameAs(updated);
         HookCommands.Install(updated, Node, null, Port, Token).ShouldBe(updated);
+    }
+
+    /// <summary>The guard of a node that read fewer tools: the same handler under an older matcher, which the checklist reports and an install widens where it stands.</summary>
+    [Fact]
+    public void AnOlderHttpGuardOnFewerToolsIsReplacedByOneForEveryShellTool()
+    {
+        var older = Both(Theirs).Replace("\"Bash|PowerShell|Monitor\"", "\"Bash|PowerShell\"");
+        MergeGuard.Installed(older, Node, Port, Token).ShouldBeFalse();
+        Check(Setup(older).Setup, "Merge guard").Fix.ShouldBe("Install merge guard");
+
+        var updated = MergeGuard.Install(older, Node, Port, Token);
+
+        MergeGuard.Installed(updated, Node, Port, Token).ShouldBeTrue();
+        Handlers(updated).Count(h => h["url"]?.GetValue<string>() == Url(NodeWire.HooksGuardRoute)).ShouldBe(1);
+        updated.ShouldContain("\"Bash|PowerShell|Monitor\"");
+        updated.ShouldNotContain("\"Bash|PowerShell\"");
     }
 
     [Fact]

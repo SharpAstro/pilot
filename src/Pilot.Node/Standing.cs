@@ -156,6 +156,15 @@ public sealed record Standing(StandingKind Kind, string? Flight = null, string? 
     };
 
     /// <summary>
+    /// What a session gives by its name alone: the end of its leg and the steps it ticks, its flight's or PR's verdict, its answer to a leg's brief, its plan, the end of its fix, its investigation's outcome and
+    /// its own state. From one that came in the name and was not seen to have it (<see cref="CommandRequest.NameNotSeen"/>) none of these is taken, and in the watchtower's name nothing at all.
+    /// </summary>
+    public static readonly IReadOnlySet<string> ByName = new HashSet<string>(StringComparer.Ordinal)
+    {
+        Verbs.FinishLeg, Verbs.Check, Verbs.ValidateLeg, Verbs.Review, Verbs.PrVerdict, Verbs.Planned, Verbs.NothingToPlan, Verbs.EndFix, Verbs.Investigated, Verbs.ReportState,
+    };
+
+    /// <summary>
     /// Whether the person gave <paramref name="command"/>: at their window or in a terminal, or by their own word to the watchtower that sends it. What a session
     /// sends by itself is not, nor is a step of the node's own.
     /// </summary>
@@ -355,6 +364,9 @@ public sealed record Standing(StandingKind Kind, string? Flight = null, string? 
                 return Flight is { } code
                     ? $"{command.Target} is not {code}'s: a flight's session acts on its own flight only"
                     : $"{command.Target} is not the PR this review is of ({Pr}): a review acts on its own PR only";
+            // The reviewer gives its flight's verdict and nobody else of the flight: a worker's word on its own work is none, also once the review asked for changes.
+            case StandingKind.FlightSession when command.Verb == Verbs.Review && state.Flights().FirstOrDefault(f => string.Equals(f.Code, Flight, StringComparison.OrdinalIgnoreCase))?.Review?.IsReviewer(command.Who) != true:
+                return "a review's verdict is its reviewer's, and a pass over the changes it asks for is the person's: a flight's other sessions give neither";
             case StandingKind.FlightSession when command.Verb is Verbs.Stop or Verbs.EndSession or Verbs.Compact && !OwnsSession(command, state):
                 return $"{command.Target} is not {OwnerName()} session: a flight's session stops and compacts its own flight's only";
             case StandingKind.FlightSession when command.Verb is Verbs.CancelJob or Verbs.PauseJob or Verbs.ResumeJob or Verbs.StopJob && !OwnsJob(command, state):

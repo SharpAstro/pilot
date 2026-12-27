@@ -557,8 +557,8 @@ public sealed partial class PrReviews
     }
 
     /// <summary>
-    /// The answer a PR's conversation gives a review's design question: the newest comment by the PR's author or gh's login made
-    /// after the review was posted (or finished), or null.
+    /// The answer a PR's conversation gives a review's design question: the newest comment by gh's login, or by the PR's author where they
+    /// have a say in the repo (<see cref="RepoVoices"/>), made after the review was posted (or finished), or null.
     /// </summary>
     private async Task<string?> AnswerCommentAsync(PrRef pr, PrReviewRow review, CancellationToken cancellationToken)
     {
@@ -568,7 +568,8 @@ public sealed partial class PrReviews
         var comments = await github.PrCommentsAsync(TrackedClone(pr) ?? review.ClonePath, pr.Number, cancellationToken);
         return comments
             .Where(c => c.CreatedAt > since && c.Body.Trim().Length > 0
-                && (string.Equals(c.Author, review.Author, StringComparison.OrdinalIgnoreCase) || string.Equals(c.Author, login, StringComparison.OrdinalIgnoreCase)))
+                && (string.Equals(c.Author, login, StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(c.Author, review.Author, StringComparison.OrdinalIgnoreCase) && RepoVoices.HaveASay(c.Association)))
             .OrderByDescending(c => c.CreatedAt)
             .Select(c => c.Body.Trim())
             .FirstOrDefault();

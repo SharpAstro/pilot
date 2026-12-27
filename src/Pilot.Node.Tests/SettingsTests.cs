@@ -702,7 +702,7 @@ public sealed class SettingsTests : IDisposable
         var setup = new NodeSetup(new NodeOptions("/tmp/n.sock", _root, Lan: true, LanPort: 47800), Path.Combine(_root, "pilot-node.exe"), _root)
         {
             Run = (_, _, _) => (1, ""),
-            RunElevated = (_, args) => { elevated = File.ReadAllText(args.Split("-File \"")[1].TrimEnd('"')); return true; },
+            RunElevated = (_, args) => { elevated = ElevatedScriptTests.TextOf(args); return true; },
         };
 
         var script = setup.FirewallScript().ShouldNotBeNull();

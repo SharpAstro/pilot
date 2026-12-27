@@ -76,7 +76,7 @@ public sealed class ClaudeIdeaMilestoner : IIdeaMilestoner
         ClaudeRun run;
         try
         {
-            run = await ClaudeCli.RunAsync(["-p", "--model", Model], Prompt(idea, open), repoPath, Timeout, cancellationToken);
+            run = await ClaudeCli.RunAsync(OneShotCall.Args(Model), Prompt(idea, open), repoPath, Timeout, cancellationToken);
         }
         catch (Exception ex) when (ex is TimeoutException or FileNotFoundException or InvalidOperationException)
         {

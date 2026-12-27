@@ -6,8 +6,8 @@ namespace Pilot.Node;
 
 /// <summary>
 /// What becomes of an assistant's your-only command (#208, see <see cref="Standing"/>): it runs at once, recorded with the session
-/// and the message it acted on, and a Handled card says what was done (<see cref="Handled"/>). The one exception is a merge in a
-/// no-auto-merge repo: the node does not run it but raises a For-you card, <c>&lt;session&gt; asks to merge #63 (TIA1): Allow · Deny</c>,
+/// and the message it acted on, and a Handled card says what was done (<see cref="Handled"/>). The exceptions are a merge in a no-auto-merge repo, a flight on an
+/// issue that somebody with no say in the repo opened, and a gate's override from a caller that no session was seen above: the node does not run those but raises a For-you card, <c>&lt;session&gt; asks to merge #63 (TIA1): Allow · Deny</c>,
 /// whose Allow runs the same command as whoever presses it (the person: answering it is theirs alone) and whose Deny closes it, and
 /// either way the asking session is told what the person answered.
 /// </summary>
@@ -108,7 +108,7 @@ public sealed class Autopilot(NodeState state, IServiceProvider services)
         }
     }
 
-    /// <summary>What a card is about: the flight, PR or card the command is on, so a landing closes the flight's asks; a node-wide command by verb (and a setting by key).</summary>
+    /// <summary>What a card is about: the flight, PR or card the command is on, so a landing closes the flight's asks; a node-wide command by verb (and a setting by key, a new flight by its issue).</summary>
     private static string Subject(CommandRequest command)
     {
         var target = command.Target;
@@ -117,7 +117,13 @@ public sealed class Autopilot(NodeState state, IServiceProvider services)
         {
             return target;
         }
-        return command.Verb == Verbs.Set && command.Args is [{ } key, ..] ? $"{target}/{command.Verb}/{key.Trim().ToLowerInvariant()}" : $"{target}/{command.Verb}";
+        // A setting is by its key and a new flight by its issue, so an ask about one does not take the place of an ask about another.
+        return command.Verb switch
+        {
+            Verbs.Set when command.Args is [{ } key, ..] => $"{target}/{command.Verb}/{key.Trim().ToLowerInvariant()}",
+            Verbs.CreateFlight when command.Args.FirstOrDefault(a => !a.StartsWith("--", StringComparison.Ordinal)) is { } issue => $"{target}/{command.Verb}/{issue.Trim().ToLowerInvariant()}",
+            _ => $"{target}/{command.Verb}",
+        };
     }
 
     private static bool Same(CardChoice choice, CommandRequest command) =>
@@ -148,6 +154,10 @@ public sealed class Autopilot(NodeState state, IServiceProvider services)
             Verbs.Merge when PrRef.Parse(target) is { } pr && target.StartsWith(Verbs.PrTargetPrefix, StringComparison.Ordinal) => ($"merge {pr}", $"merged {pr}"),
             Verbs.Merge => ($"merge {Flight()}", $"merged {Flight()}"),
             Verbs.Land => ($"land {Flight()}", $"landed {Flight()}"),
+            Verbs.CreateFlight when args.Contains(Verbs.AnywayFlag, StringComparer.Ordinal) => ($"make a flight on {words} in {RepoOf(target)}", $"made a flight on {words} in {RepoOf(target)}"),
+            Verbs.CreateFlight => ($"make a flight on {words} in {RepoOf(target)}, an issue opened by somebody with no say in the repo", $"made a flight on {words} in {RepoOf(target)}"),
+            Verbs.Review => ($"pass {Flight()}'s review in its reviewer's place", $"passed {Flight()}'s review in its reviewer's place"),
+            Verbs.FinishLeg => ($"mark {target} done although its check failed", $"marked {target} done although its check failed"),
             Verbs.Set => ($"set {words}", $"set {words}"),
             Verbs.Setup => ($"run setup {words}", $"ran setup {words}"),
             Verbs.SetupRepo => ($"set up the repo {RepoOf(target)} for pilot", $"set up the repo {RepoOf(target)} for pilot"),

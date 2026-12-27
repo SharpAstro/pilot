@@ -393,9 +393,7 @@ public sealed class NodeSetup(NodeOptions options, string nodePath, string profi
                 {
                     return FirewallWhyNone();
                 }
-                using var script = Flights.ShellScript.For(netsh, Path.GetTempPath());
-                if (!RunElevated(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "conhost.exe"),
-                        $"--headless pwsh -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"{script.Script}\""))
+                if (!ElevatedScript.Run(netsh, RunElevated))
                 {
                     return "the elevation prompt was refused or did not open";
                 }
@@ -411,9 +409,7 @@ public sealed class NodeSetup(NodeOptions options, string nodePath, string profi
                 {
                     return null;
                 }
-                using var script = Flights.ShellScript.For(remove, Path.GetTempPath());
-                if (!RunElevated(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "conhost.exe"),
-                        $"--headless pwsh -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"{script.Script}\""))
+                if (!ElevatedScript.Run(remove, RunElevated))
                 {
                     return "the elevation prompt was refused or did not open";
                 }
@@ -671,7 +667,7 @@ public sealed class NodeSetup(NodeOptions options, string nodePath, string profi
         };
     }
 
-    private static string PsQuoted(string text) => "'" + text.Replace("'", "''", StringComparison.Ordinal) + "'";
+    private static string PsQuoted(string text) => ElevatedScript.Quoted(text);
 
     /// <summary>The one elevated script for both values (install) or the key (remove); on a failure it leaves its message in <paramref name="errorFile"/> and exits 1.</summary>
     internal string CrashDumpScript(bool install, string errorFile)
@@ -700,19 +696,16 @@ public sealed class NodeSetup(NodeOptions options, string nodePath, string profi
         }
         _crashSaid = null;
         var errorFile = Path.Combine(options.DataFolder, CrashDumpErrorFile);
-        var script = Path.Combine(Path.GetTempPath(), $"pilot-{Guid.NewGuid():N}.ps1");
         try
         {
             Directory.CreateDirectory(options.DataFolder);
             File.Delete(errorFile);
-            File.WriteAllText(script, CrashDumpScript(install, errorFile), new System.Text.UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
             Interlocked.Exchange(ref _waiting, 1);
             Interlocked.Increment(ref _generation);
             bool ran;
             try
             {
-                ran = RunElevated(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "conhost.exe"),
-                    $"--headless pwsh -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"{script}\"");
+                ran = ElevatedScript.Run(CrashDumpScript(install, errorFile), RunElevated);
             }
             finally
             {
@@ -748,7 +741,6 @@ public sealed class NodeSetup(NodeOptions options, string nodePath, string profi
         {
             try
             {
-                File.Delete(script);
                 File.Delete(errorFile);
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException)
@@ -917,8 +909,8 @@ public sealed class NodeSetup(NodeOptions options, string nodePath, string profi
 
     /// <summary>
     /// Whether the merge guard (<see cref="MergeGuard"/>) is in Claude Code's user-wide settings for this node's binary: a
-    /// PreToolUse hook on Bash and PowerShell that refuses a merge made around the node. Not optional: without it a session
-    /// can merge a PR the node never guarded. A guard for another path (the node moved), or an older one on Bash alone, fails
+    /// PreToolUse hook on the tools that run a shell line, which refuses a merge made around the node. Not optional: without it a session
+    /// can merge a PR the node never guarded. A guard for another path (the node moved), or an older one on fewer tools, fails
     /// it too, and the fix replaces it.
     /// </summary>
     private SetupCheck MergeGuardCheck()
@@ -1650,13 +1642,11 @@ public sealed class NodeSetup(NodeOptions options, string nodePath, string profi
             return null;
         }
         var recordPath = Path.Combine(options.DataFolder, DefenderExclusions.RecordFile);
-        using var script = Flights.ShellScript.For(DefenderExclusions.Script(paths, names, recordPath), Path.GetTempPath());
-        if (script.Script is null)
+        if (!OperatingSystem.IsWindows())
         {
             return "the node adds Defender's exclusions on Windows only";
         }
-        if (!RunElevated(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "conhost.exe"),
-                $"--headless pwsh -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"{script.Script}\""))
+        if (!ElevatedScript.Run(DefenderExclusions.Script(paths, names, recordPath), RunElevated))
         {
             return "the elevation prompt was refused or did not open";
         }
@@ -1743,7 +1733,7 @@ public sealed class NodeSetup(NodeOptions options, string nodePath, string profi
     {
         try
         {
-            var start = new ProcessStartInfo(program, arguments) { UseShellExecute = true, Verb = "runas", WindowStyle = ProcessWindowStyle.Hidden };
+            var start = new ProcessStartInfo(program, arguments) { UseShellExecute = true, Verb = "runas", WindowStyle = ProcessWindowStyle.Hidden, WorkingDirectory = Environment.GetFolderPath(Environment.SpecialFolder.System) };
             // Before the start, so a unit test that reaches it fails instead of putting a UAC prompt on the screen.
             ProcessStarts.Observe(SetupStartKind, start);
             using var process = Process.Start(start);

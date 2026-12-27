@@ -770,7 +770,7 @@ carries them (`Reviewed lightly, usage at 88%: <the reviewer's words>`).
 - A flight whose legs are all done and whose PR merged on GitHub lands on the next look even with no merge card open
   (dismissed after a rebase by hand moved its head), as one merged through its card does.
 - Only the reviewer gives the verdict; the controller may pass one that asked for changes ("ready anyway"); the
-  watchtower may do neither. A merge needs a passed review. A reviewer that stops without its verdict, or never shows
+  watchtower and the flight's other sessions may do neither. A merge needs a passed review. A reviewer that stops without its verdict, or never shows
   up, rings with **Review again** (`pilot flight review <code>`). No leg may be named `review`.
 
 ### Any PR's review
@@ -858,6 +858,15 @@ A PR pilot did not make, in a repo it may not fly, is reviewed from its link (#1
   passed and the base needs merging in, and nothing is pushed or started. Otherwise `MergeBaseIntoOwnBranchAsync` merges the base: pushed, the move by the base
   only carries the pass; a real conflict starts one conflict fixer through `StartFixerAsync` (`FixingConflict`). Any other failure goes in the note and the log,
   and the wait stands. Someone else's PR and a fork stay in the wait.
+- **Whose words on GitHub count.** Anybody may comment on a public repo, so the node acts on, and hands to a session as words to follow, what somebody with a say in the
+  repo wrote: its owner, a member of its org or a collaborator, as GitHub's `authorAssociation` has it (`RepoVoices`), or the login gh runs as. That holds for the comment
+  that answers a design question (the PR's author's where they have a say), a reply on a finding's thread that a fixer is told of, and the hold comment that says who holds a
+  flight and why. A planner and a reviewer read the issue and the PR's discussion themselves: their brief says whose words decide, and that anybody else's are a report to check.
+  An issue counts by who opened it: one that somebody else did is a report and nothing more. It does not say that a failure is known, becomes no investigation, is no follow-up
+  by its title alone, keeps no design, and a session's flight on it waits on the person's card (`assistant-ask`). A one-shot call that words or sorts issues runs nothing: it is
+  given what it needs, and at most reads files (`OneShotCall`).
+- **What a reviewer goes by.** The repo's rules are the base's (`CLAUDE.md`, `PILOT.md`): the branch's own changes to them, to a skill, an agent, a hook or a setting are part of what
+  is judged. The sessions that judge a branch (a flight's reviewer, a PR's, a leg's validator) load the person's settings alone (`--setting-sources user`).
 - **While GitHub refuses GraphQL (#1464).** GraphQL and REST are separate buckets, and the node holds every gh call that spends GraphQL points
   once GitHub's limit (or the node's own hold, #1403) says "rate limit". The merge path's PR and checks reads (`PullRequestAsync`,
   `PullRequestOfAsync`, `ChecksSummaryAsync`, `FailedChecksAsync` and the two reads of a rerun or a failed run) then answer over REST
@@ -2944,7 +2953,7 @@ sessions, flights and jobs, and never speaks for another. To bring a second mach
    until the next `pilot-node setup` (or the Settings page's Firewall fix). An optional "Old firewall rules" check counts
    the per-path inbound allow rules of programs that no longer exist (worktree builds, under the repo roots, scratch and
    temp folders); `pilot-node setup` only says how many, and its `Remove (asks for elevation)` fix deletes exactly those
-   rules (inbound, by program path) with one readable elevated script. `pilot-node setup --check` prints the
+   rules (inbound, by program path) with one elevated script. `pilot-node setup --check` prints the
    checklist and changes nothing. It ends with the checklist: what is left is a person's.
 3. **What is left**, which the GUI's **Settings** page (Ctrl+8) also lists with a button for each the node can fix:
    the watchtower's folder trusted once (Claude Code's own prompt, which the page opens in a titled window; a folder
@@ -3285,7 +3294,8 @@ Above the settings, the page has the setup checklist: started at logon, Claude C
 LAN, the firewall's two port rules (UDP discovery port, TCP LAN port; Windows; any binary at any path is let in), the watchtower's folder trusted (read from Claude Code's own record,
 a folder above it counting), gh signed in, and usage figures. Each says how it stands; those the node can fix have a
 button (`setup node <check>`): the logon entry, the hooks, the LAN, the firewall rules (one elevation prompt, which
-replaces an earlier install's per-program rule with the two port rules), the Windows Defender exclusions (below), the trust prompt (opened in a window titled for what it is), the crash-dump setting (Install and Remove, one elevation prompt each), gh's sign-in (a window that runs `gh auth login`) and the hooks' and the merge guard's URL in `allowedHttpHookUrls` (**Allow the URL**; where the hooks or the guard are missing too, the same press installs them and the button says so, **Allow and install hooks**). A row that asks for something the node cannot do for the person (a runaway-agent clone, the Shortcut token, a status line that writes the usage figures) says so and has "Show the commands" or its own setting. `pilot settings`
+replaces an earlier install's per-program rule with the two port rules), the Windows Defender exclusions (below), the trust prompt (opened in a window titled for what it is), the crash-dump setting (Install and Remove, one elevation prompt each), gh's sign-in (a window that runs `gh auth login`) and the hooks' and the merge guard's URL in `allowedHttpHookUrls` (**Allow the URL**; where the hooks or the guard are missing too, the same press installs them and the button says so, **Allow and install hooks**). A row that asks for something the node cannot do for the person (a runaway-agent clone, the Shortcut token, a status line that writes the usage figures) says so and has "Show the commands" or its own setting. What such a press runs as administrator stands on the command line that Windows asks about
+(`ElevatedScript`): the script itself, or, for one too long for that, the SHA-256 of the file it is in, whose text runs only when it is that one. `pilot settings`
 prints both. The route and both verbs are this machine's only: a grant from the LAN never reaches them, and nor does
 the watchtower.
 
@@ -3300,9 +3310,9 @@ under the repo roots too. Defender shows its exclusions to an elevated process o
 to tell and says so, offering the (idempotent) fix.
 
 The **Merge guard** check (`setup node merge-guard`, not optional) says whether `~/.claude/settings.json` has the merge
-guard for this binary: a user-wide `PreToolUse` hook on `Bash` and `PowerShell` (matcher `Bash|PowerShell`) running
+guard for this binary: a user-wide `PreToolUse` hook on the tools that run a shell line (matcher `Bash|PowerShell|Monitor`) running
 `pilot-node merge-guard` (see Hooks). It is TODO until its button (or `pilot-node setup`, or `pilot settings setup
-merge-guard`) installs it; a guard for another path of the binary, or an older one on `Bash` alone, fails it until the
+merge-guard`) installs it; a guard for another path of the binary, or an older one on fewer tools, fails it until the
 fix replaces it, and a second install changes nothing.
 
 The **Claude Code permissions** check (`setup node claude-permissions`, not optional) reads `permissions.allow` in the same
@@ -3579,12 +3589,14 @@ flight's session is kept to its own. A new verb is looked at until it is put on 
 about a millisecond. The first of these that holds decides:
 
 1. **Above it is a session, a running job or any Claude Code process:** an assistant's, whatever the command says. It goes out under that
-   session's name, or that of the job's owner, so a flight's worker stays its flight's.
+   session's name, or that of the job's owner, whatever name it came with, so a flight's worker stays its flight's.
 2. **Somebody can be seen there:** the person's. That is one of pilot's own windows, or above it a shell that was given nothing to run, a
    terminal, an editor with one in it or the desktop.
 3. **Neither:** it counts as an assistant's. The program that started it has ended, or a timer started it. Whoever types a command has a
    shell that waits for it, or that stays, so this is not how a person's looks, and a yes that is theirs is not taken on a guess. Little is
-   lost where the guess is wrong: most of what is asked runs all the same, with a Handled line.
+   lost where the guess is wrong: most of what is asked runs all the same, with a Handled line. A gate's override (`DecisionSources.IsOverride`)
+   waits on the person's card. One that comes in the name of a session that runs here is held to that session's limits, and what the name alone
+   gives is not taken from it (`Standing.ByName`: a leg's end and its steps, a verdict, a plan, a fix's end, its state). In the watchtower's name nothing is.
 
 A refusal that rests on this says what the node went by, and so do the Handled line and `node.log`. A window or a terminal that a session
 opened is the session's as long as that one stands above it, so open your own for a yes that is yours. On Windows an id is handed out
@@ -3609,7 +3621,8 @@ What an assistant (a Claude session the person talks to) sends of the your-only 
 - The command runs at once. The command's result and its black-box line carry the message (`Why`) beside `Who`, which is the
   session; and a Handled card (`autopilot-ran`, the stored kind kept for old stores) says `The node did for <session>: merged #63 (TIA1)`
   with that message, or `No message given`. A command the flight then refuses leaves no Handled card, only the black box.
-- A step that truly needs the person (a merge on a no-auto-merge repo) keeps its For-you card (kind `assistant-ask`, about the flight or
+- A step that truly needs the person (a merge on a no-auto-merge repo, a flight on an issue that somebody with no say in the repo opened, a gate's
+  override from a caller that no session was seen above) keeps its For-you card (kind `assistant-ask`, about the flight or
   target), `<session> asks to merge #63 (TIA1)`, with two choices: **Allow**, run as whoever presses it, and **Deny**, which closes
   the ask. The asking session is told the outcome through `say` and the card closes with who answered.
 - Answering or dismissing an `assistant-ask` card is itself your-only, refused to an assistant or the lookout; a flight's session is
@@ -3781,27 +3794,48 @@ node, a slow one or a hook it cannot read prints nothing, which lets the stop th
 
 **The merge guard: merges lead back to the node.** `pilot-node merge-guard` is a second hook, installed user-wide by
 `pilot-node setup` (the **Merge guard** check; `pilot-node hooks remove` takes it out with the others) as a `PreToolUse`
-HTTP hook on `Bash` and `PowerShell` (the sessions' main shell on Windows) to `POST /api/v1/hooks/guard` on the hooks
-port, with the same token and `X-Pilot-Session: $PILOT_SESSION` (`allowedEnvVars`), timeout 5 s: above the guard's 2 s per git
-call, as a deny that arrives after the timeout is lost and the call runs. The `pilot-node merge-guard` command stays for a
-node that serves no hooks port. It reads the hook's JSON and
-refuses, naming `pilot flight merge <code> <head>` (or the Merge button on the flight's card), a command with a part
-that is `gh pr merge`, `gh api graphql` with `enqueuePullRequest` or `mergePullRequest`, `gh api -X PUT
-repos/.../pulls/N/merge`, or a `git push` whose destination is `main`, `master` or the repo's default branch
-(`origin/HEAD`): a refspec's right side (`HEAD:master`, `+main`, `:main` too), `HEAD` read as the checkout's branch,
-`--all` and `--mirror`, and a bare `git push` (or one naming only a remote) from a checkout on the default branch; the refusal adds that a change another repo needs is recorded with `pilot follow-up <owner/name> --package`, whose flight the node pushes and opens the PR for (PIL401). A line is
-split on `&&`, `||`, `;`, `|`, `&`, newlines, backticks and parentheses outside quotes and each part is matched, after
+HTTP hook on the tools that run a shell line (`Bash`, `PowerShell`, the sessions' main shell on Windows, and `Monitor`) to
+`POST /api/v1/hooks/guard` on the hooks port, with the same token and `X-Pilot-Session: $PILOT_SESSION` (`allowedEnvVars`), timeout 5 s:
+above what the guard gives git in all (2 s a call, and no further one once they took 2 s), as a deny that arrives after the timeout is
+lost and the call runs. The `pilot-node merge-guard` command stays for a node that serves no hooks port. It binds the sessions the node
+starts, by their folder (a plane, the watchtower's) and, in any other folder, by `PILOT_SESSION` or the roster (see the test guard below);
+a person's own session merges as they say. It reads the hook's JSON and refuses, naming `pilot flight merge <code> <head>` (or the Merge
+button on the flight's card), a command with a part that merges, or writes to `main`, `master` or the repo's default branch (`origin/HEAD`):
+
+- **`git push`** to one of them: a refspec's right side by any name git takes (`HEAD:master`, `+main`, `:main`, `heads/main`, a pattern
+  such as `refs/heads/*`), `HEAD` and `@` read as the checkout's branch, `:`, `--all`, `--branches` and `--mirror`, and a push that names no
+  branch from a checkout on the default one, or where git's configuration sends it there (`push.default`, a remote's `push` and `mirror`, a
+  branch's upstream, `-c` on the line included). `git send-pack`, `git subtree push` and `git submodule foreach` are read too, and an alias is
+  read as what it stands for. The refusal adds that a change another repo needs is recorded with `pilot follow-up <owner/name> --package`,
+  whose flight the node pushes and opens the PR for (PIL401).
+- **gh:** `gh pr merge`; `gh api` with any method but GET on `pulls/N/merge`, or on `merges`, `merge-upstream`, `contents` (which writes the
+  default branch unless `branch` names another), `git/refs` or a branch's `rename` where it reaches a default branch; the GraphQL mutations
+  that merge or write a branch (`mergePullRequest`, `enqueuePullRequest`, `enablePullRequestAutoMerge`, `mergeBranch`, `createCommitOnBranch`,
+  `updateRef`, `updateRefs`, `createRef`, `deleteRef`); what makes another branch the default one; one of gh's own aliases for any of these,
+  where it is used and where it is made; and `enqueue` and `ready` of the merge-queue skill's script. A request to GitHub's API by `curl` or
+  `Invoke-RestMethod` is read as gh's is. What a call sends is read where the line has it (a field, a file, a heredoc, a variable the line
+  sets), and a GraphQL query that cannot be read before it runs is refused, saying so.
+- **Releases of the repository that nodes update from** (`NodeUpdater.Repo`): `gh release create|upload|edit|delete|delete-asset` and the
+  same over `gh api`. Its workflow makes those; another repository's releases pass.
+
+**A job is read as the shell is.** What a session of the node's hands it to run (`pilot run`, a `--restart-if`, a run for another node,
+`pilot bench`, a leg's check) the node reads in the same way before it is reviewed or queued, and refuses in the same words
+(`MergeGuard.DecideJob`). The person's own runs, and their own sessions', are not read. The guard covers the ways that come up, never all
+there are: it keeps a session to the node's way of merging, and what the account may do at all is GitHub's to say.
+
+A line is split on `&&`, `||`, `;`, `|`, `&`, newlines, backticks and parentheses outside quotes and each part is matched, after
 leading `VAR=x`, shell keywords (`if`, `then`, `do`, `!`, `{`…) and wrappers (`sudo`/`env`/`command`/`nice`, `timeout <duration>`,
 `xargs`), and with `gh`'s `-R`/`--repo` value skipped before `pr` or `api`; a bash backslash-newline joins the line, a
 heredoc's body (`<<EOF` … `EOF`) and a PowerShell here-string (`@'`…`'@`) are text, not commands; a `$(…)` or backticks inside double quotes are commands of their own
 (so `git commit -m "$(cat <<'EOF' … EOF)"` is a commit whatever quotes its body holds, and a merge inside one is still refused); a redirection (`2>&1`, `> /dev/null`) is not a refspec, and
 `git push --tags` alone moves no branch and passes (`--follow-tags` pushes the branch too); `cd` and `git -C` move where the checkout is read, with `~`, `$HOME` and Git Bash's `/c/…` mapped to
 real paths (a `cd`, `pushd` or `Set-Location` inside `( … )`, `$( … )` or backticks is gone when they end, and `popd` / `Pop-Location` undoes a
-`pushd` / `Push-Location`, so the push after `(cd ../main && git fetch)` is read where the session is), and `bash -c '…'` (also in combined flags, `-lc`, `-ec`) and `eval` are read inside.
+`pushd` / `Push-Location`, so the push after `(cd ../main && git fetch)` is read where the session is), and `bash -c '…'` (also in combined flags, `-lc`, `-ec`), `eval`,
+`cmd /c` and what a shell gets on its stdin (`bash <<'EOF'`, `echo … | sh`) are read inside. A variable that the line itself sets is read as its value (`B=main; git push origin HEAD:$B`).
 A `#` that starts a word outside quotes is a comment to the end of the line (in PowerShell `<# … #>` too), so a merge or an apostrophe in
 one is no code. A `PowerShell` call is read with PowerShell's own quoting (the backtick is the escape, a
 backslash is a path's, `''` and `""` are literal quotes), split on `{` and `}` too, and `Set-Location`, `iex` /
-`Invoke-Expression` and `pwsh -Command '…'` are followed as `cd`, `eval` and `bash -c` are, and a leading `$name =` assignment is skipped
+`Invoke-Expression` and `pwsh -Command '…'` (`-EncodedCommand` too) are followed as `cd`, `eval` and `bash -c` are, and a leading `$name =` assignment is skipped
 (`$out = gh pr merge 1` is a merge). It also refuses a background session started without the machine's prefix: a `claude`
 call with `--bg` and a name (`-n NAME`, `--name NAME`, `--name=NAME`), through wrappers and `pwsh -Command` too, whose name does not start
 with `<machine>-` (case-insensitive) is denied, the reason giving the prefixed name to use (`de1-tia1241-nudge`). The machine is
@@ -3814,7 +3848,7 @@ flight branch included, passes untouched.
 started (worker, validator, planner, reviewer, fixer, watchtower) it refuses a direct `dotnet test` and a `dotnet build` of a `.sln`,
 `.slnx` or `*Tests*.csproj`, pointing at `pilot test`, `pilot build` or `pilot run -- <command>`, or the leg's check; `dotnet --version`, `--list-sdks`, `--info`, `restore`,
 a `dotnet build` of anything else and anything under `pilot run --` pass, and a person's own session is untouched. The command line is
-read exactly as the merge rule reads it (wrappers, `cd x &&`, `bash -c`, `pwsh -Command`, PowerShell quoting). The hook is its own
+split as the merge rule splits it (wrappers, `cd x &&`, `bash -c`, `pwsh -Command`, PowerShell quoting). The hook is its own
 process and cannot ask the node who a session is, so the node marks its sessions two ways and either is enough: `PILOT_SESSION=<role>` on
 the `claude` call that starts or resumes it (`ClaudeCli.StartInfo`), and its job id in `node-sessions.json` in the data folder
 (`SessionRoster`), because `claude --bg` hands the session to a daemon whose hooks may not see that call's environment. The roster is
@@ -3833,16 +3867,19 @@ session that has been idle for 10 minutes; a process under a session the node di
 gets one For you card (`stray-process`, subject `process:<pid>@<start>`) naming the process (pid, name, command line, start, age, CPU
 time), its owner, why, and the exact kill command for the OS (`Stop-Process -Id <pid> -Force`, `kill -9 <pid>`). A dismissal holds for a day for the same
 pid and start (not for a later process that reuses the pid), and the card closes by itself once the process is gone, or, with its own outcome, once the sweep no longer finds it a stray. The node ends a stray
-itself, through `IProcessTable.Kill`, only when it started the owner, the owner has ended, the process descends from the owner (a process
-that only works in the owner's plane or names it on its command line may be a person's editor, so it is named and left), and the start still
-matches; it tries once, says so on a Handled `stray-killed` card, and a process that survives is named again with "tried to end it and it is
-still here". A node session's own `claude` is also found by identity, wherever it hangs (#1354): a process whose command line starts
+itself, through `IProcessTable.Kill`, only in the cases below, and only when the start still matches; it tries once, says so on a
+Handled `stray-killed` card and in node.log, and a process that survives is named on a card at the next sweep. One case is a toolchain
+helper (#2142, `ToolchainHelpers`, a short list of exact names: `vctip.exe`, the C# compiler server, an MSBuild `/nodemode` node) left by
+an owner the node started that has ended, where the process is tied neither by folder nor by session id. It gets no card, and neither does
+its own `conhost.exe`, not even when the helper survives its end and is named. The compiler server and an MSBuild node are shared, so while
+the node sees a build alive anywhere on the machine (#2164, also a live `csc` or `vbc`; which builds it sees is said below) they are held: left running with no card and no row, looked at again at the next sweep, and still seen by the busy
+look below. Every other leftover of an ended job, a `testhost` included, is only named. A node session's own `claude` is also found by identity, wherever it hangs (#1354): a process whose command line starts
 one of the session's ids (`--session-id`, else `--resume`) under its name (`-n`), started by the row's end plus the 2 minute grace, belongs to
 that session, so a session whose row reads ended while its process runs on below Claude Code's own launcher is still seen
 (se1-fix-tianwen-2480 span a core for 33 h that way). The node ends such a process itself only while it spins (0.5 cores or more since
 the last sweep): once its row has ended, or while its live session is idle; a quiet one is only named, as the row may have ended while
 the session still works (#1355). The watchtower's own process is never ended for spinning while its row is live, only named. The node's own press on a stray card
-(`NodePress`) never ends a process found by session id either: a quiet one is the person's to end. Anything else is only named. A landed flight is the exception (#1270): when it lands, the node ends the strays of its sessions at once, with no 2 minute grace, those descended from a session and those only working in its plane folder, before the plane is removed, and again on every later sweep; the landing's Handled line names what it ended. Separately, the sweep looks at every process on the machine, the node's or not:
+(`NodePress`) never ends a process found by session id either: a quiet one is the person's to end. Anything else is only named. A landed flight is the exception (#1270): when it lands, the node ends the strays of its sessions at once, with no 2 minute grace, those descended from a session and those only working in its plane folder, before the plane is removed, and again on every later sweep; the landing's Handled line names what it ended. The hold of a shared helper stands here too: while a build is seen, a landed flight's compiler server or MSBuild node is left running, even one working in its plane, and a later sweep ends it. Separately, the sweep looks at every process on the machine, the node's or not:
 one that used 0.8 of a core or more in every interval between sweeps for 30 minutes, and is no running job's (a job's time limit bounds
 those), rings a `busy-process` card with its pid, command line, owner (a node session, found by pid or by its session id and name, or none)
 and kill command, and an End press for the person (`end-stray`); with the investigator on, its action or issue outcome on the card holds that process's card for a day as a person's dismissal does (PIL1709); that settling or a person's dismissal also holds, for the same day, the next busy process of the same chain (PIL1884): the same image name, and a shared ancestor that names the work (a script runner such as `pwsh -File chain.ps1`) still running with the same start, found by walking up from the process and stopping at a terminal, an interactive shell, a Claude session or the node (`ProcessChain`; the card stores it as `CardRow.Process`, optional, so `NodeWire.Version` stays). No card or investigator run starts for it, it stays in `pilot strays` and can be ended there, and the hold survives a restart; the node never presses it, and offers no End for itself or the shell's,
@@ -3851,8 +3888,10 @@ computing or is gone. One process is left out while it has work: the shared C# c
 VBCSCompiler.dll) computes for whichever build connects, so its half hour restarts at every sweep that finds a building dotnet or MSBuild
 alive, in a job's tree or outside any job (#2164). A dotnet run or dotnet test with a child other than a build tool is past its build, and
 an idle MSBuild `/nodemode` worker is none. An open card of the server then closes saying a build is running that it may be compiling for,
-and its next card is no repeat. Known limits: builds are seen at each 5 minute sweep, not between two, and a build Visual Studio runs in
-itself is not seen. The strays also ride on the machine row (`MachineRow.Strays`, optional, so `NodeWire.Version`
+and its next card is no repeat. Known limits, for this and for the hold of a shared helper: builds are seen at each 5 minute sweep, not between two; a build Visual Studio
+runs (in `devenv` and MSBuild `/nodemode` workers) is not seen; and a solution-wide `dotnet test` stops counting once a test host is its
+direct child, though other projects may still compile. A shared helper can so be ended under such a build. The node's own jobs are no
+clients of one (`BuildEnvironment` turns node reuse and shared compilation off). The strays also ride on the machine row (`MachineRow.Strays`, optional, so `NodeWire.Version`
 stays), which `pilot strays` lists with each one's why, command line and kill command, and the Machine part of `pilot status` shows
 as a `strays` line with one line under it for each. The sweep remembers a session's last process (pid and start, the first start seen for
 that pid) in memory only, so that a leftover of a session that ended can be tied to it by the lost parent's pid; a pid whose start
@@ -3882,7 +3921,7 @@ A session the API stopped (its transcript's `apiError`, `usage_limit_reached` wi
 | `POST /api/v1/pair-back` | The end of a pairing, over the encrypted connection: the asker says that this node's code was typed right there, and is let in. |
 | `GET /api/v1/caller` | Whether the node sees an assistant in the program that asks (Who is speaking), for a command of that program to another machine's node. This machine only. |
 | `POST /api/v1/hooks` | One Claude Code hook's stdin, as `pilot-node hook` forwards it, or as Claude Code's HTTP hook posts it to the loopback hooks port 47733 (from a program of the node's own user, with the bearer token from `hook-token`, 401 without); 204, or the answer to a Stop it holds or a permission it allows. |
-| `POST /api/v1/hooks/guard` | A Bash or PowerShell PreToolUse, on the hooks port like the route above: the merge guard's deny, or 204. |
+| `POST /api/v1/hooks/guard` | A shell call's PreToolUse (Bash, PowerShell, Monitor), on the hooks port like the route above: the merge guard's or the test guard's deny, or 204. |
 
 HTTP responses come in a `ResponseEnvelope` (`response`, `error`, `statusCode`, `success`); stream events are sent
 bare, each with its `kind` and `seq`. A client that falls behind is closed and resumes with `since`.

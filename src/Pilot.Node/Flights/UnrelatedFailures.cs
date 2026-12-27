@@ -216,21 +216,16 @@ public static partial class UnrelatedFailures
         return changed ? result : null;
     }
 
-    /// <summary>The open issue that names the test (by <c>Class.Method</c>, else by its class), or null.</summary>
-    public static IssueInfo? Matching(IEnumerable<IssueInfo> issues, string test)
+    /// <summary>The open issues whose title names <paramref name="test"/> itself: those with its whole name first, then those with its class and method.</summary>
+    public static IEnumerable<IssueInfo> NamingTest(IReadOnlyCollection<IssueInfo> issues, string test)
     {
-        var list = issues as IReadOnlyCollection<IssueInfo> ?? [.. issues];
-        return MatchingTest(list, test) ?? list.FirstOrDefault(i => Word(i.Title, ClassOf(test)));
+        var method = test.LastIndexOf('.') is > 0 and var dot ? test[(dot + 1)..] : test;
+        return issues.Where(i => i.Title.Contains(test, StringComparison.Ordinal))
+            .Concat(issues.Where(i => Word(i.Title, ClassOf(test)) && Word(i.Title, method))).DistinctBy(i => i.Number);
     }
 
-    /// <summary>The open issue whose title names <paramref name="test"/> itself (its whole name, or its class and method); null when none does.</summary>
-    public static IssueInfo? MatchingTest(IEnumerable<IssueInfo> issues, string test)
-    {
-        var list = issues as IReadOnlyCollection<IssueInfo> ?? [.. issues];
-        var method = test.LastIndexOf('.') is > 0 and var dot ? test[(dot + 1)..] : test;
-        return list.FirstOrDefault(i => i.Title.Contains(test, StringComparison.Ordinal))
-            ?? list.FirstOrDefault(i => Word(i.Title, ClassOf(test)) && Word(i.Title, method));
-    }
+    /// <summary>The open issues whose title names the class of <paramref name="test"/>, a looser match.</summary>
+    public static IEnumerable<IssueInfo> NamingClass(IReadOnlyCollection<IssueInfo> issues, string test) => issues.Where(i => Word(i.Title, ClassOf(test)));
 
     /// <summary>The title of the issue filed for a test that failed outside a flight's change.</summary>
     public static string IssueTitle(string test, string flight) => $"{test}{TitleMark} ({flight})";

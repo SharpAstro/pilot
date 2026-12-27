@@ -92,7 +92,7 @@ public sealed class HookHttp(NodeOptions options, HookBook hooks, StopGate stopG
     }
 
     /// <summary>
-    /// The merge guard and the test guard for one Bash or PowerShell PreToolUse, composed as <see cref="MergeGuard.RunAsync"/> does:
+    /// The merge guard and the test guard for one shell call's PreToolUse, composed as <see cref="MergeGuard.RunAsync"/> does:
     /// the deny it would print, or 204. It applies nothing to the <see cref="HookBook"/>, since the <c>*</c> PreToolUse hook already
     /// reports the call. The node's own options stand for what the hook process read from its environment, and a non-empty
     /// <c>X-Pilot-Session</c> header (<c>$PILOT_SESSION</c>, sent by the HTTP hook) counts as the node-session witness the variable was.
@@ -110,8 +110,8 @@ public sealed class HookHttp(NodeOptions options, HookBook hooks, StopGate stopG
             var json = await reader.ReadToEndAsync(cancellationToken);
             var header = context.Request.Headers["X-Pilot-Session"].ToString();
             var git = gitQuery ?? MergeGuard.RunGit;
-            var reason = await Task.Run(() => MergeGuard.Decide(json, git, options.Machine, options.WatchtowerFolder)
-                ?? TestGuard.Decide(json, () => TestGuard.IsNodeSession(json, _ => header, SessionRoster.FileIn(options.DataFolder))), cancellationToken);
+            bool OfTheNode() => TestGuard.IsNodeSession(json, _ => header, SessionRoster.FileIn(options.DataFolder));
+            var reason = await Task.Run(() => MergeGuard.Decide(json, git, options.Machine, options.WatchtowerFolder, OfTheNode) ?? TestGuard.Decide(json, OfTheNode), cancellationToken);
             if (reason is not null)
             {
                 return Results.Text(MergeGuard.Answer(reason), "application/json");

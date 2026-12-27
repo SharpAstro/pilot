@@ -235,7 +235,7 @@ public static class HookCommands
     }
 
     /// <summary>
-    /// The settings a designer is started with (<c>claude --settings</c>, PIL1151): one PreToolUse hook that is <b>not</b> async, on the file tools and the shell,
+    /// The settings a designer is started with (<c>claude --settings</c>, PIL1151): one PreToolUse hook that is <b>not</b> async, on the file tools, the shell and pilot's own tools that run a command,
     /// so the node's deny (<see cref="Pilot.Node.Designs.DesignerGuard"/>) is read by Claude Code. Only the designer waits on it; every other session keeps
     /// the async entry <see cref="Install"/> writes.
     /// </summary>

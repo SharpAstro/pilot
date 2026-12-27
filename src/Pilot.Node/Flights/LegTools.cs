@@ -797,11 +797,11 @@ public sealed record PostedReview(long Id, string State, string Url);
 /// <summary>A review on a PR as GitHub lists it: who wrote it, its state, the commit it was made at and when it was submitted.</summary>
 public sealed record ReviewOnPr(long Id, string State, string CommitId, DateTimeOffset SubmittedAt, string Login, string Url);
 
-/// <summary>A conversation comment on a PR: who wrote it, what it says, when.</summary>
-public sealed record PrComment(string Author, string Body, DateTimeOffset CreatedAt);
+/// <summary>A conversation comment on a PR or an issue: who wrote it, what it says, when, and what the writer is to the repo (<see cref="RepoVoices"/>).</summary>
+public sealed record PrComment(string Author, string Body, DateTimeOffset CreatedAt, string? Association = null);
 
-/// <summary>One comment of a review thread: who wrote it, what, when, and the review (database id) it belongs to, when GitHub says.</summary>
-public sealed record ReviewThreadComment(long DatabaseId, string Author, string Body, DateTimeOffset CreatedAt, long? ReviewId);
+/// <summary>One comment of a review thread: who wrote it, what, when, the review (database id) it belongs to, when GitHub says, and what the writer is to the repo (<see cref="RepoVoices"/>).</summary>
+public sealed record ReviewThreadComment(long DatabaseId, string Author, string Body, DateTimeOffset CreatedAt, long? ReviewId, string? Association = null);
 
 /// <summary>A review thread of a PR: the line comment and the replies after it, and whether it is resolved (and by whom).</summary>
 public sealed record ReviewThread(string Id, string Path, int? Line, int? OriginalLine, bool IsResolved, string? ResolvedBy, IReadOnlyList<ReviewThreadComment> Comments);

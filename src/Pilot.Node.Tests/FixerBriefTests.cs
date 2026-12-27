@@ -100,7 +100,7 @@ public sealed class FixerBriefTests
         var brief = Briefs.FixPr(WithFindings(finding), "feature", null, threads: [thread]).ReplaceLineEndings("\n");
 
         brief.ShouldContain("- src/A.cs:12 rename it\n  - reply by ada: no, keep the name\n  - this thread is resolved by ada");
-        brief.ShouldContain("A reply listed under a finding is the author's word on that point");
+        brief.ShouldContain("A reply listed under a finding is by the author or somebody else with a say in the repo");
         brief.ShouldContain("ends\nas \"not work\" with the reply as the reason");
         brief.ShouldNotContain("\u2014");
     }
@@ -114,7 +114,7 @@ public sealed class FixerBriefTests
         Briefs.FixPr(WithFindings(finding), "feature", null, threads: [new FindingThread(finding, [], false, null, null)]).ShouldBe(plain);
         Briefs.FixPr(WithFindings(finding), "feature", null, threads: []).ShouldBe(plain);
         plain.ShouldNotContain("reply by");
-        plain.ShouldNotContain("the author's word on that point");
+        plain.ShouldNotContain("somebody else with a say in the repo");
     }
 
     [Theory]

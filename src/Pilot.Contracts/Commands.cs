@@ -97,6 +97,20 @@ public sealed record CommandRequest
     /// </summary>
     [JsonIgnore]
     public string? Seen { get; init; }
+
+    /// <summary>
+    /// Whether the node saw no session of this machine above who sent it, though it is an assistant's: by its own word, or because nobody else was seen either. Never on the wire: the node sets it as it
+    /// looks (CallerChain).
+    /// </summary>
+    [JsonIgnore]
+    public bool Unseen { get; init; }
+
+    /// <summary>
+    /// Whether <see cref="Who"/> is the name of a session that runs here and that the node did not see above who sent it. It is held to what that session may do, and what the name alone gives
+    /// (<c>Standing.ByName</c>, the watchtower's word) is not given for it. Never on the wire, as <see cref="Unseen"/>.
+    /// </summary>
+    [JsonIgnore]
+    public bool NameNotSeen { get; init; }
 }
 
 /// <summary>What became of a command: the response to its post, and a <see cref="CommandResultEvent"/> on the stream.</summary>

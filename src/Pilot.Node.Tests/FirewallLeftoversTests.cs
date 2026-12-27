@@ -125,8 +125,8 @@ public sealed class FirewallLeftoversTests
     public void TheScriptDeletesEachProgramByPath()
     {
         FirewallLeftovers.Script([@"C:\a\x.exe", @"C:\a\y.exe"]).ShouldBe(
-            "netsh advfirewall firewall delete rule name=all dir=in program=\"C:\\a\\x.exe\" | Out-Null\n" +
-            "netsh advfirewall firewall delete rule name=all dir=in program=\"C:\\a\\y.exe\" | Out-Null");
+            "netsh advfirewall firewall delete rule name=all dir=in program='C:\\a\\x.exe' | Out-Null\n" +
+            "netsh advfirewall firewall delete rule name=all dir=in program='C:\\a\\y.exe' | Out-Null");
         FirewallLeftovers.Script([]).ShouldBeNull();
     }
 
@@ -163,7 +163,7 @@ public sealed class FirewallLeftoversTests
         var elevations = 0;
         string? script = null;
 
-        await Setup(_ => false, (_, args) => { elevations++; script = File.ReadAllText(args.Split("-File \"")[1].TrimEnd('"')); return true; }).FixAsync(NodeSetup.FirewallLeftoversKey, TestContext.Current.CancellationToken);
+        await Setup(_ => false, (_, args) => { elevations++; script = ElevatedScriptTests.TextOf(args); return true; }).FixAsync(NodeSetup.FirewallLeftoversKey, TestContext.Current.CancellationToken);
 
         elevations.ShouldBe(1);
         script.ShouldNotBeNull().ShouldContain("netsh advfirewall firewall delete rule name=all dir=in program=");
@@ -173,6 +173,6 @@ public sealed class FirewallLeftoversTests
     public void TheScriptOfTheSetupIsTheExactDeleteText()
     {
         Setup(p => !p.EndsWith("pilot-gui.exe")).FirewallLeftoversScript().ShouldBe(
-            "netsh advfirewall firewall delete rule name=all dir=in program=\"C:\\Users\\me\\AppData\\Local\\pilot2\\jobs\\j1.tmp\\x\\pilot-gui.exe\" | Out-Null");
+            "netsh advfirewall firewall delete rule name=all dir=in program='C:\\Users\\me\\AppData\\Local\\pilot2\\jobs\\j1.tmp\\x\\pilot-gui.exe' | Out-Null");
     }
 }

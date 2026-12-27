@@ -14,7 +14,7 @@ internal sealed class FakeIdeaTidier : IIdeaTidier
 
     public List<(IdeaText Current, string RepoPath)> Asked { get; } = [];
 
-    public Task<IdeaText> TidyAsync(IdeaText current, string repoPath, CancellationToken cancellationToken)
+    public Task<IdeaText> TidyAsync(IdeaText current, string repoPath, IReadOnlyList<string> open, CancellationToken cancellationToken)
     {
         Asked.Add((current, repoPath));
         return Task.FromResult(Answer ?? new IdeaText(current.Title, "- " + current.Body));
@@ -204,8 +204,9 @@ public sealed class IdeaTidyTests : IDisposable
         prompt.ShouldContain(Shot);
 
         var attachments = new Attachments(_root);
-        IdeaImagePrompt.Args("sonnet", [copy], attachments).ShouldBe(["-p", "--model", "sonnet", "--add-dir", attachments.IdeaFolder]);
-        IdeaImagePrompt.Args("sonnet", [], attachments).ShouldBe(["-p", "--model", "sonnet"]);
+        IdeaImagePrompt.Args("sonnet", [copy], attachments, OneShotCall.Reading).ShouldBe(OneShotCall.Args("sonnet", "Read,Glob,Grep", attachments.IdeaFolder));
+        IdeaImagePrompt.Args("sonnet", [copy], attachments).ShouldBe(OneShotCall.Args("sonnet", "Read", attachments.IdeaFolder));
+        IdeaImagePrompt.Args("sonnet", [], attachments).ShouldBe(OneShotCall.Args("sonnet"));
     }
 
     [Fact]

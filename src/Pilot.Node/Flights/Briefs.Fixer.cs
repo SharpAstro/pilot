@@ -195,7 +195,7 @@ public static partial class Briefs
         text.AppendLine("a test, a rename, a comment, a doc line, an error message, a guard or a refactor of the files you touch is made here, however many there are.");
         if (news.Length > 0)
         {
-            text.AppendLine("A reply listed under a finding is the author's word on that point: follow it, not the finding's words alone. A thread that is resolved with a reply that declines the change ends");
+            text.AppendLine("A reply listed under a finding is by the author or somebody else with a say in the repo: follow it, not the finding's words alone. A thread that is resolved with a reply that declines the change ends");
             text.AppendLine("as \"not work\" with the reply as the reason, and the change is not made. A reply the node relays to you while you work is followed the same way.");
         }
         text.AppendLine(InvariantRule);

@@ -27,14 +27,14 @@ public sealed partial class LegCommander
     }
 
     /// <summary>
-    /// A passed review read <paramref name="old"/>; the branch is now at <paramref name="shaped"/>. The pass goes with it where that is
-    /// the head reviewed, or where the flight's files at the reviewed head are the new head's exactly (status and label set again).
+    /// The branch was at <paramref name="old"/> and is now at <paramref name="shaped"/>. A passed review goes with it where the first is the very head that was read, or
+    /// where nothing but the base came in since that one and touched no file of the flight's own (<see cref="HeadWords.OnlyTheBaseCameInAsync"/>); status and label are set again.
     /// </summary>
     private async Task<bool> CarryReviewAsync(FlightRow flight, string old, string shaped, CancellationToken cancellationToken)
     {
         if (flight.Review is { State: ReviewState.Passed, ReviewedHead: { Length: > 0 } read }
             && (string.Equals(read, old, StringComparison.OrdinalIgnoreCase)
-                || await OffLockAsync(null, () => SameFlightFilesAsync(flight.Worktree, $"origin/{BaseBranch(flight)}", read, shaped, cancellationToken))))
+                || await OffLockAsync(null, () => HeadWords.OnlyTheBaseCameInAsync(git, flight.Worktree, $"origin/{BaseBranch(flight)}", read, shaped, cancellationToken))))
         {
             Record(flight.Code, f => f with { Review = f.Review is { } held ? held with { ReviewedHead = shaped, StatusState = null } : null });
             await OffLockAsync(null, () => _marks.ApplyAsync(flight.Code, cancellationToken));

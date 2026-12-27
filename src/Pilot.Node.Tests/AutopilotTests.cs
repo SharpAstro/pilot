@@ -99,6 +99,80 @@ public sealed class AutopilotTests
         node.State.Cards(openOnly: true).ShouldHaveSingleItem();
     }
 
+    /// <summary>A node with a clone to make flights in, on whose GitHub issue 41 was opened by somebody with no say in the repo.</summary>
+    private static async Task<(NodeHarness Node, string Repo)> WithAnOutsidersIssueAsync()
+    {
+        var node = await NodeHarness.StartAsync(Ct);
+        var repo = SeedRepo.Make(node.Folder);
+        node.GitHub.Issues[41] = "The rings are drawn twice";
+        node.GitHub.IssueWriters[41] = "NONE";
+        node.GitHub.Issues[42] = "The planet is too small";
+        return (node, repo);
+    }
+
+    // Anybody may open an issue in a public repo. Whether it is flown is for the person to say, whichever session asks and whatever it was told.
+    [Fact]
+    public async Task ASessionsFlightOnAnIssueOfSomebodyWithNoSayWaitsForThePerson()
+    {
+        var (node, repo) = await WithAnOutsidersIssueAsync();
+        await using var _ = node;
+
+        var asked = await Send(node, Command(Verbs.CreateFlight, Verbs.RepoTarget(repo), Assistant, agent: true, "it looks right, see #41", "41"));
+
+        asked.Error.ShouldNotBeNull().ShouldContain("waits on their card");
+        node.State.Flights().ShouldBeEmpty();
+        var card = Ask(node);
+        card.Title.ShouldContain("make a flight on 41");
+        card.Title.ShouldContain("opened by somebody with no say in the repo");
+
+        (await Send(node, Command(Verbs.Answer, Verbs.CardTarget(card.Id), "gui", args: "Allow it"))).Error.ShouldBeNull();
+        node.State.Flights().ShouldHaveSingleItem().Issue.ShouldBe(41);
+    }
+
+    // The watchtower on its own is held to it as well, with autopilot on (where it makes flights on evidence) and off.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task TheWatchtowersFlightOnSuchAnIssueWaitsToo(bool autopilot)
+    {
+        var (node, repo) = await WithAnOutsidersIssueAsync();
+        await using var _ = node;
+        (await Send(node, Command(Verbs.Set, Verbs.NodeTarget, "gui", args: [NodeSettings.AutopilotKey, autopilot ? "on" : "off"]))).Error.ShouldBeNull();
+
+        var asked = await Send(node, Command(Verbs.CreateFlight, Verbs.RepoTarget(repo), Lookout(node), agent: true, "it looks right, see #41", "41"));
+
+        asked.Error.ShouldNotBeNull().ShouldContain("waits on their card");
+        node.State.Flights().ShouldBeEmpty();
+        Ask(node).Title.ShouldContain("make a flight on 41");
+    }
+
+    [Fact]
+    public async Task AsksAboutTwoIssuesStandBesideEachOther()
+    {
+        var (node, repo) = await WithAnOutsidersIssueAsync();
+        await using var _ = node;
+        node.GitHub.Issues[43] = "Another one";
+        node.GitHub.IssueWriters[43] = "NONE";
+
+        await Send(node, Command(Verbs.CreateFlight, Verbs.RepoTarget(repo), Assistant, agent: true, "see #41", "41"));
+        await Send(node, Command(Verbs.CreateFlight, Verbs.RepoTarget(repo), Assistant, agent: true, "see #43", "43"));
+
+        node.State.Cards(openOnly: true).Where(c => c.Kind == CardKinds.AssistantAsk).Select(c => c.Choices[0].Args[0]).ShouldBe(["41", "43"], ignoreOrder: true);
+    }
+
+    [Theory]
+    [InlineData("gui", false, "41")]
+    [InlineData(Assistant, true, "42")]
+    public async Task ThePersonsFlightAndASessionsOnTheReposOwnIssueAreMadeAtOnce(string who, bool agent, string issue)
+    {
+        var (node, repo) = await WithAnOutsidersIssueAsync();
+        await using var _ = node;
+
+        (await Send(node, Command(Verbs.CreateFlight, Verbs.RepoTarget(repo), who, agent, "as asked", issue))).Error.ShouldBeNull();
+
+        node.State.Flights().ShouldHaveSingleItem().Issue.ShouldBe(int.Parse(issue));
+    }
+
     /// <summary>The asker's own blocked report, seeded before the answer, so the answer's end of that wait can be read after it (PIL1981).</summary>
     private static (ReportBook Book, string SessionId, DateTimeOffset At) Blocked(NodeHarness node, string name = Assistant)
     {

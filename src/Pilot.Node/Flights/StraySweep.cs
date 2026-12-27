@@ -11,9 +11,11 @@ namespace Pilot.Node.Flights;
 /// machine row, which <c>pilot strays</c> and <c>pilot status</c> read.
 /// </summary>
 /// <remarks>
-/// The node ends a stray itself only in one case (pilot #1270): a landed flight's session, which the node started and which has ended, whose
-/// process descends from it or works in the landed plane's folder, and whose start was read; and a node session's own claude process, found by
-/// its identity, that spins after its row has ended or while its session is idle (see <c>CanEnd</c>). Everything else is named and left to a
+/// The node ends a stray itself only in three cases: a landed flight's session (pilot #1270), which the node started and which has ended, whose
+/// process descends from it or works in the landed plane's folder, and whose start was read; a node session's own claude process, found by
+/// its identity, that spins after its row has ended or while its session is idle (see <c>CanEnd</c>); and a known toolchain helper (pilot
+/// #2142, <see cref="ToolchainHelpers"/>) that an ended owner the node launched left behind, with no card for it or its own conhost. A shared
+/// helper is held, with no card and no row, while a build is seen alive (<see cref="CompilerServer.BuildAlive"/>), from a landing's end too. Everything else is named and left to a
 /// person, who ends it on its card or with <c>pilot strays end</c>. Any process on the machine that computes without a break for
 /// <see cref="BusyFor"/> rings a <see cref="BusyKind"/> card, for the person to end (the shared compiler server only while no build is alive,
 /// see <c>FindBusy</c>). Waiting is a timer (<see cref="TimeProvider"/>), never a
@@ -40,6 +42,9 @@ public sealed class StraySweep(NodeState state, IProcessTable table, TimeProvide
     /// The outcome the compiler server's busy card closes with when it computes on and a build has started (pilot #2164): it did not stop.
     /// </summary>
     public const string BuildRunningOutcome = "a build is running that it may be compiling for";
+
+    /// <summary>The outcome an open stray card closes with when its process turns out to be a shared helper held while a build is alive.</summary>
+    public const string HeldOutcome = StillRunningOutcome + "a toolchain helper, left running while a build is alive";
 
     /// <summary>The CPU, in cores, a process uses in every sweep's interval to count as busy: one thread spinning is a whole core.</summary>
     public double BusyCores { get; init; } = 0.8;
@@ -139,11 +144,75 @@ public sealed class StraySweep(NodeState state, IProcessTable table, TimeProvide
         var landed = LandedFlights();
         var named = new List<MachineStray>();
         var current = new HashSet<string>(StringComparer.Ordinal);
+
+        // Each process's command line is read at most once a sweep, and whether a build is alive is asked at most once, over one snapshot.
+        var lines = new Dictionary<int, string?>();
+        string? LineOf(int pid) => lines.TryGetValue(pid, out var line) ? line : lines[pid] = table.DetailsOf(pid)?.CommandLine;
+        var buildAlive = new Lazy<bool>(() => CompilerServer.BuildAlive(table.Snapshot(), LineOf, table.StartOf));
+
+        // The toolchain helpers first, as one's conhost can have the lower pid: each the node may end, and those held for a build.
+        var helpers = new Dictionary<int, DateTimeOffset>();
+        var held = new Dictionary<int, DateTimeOffset>();
+        var handled = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var stray in reading.Strays.Where(s => !NeverEnded(s.Name)))
+        {
+            if (stray.Start is not { } start || ToolchainHelpers.Of(stray.Name, () => stray.CommandLine) is not { } helper)
+            {
+                continue;
+            }
+            // What NodeMayEnd asks before the node presses End on a card.
+            var asHelper = stray is { NodeLaunched: true, OwnerEnded: true, ByFolder: false, BySession: false };
+            if (!asHelper && !CanEnd(stray, landed))
+            {
+                continue;
+            }
+            var key = KeyOf(stray);
+            // A shared helper is held whichever rule would end it, a landed flight's included.
+            if (!_tried.Contains(key) && helper.Shared && buildAlive.Value)
+            {
+                held[stray.Pid] = start;
+                handled.Add(key);
+                continue;
+            }
+            if (!asHelper)
+            {
+                // A landed flight's, tied by its folder or session id: CanEnd ends it below.
+                continue;
+            }
+            helpers[stray.Pid] = start;
+            if (_tried.Contains(key))
+            {
+                // It survived its end: named below.
+                continue;
+            }
+            _tried.Add(key);
+            var outcome = End(stray, now, WhyEnded(stray, "its flight has landed", helper));
+            if (outcome is not EndOutcome.Failed)
+            {
+                handled.Add(key);
+            }
+        }
+
+        // A helper's conhost goes with it, one that survived its end included.
+        foreach (var console in reading.Strays.Where(s => IsConsoleOf(s, held)).ToList())
+        {
+            held[console.Pid] = console.Start ?? default;
+            handled.Add(KeyOf(console));
+        }
+        foreach (var console in reading.Strays.Where(s => IsConsoleOf(s, helpers)))
+        {
+            handled.Add(KeyOf(console));
+        }
+
         // The shell, the browser and Windows' own processes are never a job's or a session's: one read as a stray is a misattribution,
         // and a card offering its kill command (Explorer's, Edge's) is the last thing to put in front of a person (review of #924).
         foreach (var stray in reading.Strays.Where(s => !NeverEnded(s.Name)))
         {
             var key = KeyOf(stray);
+            if (handled.Contains(key))
+            {
+                continue;
+            }
             if (CanEnd(stray, landed) && !_tried.Contains(key))
             {
                 _tried.Add(key);
@@ -161,7 +230,9 @@ public sealed class StraySweep(NodeState state, IProcessTable table, TimeProvide
         // Any process on the machine that computes without a break (NO BUSY SPINNING): it rings, as the owner wants it named at once.
         var busy = new HashSet<string>(StringComparer.Ordinal);
         var building = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var (stray, busyFor, chain) in FindBusy(now, reading, building))
+        // A held helper is on no card, so the busy look must still see it.
+        var carded = reading.Strays.Select(s => s.Pid).Where(pid => !held.ContainsKey(pid)).ToHashSet();
+        foreach (var (stray, busyFor, chain) in FindBusy(now, carded, building, LineOf, buildAlive))
         {
             var key = KeyOf(stray);
             busy.Add(key);
@@ -176,10 +247,12 @@ public sealed class StraySweep(NodeState state, IProcessTable table, TimeProvide
         }
 
         // A card whose process is gone closes; what the node tried and no longer sees is forgotten.
+        var heldKeys = reading.Strays.Where(s => held.ContainsKey(s.Pid)).Select(KeyOf).ToHashSet(StringComparer.Ordinal);
         foreach (var card in state.Cards(openOnly: true).Where(c => c.Kind == Kind && !current.Contains(c.Subject)))
         {
             state.CloseCardsAbout(card.Subject, ProcessGone(card.Subject)
                 ? "the process is gone"
+                : heldKeys.Contains(card.Subject) ? HeldOutcome
                 : StillRunningOutcome + "the sweep no longer finds it a stray (no ended owner claims it now)", Kind);
         }
         foreach (var card in state.Cards(openOnly: true).Where(c => c.Kind == BusyKind && !busy.Contains(c.Subject)))
@@ -195,10 +268,15 @@ public sealed class StraySweep(NodeState state, IProcessTable table, TimeProvide
         return named;
     }
 
+    // A conhost did not start before its parent, or its parent id is a reused one.
+    private static bool IsConsoleOf(Stray stray, Dictionary<int, DateTimeOffset> parents) =>
+        CompilerServer.Image(stray.Name, "conhost") && stray.ParentPid is { } parent && parents.TryGetValue(parent, out var began)
+        && stray.Start is { } start && start >= began;
+
     /// <summary>
     /// A landing's own look (pilot #1270): reads the table once and ends the strays of <paramref name="flight"/>'s sessions and of its plane
     /// folder at once, with no <see cref="StrayFinder.EndedGrace"/> (the landing is about to stop those sessions, which may still be running, or they had ended already), before the plane is removed so
-    /// a process holding the folder no longer keeps it. Each ended stray's card closes. Returns the rows it ended; never throws.
+    /// a process holding the folder no longer keeps it. A shared toolchain helper is left running while a build is seen alive, for a later sweep to end. Each ended stray's card closes. Returns the rows it ended; never throws.
     /// </summary>
     public IReadOnlyList<MachineStray> EndOfLanded(FlightRow flight)
     {
@@ -209,7 +287,17 @@ public sealed class StraySweep(NodeState state, IProcessTable table, TimeProvide
                 var now = time.GetUtcNow();
                 var reading = Finder.Find(GatherJobs(now), GatherSessions(now), _history with { OwnerBusy = BusyOwners(now) }, new HashSet<string>([flight.Code], StringComparer.Ordinal));
                 var ended = new List<MachineStray>();
+                // A shared helper is held at a landing as in a sweep, and its conhost with it.
+                var buildAlive = new Lazy<bool>(() => CompilerServer.BuildAlive(table.Snapshot(), pid => table.DetailsOf(pid)?.CommandLine, table.StartOf));
+                var held = new Dictionary<int, DateTimeOffset>();
                 foreach (var stray in reading.Strays)
+                {
+                    if (stray.Start is { } start && ToolchainHelpers.Of(stray.Name, () => stray.CommandLine) is { Shared: true } && buildAlive.Value)
+                    {
+                        held[stray.Pid] = start;
+                    }
+                }
+                foreach (var stray in reading.Strays.Where(s => !held.ContainsKey(s.Pid) && !IsConsoleOf(s, held)))
                 {
                     var ofFlight = string.Equals(stray.OwnerFlight, flight.Code, StringComparison.Ordinal)
                         || (stray.OwnerFolder is { Length: > 0 } folder && InFolder(folder, flight.Worktree));
@@ -306,6 +394,8 @@ public sealed class StraySweep(NodeState state, IProcessTable table, TimeProvide
     // found by identity after its row ended is only named: the row may have ended wrongly (#1355) with the session still at work, and Claude
     // Code's own launcher started that process, not the node (review of #1354). The watchtower's own process is never ended for spinning while
     // its row is live; once its row has ended, its spinning process is ended like any session's.
+    // The other exception is not decided here (pilot #2142): a toolchain helper an ended owner left, see ToolchainHelpers and SweepLocked.
+    // What may be ended is a short list of exact names, never a guess.
     private static bool CanEnd(Stray stray, IReadOnlyList<FlightRow> landed) =>
         stray is { NodeLaunched: true, Start: not null }
         && stray.Owner.StartsWith("session ", StringComparison.Ordinal)
@@ -365,21 +455,22 @@ public sealed class StraySweep(NodeState state, IProcessTable table, TimeProvide
         return EndOutcome.Ended;
     }
 
-    /// <summary>Why the node ended <paramref name="stray"/> itself, as its Handled line says it: the case <c>CanEnd</c> let it through by.</summary>
-    internal static string WhyEnded(Stray stray, string landed) =>
-        stray.SpinningSession ? "The node started the session, and its own process computes while the session is idle"
+    /// <summary>Why the node ended <paramref name="stray"/> itself, as its Handled line says it: the toolchain helper it is, or the case <c>CanEnd</c> let it through by.</summary>
+    internal static string WhyEnded(Stray stray, string landed, ToolchainHelpers.Helper? helper = null) =>
+        helper is not null ? $"The node started the owner, the owner has ended, and it is {helper.What}, a known toolchain helper"
+        : stray.SpinningSession ? "The node started the session, and its own process computes while the session is idle"
         : stray is { BySession: true, Spinning: true } ? "The node started the session, its row has ended, and the session's own process, found by its session id and name, still computes"
         : $"The node started the owner, the owner has ended, and {landed}";
 
     private void Raise(Stray stray, MachineStray row, string key)
     {
-        // What the node did not end itself (CanEnd): each card says why the process is named, and the person decides.
+        // What the node did not end itself (CanEnd, or a toolchain helper): each card says why the process is named, and the person decides.
         var how = stray.NodeLaunched && stray.OwnerEnded && stray.ByFolder
             ? "It is tied to its owner by its folder or command line only (it may be a person's own): end it by hand if it is not."
             : stray.NodeLaunched && stray.OwnerEnded && stray.BySession
                 ? "It is the session's own process by its session id and name, and it is quiet, so the node only names it (the row may have ended while the session still works): end it by hand if the session is done."
             : stray.NodeLaunched && stray.OwnerEnded
-                ? "Its owner has ended. The node ends a process itself only for a landed flight, or a node session's own process that spins: end this one by hand if it should not be running."
+                ? "Its owner has ended. The node ends a process itself only for a landed flight, a node session's own process that spins, or a known toolchain helper: end this one by hand if it should not be running."
                 : stray.NodeLaunched
                     ? "Its owner has not ended: end it by hand if it should not be running."
                     : "The node did not start its owner, so it only names it: end it by hand if it should not be running.";
@@ -401,11 +492,11 @@ public sealed class StraySweep(NodeState state, IProcessTable table, TimeProvide
     /// (se1-fix-tianwen-2480's claude span a core for 33 h, SE1, 2026-11-23 to 11-25, while the machine sampler read its CPU every few seconds and
     /// said nothing). Left out: a running job's tree (its time limit is its bound, and the finder names it when it runs over), the System
     /// and Idle pseudo-processes, and what the finder already named. Its own reading of each process's CPU, against the process's start, so a
-    /// reused pid starts afresh. Also left out: the shared compiler server (<see cref="CompilerServer"/>) at any sweep that finds a build alive,
+    /// reused pid starts afresh. A helper held for a build is not on a card, so it is looked at here. Also left out: the shared compiler server (<see cref="CompilerServer"/>) at any sweep that finds a build alive,
     /// in a running job's tree or outside any job, as it computes for that build (pilot #2164). Its streak restarts there and it goes into
     /// <paramref name="building"/>. A job that does not build does not hide it. Builds are seen at each sweep, not between two.
     /// </summary>
-    private List<(Stray Stray, TimeSpan For, CardProcess? Chain)> FindBusy(DateTimeOffset now, StrayReading reading, HashSet<string> building)
+    private List<(Stray Stray, TimeSpan For, CardProcess? Chain)> FindBusy(DateTimeOffset now, HashSet<int> named, HashSet<string> building, Func<int, string?> lineOf, Lazy<bool> buildAlive)
     {
         var entries = table.Snapshot();
         var parents = entries.GroupBy(e => e.Pid).ToDictionary(g => g.Key, g => g.First().ParentPid);
@@ -438,12 +529,6 @@ public sealed class StraySweep(NodeState state, IProcessTable table, TimeProvide
                 sessions[pid] = name;
             }
         }
-        var named = reading.Strays.Select(s => s.Pid).ToHashSet();
-
-        // Each process's command line is read at most once a sweep, and whether a build is alive is asked at most once.
-        var lines = new Dictionary<int, string?>();
-        string? LineOf(int pid) => lines.TryGetValue(pid, out var line) ? line : lines[pid] = table.DetailsOf(pid)?.CommandLine;
-        bool? buildAlive = null;
 
         var seen = new HashSet<string>(StringComparer.Ordinal);
         var found = new List<(Stray, TimeSpan, CardProcess?)>();
@@ -470,8 +555,8 @@ public sealed class StraySweep(NodeState state, IProcessTable table, TimeProvide
             }
             var cores = (cpu - before.Cpu).TotalSeconds / window.TotalSeconds;
             DateTimeOffset? since = cores >= BusyCores ? before.Since ?? before.At : null;
-            var compiler = since is not null && CompilerServer.Is(entry.Name, () => LineOf(entry.Pid));
-            if (compiler && (buildAlive ??= CompilerServer.BuildAlive(entries, LineOf, table.StartOf)))
+            var compiler = since is not null && CompilerServer.Is(entry.Name, () => lineOf(entry.Pid));
+            if (compiler && buildAlive.Value)
             {
                 building.Add(key);
                 since = null;
@@ -481,7 +566,7 @@ public sealed class StraySweep(NodeState state, IProcessTable table, TimeProvide
             {
                 continue;
             }
-            var commandLine = LineOf(entry.Pid);
+            var commandLine = lineOf(entry.Pid);
             var session = Chain(entry.Pid, parents).Select(p => sessions.GetValueOrDefault(p)).FirstOrDefault(n => n is not null)
                 ?? OwnSessionName(commandLine, byId);
             // The node's own process is named as the node: its card was read as a stranger's for 4 h while the node spun a core (DE1, 2026-11-26).

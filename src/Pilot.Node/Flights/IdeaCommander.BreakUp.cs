@@ -61,7 +61,7 @@ public sealed partial class IdeaCommander
         }
         var parts = splitter is null
             ? throw new FlightException("this node has no one to break an issue up with")
-            : await splitter.SplitAsync(new IdeaText(issue.Title, issue.Body), into, path, cancellationToken);
+            : await splitter.SplitAsync(new IdeaText(issue.Title, issue.Body), into, path, await OpenInRepoAsync(path, issue.Number, cancellationToken), cancellationToken);
         if (parts.Length < 2)
         {
             throw new FlightException("Claude proposed fewer than two parts, so there is nothing to break up");

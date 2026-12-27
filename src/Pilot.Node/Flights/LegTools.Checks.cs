@@ -90,18 +90,25 @@ public sealed class JobCheckRunner(JobRunner jobs) : ICheckRunner
 /// <summary>
 /// Reviews each check line before the runner it wraps runs it (#224). A refused check, or one that could not be reviewed, is a failed
 /// <see cref="CheckRun"/> carrying the review, and the line is never started. The line is handed over by the flight's planner, so it is always reviewed
-/// (the person's CLI never reaches a check).
+/// (the person's CLI never reaches a check), and the merge guard reads it first, as it reads any job of a session's (<see cref="MergeGuard.DecideJob"/>).
 /// </summary>
-public sealed class ReviewedCheckRunner(ICheckRunner inner, ScriptGate gate) : ICheckRunner
+public sealed class ReviewedCheckRunner(ICheckRunner inner, ScriptGate gate, MergeGuard.GitQuery? git = null) : ICheckRunner
 {
     public bool NodeStopping => inner.NodeStopping;
 
-    public Task<CheckRun?> RefusalAsync(string command, string cwd, string? flight, string? leg, CancellationToken cancellationToken) =>
-        gate.RefusalForCheckAsync(command, cwd, flight, leg, cancellationToken);
+    private async Task<CheckRun?> MergesAsync(string command, string cwd) =>
+        await Task.Run(() => MergeGuard.DecideJob(command, cwd, git)) is { } why ? new CheckRun(ScriptGate.NotRunExit, why) : null;
+
+    public async Task<CheckRun?> RefusalAsync(string command, string cwd, string? flight, string? leg, CancellationToken cancellationToken) =>
+        await MergesAsync(command, cwd) ?? await gate.RefusalForCheckAsync(command, cwd, flight, leg, cancellationToken);
 
     public async Task<CheckRun> RunAsync(string command, string cwd, CancellationToken cancellationToken, string? flight = null, string? leg = null,
         IReadOnlyDictionary<string, string>? environment = null, ScriptReviewRow? review = null)
     {
+        if (await MergesAsync(command, cwd) is { } merges)
+        {
+            return merges;
+        }
         var (refusal, passed) = await gate.ForCheckAsync(command, cwd, flight, leg, cancellationToken);
         return refusal ?? await inner.RunAsync(command, cwd, cancellationToken, flight, leg, environment, passed ?? review);
     }

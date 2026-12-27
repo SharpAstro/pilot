@@ -56,6 +56,25 @@ public sealed class UnrelatedFailureTests : LegCommanderTestsBase
         _github.IssuesCreated.ShouldBeEmpty();
     }
 
+    // Anybody may open an issue that names a test. Only one that somebody with a say in the repo opened says that its failure is known.
+    [Fact]
+    [Trait("Category", "Slow")]
+    public async Task AnIssueOfSomebodyWithNoSayThatNamesTheTestTellsTheLegNothing()
+    {
+        await Flying();
+        _github.Issues[5] = "BarTests.Breaks fails on a loaded machine";
+        _github.IssueWriters[5] = "NONE";
+        _checks.Script.Enqueue(new CheckRun(1, Failing("Pilot.Tests.BarTests.Breaks")));
+        _checks.Script.Enqueue(new CheckRun(0, "all green"));
+        // On the base the test passes, so its failure is the flight's.
+        _checks.Script.Enqueue(new CheckRun(0, "all green"));
+
+        (await Leg(Verbs.FinishLeg, "flight/TIA1/parser", "done", "parsed")).Ok.ShouldBeFalse();
+
+        L("parser").State.ShouldBe(LegState.Flying);
+        _github.IssuesCreated.ShouldBeEmpty();
+    }
+
     [Fact]
     [Trait("Category", "Slow")]
     public async Task AnUntouchedClassWithNoIssueFilesOneAndPasses()
@@ -151,6 +170,28 @@ public sealed class UnrelatedFailureTests : LegCommanderTestsBase
         _github.IssuePriorities[6].ShouldBe(IssuePriority.High);
         made.ShouldHaveSingleItem().Args[0].ShouldBe("6");
         _github.IssueComments.ShouldContain(c => c.Number == 6 && c.Body.Contains("now the investigation"));
+    }
+
+    // One that anybody else titled so is left alone: the node files its own, raises that one's priority and flies it.
+    [Fact]
+    [Trait("Category", "Slow")]
+    public async Task AnIssueOfSomebodyWithNoSayTitledAsTheFinishDoesBecomesNoInvestigation()
+    {
+        var flight = await Flying();
+        var (investigations, made) = Investigating();
+        _github.Issues[6] = UnrelatedFailures.IssueTitle("Pilot.Tests.BarTests.Breaks", "TIA0");
+        _github.IssueWriters[6] = "NONE";
+        _github.FailedRuns[(77, false)] = new FailedRun(555, "https://github.com/x/tianwen/actions/runs/555", ["build"], Failing("Pilot.Tests.BarTests.Breaks"));
+        _github.BaseAnswer = new BaseRun(1, false, Failing("Pilot.Tests.BarTests.Breaks"));
+
+        var look = await investigations.LookAtRunAsync(new FailureSite(flight.Repo, flight.RepoPath, 77, "TIA77", new string('c', 40), FailureWhere.Ci), mergeGroup: false, Ct);
+
+        var own = look.Untouched.ShouldHaveSingleItem().Issue;
+        own.ShouldNotBe(6);
+        _github.IssuesCreated.ShouldHaveSingleItem();
+        _github.IssuePriorities.ShouldNotContainKey(6);
+        _github.IssueComments.ShouldNotContain(c => c.Number == 6);
+        made.ShouldHaveSingleItem().Args[0].ShouldBe(own.ToString(System.Globalization.CultureInfo.InvariantCulture));
     }
 
     private void OtherFlight(string code, FlightRow like) =>
@@ -450,9 +491,10 @@ public sealed class UnrelatedFailureTests : LegCommanderTestsBase
             new() { Number = 2, Title = "BarTests fails on ubuntu" },
             new() { Number = 3, Title = "BarTests.Breaks times out" },
         ];
-        UnrelatedFailures.Matching(open, "BarTests.Breaks").ShouldNotBeNull().Number.ShouldBe(3);
-        UnrelatedFailures.Matching(open, "BarTests.Other").ShouldNotBeNull().Number.ShouldBe(2);
-        UnrelatedFailures.Matching(open, "BazTests.Other").ShouldBeNull();
+        UnrelatedFailures.NamingTest(open, "BarTests.Breaks").First().Number.ShouldBe(3);
+        UnrelatedFailures.NamingTest(open, "BarTests.Other").ShouldBeEmpty();
+        UnrelatedFailures.NamingClass(open, "BarTests.Other").First().Number.ShouldBe(2);
+        UnrelatedFailures.NamingClass(open, "BazTests.Other").ShouldBeEmpty();
         UnrelatedFailures.FailedTests("error CS1002: ; expected").ShouldBeNull();
         UnrelatedFailures.FailedTests(Failing("Ns.BarTests.Breaks(x: 1)")).ShouldBe(["BarTests.Breaks"]);
     }

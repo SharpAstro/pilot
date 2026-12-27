@@ -157,7 +157,7 @@ public sealed class FollowUpSweep(NodeState state, IGitHub? github, TimeProvider
             List<(int Number, string Title, DateTimeOffset? CreatedAt, string[] Labels)> issues;
             try
             {
-                issues = await OpenFollowUpsAsync(path, cancellationToken);
+                issues = await OwnAsync(path, await OpenFollowUpsAsync(path, cancellationToken), cancellationToken);
             }
             catch (Exception ex) when (ex is FlightException or IOException)
             {
@@ -360,6 +360,26 @@ public sealed class FollowUpSweep(NodeState state, IGitHub? github, TimeProvider
             }
         }
         return [.. found.Values];
+    }
+
+    private readonly IssueOpeners? _openers = github is null ? null : new IssueOpeners(github, time);
+
+    /// <summary>
+    /// The follow-ups that are the repo's own: labelled, which takes a say in the repo, or titled so by somebody who has one (<see cref="RepoVoices"/>). A title is anybody's
+    /// to give, and a ring offers the issue a flight.
+    /// </summary>
+    private async Task<List<(int Number, string Title, DateTimeOffset? CreatedAt, string[] Labels)>> OwnAsync(string path, List<(int Number, string Title, DateTimeOffset? CreatedAt, string[] Labels)> issues,
+        CancellationToken cancellationToken)
+    {
+        var own = new List<(int Number, string Title, DateTimeOffset? CreatedAt, string[] Labels)>();
+        foreach (var issue in issues)
+        {
+            if (issue.Labels.Contains(DeferredRoutes.FollowUpLabel, StringComparer.OrdinalIgnoreCase) || _openers is null || await _openers.HaveASayAsync(path, issue.Number, cancellationToken))
+            {
+                own.Add(issue);
+            }
+        }
+        return own;
     }
 
     /// <summary>Rings once per issue, deduped by the card's subject.</summary>

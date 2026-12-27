@@ -36,9 +36,6 @@ public sealed class CallerChain(IProcessTable table, ILogger<CallerChain>? logge
     /// <summary>The node's jobs; the ones that run count.</summary>
     public Func<IEnumerable<JobRow>> Jobs { get; init; } = () => [];
 
-    /// <summary>The watchtower's name, whose words may be the person's (<see cref="CommandRequest.PersonsWord"/>).</summary>
-    public Func<string?> Watchtower { get; init; } = () => null;
-
     /// <summary>The node's own process. A call it makes over its own socket is an MCP session's, which says so.</summary>
     public int Self { get; init; } = Environment.ProcessId;
 
@@ -49,21 +46,23 @@ public sealed class CallerChain(IProcessTable table, ILogger<CallerChain>? logge
     public bool CanLook { get; init; } = OperatingSystem.IsWindows() || OperatingSystem.IsLinux();
 
     /// <summary>
-    /// <paramref name="command"/> as the node has it once it has looked at who sent it: an assistant's where one was seen, under its session's name. One that says itself that it is an assistant's is taken at its word, and only
-    /// where it comes in the watchtower's name is that name looked at.
+    /// <paramref name="command"/> as the node has it once it has looked at who sent it: an assistant's where one was seen, under its session's name, whatever name it came with. One that says itself that it is an assistant's is
+    /// one. Where it came in the name of a session that runs here and that one was not seen above it, the command says so (<see cref="CommandRequest.NameNotSeen"/>): it keeps the limits of that name and gets nothing by it.
     /// </summary>
     public CommandRequest AsSeen(CommandRequest command, HttpContext context)
     {
-        if (command.Agent && !string.Equals(command.Who, Watchtower(), StringComparison.Ordinal) || Look(context) is not { } seen)
+        if (Look(context) is not { } seen)
         {
             return command;
         }
         if (command.Agent)
         {
-            return seen.Session is { } name ? command with { Who = name } : command;
+            return seen.Session is { } name ? command with { Who = name }
+                : Sessions().Any(s => string.Equals(s.Name, command.Who, StringComparison.Ordinal)) ? command with { Unseen = true, NameNotSeen = true, Seen = seen.Why }
+                : command with { Unseen = true };
         }
         logger?.LogInformation("{Verb} {Target} from {Who} counts as an assistant's: {Why}", command.Verb, command.Target, command.Who, seen.Why);
-        return command with { Agent = true, Who = seen.Session ?? command.Who, Seen = seen.Why };
+        return command with { Agent = true, Who = seen.Session ?? command.Who, Seen = seen.Why, Unseen = seen.Session is null };
     }
 
     /// <summary>The assistant behind a request on the node's socket; null when the person is, or when the node calls itself.</summary>

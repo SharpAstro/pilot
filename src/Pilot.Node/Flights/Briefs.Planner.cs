@@ -27,6 +27,10 @@ public static partial class Briefs
         text.AppendLine($"Work in this folder, the flight's plane ({flight.Worktree}), on its branch `{flight.Branch}`. Read the {words.Noun}");
         text.AppendLine($"({words.Read(flight.Issue)}), the repo's CLAUDE.md, and the code it touches. Do not edit, commit or push");
         text.AppendLine("anything: you plan, and each leg's worker does the work.");
+        if (words.Voices is { } voices)
+        {
+            text.AppendLine($"Of the {words.Noun}: {voices}");
+        }
         text.AppendLine("Do it yourself, in this session: no subagents, or one at most for a single narrow question.");
         text.AppendLine("A step the plane cannot do by the repo's PILOT.md rules is not planned, or is planned with the way round it named in the leg.");
         text.Append(NamingRule(machine, flight.Code.ToLowerInvariant()));
