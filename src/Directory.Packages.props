@@ -116,8 +116,9 @@
          It rides the DIR.Lib pin above (same version, 11.139). -->
     <PackageVersion Include="SharpAstro.DIR.Testing" Version="14.12.16871" />
     <!-- LAN 3.4 (from 3.3): an announce has a length, 4096 characters (SharpAstro/LAN.Lib#25), so what the peer table holds and the node lists draw of
-         one has too. Of the rest that 3.4 brought, LanSessionStream and LanDeviceKeys, pilot has its own. -->
-    <PackageVersion Include="SharpAstro.LAN" Version="3.4.*" />
+         one has too. Of the rest that 3.4 brought, LanSessionStream and LanDeviceKeys, pilot has its own.
+         3.4.781 (SharpAstro/LAN.Lib#26, pilot #2174) reads grants.json without keeping a writer out; the number is exact because 3.4.* may restore one without it. -->
+    <PackageVersion Include="SharpAstro.LAN" Version="3.4.781" />
     <!-- SharpAstro.Node and SharpAstro.Node.Hosting are Node.Lib and Node.Lib.Hosting under the org prefix (SharpAstro/.github#20): 2.0 is
          1.6 under the new ids, nothing else changed (the assemblies and the Node.Lib namespaces are the same). LAN.Lib is
          SharpAstro.LAN 3.0 the same way.
