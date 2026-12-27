@@ -213,8 +213,9 @@ public sealed partial class LegCommander
     }
 
     /// <summary>
-    /// A flight whose review passed at an earlier head and whose new head is that one with only the base come in, file by file
-    /// (<see cref="TreeDiff.PastTheBaseAsync"/>), keeps the pass: no reviewer starts, the marks move to the new head and a Handled line says so.
+    /// A flight whose review passed at an earlier head and whose new head is that one with only the base come in, which touched no file of the flight's own
+    /// (<see cref="HeadWords.OnlyTheBaseCameInAsync"/>), keeps the pass: no reviewer starts, the marks move to the new head and a Handled line says so. The head may be anybody's here (a
+    /// worker's merge, or one pushed from outside the plane); the node's own merge of the base into the head that was read carries the pass itself.
     /// </summary>
     private async Task<bool> KeepPassAsync(FlightRow flight, CancellationToken cancellationToken)
     {
@@ -228,7 +229,7 @@ public sealed partial class LegCommander
         {
             return false;
         }
-        if (!await SameFlightFilesAsync(flight.Worktree, flight.Base, old, head, cancellationToken))
+        if (!await HeadWords.OnlyTheBaseCameInAsync(git, flight.Worktree, flight.Base, old, head, cancellationToken))
         {
             return false;
         }

@@ -204,6 +204,56 @@ public sealed class FlightsOwnPullRequestTests() : ReviewTestsBase(realGit: true
         review.ReviewedHead.ShouldBe(pushed);
     }
 
+    // A file of the flight's own that the base changed too, at its other end: git merges the two by itself, and nobody read them together. Whether a
+    // worker took the base in or somebody elsewhere, the head is read before it is merged.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ABaseThatChangedAFileOfTheFlightsOwnIsReadBeforeItIsMerged(bool elsewhere)
+    {
+        static string Lines(string first, string last) => $"// 1{first}\n// 2\n// 3\n// 4\n// 5\n// 6\n// 7\n// 8\n// 9{last}\n";
+        void Committed(string folder, string text)
+        {
+            File.WriteAllText(Path.Combine(folder, "both.cs"), text);
+            Git(folder, "add", ".");
+            Git(folder, "-c", "user.email=t@example.com", "-c", "user.name=t", "commit", "-q", "-m", "both.cs");
+        }
+        Committed(Repo, Lines("", ""));
+        Git(Repo, "push", "-q", "origin", "main");
+        _github.Checks = ChoiceStatus.Passing;
+        var flight = await NewFlight("49", "parser");
+        await Fly(flight, "parser");
+        Committed(flight.Worktree, Lines(" of the flight", ""));
+        (await Run(Verbs.OpenPr, Verbs.FlightTarget(flight.Code), "controller")).Error.ShouldBeNull();
+        PrHeadAsPushed(flight);
+        (await Run(Verbs.Review, Verbs.FlightTarget(flight.Code), Reviewer(flight.Code), "pass", "fine")).Error.ShouldBeNull();
+        var read = F(flight.Code).Review.ShouldNotBeNull().ReviewedHead.ShouldNotBeNull();
+        Committed(Repo, Lines("", " of the base"));
+        Git(Repo, "push", "-q", "origin", "main");
+        var where = flight.Worktree;
+        if (elsewhere)
+        {
+            where = Path.Combine(_root, "elsewhere");
+            Git(_root, "clone", "-q", "-b", flight.Branch, Git(Repo, "remote", "get-url", "origin"), where);
+        }
+        Git(where, "fetch", "-q", "origin");
+        Git(where, "-c", "user.email=t@example.com", "-c", "user.name=t", "merge", "-q", "--no-edit", "origin/main");
+        File.ReadAllText(Path.Combine(where, "both.cs")).ReplaceLineEndings("\n").ShouldBe(Lines(" of the flight", " of the base"));
+        Git(where, "push", "-q", "origin", flight.Branch);
+        var pushed = Git(where, "rev-parse", "HEAD");
+        _github.Pr = _github.PrOrThrow with { Head = pushed };
+        var started = _workers.Started.Count;
+
+        (await Run(Verbs.Merge, Verbs.FlightTarget(flight.Code), "controller", read)).Error.ShouldNotBeNull().ShouldContain("a review of it starts");
+        await Started(_legs, flight.Code);
+
+        _github.Merged.ShouldBeEmpty();
+        _workers.Started.Count.ShouldBe(started + 1);
+        var review = F(flight.Code).Review.ShouldNotBeNull();
+        (review.State, review.ReviewedHead).ShouldBe((ReviewState.Reviewing, pushed));
+        _state.Cards().ShouldNotContain(c => c.Kind == "review-kept");
+    }
+
     // The person may merge a head that they looked at themselves. What a session sends, the watchtower's and an assistant's too, is a merge of the head that
     // the review read, whichever it names: one pushed since is read first.
     [Theory]

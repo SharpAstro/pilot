@@ -390,7 +390,7 @@ public sealed partial class LegCommander
     // The review read what the branch brings into the flight's base. Into another it brings what lies between the two as well, which it did not.
     private static PullRequest IntoTheBaseRead(FlightRow flight, PullRequest pr) =>
         pr.Base.Length == 0 || string.Equals(pr.Base, BaseBranch(flight), StringComparison.Ordinal) ? pr
-            : throw new MergeBlockedException(MergeRefusals.Unclassified, $"#{pr.Number} goes into {pr.Base} now, and {flight.Code}'s review read it against {BaseBranch(flight)}: point it back there on GitHub, or open the flight's PR again (flight pr), which is reviewed afresh");
+            : throw new MergeBlockedException(MergeRefusals.Unclassified, $"#{pr.Number} goes into {pr.Base} now, and {flight.Code}'s review read it against {BaseBranch(flight)}: point it back there on GitHub, or close it there and run flight pr, which opens another into {BaseBranch(flight)} and has it reviewed afresh");
 
     private static bool Behind(string error) => error.Contains("is behind its base", StringComparison.OrdinalIgnoreCase);
 

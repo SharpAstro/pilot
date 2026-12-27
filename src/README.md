@@ -760,7 +760,7 @@ A PR pilot did not make, in a repo it may not fly, is reviewed from its link (#1
 `pilot review pr <owner>/<repo>#<n>` or `pilot review pr <its URL>` (the node's `review-pr pr/<owner>/<repo>#<n>`).
 
 - **The clone.** The node reads the PR through gh (`gh pr view <n> -R <owner>/<repo>`: its head, base, title and author;
-  one not open is refused) and uses the repo's clone under its repo roots, found by its origin, as the new-flight wizard
+  one that is not open, that comes from a fork, or in a repo that the person may not push to is refused) and uses the repo's clone under its repo roots, found by its origin, as the new-flight wizard
   lists them. With none there it clones the repo once into its clone cache, `<data>/clones/<owner>/<repo>` (`gh repo
   clone`, so a private repo clones under gh's sign-in, and later fetches there ask gh for credentials and nothing else),
   and fetches into it after.
@@ -824,8 +824,9 @@ A PR pilot did not make, in a repo it may not fly, is reviewed from its link (#1
   works on one (`review-pr` and Fix it say so), it keeps the note when its head moves, and one that passed before gets the For-you `pr-review-merge` card, never a merge by the node.
   Nor does a session work on a PR in a repo that the person may not push to (`IGitHub.MayPushAsync`), whoever's clone lies here. A pass goes with a head only where its files are the very ones
   git itself makes of the read head and the base in it (`git merge-tree`, compared by the objects in the two trees: `TreeDiff.PastTheBaseAsync`), so no file name, attribute, mode, link,
-  submodule or blank reads as no change, and what a merge commit adds by hand is seen. For a hand PR, and for a flight's head pushed from outside its plane, a file of its own that the base
-  changed too is read again as well; a flight whose head only took its base in keeps its pass (`KeepPassAsync`). Markdown a session follows (`CLAUDE.md`, `AGENTS.md`, `PILOT.md`, skills,
+  submodule or blank reads as no change, and what a merge commit adds by hand is seen. A file of the branch's own that the base changed too is read again as well, though git merges the two by
+  itself (`HeadWords`), on a hand PR and on a flight's head that a worker merged the base into or that was pushed from outside its plane. Only where the node itself merges the base into the
+  very head that was read, or lays that on it, does the pass go along with git's own work. Markdown a session follows (`CLAUDE.md`, `AGENTS.md`, `PILOT.md`, skills,
   agents, commands, dot folders) is code, not documentation. A PR pointed at another base is reviewed again unless it brings the very same files there. A session merges a hand PR only at the
   head that a review passed; the person may go past what a review asked for. Never while a fixer is on the PR or waits for a slot (`TendFixerAsync` reviews its push), and
   a review with a `design:` finding is never carried. A review whose note is final at its head (checks fail, a refusal, the old *newer than the review*

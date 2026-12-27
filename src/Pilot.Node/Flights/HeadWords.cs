@@ -90,10 +90,22 @@ public sealed record HeadWords(HeadRelation Relation, string Words, string Shas,
     /// indentation can be code, and so can what a merge commit holds beyond the two sides it joins. A base that touched a file of the branch's own is read
     /// again as well, though git puts the two together by itself: each was read alone.
     /// </summary>
-    private static async Task<bool> CodeUnchangedAsync(IGit git, string plane, string baseRef, string reviewed, string head, CancellationToken cancellationToken)
+    private static async Task<bool> CodeUnchangedAsync(IGit git, string plane, string baseRef, string reviewed, string head, CancellationToken cancellationToken) =>
+        await TreeDiff.PastTheBaseAsync(git, plane, baseRef, reviewed, head, cancellationToken) is { } past && past.All(c => c.PlainFile && IsDocumentation(c.Path))
+        && await BaseKeptOffAsync(git, plane, baseRef, reviewed, head, cancellationToken);
+
+    /// <summary>
+    /// The same with no documentation aside: nothing but the base came in with <paramref name="head"/>, and it touched no file of the branch's own. A pass goes with
+    /// such a head whoever made it, so no reviewer starts for it.
+    /// </summary>
+    internal static async Task<bool> OnlyTheBaseCameInAsync(IGit git, string plane, string baseRef, string reviewed, string head, CancellationToken cancellationToken) =>
+        await TreeDiff.PastTheBaseAsync(git, plane, baseRef, reviewed, head, cancellationToken) is { Count: 0 }
+        && await BaseKeptOffAsync(git, plane, baseRef, reviewed, head, cancellationToken);
+
+    // Whether what the base brought since the head read leaves every file of the branch's own alone, documentation aside.
+    private static async Task<bool> BaseKeptOffAsync(IGit git, string plane, string baseRef, string reviewed, string head, CancellationToken cancellationToken)
     {
-        if (await TreeDiff.PastTheBaseAsync(git, plane, baseRef, reviewed, head, cancellationToken) is not { } past || !past.All(c => c.PlainFile && IsDocumentation(c.Path))
-            || await TreeDiff.OwnAsync(git, plane, baseRef, reviewed, cancellationToken) is not { } own
+        if (await TreeDiff.OwnAsync(git, plane, baseRef, reviewed, cancellationToken) is not { } own
             || await TreeDiff.BroughtAsync(git, plane, baseRef, reviewed, head, cancellationToken) is not { } brought)
         {
             return false;
