@@ -1,0 +1,132 @@
+using Pilot.Contracts;
+using Shouldly;
+using Xunit;
+
+namespace Pilot.Node.Tests;
+
+/// <summary>The one order of waiting flights (<see cref="QueueOrder.Of"/>, pilot #2188), pure and in memory.</summary>
+public sealed class FlightQueueOrderTests
+{
+    private static readonly DateTimeOffset T0 = new(2026, 12, 1, 8, 0, 0, TimeSpan.Zero);
+
+    private static QueueItem Item(string code, int age = 0, IssuePriority? level = IssuePriority.High, string node = "DE1", params string[] waits) =>
+        new(node, code, level, null, false, false, T0.AddMinutes(age), [.. waits.Select(w => w.Split('/') is [var n, var c] ? (n, c) : (node, w))]);
+
+    private static QueueItem Given(QueueItem item, int rank) => item with { Rank = rank, Given = true };
+
+    private static QueueItem Numbered(QueueItem item, int rank) => item with { Rank = rank };
+
+    private static string[] Codes(params QueueItem[] items) => [.. QueueOrder.Of(items).Select(s => s.Code)];
+
+    [Fact]
+    public void WithNoGivenPlaceTheDependentsThenReviewNextThenAgeThenCodeDecide() =>
+        Codes(
+                Item("A", age: 1),
+                Item("B", age: 3) with { ReviewNext = true },
+                Item("C", age: 4),
+                Item("D", age: 1),
+                // Waits for C, so C has a dependent though it is the youngest; E itself has none.
+                Item("E", age: 0, waits: "C"))
+            .ShouldBe(["C", "B", "E", "A", "D"]);
+
+    [Fact]
+    public void DependentsAreCountedThroughOtherFlights() =>
+        Codes(Item("A", age: 0), Item("B", age: 1), Item("C", waits: "A"), Item("D", waits: "B"), Item("E", waits: "D"))
+            .ShouldBe(["B", "A", "D", "C", "E"]);
+
+    [Fact]
+    public void ARankOfAFlightNotGivenIsNoPlace() =>
+        Codes(Numbered(Item("A", age: 5), 0), Numbered(Item("B", age: 1), 1)).ShouldBe(["B", "A"]);
+
+    [Fact]
+    public void AGivenFlightGoesAfterTheLastFlightNotGivenWithALowerRank()
+    {
+        // B was numbered ahead of the given G and A was numbered behind it; since then A, which now sorts before B, keeps behind G's gap after B.
+        Codes(Numbered(Item("A", age: 0), 3), Numbered(Item("B", age: 1), 0), Given(Item("G", age: 9), 1), Item("N", age: 2))
+            .ShouldBe(["A", "B", "G", "N"]);
+    }
+
+    [Fact]
+    public void AGivenFlightWithNothingNumberedAheadGoesFirstAsDoesOneWhoseOnesAheadHaveLanded()
+    {
+        Codes(Item("A", age: 0), Given(Item("G", age: 9), 0)).ShouldBe(["G", "A"]);
+        // It was third; the two numbered ahead of it have landed.
+        Codes(Numbered(Item("C", age: 0), 3), Given(Item("G", age: 9), 2), Item("N", age: 1)).ShouldBe(["G", "C", "N"]);
+    }
+
+    [Fact]
+    public void GivenFlightsAtOneGapGoByRankThenAgeThenCode() =>
+        Codes(Given(Item("A", age: 5), 1), Given(Item("B", age: 2), 1), Given(Item("C", age: 9), 0), Given(Item("D", age: 2), 1), Item("E"))
+            .ShouldBe(["C", "B", "D", "A", "E"]);
+
+    [Fact]
+    public void EachNodeHasItsOwnRanks() =>
+        // SE1's rank says nothing about DE1's flights: G1 goes after DE1's A and G2 after SE1's B.
+        Codes(
+                Numbered(Item("A", age: 0), 0), Given(Item("G1", age: 5), 1),
+                Numbered(Item("B", age: 1, node: "SE1"), 0), Given(Item("G2", age: 6, node: "SE1"), 1))
+            .ShouldBe(["A", "G1", "B", "G2"]);
+
+    [Fact]
+    public void LevelsAreJoinedMostUrgentFirst() =>
+        Codes(Item("L", level: IssuePriority.Low), Item("N", level: null), Given(Item("M", level: IssuePriority.Medium), 0), Item("H"), Item("U", level: IssuePriority.Urgent))
+            .ShouldBe(["U", "H", "M", "N", "L"]);
+
+    [Fact]
+    public void AFlightGoesNoLaterThanOneThatWaitsForItThroughAChainAcrossLevelsAndNodes()
+    {
+        var spots = QueueOrder.Of(
+        [
+            Item("H"),
+            Item("M", level: IssuePriority.Medium, node: "SE1"),
+            Item("K", level: IssuePriority.Low, waits: "SE1/M"),
+            Item("U", level: IssuePriority.Urgent, waits: "K"),
+        ]);
+
+        spots.Select(s => s.Code).ShouldBe(["M", "K", "U", "H"]);
+        spots[0].ShouldBe(new QueueSpot("SE1", "M", 0, 2, IssuePriority.Urgent, 2, "U", "DE1"));
+        spots[1].ShouldBe(new QueueSpot("DE1", "K", 1, 3, IssuePriority.Urgent, 1, "U", "DE1"));
+        spots[2].ForCode.ShouldBeNull();
+        spots[3].Level.ShouldBe(IssuePriority.High);
+    }
+
+    [Fact]
+    public void AFlightWaitedForGoesNoLaterThanAGivenPlace()
+    {
+        // The DOT390 case: ready W is numbered last and waited for by one numbered near the front.
+        Codes(Numbered(Item("A", age: 0), 0), Given(Item("B", age: 1, waits: "W"), 1), Numbered(Item("C", age: 2), 2), Numbered(Item("W", age: 3), 3))
+            .ShouldBe(["W", "A", "B", "C"]);
+    }
+
+    [Fact]
+    public void AWaitForAFlightThatIsNotThereCountsForNothing() =>
+        Codes(Item("A", age: 0), Item("B", age: 1, waits: "GONE")).ShouldBe(["A", "B"]);
+
+    [Fact]
+    public void ACycleEndsAndTheOrderOfTheInputNeverChangesTheResult()
+    {
+        QueueItem[] items =
+        [
+            Item("A", age: 0, waits: "B"), Item("B", age: 1, waits: "C"), Item("C", age: 2, waits: "A"),
+            Given(Item("G", age: 3), 0), Given(Item("F", age: 3), 0), Item("D", age: 4), Item("E", age: 4, node: "SE1"), Item("E", age: 4),
+        ];
+        var expected = QueueOrder.Of(items);
+
+        expected.Count.ShouldBe(items.Length);
+        QueueOrder.Of(items.Reverse()).ShouldBe(expected);
+        foreach (var turn in Enumerable.Range(1, items.Length - 1))
+        {
+            QueueOrder.Of([.. items.Skip(turn), .. items.Take(turn)]).ShouldBe(expected);
+        }
+    }
+
+    [Fact]
+    public void WaitsForFollowsAChainAndEndsInACycle()
+    {
+        QueueItem[] items = [Item("A", waits: "B"), Item("B", waits: "C"), Item("C", waits: "A"), Item("D")];
+
+        QueueOrder.WaitsFor(items, ("DE1", "a"), ("de1", "C")).ShouldBeTrue();
+        QueueOrder.WaitsFor(items, ("DE1", "A"), ("DE1", "D")).ShouldBeFalse();
+        QueueOrder.WaitsFor(items, ("DE1", "D"), ("DE1", "A")).ShouldBeFalse();
+    }
+}
