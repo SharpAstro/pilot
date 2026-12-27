@@ -1,5 +1,6 @@
 using System.Text;
 using Pilot.Contracts;
+using Pilot.Node.Updates;
 
 namespace Pilot.Node.Flights;
 
@@ -88,12 +89,15 @@ public sealed class Digest(NodeState state, TimeProvider time) : BackgroundServi
     /// The Handled kinds a digest never counts as news (#1701). Each is a line the node writes about its own routine, so a digest whose only
     /// Handled lines are these has nothing new: the investigator's own lines (an outcome it already decided, its start, a join, a gate, an
     /// allowance), a peer going away and coming back, an idle-maintenance run and an archive-sweep summary. <see cref="FlightArchiveSweep.HeldKind"/>
-    /// is not here: it is said once per flight and reason, so it is news.
+    /// is not here: it is said once per flight and reason, so it is news. A successful self-update is routine too (#2211), though its title holds two
+    /// version numbers: the set only filters the Handled bin, so a failed update (a For-you or Ring card) stays news as an open card. The branch
+    /// sweep's kind is not here, since only its quiet lines are routine (<see cref="LandedBranchSweep.IsQuietLine"/>).
     /// </summary>
     public static IReadOnlySet<string> RoutineHandledKinds { get; } = new HashSet<string>(StringComparer.Ordinal)
     {
         Investigator.HandledKind, Investigator.StartKind, Investigator.JoinKind, Investigator.GateKind, Investigator.AllowanceKind,
         PeerAway.Kind, PeerAway.Returned, IdleMaintenance.Kind, FlightArchiveSweep.SummaryKind,
+        NodeUpdater.Kind,
     };
 
     // The words StaleSection.Line writes after the subject; keep in step with it.
@@ -113,6 +117,7 @@ public sealed class Digest(NodeState state, TimeProvider time) : BackgroundServi
         var keys = new List<string>();
         // An investigator's own goal-verb run is raised as a NodeRan card asked by it: the Handled twin of its Did line, a decision already made.
         foreach (var card in cards.Where(c => c.Bin == CardBin.Handled && c.At > since && c.At <= digest.At && !RoutineHandledKinds.Contains(c.Kind)
+            && !(c.Kind == LandedBranchSweep.SummaryKind && LandedBranchSweep.IsQuietLine(c.Title))
             && !(c.Kind == CardKinds.NodeRan && Sessions.SessionRoles.IsInvestigatorName(c.AskedBy))).OrderBy(c => c.At))
         {
             AddOnce(keys, $"handled:{card.Title}");

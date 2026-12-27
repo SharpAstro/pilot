@@ -11,6 +11,8 @@ namespace Pilot.Node.Flights;
 /// than <c>stale-unreachable-hours</c> is away: every call on it is skipped at once, with no network attempt (<see cref="PresenceFleet"/>) by the loops, until
 /// <see cref="PeerProbe"/> gets an answer: it asks on a network change and then every 10 minutes. A command a person waits on (a move by hand, a
 /// create-flight route, a follow-up flight) asks an away peer once itself (<see cref="IFleet.PeersAsking"/>) before judging it. The node says so once when a peer goes away and once when it answers again, never on every read.
+/// Since when each peer has failed, and whether that was said, is kept over a restart of the node (<see cref="PeerPresenceFile"/>, #2211): a node
+/// that restarts about hourly would else forget an away peer, ask it from every loop for another whole bound and say it away again.
 /// </summary>
 /// <param name="time">The clock the bound runs on.</param>
 /// <param name="bound">How long a peer may fail before it is away; read at each ask, so a changed setting counts at once. The node gives it
@@ -18,8 +20,10 @@ namespace Pilot.Node.Flights;
 /// silent that long is the same fact either way, and a person who says how long silence is tolerable says it once.</param>
 /// <param name="said">Told once per change: the title and the detail of the line; the node raises a Handled card from it.</param>
 /// <param name="log">Told one line when a peer goes away, and again when a later failure's error differs from the last one logged (node.log);
-/// never on every probe. In memory only: nothing here is stored.</param>
-public sealed class PeerPresence(TimeProvider time, Func<TimeSpan> bound, Action<string, string, string>? said = null, Action<string>? log = null)
+/// never on every probe.</param>
+/// <param name="file">Where the failing peers are kept: read once here, written when a peer begins failing, is said to be away or answers again,
+/// never on every failure. Null keeps them in memory only.</param>
+public sealed class PeerPresence(TimeProvider time, Func<TimeSpan> bound, Action<string, string, string>? said = null, Action<string>? log = null, PeerPresenceFile? file = null)
 {
     private sealed class Entry
     {
@@ -34,6 +38,11 @@ public sealed class PeerPresence(TimeProvider time, Func<TimeSpan> bound, Action
         public string? LoggedError;
 
         public bool Announced;
+
+        // Read from the file at the start: it may be a peer the fleet has no more.
+        public bool Kept;
+
+        public bool FailedThisRun;
     }
 
     /// <summary>What the ledger knows of a failing peer.</summary>
@@ -57,7 +66,70 @@ public sealed class PeerPresence(TimeProvider time, Func<TimeSpan> bound, Action
         $"{name} ({endpoint ?? "no address"}) did not answer: {error ?? "no reason given"}";
 
     private readonly object _gate = new();
-    private readonly Dictionary<string, Entry> _peers = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, Entry> _peers = Load(file);
+
+    // Held over one write of the file, its reading of the ledger included, so a later write never leaves an older set in it.
+    private readonly object _writeGate = new();
+
+    /// <summary>Whether the ledger still holds a peer it read from the file.</summary>
+    public bool HasKept
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _peers.Values.Any(e => e.Kept);
+            }
+        }
+    }
+
+    /// <summary>Drops each kept peer that is not in <paramref name="fleet"/> any more and has not failed since the start.</summary>
+    /// <param name="fleet">The names of every peer of the fleet.</param>
+    public void ForgetKept(IReadOnlyCollection<string> fleet)
+    {
+        var names = fleet.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var dropped = false;
+        lock (_gate)
+        {
+            foreach (var name in _peers.Where(p => p.Value.Kept && !p.Value.FailedThisRun && !names.Contains(p.Key)).Select(p => p.Key).ToArray())
+            {
+                dropped |= _peers.Remove(name);
+            }
+        }
+        if (dropped)
+        {
+            Keep();
+        }
+    }
+
+    private static Dictionary<string, Entry> Load(PeerPresenceFile? file)
+    {
+        var peers = new Dictionary<string, Entry>(StringComparer.OrdinalIgnoreCase);
+        foreach (var kept in file?.Read() ?? [])
+        {
+            peers[kept.Name] = new Entry { FailingSince = kept.FailingSince, LastAsked = kept.LastAsked, Endpoint = kept.Endpoint, Announced = kept.Said, Kept = true };
+        }
+        return peers;
+    }
+
+    private void Keep()
+    {
+        if (file is null)
+        {
+            return;
+        }
+        lock (_writeGate)
+        {
+            KeptPeer[] peers;
+            lock (_gate)
+            {
+                peers = [.. _peers.Where(p => p.Value.FailingSince is not null)
+                    .Select(p => new KeptPeer(p.Key, p.Value.FailingSince.GetValueOrDefault(), p.Value.LastAsked, p.Value.Endpoint, p.Value.Announced))
+                    .OrderBy(p => p.Name, StringComparer.OrdinalIgnoreCase)];
+            }
+            file.Save(peers);
+        }
+    }
 
     /// <summary>The peer answered (a refusal is an answer): it is no longer failing, and no longer away.</summary>
     public void Answered(string name)
@@ -75,6 +147,7 @@ public sealed class PeerPresence(TimeProvider time, Func<TimeSpan> bound, Action
             }
             _peers.Remove(name);
         }
+        Keep();
         if (title is not null)
         {
             said?.Invoke(PeerAway.Returned, title, "It is asked again by every read, and its PR stream opens at the next rescan.");
@@ -85,12 +158,15 @@ public sealed class PeerPresence(TimeProvider time, Func<TimeSpan> bound, Action
     public void Failed(string name, string? endpoint = null, string? error = null)
     {
         string? line = null;
+        var began = false;
         lock (_gate)
         {
             if (!_peers.TryGetValue(name, out var entry))
             {
                 _peers[name] = entry = new Entry();
+                began = true;
             }
+            entry.FailedThisRun = true;
             var now = time.GetUtcNow();
             entry.FailingSince ??= now;
             entry.LastAsked = now;
@@ -103,20 +179,27 @@ public sealed class PeerPresence(TimeProvider time, Func<TimeSpan> bound, Action
                 line = LogLine(name, entry.Endpoint, latest);
             }
         }
+        if (began)
+        {
+            Keep();
+        }
         if (line is not null)
         {
             log?.Invoke(line);
         }
     }
 
-    /// <summary>Whether the peer has failed for longer than the bound. The first time it is, the node says so.</summary>
+    /// <summary>
+    /// Whether the peer has failed for longer than the bound. The first time it is, the node says so. A failure read from the file and not yet said
+    /// does not make a peer away until it has failed again since the start: it may have come back while the node was down.
+    /// </summary>
     public bool IsAway(string name)
     {
         string? title = null;
         string? line = null;
         lock (_gate)
         {
-            if (!_peers.TryGetValue(name, out var entry) || entry.FailingSince is not { } since || time.GetUtcNow() - since <= bound())
+            if (!_peers.TryGetValue(name, out var entry) || entry.FailingSince is not { } since || time.GetUtcNow() - since <= bound() || (!entry.Announced && !entry.FailedThisRun))
             {
                 return false;
             }
@@ -127,6 +210,10 @@ public sealed class PeerPresence(TimeProvider time, Func<TimeSpan> bound, Action
                 entry.LoggedError = entry.LastError;
                 line = LogLine(name, entry.Endpoint, entry.LastError);
             }
+        }
+        if (title is not null)
+        {
+            Keep();
         }
         if (line is not null)
         {
@@ -205,6 +292,8 @@ public sealed class PresenceFleet(IFleet inner, PeerPresence presence) : IFleet
     /// (a refusal included) makes it a peer again, a failure keeps its mark.
     /// </summary>
     public IReadOnlyList<IFleetPeer> PeersAsking() => [.. inner.Peers().Select(p => (IFleetPeer)new Watched(p, presence, guarded: false))];
+
+    public IReadOnlyCollection<string>? Names() => inner.Names();
 
     // Asked for now and then, and no peer of the ledger's.
     public IFleetPeer? At(HeldGrant was) => inner.At(was);
@@ -391,6 +480,7 @@ public sealed class NetworkWake : IWakeSignal
 /// Asks each away peer every <see cref="Every"/> through the fleet underneath, which skips nothing; its first answer makes the peer a peer again.
 /// A wake signal (#1890) asks them at once, and while one stays away again after each <see cref="Settle"/> step, since the network may not be up at the
 /// first instant; a burst of signals gives one probe. Every wait is the timer or the signal, with the stopping token.
+/// A node that was started with peers kept from before (#2211) asks the away ones once at the start, so one that came back is a peer again at once.
 /// </summary>
 public sealed class PeerProbe(PresenceFleet fleet, TimeProvider time, IWakeSignal? wake = null, Action<string>? log = null) : BackgroundService
 {
@@ -419,6 +509,15 @@ public sealed class PeerProbe(PresenceFleet fleet, TimeProvider time, IWakeSigna
         var step = -1;
         try
         {
+            if (fleet.Presence.HasKept)
+            {
+                // Names that cannot be read now forget nobody.
+                if (fleet.Names() is { } names)
+                {
+                    fleet.Presence.ForgetKept(names);
+                }
+                await ProbeAsync(stopping).ConfigureAwait(false);
+            }
             while (!stopping.IsCancellationRequested)
             {
                 if (await WaitAsync(signals.Reader, wait, stopping).ConfigureAwait(false))

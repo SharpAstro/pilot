@@ -1,6 +1,7 @@
 using Pilot.Contracts;
 using Pilot.Node.Flights;
 using Pilot.Node.Tests.Sessions;
+using Pilot.Node.Updates;
 using Shouldly;
 using Xunit;
 
@@ -184,5 +185,55 @@ public sealed class DigestNewsTests
 
         // The Stale part exists for a flight open 5 days; its key names the subject and the word that follows it.
         News(card).ShouldContain(k => k.StartsWith("stale:PIL5, ", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void ASuccessfulSelfUpdateIsNoItem()
+    {
+        // The title as NodeUpdater.InstallAsync writes it: both version numbers move with every release.
+        _state.RaiseCard(CardBin.Handled, NodeUpdater.Kind, Verbs.NodeTarget, "pilot 2.3.1 -> 2.3.2, installed by the node; the node restarts", null);
+
+        News(Raise()).ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData(CardBin.ForYou, "pilot 2.3.2 could not be installed: the download failed")]
+    [InlineData(CardBin.Ring, "pilot 2.3.2 is installed but the node did not restart")]
+    public void AnOpenUpdateCardIsStillAnItem(CardBin bin, string title)
+    {
+        var open = _state.RaiseCard(bin, NodeUpdater.Kind, Verbs.NodeTarget, title, "detail");
+
+        News(Raise()).ShouldBe([$"card:{open.Id}"]);
+    }
+
+    [Fact]
+    public void ABranchesLineThatDeletedAndFailedNothingIsNoItemWhateverItKept()
+    {
+        _state.RaiseCard(CardBin.Handled, LandedBranchSweep.SummaryKind, "branches", "branches: deleted 0, kept 1: 1 repo-gone");
+        _state.RaiseCard(CardBin.Handled, LandedBranchSweep.SummaryKind, "branches", "branches: deleted 0, 2 tried again next sweep: 2 read-failed, kept 3: 3 repo-gone");
+
+        News(Raise()).ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData("branches: deleted 2, kept 1: 1 repo-gone")]
+    [InlineData("branches: deleted 10, kept 0")]
+    [InlineData("branches: deleted 0, 1 push-failed, left until answered, kept 0")]
+    [InlineData("branches: deleted 0, kept 4: 4 an error")]
+    [InlineData("branches: deleted 0, 1 tried again next sweep: 1 local-delete-failed, kept 0")]
+    public void ABranchesLineThatDeletedOrFailedSomethingIsAnItem(string title)
+    {
+        _state.RaiseCard(CardBin.Handled, LandedBranchSweep.SummaryKind, "branches", title);
+
+        News(Raise()).ShouldBe([$"handled:{title}"]);
+    }
+
+    [Fact]
+    public void APushFailedBranchCardIsStillAnItem()
+    {
+        LandedBranchSweep.RaisePushFailedCard(_state, "repo/pilot", [new LandedBranchOutcome("PIL1", "flight/pil1", LandedBranchResult.Failed, LandedBranchGroups.PushFailed, "refused")]);
+        var open = _state.Cards(openOnly: true).Single();
+
+        News(Raise()).ShouldBe([$"card:{open.Id}"]);
     }
 }
