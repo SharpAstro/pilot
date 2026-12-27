@@ -123,7 +123,7 @@ public sealed partial class FlightCommander
 
     /// <summary>
     /// The buttons of a card that came with <paramref name="flight"/>, as this node takes them over. One runs as the person who presses it, and its words are the other machine's: so it is a step of this very flight, what it does is said from this
-    /// node's own table (<see cref="ChoiceConsequences"/>), and one that goes past something which holds the flight stays behind (<see cref="GoesPastAHold"/>), as its words need not say so. The card's own dismissal is for its number here.
+    /// node's own table (<see cref="ChoiceConsequences"/>), and one that goes past a gate stays behind (<see cref="GoesPastAGate"/> says which), as its words need not say so. The card's own dismissal is for its number here.
     /// </summary>
     private static CardChoice[] ChoicesHere(CardRow card, FlightRow flight, string gitHub)
     {
@@ -131,13 +131,13 @@ public sealed partial class FlightCommander
         var pr = flight.PullRequest is { } number ? Verbs.PrTarget(gitHub, number) : null;
         CardChoice Plain(CardChoice choice, string target) => new() { Label = choice.Label, Verb = choice.Verb, Target = target, Args = choice.Args, AsksFor = choice.AsksFor, Hint = choice.Hint, Status = choice.Status, Note = choice.Note };
         return [.. card.Choices.Where(c => c.Verb == Verbs.Dismiss && (c.Target.Length == 0 || c.Target == Verbs.CardTarget(card.Id))
-                || FlightSteps.Contains(c.Verb) && (c.Target == own || c.Target.StartsWith(own + "/", StringComparison.Ordinal) || c.Target == pr) && !GoesPastAHold(c))
+                || FlightSteps.Contains(c.Verb) && (c.Target == own || c.Target.StartsWith(own + "/", StringComparison.Ordinal) || c.Target == pr) && !GoesPastAGate(c))
             .Select(c => Plain(c, c.Verb == Verbs.Dismiss ? "" : c.Target))];
     }
 
-    // A gate (DecisionSources.IsOverride), a leg's validation or the package it waits for, or the stop of the flight's CI. (Verbs.FlyAnyway and Verbs.Clear, the package a flight waits for and the notes of its
-    // review, are no FlightSteps.) The person gives these by command.
-    private static bool GoesPastAHold(CardChoice choice) =>
+    // What DecisionSources.IsOverride knows, a leg's validation or the package it waits for, and the stop of the flight's CI. (Verbs.FlyAnyway and Verbs.Clear, the package a flight waits for and the notes of its
+    // review, are no FlightSteps.) The person gives these by command. Verbs.Unground and Verbs.Disconnect come along: the line under each says what it ends (the ground stop, or the wait on the other flight).
+    private static bool GoesPastAGate(CardChoice choice) =>
         choice.Verb == Verbs.StartLeg && choice.Args.Contains("anyway", StringComparer.OrdinalIgnoreCase)
         || choice.Verb == Verbs.CiBudget && choice.Args.Contains(Verbs.CiContinue, StringComparer.OrdinalIgnoreCase)
         // Whoever presses it is not the reviewer.

@@ -3229,8 +3229,8 @@ The plane is not in it: the sender pushes the flight's branch first (`FlightMove
   `<checkout>/.claude/worktrees/<code>` on `origin/<branch>`), so the worktree stands at the pushed head, and the flight's
   `RepoPath`, `Worktree` and `Branch` are this machine's own;
 - puts the flight, its legs as they were, and the open cards about the flight (raised again here, numbered by this node; of their
-  buttons it takes over those for an ordinary step of this flight, its legs or its PR and the card's own dismissal, and says what each does from its own table: a button runs as whoever presses it here, and its words are the sender's; one that goes past something that
-  holds the flight, as a gate, a leg's validation, a package it waits for, the notes of its review or the stop of its CI, stays behind and is given by command), and
+  buttons it takes over those for an ordinary step of this flight, its legs or its PR and the card's own dismissal, and says what each does from its own table: a button runs as whoever presses it here, and its words are the sender's; one that goes past a
+  gate, a leg's validation, a package it waits for, the notes of its review or the stop of its CI stays behind and is given by command), and
   records where it came from in `FlightRow.MovedFrom` (`From`, `AfterLeg`, `At`, journaled with the row; `FlightMoved.Text` says it
   for every client: `moved from SE1 after leg parser`), plus a Handled `received` card saying the same;
 - answers first, then takes the flight's next step by the node's ordinary advance (`LegCommander.AdvanceFlightAsync`, the sweep's own

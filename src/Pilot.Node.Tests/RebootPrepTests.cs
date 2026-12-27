@@ -349,8 +349,11 @@ public sealed class RebootPrepTests
         RebootFiles.Text(file).ShouldBe("# state");
     }
 
-    [Fact]
-    public async Task WhatAnOlderReleaseLeftUnreadIsNamedOnceAsTheNodeStarts()
+    /// <summary>The files of the request that stands are not among them, looked at yet or not: those are handed on.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task WhatAnOlderReleaseLeftUnreadIsNamedOnceAsTheNodeStarts(bool lookedAt)
     {
         ThreeSessions();
         var asked = Prep();
@@ -363,7 +366,10 @@ public sealed class RebootPrepTests
         {
             _state.PutSession(live with { State = SessionState.Idle });
         }
-        await asked.TickAsync(Ct);
+        if (lookedAt)
+        {
+            await asked.TickAsync(Ct);
+        }
         File.Delete(Path.Combine(_folder, "taken.sha256"));
         File.WriteAllText(Path.Combine(_folder, "flight-PIL700-reboot-20261109-1912.md"), "# state");
 
@@ -388,10 +394,7 @@ public sealed class RebootPrepTests
             RebootFiles.Text(first).ShouldBeNull();
             taking = Task.Run(() => TakenIn("flight-PIL896-reboot-20261109-1912.md", "second"), Ct);
             // Held until the read is over: it gave up, or a new list stands beside the one it could not read, to take its place once that is let go.
-            while (!taking.IsCompleted && !File.Exists(list + ".tmp"))
-            {
-                await Task.Delay(TimeSpan.FromMilliseconds(5), Ct);
-            }
+            await Eventually.Holds(() => taking.IsCompleted || File.Exists(list + ".tmp"), Ct);
         }
         await taking;
 

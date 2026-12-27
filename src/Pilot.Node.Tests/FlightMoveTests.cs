@@ -470,7 +470,7 @@ public sealed class FlightMoveTests1 : FlightMoveTestsBase
                     Button("Fix it", Verbs.FixPr, Verbs.PrTarget("SharpAstro/other", 41)),
                     Button("Leave it", Verbs.Dismiss, Verbs.CardTarget("c999")),
                     Button("Tell it", Verbs.Say, Verbs.SessionTarget("w1"), "go on"),
-                    // Of this flight, and past something that holds it.
+                    // Of this flight, and past a gate or a wait.
                     Button("Merge", Verbs.Merge, Verbs.FlightTarget(Code), "head", "squash", LegCommander.MergeAsIs),
                     Button("Redo leg", Verbs.FinishLeg, Verbs.LegTarget(Code, "render"), "accepted"),
                     Button("Fix it", Verbs.Review, Verbs.FlightTarget(Code), "pass", "looks right"),

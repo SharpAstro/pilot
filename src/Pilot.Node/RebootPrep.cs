@@ -826,7 +826,8 @@ public sealed class RebootPrep : BackgroundService
         }
     }
 
-    // What stood unread in the folder before the node kept a list, and is not of the request that stands (Load took those in), is handed to nobody: said once, with the names, as a person can still look into them.
+    // What stood unread in the folder before the node kept a list, and is not of the request that stands (those are taken in at Load, at the next look or at done), is handed to nobody: said once, with the names,
+    // as a person can still look into them.
     private void SayUnlisted()
     {
         if (!_firstList || !Directory.Exists(folder))
@@ -834,7 +835,8 @@ public sealed class RebootPrep : BackgroundService
             return;
         }
         _firstList = false;
-        var left = Directory.EnumerateFiles(folder, "*-reboot-*.md").Where(f => !RebootFiles.IsTaken(f) && HasText(f)).Select(Path.GetFileName).Order(StringComparer.Ordinal).ToList();
+        var asked = Sessions.Select(s => Path.GetFileName(s.File)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var left = Directory.EnumerateFiles(folder, "*-reboot-*.md").Where(f => !asked.Contains(Path.GetFileName(f)) && !RebootFiles.IsTaken(f) && HasText(f)).Select(Path.GetFileName).Order(StringComparer.Ordinal).ToList();
         if (left.Count > 0)
         {
             state.RaiseCard(CardBin.Handled, Kind, Verbs.NodeTarget, $"{left.Count} saved {(left.Count == 1 ? "state is" : "states are")} handed to nobody",
