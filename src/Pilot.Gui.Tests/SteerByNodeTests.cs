@@ -1,5 +1,4 @@
 using System.Net;
-using System.Net.Sockets;
 using System.Text.Json;
 using Console.Lib;
 using DIR.Lib;
@@ -383,20 +382,15 @@ public sealed class SteerByNodeTests(PairedWindow window) : IClassFixture<Paired
     /// <summary>A node on loopback, paired with this window's machine, that records the commands posted to it and answers each with <paramref name="status"/>.</summary>
     private sealed class RecordingNode : IDisposable
     {
-        private readonly HttpListener _listener = new();
+        private readonly HttpListener _listener;
         private readonly PairedFront _front;
         private readonly CancellationTokenSource _stop = new();
 
         public RecordingNode(HttpStatusCode status)
         {
             Status = status;
-            var probe = new TcpListener(IPAddress.Loopback, 0);
-            probe.Start();
-            var port = ((IPEndPoint)probe.LocalEndpoint).Port;
-            probe.Stop();
+            _listener = LoopbackHttp.Start(out var port);
             _front = new PairedFront(port);
-            _listener.Prefixes.Add($"http://127.0.0.1:{port}/");
-            _listener.Start();
             _ = Task.Run(async () =>
             {
                 while (!_stop.IsCancellationRequested)

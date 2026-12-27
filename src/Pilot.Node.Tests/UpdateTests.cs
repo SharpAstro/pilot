@@ -303,6 +303,24 @@ public sealed class UpdateTests : IDisposable
         kept.ShouldAllBe(k => File.Exists(Path.Combine(_install, k)));
     }
 
+    // Before the node answers anybody: what an install pressed right after the start has staged is not taken for an earlier one's leftovers.
+    [Fact]
+    public async Task WhatEarlierInstallsLeftIsGoneOnceTheUpdaterHasStarted()
+    {
+        Install("2.0.1", Binaries("old"));
+        var aside = Path.Combine(_install, "pilot-node.exe" + ReleaseInstall.AsideSuffix + "1");
+        var staged = Path.Combine(_install, ReleaseInstall.StagingName, "pilot-node.exe");
+        File.WriteAllText(aside, "older");
+        Directory.CreateDirectory(Path.GetDirectoryName(staged).ShouldNotBeNull());
+        File.WriteAllText(staged, "half an update");
+        var updater = Updater(new NodeState(new InMemoryJournal(), TimeProvider.System), Feed("2.0.1", Binaries("old")), UpdatePolicy.Off, out _, out _);
+
+        await updater.StartAsync(Ct);
+
+        (File.Exists(aside), Directory.Exists(Path.GetDirectoryName(staged))).ShouldBe((false, false));
+        await updater.StopAsync(Ct);
+    }
+
     [Fact]
     public void CleanAsideLeavesTheHeldOnesAndCountsThem()
     {
