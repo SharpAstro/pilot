@@ -211,6 +211,8 @@ public sealed class PeerPullRequestsTests : IDisposable
         var peer = new StreamPeer { InFleet = false };
         using var cache = Cache(peer);
         await cache.StartAsync(Ct);
+        // The service's own first round runs beside this test: one that read the fleet before the machine joined would let it go again after.
+        await _clock.WhenWaiting(1).WaitAsync(TimeSpan.FromSeconds(10), Ct);
 
         cache.Follow(Ct);
         peer.Opened.ShouldBe(0, "it is held here, and in no fleet with this machine");

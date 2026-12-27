@@ -56,11 +56,20 @@ public sealed class PageBuilderTests
         public async Task Open(PilotPage page = PilotPage.Home)
         {
             Feed = new NodeFeed(Here.Open, "node.sock", TimeSpan.FromMilliseconds(20), nodeInfo: _ => Task.FromResult(Info("SE1", "s-se1")));
-            Fleet = new FleetWatch(_ => new NodeFeed(There.Open, Remote, TimeSpan.FromMilliseconds(20), nodeInfo: _ => Task.FromResult(Info("DE1", "s-de1"))));
+            var thereKnown = Task.CompletedTask;
+            Fleet = new FleetWatch(_ =>
+            {
+                var there = new NodeFeed(There.Open, Remote, TimeSpan.FromMilliseconds(20), nodeInfo: _ => Task.FromResult(Info("DE1", "s-de1")));
+                thereKnown = FakeNode.Known(there);
+                return there;
+            });
+            var hereKnown = FakeNode.Known(Feed);
             Feed.Start();
             Fleet.Know([(Remote, "DE1")]);
             await Here.Opened(1);
             await There.Opened(1);
+            await hereKnown;
+            await thereKnown;
             // A job that failed 30 s before the tasks glyph stops saying "failed just now" (PlayFilter.JobsFinished): the one clock word Home draws that turns over.
             var failed = new JobRow
             {
