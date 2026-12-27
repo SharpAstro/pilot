@@ -346,6 +346,101 @@ public sealed class FlightOrderTests : LegCommanderTestsBase
         result.Made.ShouldBe("TIA3 now after TIA2 at High; it still goes earlier than that, as TIA1 waits for it");
     }
 
+    private void PeerWaiter(string code, string on) => _state.PutAdmission(new AdmissionRow
+    {
+        PeerWaiters = [new PeerWaiter { Node = "SE1", Code = code, Level = IssuePriority.High, Since = T0, Waits = [new QueueWait("", on)] }],
+    });
+
+    [Fact]
+    public async Task APeersWaitingFlightIsNumberedByAsTheListShowsIt()
+    {
+        // SE1's flight waits for TIA3, the youngest, so the list shows TIA3, TIA1, TIA2.
+        Put(1, IssuePriority.High, 0);
+        Put(2, IssuePriority.High, 1);
+        Put(3, IssuePriority.High, 2);
+        PeerWaiter("DOT9", "TIA3");
+        QueuedFlight.Of(_state.Flights(), [], _state.Admission()).Select(q => q.Code).ShouldBe(["TIA3", "TIA1", "TIA2"]);
+
+        var result = await Order("TIA2", "high", "before", "TIA1");
+
+        result.Ok.ShouldBeTrue(result.Error);
+        QueuedFlight.Of(_state.Flights(), [], _state.Admission()).Select(q => q.Code).ShouldBe(["TIA3", "TIA2", "TIA1"]);
+    }
+
+    [Fact]
+    public async Task AWaitThatRunsThroughAPeersFlightIsRefusedToo()
+    {
+        Put(1, IssuePriority.High, 0);
+        Put(2, IssuePriority.High, 1);
+        _state.UpdateFlight("TIA1", f => f with { PeerConnections = [new PeerConnection { Node = "SE1", Code = "DOT9", Since = T0 }] });
+        PeerWaiter("DOT9", "TIA2");
+
+        var result = await Order("TIA1", "high", "before", "TIA2");
+
+        result.Error.ShouldNotBeNull().ShouldContain("TIA1 waits for TIA2");
+        _state.Flights().ShouldAllBe(f => f.QueuePlace == null);
+    }
+
+    [Fact]
+    public async Task FirstIsRefusedForAFlightThatWaitsForAnother()
+    {
+        Put(1, IssuePriority.High, 0);
+        Put(2, IssuePriority.High, 1);
+        Waits(2, 1);
+
+        var result = await Order("TIA2", "high");
+
+        result.Error.ShouldNotBeNull().ShouldContain("TIA2 waits for TIA1");
+        _state.Flights().ShouldAllBe(f => f.QueuePlace == null);
+    }
+
+    [Fact]
+    public async Task BeforeAFlightThatAMoreUrgentOneWaitsForIsRefused()
+    {
+        _github.HasPriorityField = true;
+        Put(1, IssuePriority.High, 0);
+        Put(2, IssuePriority.Urgent, 1);
+        Put(3, IssuePriority.Low, 2);
+        Waits(2, 1);
+
+        var result = await Order("TIA3", "high", "before", "TIA1");
+
+        result.Error.ShouldNotBeNull().ShouldContain("TIA1 goes earlier than its place, as TIA2 waits for it");
+        _github.PrioritySets.ShouldBeEmpty();
+        _state.Flights().ShouldAllBe(f => f.QueuePlace == null);
+    }
+
+    [Fact]
+    public async Task BeforeAFlightThatAGivenOneHoldsAheadIsRefused()
+    {
+        // TIA1 (N) is brought forward by TIA2 (W), which has the first place; TIA3 cannot get ahead of TIA1.
+        Put(1, IssuePriority.High, 0);
+        Put(2, IssuePriority.High, 1);
+        Put(3, IssuePriority.High, 2);
+        (await Order("TIA2", "high")).Ok.ShouldBeTrue();
+        Waits(2, 1);
+
+        var result = await Order("TIA3", "high", "before", "TIA1");
+
+        result.Error.ShouldNotBeNull().ShouldContain("as TIA2 waits for it");
+        Row(3).QueuePlace?.Given.ShouldBe(false);
+    }
+
+    [Fact]
+    public async Task APeersPulledFlightIsSaidInTheReply()
+    {
+        Put(1, IssuePriority.High, 0);
+        Put(2, IssuePriority.High, 1);
+        _state.PutAdmission(new AdmissionRow
+        {
+            PeerWaiters = [new PeerWaiter { Node = "SE1", Code = "DOT9", Level = IssuePriority.Urgent, Since = T0, Waits = [new QueueWait("", "TIA2")] }],
+        });
+
+        var result = await Order("TIA2", "high", "after", "TIA1");
+
+        result.Made.ShouldBe("TIA2 now after TIA1 at High; it still goes earlier than that, as DOT9 waits for it");
+    }
+
     [Fact]
     public void TheQueueFollowsThePlaceInsideALevelAndNeverAboveAHigherOne()
     {

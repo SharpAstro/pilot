@@ -83,12 +83,12 @@ internal sealed partial class FlightsView<TSurface>
             return null;
         }
         var band = PlayRule.BandName(line.Band);
-        var pulled = line.Band != line.Level ? $"{line.Code} goes at {band} because {line.PulledBy} waits for it; a move here would set its priority" : null;
+        var pulled = PulledRefusal(line);
         foreach (var up in new[] { true, false })
         {
             var neighbour = Neighbour(up ? -1 : 1);
             var action = FlightAction.Move(line, neighbour ?? "", up);
-            var refused = neighbour is null ? null : Refusal(line, neighbour, after: !up);
+            var refused = neighbour is null || pulled is not null ? null : Refusal(line, line.Band, neighbour, after: !up);
             yield return line.Stale is not null ? DropdownItem<string>.Disabled(action.Label, action.Key, StaleWhy(line))
                 : pulled is not null ? DropdownItem<string>.Disabled(action.Label, action.Key, pulled)
                 : neighbour is null ? DropdownItem<string>.Disabled(action.Label, action.Key, up ? $"{line.Code} is first of its node's flights at {band}" : $"{line.Code} is last of its node's flights at {band}")
@@ -98,15 +98,14 @@ internal sealed partial class FlightsView<TSurface>
         }
     }
 
-    // Why the node would refuse to put the flight before (or after) its neighbour, as flight-order does: by the waits of its own flights alone.
-    private string? Refusal(FlightLine line, string neighbour, bool after)
-    {
-        var node = PlayRule.NodeOf(line);
-        var (waiter, waited) = after ? (neighbour, line.Code) : (line.Code, neighbour);
-        return QueueOrder.WaitsFor(_screen.Queue.Where(i => i.Node == node), (node, waiter), (node, waited))
-            ? $"{waiter} waits for {waited}, directly or through others"
-            : null;
-    }
+    // Why the node would refuse to put the flight at the level before (or after) its neighbour, asked of the function flight-order asks, over the
+    // whole page's order: a wait can run through a peer's flight.
+    private string? Refusal(FlightLine line, IssuePriority? level, string neighbour, bool after) =>
+        QueueOrder.Place(_screen.Queue, (PlayRule.NodeOf(line), line.Code), level, neighbour, before: !after).Refused;
+
+    // Why a pulled-forward flight takes no move inside the band it stands in: flight-order would write that band's level to its issue.
+    private static string? PulledRefusal(FlightLine line) =>
+        line.Band != line.Level ? $"{line.Code} goes at {PlayRule.BandName(line.Band)} because {line.PulledBy} waits for it; a move here would set its priority" : null;
 
     private readonly HashSet<string> _priorityOpen = [];
 

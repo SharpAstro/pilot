@@ -294,9 +294,9 @@ public sealed class PlannedDragTests
         var capture = Lift(page, "A");
         var y = Lower(RowOf(page, 1));
         capture.Move(At(ListX, y));
-        page.View.Drop.ShouldNotBeNull().Words.ShouldBe("Drop: refused, B waits for A, directly or through others");
+        page.View.Drop.ShouldNotBeNull().Words.ShouldBe("Drop: refused, B waits for A, directly or through others, so A cannot go after B");
         page.Draw();
-        page.Texts().Select(t => t.Text).ShouldContain("Drop: refused, B waits for A, directly or through others");
+        page.Texts().Select(t => t.Text).ShouldContain("Drop: refused, B waits for A, directly or through others, so A cannot go after B");
         capture.Release(At(ListX, y));
         page.Sent.ShouldBeEmpty();
     }
@@ -408,5 +408,35 @@ public sealed class PlannedDragTests
         File.WriteAllText(Path.Combine(Folder("planned-drag"), "frame-time.txt"), line);
         // Loose: a CPU render on a loaded machine; the number is what is recorded.
         perFrame.ShouldBeLessThan(500d);
+    }
+
+    [Fact]
+    public void APulledFlightDroppedInTheBandItStandsInIsRefusedAsItsMenuRefusesIt()
+    {
+        // URGENT1 (0) | HIGH2 (1) DOT390 (2, Low, pulled by DOT392) DOT392 (3)
+        using var page = PlannedOrderTests.Open(PlannedOrderTests.Screen(PlannedOrderTests.Pulled()));
+        var capture = Lift(page, "DOT390");
+
+        capture.Move(At(ListX, Upper(RowOf(page, 1))));
+        page.View.Drop.ShouldNotBeNull().Words.ShouldBe("Drop: refused, DOT390 goes at High because DOT392 waits for it; a move here would set its priority");
+        capture.Release(At(ListX, Upper(RowOf(page, 1))));
+        page.Sent.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void ADropBeforeAFlightThatAnotherHoldsAheadIsRefused()
+    {
+        // N is brought forward by W, which has the first place: N W A.
+        using var page = PlannedOrderTests.Open(PlannedOrderTests.Screen(
+        [
+            PlannedOrderTests.Planned("N", IssuePriority.High, 9, queues: false),
+            PlannedOrderTests.Planned("W", IssuePriority.High, 5, queues: false, place: 0) with { Connections = ["N"] },
+            PlannedOrderTests.Planned("A", IssuePriority.High, 1, queues: false),
+        ]));
+        var capture = Lift(page, "A");
+
+        capture.Move(At(ListX, Upper(RowOf(page, 0))));
+
+        page.View.Drop.ShouldNotBeNull().Words.ShouldBe("Drop: refused, N goes earlier than its place, as W waits for it, so A cannot go before N");
     }
 }

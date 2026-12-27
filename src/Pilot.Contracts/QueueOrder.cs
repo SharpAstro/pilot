@@ -38,25 +38,21 @@ public sealed record QueueItem(string Node, string Code, IssuePriority? Level, i
 /// <param name="ForNode">That flight's node; null with <paramref name="ForCode"/>.</param>
 public sealed record QueueSpot(string Node, string Code, int Position, int Listed, IssuePriority? Level, int Dependents, string? ForCode, string? ForNode);
 
+/// <summary>What <see cref="QueueOrder.Place"/> says a <c>flight-order</c> call would do.</summary>
+/// <param name="Codes">The not-landed flights of the flight's node at the level as they would be numbered, the flight among them: rank 0 first.</param>
+/// <param name="Spots">The one order as it would be then.</param>
+/// <param name="Refused">Why the order could not hold the place asked for; null when the call is taken.</param>
+public sealed record QueuePlacement(IReadOnlyList<string> Codes, IReadOnlyList<QueueSpot> Spots, string? Refused);
+
 /// <summary>
 /// The order of waiting flights. <see cref="Of"/> is the one admission, <c>flight-order</c> and every client's list use: it takes the whole list,
-/// since a flight goes no later than the best placed flight that waits for it, which no compare of two flights can say. <see cref="Compare"/>
-/// orders by the level and the person's place alone.
+/// since a flight goes no later than the best placed flight that waits for it, which no compare of two flights can say. <see cref="Place"/> is what
+/// <c>flight-order</c> and the Planned list's moves both ask before anything is written.
 /// </summary>
 public static class QueueOrder
 {
     /// <summary>The rank of the person's place while it counts (the flight's level equals the level it was made at); null when there is none or it no longer counts.</summary>
     public static int? LiveRank(QueuePlace? place, IssuePriority? level) => place is { } p && p.Level == level ? p.Rank : null;
-
-    /// <summary>The sort key of a live rank: a placed flight before every unplaced one.</summary>
-    public static int Key(int? liveRank) => liveRank ?? int.MaxValue;
-
-    /// <summary>Compares two flights by level, then by the person's place; 0 when neither decides.</summary>
-    public static int Compare(IssuePriority? levelA, int? rankA, IssuePriority? levelB, int? rankB)
-    {
-        var byLevel = IssuePriorities.Rank(levelA).CompareTo(IssuePriorities.Rank(levelB));
-        return byLevel != 0 ? byLevel : Key(rankA).CompareTo(Key(rankB));
-    }
 
     /// <summary>
     /// A flight of <paramref name="node"/> as <see cref="Of"/> takes it. It waits for what <see cref="FlightRow.Connections"/>,
@@ -80,8 +76,9 @@ public static class QueueOrder
     /// <summary>
     /// The one order of the flights of <paramref name="items"/> (the not-landed flights, of one node or the fleet), first first. A flight's dependents
     /// are those that wait for it, directly or through others. In each level the flights with no given place are ordered by their dependents (most
-    /// first), review-next, age and code. A given place goes right after the last such flight of its own node and level with a lower rank, or before
-    /// them all when there is none; several at one gap go by rank, age and code. The levels are joined, most urgent first, and read from the front,
+    /// first), review-next, age and code. A given place goes in the gap that leaves the most such flights of its own node and level on the side they
+    /// were numbered on (a lower rank in front of it, a higher one behind), of equally good gaps the last with a flight numbered behind it still behind, so one flight that moves does not take
+    /// it along; several at one gap go by rank, age and code. The levels are joined, most urgent first, and read from the front,
     /// each flight letting out first the flights it waits for that are not out yet. So only a given place is fixed, everything else follows the
     /// rules as they change, and no flight goes later than one that waits for it, across levels too. The order of the input does not matter.
     /// </summary>
@@ -119,6 +116,57 @@ public static class QueueOrder
             Let(KeyOf(item.Node, item.Code), item);
         }
         return spots;
+    }
+
+    /// <summary>
+    /// What <c>flight-order &lt;code&gt; &lt;level&gt; [before|after &lt;neighbour&gt;]</c> would do with the flight <paramref name="flight"/> of
+    /// <paramref name="items"/> (all of them, as <see cref="Of"/> takes them): the numbering of its node's flights of the level, the order then, and why
+    /// not. Refused: behind a flight that waits for it or ahead of one it waits for (with no neighbour, any flight it waits for), and before a
+    /// neighbour that another flight's wait would still bring ahead of it.
+    /// </summary>
+    public static QueuePlacement Place(IReadOnlyList<QueueItem> items, (string Node, string Code) flight, IssuePriority? level, string? neighbour, bool before)
+    {
+        var self = KeyOf(flight.Node, flight.Code);
+        bool Own(string node) => node.Equals(flight.Node, StringComparison.OrdinalIgnoreCase);
+        // The flight's old place counts for nothing: it is being given a new one.
+        QueueItem[] moved = [.. items.Select(i => KeyOf(i.Node, i.Code) == self ? i with { Level = level, Rank = null, Given = false } : i)];
+        var ofLevel = moved.Where(i => Own(i.Node) && i.Level == level && KeyOf(i.Node, i.Code) != self)
+            .Select(i => KeyOf(i.Node, i.Code)).ToHashSet(StringComparer.Ordinal);
+        // The level as it is numbered: its own order, before the flights others wait for are brought forward (QueueSpot.Listed). Numbered by the
+        // brought-forward positions, a given flight could find the one numbered ahead of it further down the level and follow it there.
+        var group = Of(moved).Where(s => ofLevel.Contains(KeyOf(s.Node, s.Code))).OrderBy(s => s.Listed).Select(s => s.Code).ToList();
+        var at = neighbour is null ? 0 : group.FindIndex(c => c.Equals(neighbour, StringComparison.OrdinalIgnoreCase)) + (before ? 0 : 1);
+        group.Insert(at, flight.Code);
+        var ranks = group.Select((code, rank) => (Key: KeyOf(flight.Node, code), rank)).ToDictionary(x => x.Key, x => x.rank, StringComparer.Ordinal);
+        var spots = Of(moved.Select(i => ranks.TryGetValue(KeyOf(i.Node, i.Code), out var rank)
+            ? i with { Rank = rank, Given = KeyOf(i.Node, i.Code) == self || i.Given && i.Rank is not null }
+            : i));
+        return new QueuePlacement(group, spots, Refusal(moved, spots, flight, neighbour, before));
+    }
+
+    private static string? Refusal(QueueItem[] items, IReadOnlyList<QueueSpot> spots, (string Node, string Code) flight, string? neighbour, bool before)
+    {
+        if (neighbour is null)
+        {
+            var waited = items.FirstOrDefault(i => !(i.Node.Equals(flight.Node, StringComparison.OrdinalIgnoreCase) && i.Code.Equals(flight.Code, StringComparison.OrdinalIgnoreCase))
+                && WaitsFor(items, flight, (i.Node, i.Code)));
+            return waited is null ? null : $"{flight.Code} waits for {waited.Code}, directly or through others, so {flight.Code} cannot go first";
+        }
+        var cannot = $"{flight.Code} cannot go {(before ? "before" : "after")} {neighbour}";
+        var (waiter, held) = before ? (flight.Code, neighbour) : (neighbour, flight.Code);
+        if (WaitsFor(items, (flight.Node, waiter), (flight.Node, held)))
+        {
+            return $"{waiter} waits for {held}, directly or through others, so {cannot}";
+        }
+        if (!before)
+        {
+            return null;
+        }
+        QueueSpot Spot(string code) => spots.First(s => s.Node.Equals(flight.Node, StringComparison.OrdinalIgnoreCase) && s.Code.Equals(code, StringComparison.OrdinalIgnoreCase));
+        var theirs = Spot(neighbour);
+        return Spot(flight.Code).Position < theirs.Position ? null
+            : theirs.ForCode is { } by ? $"{neighbour} goes earlier than its place, as {by} waits for it, so {cannot}"
+            : cannot;
     }
 
     /// <summary>Whether <paramref name="waiter"/> waits for <paramref name="waited"/>, directly or through other flights of <paramref name="items"/>.</summary>
@@ -179,7 +227,7 @@ public static class QueueOrder
         var free = all.Where(x => !(x.Given && x.Rank is not null))
             .OrderByDescending(x => dependents[KeyOf(x.Node, x.Code)]).ThenBy(x => x.ReviewNext ? 0 : 1).ThenBy(x => x.Since ?? DateTimeOffset.MaxValue).ToList();
         var given = all.Where(x => x.Given && x.Rank is not null)
-            .Select(x => (Item: x, Gap: free.FindLastIndex(f => f.Node.Equals(x.Node, StringComparison.OrdinalIgnoreCase) && f.Rank < x.Rank) + 1))
+            .Select(x => (Item: x, Gap: GapOf(free, x)))
             .OrderBy(x => x.Item.Rank).ThenBy(x => x.Item.Since ?? DateTimeOffset.MaxValue)
             .ToLookup(x => x.Gap, x => x.Item);
         var order = new List<QueueItem>(all.Length);
@@ -192,5 +240,27 @@ public static class QueueOrder
             }
         }
         return order;
+    }
+
+    // The gap before free[g] (g from 0 to the count) with the fewest flights of the given one's node on the wrong side of it: numbered ahead yet
+    // behind the gap, or numbered behind yet in front of it. Of equally good gaps, the last that still has a flight numbered behind it behind the gap,
+    // else the first. So a flight that lost its turn and went to the end does not take the given one with it, and neither does
+    // one pulled to the front.
+    private static int GapOf(List<QueueItem> free, QueueItem given)
+    {
+        bool Ahead(QueueItem f) => f.Node.Equals(given.Node, StringComparison.OrdinalIgnoreCase) && f.Rank < given.Rank;
+        bool Behind(QueueItem f) => f.Node.Equals(given.Node, StringComparison.OrdinalIgnoreCase) && f.Rank > given.Rank;
+        var lastBehind = free.FindLastIndex(Behind);
+        var wrong = free.Count(Ahead);
+        var (best, gap) = (wrong, 0);
+        for (var g = 1; g <= free.Count; g++)
+        {
+            wrong += Behind(free[g - 1]) ? 1 : Ahead(free[g - 1]) ? -1 : 0;
+            if (wrong < best || wrong == best && g <= lastBehind)
+            {
+                (best, gap) = (wrong, g);
+            }
+        }
+        return gap;
     }
 }

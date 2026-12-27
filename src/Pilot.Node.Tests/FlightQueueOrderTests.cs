@@ -39,11 +39,26 @@ public sealed class FlightQueueOrderTests
         Codes(Numbered(Item("A", age: 5), 0), Numbered(Item("B", age: 1), 1)).ShouldBe(["B", "A"]);
 
     [Fact]
-    public void AGivenFlightGoesAfterTheLastFlightNotGivenWithALowerRank()
-    {
-        // B was numbered ahead of the given G and A was numbered behind it; since then A, which now sorts before B, keeps behind G's gap after B.
+    public void AFlightNumberedBehindAGivenOneThatNowSortsFirstDoesNotGetAheadOfIt() =>
+        // B was numbered ahead of the given G and A behind it; A now sorts before B, and G does not fall behind A to stay behind B.
         Codes(Numbered(Item("A", age: 0), 3), Numbered(Item("B", age: 1), 0), Given(Item("G", age: 9), 1), Item("N", age: 2))
-            .ShouldBe(["A", "B", "G", "N"]);
+            .ShouldBe(["G", "A", "B", "N"]);
+
+    [Fact]
+    public void AGivenFlightGoesAfterTheFlightsNumberedAheadOfIt() =>
+        Codes(Numbered(Item("A", age: 0), 0), Numbered(Item("B", age: 1), 1), Given(Item("G", age: 9), 2), Numbered(Item("C", age: 2), 3), Item("N", age: 3))
+            .ShouldBe(["A", "B", "G", "C", "N"]);
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AFlightAheadThatLosesItsReviewNextTurnDoesNotTakeTheGivenOneAlong(bool awaitsReview)
+    {
+        // The level was numbered R X A B C with X given after R; R, the youngest, was ahead only because its review was next.
+        var order = Codes(Numbered(Item("R", age: 9) with { ReviewNext = awaitsReview }, 0), Given(Item("X", age: 8), 1),
+            Numbered(Item("A", age: 0), 2), Numbered(Item("B", age: 1), 3), Numbered(Item("C", age: 2), 4));
+
+        order.ShouldBe(awaitsReview ? ["R", "X", "A", "B", "C"] : ["X", "A", "B", "C", "R"]);
     }
 
     [Fact]
@@ -96,6 +111,8 @@ public sealed class FlightQueueOrderTests
         // The DOT390 case: ready W is numbered last and waited for by one numbered near the front.
         Codes(Numbered(Item("A", age: 0), 0), Given(Item("B", age: 1, waits: "W"), 1), Numbered(Item("C", age: 2), 2), Numbered(Item("W", age: 3), 3))
             .ShouldBe(["W", "A", "B", "C"]);
+        // Here the given B is listed ahead of W, so only the pull puts W first.
+        Codes(Given(Item("B", age: 1, waits: "W"), 0), Numbered(Item("W", age: 3), 1)).ShouldBe(["W", "B"]);
     }
 
     [Fact]

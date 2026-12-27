@@ -176,7 +176,7 @@ public sealed class AdmissionTests
     }
 
     [Fact]
-    public void APeersPlacedRowCarriesItsPlaceAndComparesByRank()
+    public void APeersPlacedRowCarriesItsPlace()
     {
         var row = new FlightRow
         {
@@ -184,9 +184,6 @@ public sealed class AdmissionTests
             HasPriorityField = true, IssuePriority = IssuePriority.High, QueuePlace = new QueuePlace(IssuePriority.High, 2),
         };
         QueueOrder.LiveRank(row.QueuePlace, row.IssuePriority).ShouldBe(2);
-        QueueOrder.Compare(IssuePriority.High, 2, IssuePriority.High, null).ShouldBeLessThan(0);
-        QueueOrder.Compare(IssuePriority.High, 2, IssuePriority.High, 3).ShouldBeLessThan(0);
-        QueueOrder.Compare(IssuePriority.Medium, 0, IssuePriority.High, null).ShouldBeGreaterThan(0);
     }
 
     [Fact]

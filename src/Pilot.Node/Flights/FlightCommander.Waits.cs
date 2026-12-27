@@ -43,7 +43,7 @@ public sealed partial class FlightCommander
     /// <c>flight-order flight/&lt;code&gt; &lt;level&gt; [before|after &lt;code&gt;]</c> (pilot #260): the flight goes to the level (written as flight-priority writes it when
     /// it differs) and before or after a neighbour of this node at that level, or first in the level with none. Every not-landed flight of the level then
     /// carries its rank, 0 to n-1, and only the flight named (and those named before) is given a place (#2188): the others keep following the rules.
-    /// A place the order could not hold, behind a flight that waits for this one or ahead of one it waits for, is refused with nothing written.
+    /// A place the order could not hold is refused with nothing written (<see cref="QueueOrder.Place"/>).
     /// </summary>
     private async Task<string> OrderAsync(CommandRequest command, CancellationToken cancellationToken)
     {
@@ -84,46 +84,53 @@ public sealed partial class FlightCommander
             {
                 throw new FlightException($"{neighbour.Code} is at {LevelText(theirs)}, not {LevelText(level)}; name a flight at {LevelText(level)} or set {flight.Code}'s level to {LevelText(theirs)}");
             }
-            var (waiter, waited) = before ? (flight, neighbour) : (neighbour, flight);
-            if (QueueOrder.WaitsFor(QueueItems(admission), (Machine, waiter.Code), (Machine, waited.Code)))
-            {
-                throw new FlightException($"{waiter.Code} waits for {waited.Code}, directly or through others, so {flight.Code} cannot go {(before ? "before" : "after")} {neighbour.Code}");
-            }
+        }
+        var placement = QueueOrder.Place(QueueItems(admission), (Machine, flight.Code), level, neighbour?.Code, before);
+        if (placement.Refused is { } why)
+        {
+            throw new FlightException(why);
         }
         if (QueuedFlight.LevelOf(flight, admission) != level)
         {
             await WriteLevelAsync(flight, level, cancellationToken);
         }
-        // The level as it is numbered: its own order, before the flights others wait for are brought forward (QueueSpot.Listed). Numbered by
-        // the brought-forward positions, a given flight could find the one numbered ahead of it further down the level and follow it there.
-        var items = QueueItems(admission);
-        var ofLevel = items.Where(i => i.Level == level && i.Code != flight.Code).Select(i => i.Code).ToHashSet(StringComparer.Ordinal);
-        var group = QueueOrder.Of(items).Where(s => ofLevel.Contains(s.Code)).OrderBy(s => s.Listed).Select(s => s.Code).ToList();
-        var at = neighbour is null ? 0 : group.FindIndex(c => string.Equals(c, neighbour.Code, StringComparison.OrdinalIgnoreCase)) + (before ? 0 : 1);
-        group.Insert(at, flight.Code);
+        var group = placement.Codes;
         for (var rank = 0; rank < group.Count; rank++)
         {
             var named = group[rank] == flight.Code;
-            var place = rank;
+            var at = rank;
             state.UpdateFlight(group[rank], f => f with
             {
-                QueuePlace = new QueuePlace(level, place) { Given = named || f.QueuePlace?.Given == true && QueueOrder.LiveRank(f.QueuePlace, level) is not null },
+                QueuePlace = new QueuePlace(level, at) { Given = named || f.QueuePlace?.Given == true && QueueOrder.LiveRank(f.QueuePlace, level) is not null },
             });
         }
-        var made = neighbour is null
-            ? $"{flight.Code} now first at {LevelText(level)}{(group.Count > 1 ? $", before {group[1]}" : "")}"
-            : $"{flight.Code} now {(before ? "before" : "after")} {neighbour.Code} at {LevelText(level)}";
-        // Brought forward by a third flight: it goes earlier than the place asked for.
-        var spot = QueueOrder.Of(QueueItems(admission)).First(s => s.Code == flight.Code);
-        return spot.ForCode is { } waiting && waiting != neighbour?.Code
-            ? $"{made}; it still goes earlier than that, as {waiting} waits for it"
-            : made;
+        return Placed(QueueOrder.Of(QueueItems(admission)), flight.Code, level, neighbour?.Code, before);
     }
 
-    // This node's not-landed flights as the one order takes them.
+    // What the reply says of where the flight goes now, read from the order itself.
+    private string Placed(IReadOnlyList<QueueSpot> spots, string code, IssuePriority? level, string? neighbour, bool before)
+    {
+        bool Own(QueueSpot s) => s.Node.Equals(Machine, StringComparison.OrdinalIgnoreCase);
+        var spot = spots.First(s => Own(s) && s.Code == code);
+        // Brought forward by another flight's wait: it goes earlier than the place asked for.
+        var pulled = spot.ForCode is { } waiting && waiting != neighbour ? $"; it still goes earlier than that, as {waiting} waits for it" : "";
+        if (neighbour is not null)
+        {
+            return $"{code} now {(before ? "before" : "after")} {neighbour} at {LevelText(level)}{pulled}";
+        }
+        var ofLevel = spots.Where(s => Own(s) && s.Level == level).ToList();
+        var mine = ofLevel.FindIndex(s => s.Code == code);
+        var where = mine > 0 ? $"now at {LevelText(level)}, after {ofLevel[mine - 1].Code}"
+            : $"now first at {LevelText(level)}{(ofLevel.Count > mine + 1 ? $", before {ofLevel[mine + 1].Code}" : "")}";
+        return $"{code} {where}{pulled}";
+    }
+
+    // This node's not-landed flights as the one order takes them, with the peers' flights that wait for one of them, so what is numbered, checked
+    // and said is the order admission takes and the lists show.
     private QueueItem[] QueueItems(AdmissionRow? admission) =>
         [.. state.Flights().Where(f => f.State != FlightState.Landed)
-            .Select(f => QueueOrder.ItemOf(Machine, f, state.Legs(f.Code), QueuedFlight.LevelOf(f, admission)))];
+            .Select(f => QueueOrder.ItemOf(Machine, f, state.Legs(f.Code), QueuedFlight.LevelOf(f, admission))),
+            .. admission?.PeerWaiters.Select(w => w.ToItem(Machine)) ?? []];
 
     private static string LevelText(IssuePriority? level) => level is { } l ? IssuePriorities.Name(l) : "no priority";
 

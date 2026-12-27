@@ -153,7 +153,7 @@ internal sealed partial class FlightsView<TSurface>
                 after = upper;
             }
         }
-        return new DropPlace(before, above, level, neighbour, after, Stays: false) { Refused = neighbour is null ? null : Refusal(lines[own], neighbour, after) };
+        return new DropPlace(before, above, level, neighbour, after, Stays: false) { Refused = level == lines[own].Band && PulledRefusal(lines[own]) is { } pulled ? pulled : neighbour is null ? null : Refusal(lines[own], level, neighbour, after) };
     }
 
     // The gap under a pointer, from what was painted: the index of the row it goes before (0 to the row count), and whether it is the gap above a band's

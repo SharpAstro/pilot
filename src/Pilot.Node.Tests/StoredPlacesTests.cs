@@ -106,9 +106,11 @@ public sealed class StoredPlacesTests
         Put("DOT392", 7, age: age++, connections: ["DOT390"]);
         Put("DOT470", null, age: age++, connections: ["DOT390"]);
         var next = 8;
+        // Ages that run against the ranks, so only the given places can keep the person's order.
+        var youngest = 90;
         foreach (var code in ordered)
         {
-            Put(code, next++, age: age++);
+            Put(code, next++, age: youngest--);
             Ordered(code);
         }
         foreach (var code in unnamed)
