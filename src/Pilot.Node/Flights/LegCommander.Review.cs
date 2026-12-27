@@ -204,7 +204,15 @@ public sealed partial class LegCommander
             {
                 return quiet ? null : throw new FlightException(RoundRefusal(row));
             }
-            RefuseIfStarting(ReviewKey(row.Code), $"{row.Code}'s reviewer", coalesce: true);
+            try
+            {
+                RefuseIfStarting(ReviewKey(row.Code), $"{row.Code}'s reviewer", coalesce: true);
+            }
+            catch (InProgressException) when (quiet)
+            {
+                // The start that is out is what this one was for: no failure of it, which its caller would write over the row.
+                return null;
+            }
             if (!loopHeld)
             {
                 return row;
