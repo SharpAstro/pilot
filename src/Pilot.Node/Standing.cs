@@ -174,10 +174,10 @@ public sealed record Standing(StandingKind Kind, string? Flight = null, string? 
     /// <summary>What starts sessions, or tells them what to do from then on, in words of the sender's.</summary>
     private static readonly IReadOnlySet<string> Instructs = new HashSet<string>(StringComparer.Ordinal) { Verbs.CreateFlight, Verbs.Order, Verbs.Schedule };
 
-    /// <summary>Of <see cref="YourOnlyVerbs"/>, what keeps a node running and lets nothing through that it would hold: it runs for a caller that nobody was seen to start, too, as what is sent along with ssh is.</summary>
+    /// <summary>Of <see cref="YourOnlyVerbs"/>, what keeps a node running and lets nothing through that it would hold (the lift of a usage limit does): it runs for a caller that nobody was seen to start, too, as what is sent along with ssh is.</summary>
     private static readonly IReadOnlySet<string> Upkeep = new HashSet<string>(StringComparer.Ordinal)
     {
-        Verbs.Update, Verbs.RestartNode, Verbs.Reboot, Verbs.Maintenance, Verbs.LabelNode, Verbs.TaintNode, Verbs.LiftLimit, Verbs.RerunChecks, Verbs.Ground,
+        Verbs.Update, Verbs.RestartNode, Verbs.Reboot, Verbs.Maintenance, Verbs.LabelNode, Verbs.TaintNode, Verbs.RerunChecks, Verbs.Ground,
     };
 
     /// <summary>
@@ -187,8 +187,11 @@ public sealed record Standing(StandingKind Kind, string? Flight = null, string? 
     public static bool Decides(CommandRequest command, NodeState state) =>
         Instructs.Contains(command.Verb) || YourOnly(command, state) && !Upkeep.Contains(command.Verb) && !NodeApp.MaintenanceSwitch(command);
 
-    /// <summary>What a designer does beside the work on its own design: it says how it stands.</summary>
-    private static readonly IReadOnlySet<string> DesignersOwn = new HashSet<string>(StringComparer.Ordinal) { Verbs.ReportState, Verbs.Raise, Verbs.Note };
+    /// <summary>What a designer does beside the work on its own design: it has the node run the lines that its guard lets through (<see cref="Designs.DesignerGuard"/>), sees to those jobs, and says how it stands.</summary>
+    private static readonly IReadOnlySet<string> DesignersOwn = new HashSet<string>(StringComparer.Ordinal)
+    {
+        Verbs.Run, Verbs.FollowJob, Verbs.CancelJob, Verbs.PauseJob, Verbs.ResumeJob, Verbs.StopJob, Verbs.ReportState, Verbs.Raise, Verbs.Note,
+    };
 
     /// <summary>
     /// Whether <paramref name="name"/> is a session's of this node: one it has a row for or has given its work to, running or not, or a name that says what its session is for. <paramref name="lookout"/> is the watchtower's.

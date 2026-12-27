@@ -69,6 +69,8 @@ public sealed class CallerChainTests
         { "a script they run in their shell", [Pilot, ("pwsh.exe", "pwsh -File C:/w/answer.ps1"), OpenPwsh, Terminal] },
         { "a shell that is not known, in a terminal", [Pilot, ("nu.exe", "nu.exe"), Terminal] },
         { "a login over SSH, whose shell is given nothing to run", [Pilot, ("cmd.exe", @"""c:\windows\system32\cmd.exe"""), ("sshd-session.exe", null), ("sshd.exe", null)] },
+        // With a terminal the SSH server of Windows starts the shell under a console's host.
+        { "a login over SSH with a terminal", [Pilot, ("pwsh.exe", @"""C:\Program Files\PowerShell\7\pwsh.exe"""), ("conhost.exe", @"C:\WINDOWS\system32\conhost.exe --headless --width 120 --height 30 --signal 0x2c4 -- ""C:\Program Files\PowerShell\7\pwsh.exe"""), ("sshd-session.exe", null), ("sshd.exe", null)] },
     };
 
     [Theory]
@@ -107,8 +109,12 @@ public sealed class CallerChainTests
     [Theory]
     [InlineData("cmd.exe", @"""c:\windows\system32\cmd.exe"" /c ""pilot answer c1 1""")]
     [InlineData("pwsh.exe", @"""C:\Program Files\PowerShell\7\pwsh.exe"" -c ""pilot answer c1 1""")]
-    public void WhatCameAlongWithSshIsInTheShellsLineOnWindows(string shell, string line) =>
+    public void WhatCameAlongWithSshIsInTheShellsLineOnWindows(string shell, string line)
+    {
         Look(Chain(Pilot, (shell, line), ("sshd-session.exe", null), ("sshd.exe", null))).ShouldNotBeNull().Why.ShouldBe("it came along with ssh, with no terminal to be seen");
+        Look(Chain(Pilot, (shell, line), ("conhost.exe", $@"C:\WINDOWS\system32\conhost.exe --headless --width 120 --height 30 --signal 0x2c4 -- {line}"), ("sshd-session.exe", null), ("sshd.exe", null)))
+            .ShouldNotBeNull().Why.ShouldBe("it came along with ssh, with no terminal to be seen");
+    }
 
     [Theory]
     [InlineData("pilot-gui.exe", @"C:\pilot\pilot-gui.exe")]
@@ -336,6 +342,7 @@ public sealed class CallerChainTests
     {
         { "the tests of the branch", [("pilot.exe", Verdict), ("testhost.exe", "testhost.exe --port 1"), ("dotnet.exe", "dotnet test"), Tool("dotnet test")], "testhost 101, a program that it ran" },
         { "a program at the socket itself", [("python.exe", "python check.py"), Tool("python check.py")], "python 100, a program that it ran" },
+        { "a script at the socket itself, in the session's own shell", [("pwsh.exe", "pwsh -NoProfile -File C:/t/claude-1234.ps1")], "pwsh 100, a program that it ran" },
         { "a script of the branch", [("pilot.exe", Verdict), ("bash.exe", "bash build.sh"), Tool("bash build.sh")], "a script that it ran" },
         // Git Bash runs a script without a first line in a copy of the shell that called it.
         { "and one that shows nothing of itself", [("pilot.exe", Verdict), Tool("./build.sh"), Tool("./build.sh")], "a script that it ran" },
