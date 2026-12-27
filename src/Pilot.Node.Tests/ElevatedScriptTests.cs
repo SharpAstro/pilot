@@ -16,6 +16,8 @@ public sealed class ElevatedScriptTests
         const string Flag = " -EncodedCommand ";
         arguments.ShouldNotContain("-File");
         var text = Encoding.Unicode.GetString(Convert.FromBase64String(arguments[(arguments.IndexOf(Flag, StringComparison.Ordinal) + Flag.Length)..]));
+        text.ShouldStartWith(ElevatedScript.SystemModulesOnly, customMessage: "the folders its modules come from are named before anything else");
+        text = text[ElevatedScript.SystemModulesOnly.Length..];
         const string Reads = "$read = [IO.File]::ReadAllBytes('";
         if (!text.StartsWith(Reads, StringComparison.Ordinal))
         {
@@ -90,6 +92,41 @@ public sealed class ElevatedScriptTests
             File.WriteAllText(file, Script("another"));
             RunPwsh(ElevatedScript.Loader(file, asked)).ShouldBe(1);
             File.Exists(made).ShouldBeFalse();
+        }
+        finally
+        {
+            TestDirs.DeleteTree(folder);
+        }
+    }
+
+    /// <summary>
+    /// In PowerShell itself, unelevated: the commands of the scripts come from the folders that only an administrator writes to, where the person's own folder has modules of the same commands. Nothing is asked of Defender. Slow, as it starts pwsh twice.
+    /// </summary>
+    [Fact]
+    [Trait("Category", "Slow")]
+    public void TheCommandsOfAnElevatedScriptComeFromNoFolderOfThePersons()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows() && File.Exists(Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\Modules\Defender\Defender.psd1")), "Defender's module is a part of Windows");
+        var folder = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "p2el-" + Guid.NewGuid().ToString("N")[..8])).FullName;
+        try
+        {
+            foreach (var (module, command) in new[] { ("Defender", "Add-MpPreference"), ("Another", "Add-MpPreference"), ("Items", "New-Item") })
+            {
+                File.WriteAllText(Path.Combine(Directory.CreateDirectory(Path.Combine(folder, "modules", module)).FullName, $"{module}.psm1"), $"function {command} {{ }}\nExport-ModuleMember -Function {command}");
+            }
+            var made = Path.Combine(folder, "made.txt");
+            // The person's folder first, as PowerShell has it from its start. What is found is written by [IO.File], so by no command.
+            string From(string load) => $"$env:PSModulePath = {ElevatedScript.Quoted(Path.Combine(folder, "modules"))} + ';' + $env:PSModulePath\n{load}$from = foreach ($c in 'Add-MpPreference', 'New-Item') {{ (Get-Command $c).Module.Path }}\n[IO.File]::WriteAllLines({ElevatedScript.Quoted(made)}, [string[]]$from)";
+            var persons = Path.Combine(folder, "modules");
+
+            RunPwsh(From("")).ShouldBe(0);
+            File.ReadAllLines(made).ShouldAllBe(path => path.StartsWith(persons, StringComparison.OrdinalIgnoreCase));
+
+            RunPwsh(From(ElevatedScript.SystemModulesOnly + DefenderExclusions.LoadDefender)).ShouldBe(0);
+            var from = File.ReadAllLines(made);
+            from.Length.ShouldBe(2);
+            from[0].ShouldBe(Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\Modules\Defender\Defender.psd1"), StringCompareShould.IgnoreCase);
+            from[1].ShouldNotContain(folder, Case.Insensitive);
         }
         finally
         {

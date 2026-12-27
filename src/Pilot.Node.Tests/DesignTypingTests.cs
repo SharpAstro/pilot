@@ -253,6 +253,28 @@ public sealed class DesignTypingTests : IDisposable
         ]);
     }
 
+    /// <summary>What a session writes into the document is told to the designer as that session's, and a version is the owner's own only when they publish it.</summary>
+    [Fact]
+    public async Task WhatASessionTypesAndPublishesIsNotTheOwners()
+    {
+        PublishedV1();
+        await _designers.Settled;
+        CommandResult By(string who, string verb, params string[] args) => _commands.Run(new CommandRequest { Verb = verb, Target = Verbs.DesignTarget("DSN-1"), Args = args, Who = who, Agent = who != "gui" });
+
+        By("du1-helper", Verbs.DesignEdit, "notes", "Home", "Louder.").Ok.ShouldBeTrue();
+        _store.Find("DSN-1").ShouldNotBeNull().DesignerTyped.ShouldBe(["[session du1-helper] typed into DESIGN.md: notes of Home now reads: Louder."]);
+        By("du1-helper", Verbs.DesignPublish, "louder", "owner").Error.ShouldBeNull();
+        _store.Find("DSN-1").ShouldNotBeNull().History[^1].Why.ShouldBe("louder");
+        foreach (var why in new[] { "owner: louder", " Owner : louder", "**owner:** louder" })
+        {
+            By("du1-helper", Verbs.DesignPublish, why).Error.ShouldNotBeNull().ShouldContain("only the owner's own version");
+        }
+
+        By("gui", Verbs.DesignEdit, "notes", "Home", "Calmer.").Ok.ShouldBeTrue();
+        By("gui", Verbs.DesignPublish, "calmer", "owner").Error.ShouldBeNull();
+        _store.Find("DSN-1").ShouldNotBeNull().History[^1].Why.ShouldBe("owner: calmer");
+    }
+
     [Fact]
     public void DiscardRemovesTheDraftAndRefusesWhenThereIsNone()
     {

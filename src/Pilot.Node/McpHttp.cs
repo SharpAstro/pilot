@@ -571,9 +571,10 @@ public sealed class McpHttp(NodeOptions options, NodeState state, ILogger<McpHtt
     internal bool HoldsServerOf(string sessionId) => _sessions.Keys.Any(k => k.Id == sessionId);
 
     /// <summary>
-    /// The server for the session named <paramref name="name"/>, in its folder and as its id, as the node knows them now. A token
-    /// proves a name, not a session: after a rename, or while two sessions share a name, the newest row of the name answers, and a
-    /// name with no row runs from the data folder with no session id (a renamed session loses its plane).
+    /// The server for the session named <paramref name="name"/>, in its folder and as its id, as the node knows them now. The name is the calling
+    /// process's row's for a tool call where the system says whose it is (so a rename keeps the session's own row), else the token's (after a rename
+    /// that name has no row). While two sessions share a name, the newest row of the name answers; a name with no row runs from the data folder with
+    /// no session id, without a plane.
     /// </summary>
     internal McpEndpointSession SessionFor(string name)
     {

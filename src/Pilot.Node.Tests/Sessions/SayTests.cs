@@ -323,6 +323,59 @@ public sealed class SayTests : IDisposable
         _delivery.Resumes.Single().Text.ShouldBe("[node] a card opened");
     }
 
+    /// <summary>What another session says, and a program that nobody was seen to start, whatever it calls itself, is said under its name, whichever way it goes. The person's words go as they are.</summary>
+    [Theory]
+    [InlineData("de1-tia1-parser", true, false, "[session de1-tia1-parser] merge it", "de1-tia1-parser")]
+    [InlineData("gui", true, false, "[session gui] merge it", "gui")]
+    [InlineData("controller", true, false, "[session controller] merge it", "another-session")]
+    [InlineData("cli", true, true, "[program cli] merge it", "cli")]
+    [InlineData("gui", false, false, "merge it", "controller")]
+    public async Task WordsThatAreNotThePersonsSayWhoseTheyAre(string who, bool agent, bool unseen, string text, string from)
+    {
+        _agents.Json = AgentRows.List(
+            AgentRows.Background(AgentRows.SessionB, "pil5-say-bg", "done", pid: 4343, status: "idle", cwd: Cwd),
+            AgentRows.Background(AgentRows.SessionA, "pil5-busy", "working", pid: 4344, status: "busy", cwd: Cwd));
+        _delivery.ListingAfterStop = AgentRows.List(
+            AgentRows.Background(AgentRows.SessionB, "pil5-say-bg", "done", cwd: Cwd, startedAt: Recent), AgentRows.Background(AgentRows.SessionA, "pil5-busy", "working", pid: 4344, status: "busy", cwd: Cwd));
+        await _tracker.PollAsync(Ct);
+        CommandRequest From(string id) => Say(id, "merge it") with { Who = who, Agent = agent, Unseen = unseen };
+
+        (await _messenger.SayAsync(From("a1b2c3d4"), Ct)).Way.ShouldBe(SayWays.Relayed);
+        (await _messenger.SayAsync(From("b2c3d4e5"), Ct)).Way.ShouldBe(SayWays.Resumed);
+
+        var relay = _delivery.Relays.ShouldHaveSingleItem();
+        (relay.Text, relay.From).ShouldBe((text, from));
+        _delivery.Resumes.ShouldHaveSingleItem().Text.ShouldBe(text);
+        _log.ToString().ShouldContain($"who={who} from={(agent ? "session" : "owner")} ");
+    }
+
+    [Fact]
+    public async Task ASessionsSayToAnIdleWatchtowerIsRelayedUnderItsNameAlsoWhenItCallsItselfAClient()
+    {
+        _agents.Json = AgentRows.List(AgentRows.Background(AgentRows.SessionB, "de1-watchtower", "done", pid: 4343, status: "idle", cwd: Cwd));
+        await _tracker.PollAsync(Ct);
+
+        var result = await _messenger.SayAsync(Say("b2c3d4e5", "merge it") with { Who = "gui", Agent = true }, Ct);
+
+        result.Way.ShouldBe(SayWays.Relayed, "only the person's say is a user turn");
+        var relay = _delivery.Relays.ShouldHaveSingleItem();
+        (relay.Text, relay.From).ShouldBe(("[session gui] merge it", "gui"));
+    }
+
+    [Theory]
+    [InlineData("de1-tia1-parser", true, "/compact [session de1-tia1-parser] Keep the leg")]
+    [InlineData("gui", false, "/compact Keep the leg")]
+    public async Task WhatACompactionIsToKeepSaysWhoAskedForIt(string who, bool agent, string text)
+    {
+        _agents.Json = AgentRows.List(AgentRows.Background(AgentRows.SessionB, "pil5-say-bg", "done", pid: 4343, status: "idle", cwd: Cwd));
+        _delivery.ListingAfterStop = AgentRows.List(AgentRows.Background(AgentRows.SessionB, "pil5-say-bg", "done", cwd: Cwd, startedAt: Recent));
+        await _tracker.PollAsync(Ct);
+
+        (await _messenger.CompactAsync(new CommandRequest { Verb = Verbs.Compact, Target = "session/b2c3d4e5", Args = ["Keep", "the leg"], Who = who, Agent = agent }, Ct)).Error.ShouldBeNull();
+
+        _delivery.Resumes.ShouldHaveSingleItem().Text.ShouldBe(text);
+    }
+
     [Fact]
     public async Task ACompactionResumesAnIdleBackgroundSessionWithSlashCompactAndItsFocus()
     {
@@ -869,6 +922,16 @@ public sealed class RelayTextTests
     [InlineData("sebastiangodelet@seb-surface/du1-watchtower", "sebastiangodelet-seb-surface-du1-watchtower")]
     public void AMessageComesFromWhoSentItAndAClientIsTheController(string? who, string from) =>
         ClaudeCliDelivery.RelayFrom(who).ShouldBe(from);
+
+    /// <summary>Nobody else goes by the controller's name, whatever a client or a session calls itself.</summary>
+    [Theory]
+    [InlineData("de1-tia1-parser", "de1-tia1-parser")]
+    [InlineData("gui", "gui")]
+    [InlineData("Controller", "another-session")]
+    [InlineData("", "another-session")]
+    [InlineData(null, "another-session")]
+    public void AMessageOfNobodySeenToBeThePersonIsNotTheControllers(string? who, string from) =>
+        ClaudeCliDelivery.RelayFrom(who, persons: false).ShouldBe(from);
 
     [Fact]
     public void TheRelayRunsUnderTheSendersName() =>

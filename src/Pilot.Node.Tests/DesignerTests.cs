@@ -72,6 +72,34 @@ public sealed class DesignerTests : IDisposable
             FiveHour = new UsageWindow { UsedPercent = fiveHour, ResetsAt = _time.GetUtcNow() + resetsIn },
         });
 
+    /// <summary>The brief is the owner's words but where a mark says whose they are: what a session or an unseen program adds stands under its name, in BRIEF.md and in what the designer is told.</summary>
+    [Fact]
+    public async Task WordsOfASessionStandUnderItsNameInTheBriefAndBeforeTheDesigner()
+    {
+        CommandRequest By(string who, bool unseen, string verb, string target, params string[] args) => new() { Verb = verb, Target = target, Args = args, Who = who, Agent = true, Unseen = unseen };
+
+        var id = _commands.Run(By("du1-helper", false, Verbs.DesignNew, Verbs.NodeTarget, "", "", "a night list")).Made.ShouldNotBeNull();
+        await _designers.Settled;
+        _workers.Started.ShouldHaveSingleItem().Brief.ShouldContain("[session du1-helper] a night list");
+        ListedAs("job1", _designers.NameOf(id));
+        _designers.Sweep();
+        await _designers.Settled;
+
+        _commands.Run(By("cli", true, Verbs.DesignBrief, Verbs.DesignTarget(id), "wider")).Ok.ShouldBeTrue();
+        _commands.Run(By("du1-helper", false, Verbs.DesignSay, Verbs.DesignTarget(id), "darker")).Ok.ShouldBeTrue();
+        Brief(id, "calmer");
+        await _designers.Settled;
+
+        var brief = _store.Detail(id).Brief.ShouldNotBeNull();
+        brief.ShouldContain("\n[session du1-helper] a night list\n");
+        brief.ShouldContain("\n[program cli] wider\n");
+        brief.ShouldContain("\n[session du1-helper] darker\n");
+        brief.ShouldContain("\ncalmer\n");
+        var said = string.Join('\n', _said.Select(s => s.Args[0]));
+        said.ShouldContain("[program cli] wider");
+        said.ShouldContain("[session du1-helper] darker");
+    }
+
     [Theory]
     [InlineData("")]
     [InlineData("   ")]

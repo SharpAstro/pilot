@@ -195,7 +195,7 @@ public sealed class DefenderTests : IDisposable
 
         var script = DefenderExclusions.Script([Repos], [], record);
 
-        script.ShouldStartWith("Add-MpPreference -ExclusionPath 'C:\\src'\n$now = Get-MpPreference\n");
+        script.ShouldStartWith(DefenderExclusions.LoadDefender + "Add-MpPreference -ExclusionPath 'C:\\src'\n$now = Get-MpPreference\n");
         script.ShouldContain("Paths = @($now.ExclusionPath); Processes = @($now.ExclusionProcess)");
         script.ShouldEndWith($"| Set-Content -LiteralPath '{record}' -Encoding utf8 }}");
         DefenderExclusions.Script([Repos], []).ShouldNotContain("Set-Content");
@@ -229,7 +229,7 @@ public sealed class DefenderTests : IDisposable
     {
         var script = DefenderExclusions.Script([Repos, @"C:\it's here"], ["dotnet.exe"]);
 
-        script.ShouldBe("Add-MpPreference -ExclusionPath 'C:\\src'\nAdd-MpPreference -ExclusionPath 'C:\\it''s here'\nAdd-MpPreference -ExclusionProcess 'dotnet.exe'");
+        script.ShouldBe(DefenderExclusions.LoadDefender + "Add-MpPreference -ExclusionPath 'C:\\src'\nAdd-MpPreference -ExclusionPath 'C:\\it''s here'\nAdd-MpPreference -ExclusionProcess 'dotnet.exe'");
         DefenderExclusions.Script([], []).ShouldBe("");
     }
 

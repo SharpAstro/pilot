@@ -105,6 +105,7 @@ public static partial class Briefs
         }
         text.AppendLine("Give it once. Then end your turn with the same verdict.");
         text.AppendLine(AttachmentRule(run));
+        text.AppendLine(VoiceRule);
         AppendReboot(text, reboot);
         return text.ToString();
     }

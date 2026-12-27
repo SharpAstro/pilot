@@ -99,6 +99,29 @@ public sealed class AutopilotTests
         node.State.Cards(openOnly: true).ShouldHaveSingleItem();
     }
 
+    /// <summary>The list that keeps an assistant's merges for the person is not cut short at an assistant's word: that waits on their card as such a merge does. It may grow at one.</summary>
+    [Theory]
+    [InlineData("default")]
+    [InlineData("orbit")]
+    [InlineData]
+    public async Task AnAssistantsSetThatTakesARepoOffNoAutoMergeWaitsForThePerson(params string[] repos)
+    {
+        await using var node = await NodeHarness.StartAsync(Ct);
+        await NoAutoMergeAsync(node);
+        string? Now() => NodeSettings.Read(node.Options.SettingsFile).NoAutoMergeRepos is { } named ? string.Join(' ', named) : null;
+
+        (await Send(node, Command(Verbs.Set, Verbs.NodeTarget, Assistant, agent: true, Why, args: ["no-auto-merge-repos", "Tianwen", "orbit"]))).Error.ShouldBeNull();
+        var asked = await Send(node, Command(Verbs.Set, Verbs.NodeTarget, Assistant, agent: true, Why, args: ["no-auto-merge-repos", .. repos]));
+
+        asked.Error.ShouldNotBeNull().ShouldContain("waits on their card");
+        Now().ShouldBe("Tianwen orbit");
+        var card = AskAmong(node);
+        card.Title.ShouldBe($"pilot-33 asks to set {string.Join(' ', ["no-auto-merge-repos", .. repos])}");
+
+        (await Send(node, Command(Verbs.Answer, Verbs.CardTarget(card.Id), "gui", args: "Allow it"))).Error.ShouldBeNull();
+        Now().ShouldBe(repos is ["orbit"] ? "orbit" : null);
+    }
+
     /// <summary>A node with a clone to make flights in, on whose GitHub issue 41 was opened by somebody with no say in the repo.</summary>
     private static async Task<(NodeHarness Node, string Repo)> WithAnOutsidersIssueAsync()
     {

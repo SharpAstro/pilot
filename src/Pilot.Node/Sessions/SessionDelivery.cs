@@ -353,15 +353,17 @@ public partial class ClaudeCliDelivery(IClaudeAgents agents, string relayFolder,
     /// watchtower, a worker) its own name. The recipient reads it as the sender (<c>Message from @controller</c>), so it
     /// says who spoke, not which program carried it.
     /// </summary>
-    public static string RelayFrom(string? who)
+    /// <param name="persons">Whether the person sent it (<see cref="Standing.IsThePersons"/>). Nobody else goes by the controller's name, whatever a client or a session calls itself.</param>
+    public static string RelayFrom(string? who, bool persons = true)
     {
         var name = (who ?? "").Trim();
-        if (name.Length == 0 || IsOwner(name))
+        if (persons && (name.Length == 0 || IsOwner(name)))
         {
             return ControllerName;
         }
         var safe = new string([.. name.Select(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' ? c : '-')]).Trim('-');
-        return safe.Length == 0 ? ControllerName : safe;
+        return persons ? safe.Length == 0 ? ControllerName : safe
+            : safe.Length == 0 || safe.Equals(ControllerName, StringComparison.OrdinalIgnoreCase) ? "another-session" : safe;
     }
 
     /// <summary>

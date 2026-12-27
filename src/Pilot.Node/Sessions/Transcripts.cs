@@ -459,11 +459,11 @@ internal sealed class TranscriptTail(string path)
         }
     }
 
-    // A node's relay: text ending in the relay mark, or a cross-session-message envelope. Neither is the person's.
+    // A node's relay: text ending in the relay mark, or a cross-session-message envelope, or what the node says as its own or another session's. None is the person's.
     private static bool IsRelay(string text)
     {
         var trimmed = text.TrimStart();
-        return trimmed.StartsWith("<" + Intercom.EnvelopeTag, StringComparison.Ordinal)
+        return trimmed.StartsWith("<" + Intercom.EnvelopeTag, StringComparison.Ordinal) || trimmed.StartsWith(NodeVoice.Prefix, StringComparison.Ordinal) || SessionVoice.Is(trimmed)
             || text.TrimEnd().EndsWith(')') && text.LastIndexOf(ClaudeCliDelivery.RelayMark, StringComparison.Ordinal) >= 0;
     }
 

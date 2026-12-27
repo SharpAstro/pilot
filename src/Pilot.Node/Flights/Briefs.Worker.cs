@@ -245,6 +245,7 @@ public static partial class Briefs
         text.AppendLine("  A run goes on to its end unless you hand it over as `" + run + " run --fail-fast -- <command>`, which the node ends at its first failed test; use it when the first failure is all you need.");
         text.AppendLine(WaitRule(run));
         text.AppendLine(ReportRule(run));
+        text.AppendLine(VoiceRule);
         text.AppendLine(DesignChoiceRule(run));
         // Claude Code isolates a -w session in its worktree and refuses a command it cannot prove stays inside: a git in a
         // loop, a pilot run handed a shell's -Command string. The worker recovers by splitting it, a turn lost each time

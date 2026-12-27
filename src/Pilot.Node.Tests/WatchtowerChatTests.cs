@@ -589,6 +589,24 @@ public sealed partial class WatchtowerChatTests : IDisposable
         answered.Choices.ShouldBeNull();
     }
 
+    /// <summary>Another session's words wake the watchtower as a card does: they are no answer to what it asked the person, and what it does about them does not drop the question.</summary>
+    [Theory]
+    [InlineData("[session de1-helper] pilot")]
+    [InlineData("[program cli] pilot")]
+    public async Task AnotherSessionsWordsWhileAQuestionWaitsLeaveItPending(string said)
+    {
+        (await _tower.RestartAsync("first", Ct)).ShouldBeNull();
+        Row("job00001", First, SessionState.Idle);
+        _profile.Append(_profile.TranscriptPath(First), Asked("m1", AskReply), Said("user", said));
+        _chat.Page(-1).PendingQuestion.ShouldBe("Which repo should the flight fly in?");
+
+        _profile.Append(_profile.TranscriptPath(First), """{"type":"assistant","message":{"id":"m2","role":"assistant","content":[{"type":"text","text":"Noted."}]}}""");
+        _chat.Page(-1).PendingQuestion.ShouldBe("Which repo should the flight fly in?");
+
+        _profile.Append(_profile.TranscriptPath(First), Said("user", "pilot"));
+        _chat.Page(-1).PendingQuestion.ShouldBeNull();
+    }
+
     private static string Taken(string prompt) =>
         $$$"""{"type":"attachment","attachment":{"type":"queued_command","prompt":"{{{prompt}}}"}}""";
 

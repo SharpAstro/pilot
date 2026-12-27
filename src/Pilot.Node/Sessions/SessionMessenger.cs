@@ -161,7 +161,7 @@ public sealed class SessionMessenger(NodeState state, SessionTracker tracker, IS
     private bool TryHold(CommandRequest command, bool compact, [NotNullWhen(true)] out CommandResult? result)
     {
         result = null;
-        if (compact || SenderKind(command.Who) != "node" || Outage is null)
+        if (compact || SenderKind(command) != "node" || Outage is null)
         {
             return false;
         }
@@ -278,7 +278,10 @@ public sealed class SessionMessenger(NodeState state, SessionTracker tracker, IS
             await log.FlushAsync(CancellationToken.None);
             try
             {
-                var result = await DoAsync(new CommandRequest { Verb = Verbs.Say, Target = Verbs.SessionTarget(row.Id), Args = [mark.Text], Who = mark.Who }, compact: false, cancellationToken);
+                var result = await DoAsync(new CommandRequest
+                {
+                    Verb = Verbs.Say, Target = Verbs.SessionTarget(row.Id), Args = [mark.Text], Who = mark.Who, Agent = !mark.Persons && mark.Who != Flights.LegWatch.Who, Unseen = mark.Unseen,
+                }, compact: false, cancellationToken);
                 if (!result.Ok)
                 {
                     await log.WriteLineAsync($"say: who={mark.Who} target=session/{row.Id} retry of the say the node's stop cut was refused, so {name} stays stopped: {result.Error ?? "no reason given"}");
@@ -333,7 +336,7 @@ public sealed class SessionMessenger(NodeState state, SessionTracker tracker, IS
             // A cancelled say (the client's connection went) or an unexpected failure used to leave no line at all, so a say
             // that was lost, or went on in the background, was invisible in node.log (PIL595).
             var kind = ex is OperationCanceledException ? "cancelled" : $"failed: {ex.GetType().Name}: {ex.Message}";
-            await log.WriteLineAsync($"{(compact ? "compact" : "say")}: who={command.Who} from={SenderKind(command.Who)} target={command.Target} way={way ?? "none"} {kind} ({parts.Line(clock.Elapsed)})");
+            await log.WriteLineAsync($"{(compact ? "compact" : "say")}: who={command.Who} from={SenderKind(command)} target={command.Target} way={way ?? "none"} {kind} ({parts.Line(clock.Elapsed)})");
             await log.FlushAsync(CancellationToken.None);
             throw;
         }
@@ -345,14 +348,27 @@ public sealed class SessionMessenger(NodeState state, SessionTracker tracker, IS
         var result = state.Complete(command, error, way, sessionId, made: parts.Note);
         var outcome = duplicate ? $"skipped: request id {command.RequestId} was already sent{(sessionId is null ? "" : $" as {sessionId}")}"
             : error is null ? (parts.Note ?? "delivered") + (sessionId is null ? "" : $" as {sessionId}") : $"refused: {error}";
-        await log.WriteLineAsync($"{(compact ? "compact" : "say")}: who={command.Who} from={SenderKind(command.Who)} target={command.Target} way={way ?? "none"}{(route is null ? "" : $" route={route}")} {outcome} ({parts.Line(clock.Elapsed)})");
+        await log.WriteLineAsync($"{(compact ? "compact" : "say")}: who={command.Who} from={SenderKind(command)} target={command.Target} way={way ?? "none"}{(route is null ? "" : $" route={route}")} {outcome} ({parts.Line(clock.Elapsed)})");
         await log.FlushAsync(CancellationToken.None);
         return result;
     }
 
-    /// <summary>The kind of sender a say log line marks: <c>owner</c> (a pilot UI), <c>node</c> (its own words) or <c>session</c> (a session or a peer's watchtower).</summary>
-    internal static string SenderKind(string? who) =>
-        ClaudeCliDelivery.IsOwner(who) ? "owner" : who == Flights.LegWatch.Who ? "node" : "session";
+    /// <summary>The kind of sender a say log line marks: <c>owner</c> (a pilot UI), <c>node</c> (its own words) or <c>session</c> (a session, a program or a peer's watchtower).</summary>
+    internal static string SenderKind(CommandRequest command) =>
+        ByOwner(command) ? "owner" : command.Who == Flights.LegWatch.Who ? "node" : "session";
+
+    // The person at a client: not a program that only calls itself one (the disk's watcher says things as `cli`).
+    private static bool ByOwner(CommandRequest command) => Standing.IsThePersons(command) && ClaudeCliDelivery.IsOwner(command.Who);
+
+    /// <summary>
+    /// The words as the session reads them: the person's as they are, and anybody else's with whose they are in front, whichever way they go, so that the session and a reader of its transcript take nobody's for the person's.
+    /// </summary>
+    private static string Voiced(CommandRequest command, string text) =>
+        // The node's own (a card it says, a nudge, a wake-up).
+        Standing.IsNodesOwn(command) ? NodeVoice.Prefix + text
+        // Another node's watchtower passing work on (fleet chat): marked with its node, so this one reports back with `tell --node`.
+        : FromAnotherWatchtower(command) is { } node ? $"{FromWatchtowerPrefix}{node}] {text}"
+        : Standing.IsThePersons(command) ? text : SessionVoice.Mark(command.Who, seen: !command.Unseen) + text;
 
     /// <summary><c>stop session/&lt;id&gt;</c>: a running background session stopped; an interactive or ended one refused.</summary>
     public async Task<CommandResult> StopAsync(CommandRequest command, CancellationToken cancellationToken, string? reason = null) =>
@@ -551,23 +567,16 @@ public sealed class SessionMessenger(NodeState state, SessionTracker tracker, IS
         var say = text;
         if (compact)
         {
-            text = CompactPrompt(text);
+            // What the summary is to keep is an instruction to the session as well; the node's own has no need of a mark.
+            text = CompactPrompt(text.Length == 0 || command.Who == Flights.LegWatch.Who ? text : Voiced(command, text));
         }
         else if (text.Length == 0)
         {
             throw new SessionDeliveryException("say session needs the text to say");
         }
-        else if (command.Who == Flights.LegWatch.Who)
+        else
         {
-            // The node's own words (a card it says, a nudge, a wake-up) are marked, so the recipient and a reader of its transcript
-            // take them for the node's and not a person's (NodeVoice).
-            text = NodeVoice.Prefix + text;
-        }
-        else if (FromAnotherWatchtower(command) is { } node)
-        {
-            // Another node's watchtower passing work on (fleet chat): marked with its node, so this one reports back with
-            // `tell --node` and does not take the words for the person's.
-            text = $"{FromWatchtowerPrefix}{node}] {text}";
+            text = Voiced(command, text);
         }
 
         var gate = _busy.GetOrAdd(id, _ => new SayGate());
@@ -636,7 +645,7 @@ public sealed class SessionMessenger(NodeState state, SessionTracker tracker, IS
                 // The node's own words never wake a wound-down session, whatever path brought them here (PIL1479). A relay into a live one is not refused.
                 throw new SessionDeliveryException($"{row.Name} ({row.Id}) is wound down ({windDown}); the node does not wake a wound-down session");
             }
-            if (Reboot?.Stands == true && !ClaudeCliDelivery.IsOwner(command.Who) && row is { Kind: SessionKind.Background, State: SessionState.Ended or SessionState.Failed } && Choose(row) == SayWays.Resumed)
+            if (Reboot?.Stands == true && !ByOwner(command) && row is { Kind: SessionKind.Background, State: SessionState.Ended or SessionState.Failed } && Choose(row) == SayWays.Resumed)
             {
                 // A reboot request that stands (#916) wakes no session that is not live, for the node's own say, a job's tell or a retried say: its words are refused
                 // with the reason (a retry keeps its mark and asks again once the request ends); the person's own say still goes.
@@ -672,13 +681,14 @@ public sealed class SessionMessenger(NodeState state, SessionTracker tracker, IS
             // intercom message as a peer's, so only a resume lands it as the owner's own user turn (PIL625). A Working background
             // session is still relayed (a resume would cut its turn) and so is an interactive one (someone is at its terminal);
             // the result's Way says which happened.
-            var ownerTurn = !compact && way == SayWays.Resumed && ClaudeCliDelivery.IsOwner(command.Who);
+            var ownerTurn = !compact && way == SayWays.Resumed && ByOwner(command);
+            var from = ClaudeCliDelivery.RelayFrom(command.Who, Standing.IsThePersons(command));
             if (way == SayWays.Resumed && !compact && !ownerTurn && row is { Kind: SessionKind.Background, State: SessionState.Idle, Role: SessionRole.Watchtower })
             {
                 var liveClock = Stopwatch.StartNew();
                 try
                 {
-                    var liveRoute = await delivery.RelayAsync(new RelayRequest(row.Name, row.Kind, text, ClaudeCliDelivery.RelayFrom(command.Who), ReplyTo(rows, row, command.Who), row.SessionId, DirectOnly: true), cancellationToken);
+                    var liveRoute = await delivery.RelayAsync(new RelayRequest(row.Name, row.Kind, text, from, ReplyTo(rows, row, command.Who), row.SessionId, DirectOnly: true), cancellationToken);
                     Timings?.Record(SendTimings.Relay, liveClock.Elapsed, $"target={command.Target}");
                     parts.Deliver = step.Elapsed;
                     Remember(deliveredKey, SayWays.Relayed, null, liveRoute, command, text, began);
@@ -694,7 +704,7 @@ public sealed class SessionMessenger(NodeState state, SessionTracker tracker, IS
             {
                 case SayWays.Resumed:
                     var resumeClock = Stopwatch.StartNew();
-                    var resumedAs = await ResumeAsync(row, text, command.Who, say, IsSenderRetried(command, say), compact, cancellationToken);
+                    var resumedAs = await ResumeAsync(row, text, command, say, IsSenderRetried(command, say), compact, cancellationToken);
                     if (resumedAs is null)
                     {
                         // The job is in a turn (#1555) or its old process outlived the stop (#1206): a resume would cut the turn or run a second
@@ -702,7 +712,7 @@ public sealed class SessionMessenger(NodeState state, SessionTracker tracker, IS
                         string liveRoute;
                         try
                         {
-                            liveRoute = await delivery.RelayAsync(new RelayRequest(row.Name, row.Kind, text, ClaudeCliDelivery.RelayFrom(command.Who), ReplyTo(rows, row, command.Who), row.SessionId, DirectOnly: true), cancellationToken);
+                            liveRoute = await delivery.RelayAsync(new RelayRequest(row.Name, row.Kind, text, from, ReplyTo(rows, row, command.Who), row.SessionId, DirectOnly: true), cancellationToken);
                         }
                         catch (SessionDeliveryException ex)
                         {
@@ -728,7 +738,7 @@ public sealed class SessionMessenger(NodeState state, SessionTracker tracker, IS
                         RefuseAmbiguous(row, rows);
                     }
                     var relayClock = Stopwatch.StartNew();
-                    var route = await delivery.RelayAsync(new RelayRequest(row.Name, row.Kind, text, ClaudeCliDelivery.RelayFrom(command.Who), ReplyTo(rows, row, command.Who), row.SessionId, DirectOnly: direct), cancellationToken);
+                    var route = await delivery.RelayAsync(new RelayRequest(row.Name, row.Kind, text, from, ReplyTo(rows, row, command.Who), row.SessionId, DirectOnly: direct), cancellationToken);
                     Timings?.Record(SendTimings.Relay, relayClock.Elapsed, $"target={command.Target}");
                     parts.Deliver = step.Elapsed;
                     Remember(deliveredKey, SayWays.Relayed, null, route, command, text, began);
@@ -915,7 +925,7 @@ public sealed class SessionMessenger(NodeState state, SessionTracker tracker, IS
     /// nothing is stopped), or its old process outlived the stop. A resume then would cut the turn or start a second session beside it (#1206),
     /// so the caller relays to the live one instead. A compaction into a job in a turn is refused, never relayed.
     /// </summary>
-    private async Task<string?> ResumeAsync(SessionRow row, string text, string who, string said, bool senderRetries, bool compact, CancellationToken cancellationToken)
+    private async Task<string?> ResumeAsync(SessionRow row, string text, CommandRequest command, string said, bool senderRetries, bool compact, CancellationToken cancellationToken)
     {
         if (!Directory.Exists(row.Cwd))
         {
@@ -943,7 +953,7 @@ public sealed class SessionMessenger(NodeState state, SessionTracker tracker, IS
         var started = Clock.GetUtcNow();
         // The command that asked is waited for with it (#2126). A compaction is not retried by the next node, so its words are not kept.
         using var resuming = Commands?.Resuming(() => !compact && ledger?.LeftMidResume(LedgerIds(row)) == true);
-        var task = Task.Run(() => ResumeToEndAsync(row, text, who, said, senderRetries, compact, resuming));
+        var task = Task.Run(() => ResumeToEndAsync(row, text, command, said, senderRetries, compact, resuming));
         var key = new object();
         _resuming[key] = (row.Name ?? row.Id, started, task);
         try
@@ -995,12 +1005,12 @@ public sealed class SessionMessenger(NodeState state, SessionTracker tracker, IS
 
     private static string[] LedgerIds(SessionRow row) => [row.SessionId, row.Id, .. row.EarlierSessionIds ?? []];
 
-    private async Task<string?> ResumeToEndAsync(SessionRow row, string text, string who, string said, bool senderRetries, bool compact, RunningCommands.Resume? resuming)
+    private async Task<string?> ResumeToEndAsync(SessionRow row, string text, CommandRequest command, string said, bool senderRetries, bool compact, RunningCommands.Resume? resuming)
     {
         var ids = LedgerIds(row);
         // The mark stays from just before the stop until the resume (ledger.Resumed clears it): a node that dies or gives up in between
         // leaves it, and the next node knows the session as interrupted, not ended (PIL1543). A failure this say reports clears it.
-        ledger?.ResumeBegun(ids, who, said, senderRetries, compact);
+        ledger?.ResumeBegun(ids, command.Who, said, senderRetries, compact, Standing.IsThePersons(command), command.Unseen);
         try
         {
             var resumed = await ResumeToEndCoreAsync(row, text);

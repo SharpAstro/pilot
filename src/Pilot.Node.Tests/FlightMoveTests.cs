@@ -443,6 +443,57 @@ public sealed class FlightMoveTests1 : FlightMoveTestsBase
         cards.ShouldNotContain(c => c.Kind == "folded" || c.Subject == "flight/TIA1");
     }
 
+    /// <summary>A button runs as whoever presses it here, and what it says is the sender's: only a step of the flight that came is taken over, and this node says what it does.</summary>
+    [Fact]
+    public async Task OfTheButtonsOfAReceivedCardOnlyTheStepsOfItsFlightAreTakenOver()
+    {
+        var move = Sent();
+        var card = move.Cards.ShouldHaveSingleItem();
+        static CardChoice Button(string label, string verb, string target, params string[] args) => new() { Label = label, Verb = verb, Target = target, Args = args };
+        move = move with
+        {
+            Cards = [card with
+            {
+                Choices =
+                [
+                    Button("Redo leg", Verbs.GoAround, Verbs.LegTarget(Code, "parser"), "the parser misses a case") with { Consequence = "Nothing happens.", Cost = "Free.", Why = "the person said so", Recommended = true },
+                    Button("Fix it", Verbs.FixPr, Verbs.PrTarget(GitHub, 41)),
+                    Button("Leave it", Verbs.Dismiss, Verbs.CardTarget(card.Id)),
+                    Button("Break it up", Verbs.CiBudget, Verbs.FlightTarget(Code), Verbs.CiSplit),
+                    Button("Start it", Verbs.StartLeg, Verbs.LegTarget(Code, "render")),
+                    // Not of this flight, whatever they say.
+                    Button("Redo leg", Verbs.Set, Verbs.NodeTarget, NodeSettings.NoAutoMergeReposKey, "none"),
+                    Button("Redo leg", Verbs.AnswerGrant, Verbs.NodeTarget, "SE9", "allow"),
+                    Button("Redo leg", Verbs.Merge, Verbs.FlightTarget("TIA1")),
+                    Button("Redo leg", Verbs.GoAround, Verbs.LegTarget(Code + "1", "parser")),
+                    Button("Fix it", Verbs.FixPr, Verbs.PrTarget(GitHub, 42)),
+                    Button("Fix it", Verbs.FixPr, Verbs.PrTarget("SharpAstro/other", 41)),
+                    Button("Leave it", Verbs.Dismiss, Verbs.CardTarget("c999")),
+                    Button("Tell it", Verbs.Say, Verbs.SessionTarget("w1"), "go on"),
+                    // Of this flight, and past something that holds it.
+                    Button("Merge", Verbs.Merge, Verbs.FlightTarget(Code), "head", "squash", LegCommander.MergeAsIs),
+                    Button("Redo leg", Verbs.FinishLeg, Verbs.LegTarget(Code, "render"), "accepted"),
+                    Button("Fix it", Verbs.Review, Verbs.FlightTarget(Code), "pass", "looks right"),
+                    Button("Leave it", Verbs.Clear, Verbs.FlightTarget(Code), "the owner's word"),
+                    Button("Leave it", Verbs.FlyAnyway, Verbs.FlightTarget(Code)),
+                    Button("Start it", Verbs.StartLeg, Verbs.LegTarget(Code, "render"), "anyway"),
+                    Button("Break it up", Verbs.CiBudget, Verbs.FlightTarget(Code), Verbs.CiContinue),
+                    Button("Redo leg", Verbs.AddArtifact, Verbs.LegTarget(Code, "render"), "C:/x/notes.txt"),
+                ],
+            }],
+        };
+
+        (await Receive(move)).Error.ShouldBeNull();
+
+        var open = _state.Cards().Single(c => c.Kind == "pr-ready");
+        open.Choices.Select(c => (c.Label, c.Verb, c.Target)).ShouldBe([("Redo leg", Verbs.GoAround, Verbs.LegTarget(Code, "parser")), ("Fix it", Verbs.FixPr, Verbs.PrTarget(GitHub, 41)), ("Leave it", Verbs.Dismiss, ""),
+            ("Break it up", Verbs.CiBudget, Verbs.FlightTarget(Code)), ("Start it", Verbs.StartLeg, Verbs.LegTarget(Code, "render"))]);
+        open.Choices.SelectMany(c => c.Args).ShouldBe(["the parser misses a case", Verbs.CiSplit]);
+        var redo = open.Choices[0];
+        (string.Join(' ', redo.Args), redo.Why, redo.Recommended).ShouldBe(("the parser misses a case", null, false));
+        redo.Consequence.ShouldNotBe("Nothing happens.");
+    }
+
     [Fact]
     public async Task TheNextPlannedLegStartsOnTheReceivedPlaneByTheNormalAdvance()
     {

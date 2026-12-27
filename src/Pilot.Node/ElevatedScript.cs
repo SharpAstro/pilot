@@ -9,6 +9,7 @@ namespace Pilot.Node;
 /// </summary>
 /// <remarks>
 /// One too long for a command line stands in a file, and the command line holds a short loader with that file's SHA-256: it reads the file once, runs nothing when the hash is another one, and runs the text it has read.
+/// Either way <see cref="SystemModulesOnly"/> comes first.
 /// </remarks>
 internal static class ElevatedScript
 {
@@ -16,6 +17,16 @@ internal static class ElevatedScript
     /// The longest arguments that are handed over as they are. <c>ShellExecuteEx</c>, which asks for the elevation, passes on some 32,700 characters and refuses a longer line whole (tried on Windows 11, 2026-12-27).
     /// </summary>
     internal const int LongestArguments = 30_000;
+
+    /// <summary>
+    /// What every script begins with: PowerShell looks for the modules that its commands come from in its own folder, in those of Program Files and in the system's, which only an administrator writes to, and nowhere else. No command stands in it,
+    /// as that one would be looked for before the folders are named.
+    /// </summary>
+    internal const string SystemModulesOnly =
+        "$env:PSModulePath = [string]::Join(';', @([IO.Path]::Combine($PSHOME, 'Modules'), "
+        + "[IO.Path]::Combine([Environment]::GetFolderPath('ProgramFiles'), 'PowerShell', 'Modules'), "
+        + "[IO.Path]::Combine([Environment]::GetFolderPath('ProgramFiles'), 'WindowsPowerShell', 'Modules'), "
+        + "[IO.Path]::Combine([Environment]::GetFolderPath('System'), 'WindowsPowerShell', 'v1.0', 'Modules')))\n";
 
     /// <summary>Has <paramref name="elevate"/> (<see cref="NodeSetup.RunElevated"/>) run <paramref name="script"/> and wait for it; false when the prompt was refused or did not open.</summary>
     public static bool Run(string script, Func<string, string, bool> elevate)
@@ -46,7 +57,7 @@ internal static class ElevatedScript
         + "& ([scriptblock]::Create([Text.Encoding]::UTF8.GetString($read)))";
 
     private static string Arguments(string script) =>
-        $"--headless {Shell()} -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand {Convert.ToBase64String(Encoding.Unicode.GetBytes(script))}";
+        $"--headless {Shell()} -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand {Convert.ToBase64String(Encoding.Unicode.GetBytes(SystemModulesOnly + script))}";
 
     // Where PowerShell's installer puts it, which only an administrator writes to; a pwsh installed another way is found by its name.
     private static string Shell() =>

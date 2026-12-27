@@ -75,8 +75,11 @@ public sealed record SessionLedgerEntry
 }
 
 /// <summary>The say a session was being stopped and resumed for: when it began, its sender and its text as given (before NodeVoice's prefix).</summary>
-/// <remarks><paramref name="SenderRetries"/>: the sender tells the say again itself (JobRunner's tells), so the next node does not retry it (PIL1543).</remarks>
-public sealed record SessionResumeMark(DateTimeOffset At, string Who, string Text, bool SenderRetries = false, bool Compact = false);
+/// <remarks>
+/// <paramref name="SenderRetries"/>: the sender tells the say again itself (JobRunner's tells), so the next node does not retry it (PIL1543). <paramref name="Persons"/>: the person said it, and
+/// <paramref name="Unseen"/>: no session was seen to, so that the next node says it as theirs or not, as this one would have. One of an older release says neither, and is taken for a session's.
+/// </remarks>
+public sealed record SessionResumeMark(DateTimeOffset At, string Who, string Text, bool SenderRetries = false, bool Compact = false, bool Persons = false, bool Unseen = false);
 
 /// <summary>
 /// The node's ledger of every session it launched, in <c>session-ledger.json</c> in its data folder, so a restart keeps it.
@@ -249,14 +252,14 @@ public sealed class SessionLedger(string? file = null, TimeProvider? time = null
     }
 
     /// <summary>Marks the session as about to be stopped and resumed for <paramref name="text"/> from <paramref name="who"/> (PIL1543).</summary>
-    public void ResumeBegun(IEnumerable<string> ids, string who, string text, bool senderRetries = false, bool compact = false)
+    public void ResumeBegun(IEnumerable<string> ids, string who, string text, bool senderRetries = false, bool compact = false, bool persons = false, bool unseen = false)
     {
         lock (_lock)
         {
             var entries = Load();
             if (FindLocked(entries, ids) is { EndReason: null } entry)
             {
-                Replace(entries, entry, entry with { ResumeMark = new SessionResumeMark(_time.GetUtcNow(), who, text, senderRetries, compact) });
+                Replace(entries, entry, entry with { ResumeMark = new SessionResumeMark(_time.GetUtcNow(), who, text, senderRetries, compact, persons, unseen) });
                 Save(entries);
             }
         }
@@ -514,6 +517,14 @@ public sealed class SessionLedger(string? file = null, TimeProvider? time = null
                 {
                     json.WriteBoolean("compact", true);
                 }
+                if (mark.Persons)
+                {
+                    json.WriteBoolean("persons", true);
+                }
+                if (mark.Unseen)
+                {
+                    json.WriteBoolean("unseen", true);
+                }
                 json.WriteEndObject();
             }
             json.WriteEndObject();
@@ -560,7 +571,9 @@ public sealed class SessionLedger(string? file = null, TimeProvider? time = null
                     && DateTimeOffset.TryParse(mark.TryGetProperty("at", out var markAt) ? markAt.GetString() : null, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var markTime)
                     ? new SessionResumeMark(markTime, mark.TryGetProperty("who", out var who) ? who.GetString() ?? "" : "", mark.TryGetProperty("text", out var markText) ? markText.GetString() ?? "" : "",
                         mark.TryGetProperty("senderRetries", out var retries) && retries.ValueKind == JsonValueKind.True,
-                        mark.TryGetProperty("compact", out var compactMark) && compactMark.ValueKind == JsonValueKind.True)
+                        mark.TryGetProperty("compact", out var compactMark) && compactMark.ValueKind == JsonValueKind.True,
+                        mark.TryGetProperty("persons", out var persons) && persons.ValueKind == JsonValueKind.True,
+                        mark.TryGetProperty("unseen", out var unseen) && unseen.ValueKind == JsonValueKind.True)
                     : null,
             });
         }

@@ -63,12 +63,12 @@ public sealed partial class DesignChat(DesignStore store, TranscriptBook transcr
         if (FirstBrief(row) is { Length: > 0 } first && row.At is { } made)
         {
             // The first brief is the owner's opening words, entry 0 (it is in BRIEF.md, not chat.jsonl, which holds the says after it).
-            items.Add((made, order++, new TranscriptEntry { Index = 0, Id = "brief:0", At = made, Kind = TranscriptKind.User, Text = first }));
+            items.Add((made, order++, Said("brief:0", made, first)));
         }
         foreach (var line in store.Says(row.Id))
         {
             var text = line.Picture is { Length: > 0 } picture ? $"{line.Text}\n[picture: {picture}]" : line.Text;
-            items.Add((line.At, order++, new TranscriptEntry { Index = 0, Id = $"say:{line.At.UtcTicks}", At = line.At, Kind = TranscriptKind.User, Text = text }));
+            items.Add((line.At, order++, Said($"say:{line.At.UtcTicks}", line.At, text)));
         }
         foreach (var session in row.DesignerSessions)
         {
@@ -109,6 +109,13 @@ public sealed partial class DesignChat(DesignStore store, TranscriptBook transcr
         entry.Kind is TranscriptKind.Assistant
         || entry.Kind is TranscriptKind.Error && entry.ToolUseId is null
             && entry.Text is not null && !entry.Text.Contains("tool_use_error", StringComparison.Ordinal) && !entry.Text.Contains("hook error", StringComparison.OrdinalIgnoreCase);
+
+    // Words of the brief as the chat shows them: the owner's, or under the name whose mark they carry (SessionVoice).
+    private static TranscriptEntry Said(string id, DateTimeOffset at, string text)
+    {
+        var marked = SessionVoice.TryRead(text, out var from, out var words);
+        return new TranscriptEntry { Index = 0, Id = id, At = at, Kind = TranscriptKind.User, Text = words, From = marked ? from : null };
+    }
 
     [GeneratedRegex(@"^## \d{4}-\d\d-\d\dT[\d:]+Z\r?$", RegexOptions.Multiline)]
     private static partial Regex PieceHeading();

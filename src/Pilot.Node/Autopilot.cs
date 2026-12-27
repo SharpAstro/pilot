@@ -6,7 +6,7 @@ namespace Pilot.Node;
 
 /// <summary>
 /// What becomes of an assistant's your-only command (#208, see <see cref="Standing"/>): it runs at once, recorded with the session
-/// and the message it acted on, and a Handled card says what was done (<see cref="Handled"/>). The exceptions are a merge in a no-auto-merge repo, a flight on an
+/// and the message it acted on, and a Handled card says what was done (<see cref="Handled"/>). The exceptions are a merge in a no-auto-merge repo and a setting that takes a repo off that list, a flight on an
 /// issue that somebody with no say in the repo opened, and a gate's override from a caller that no session was seen above: the node does not run those but raises a For-you card, <c>&lt;session&gt; asks to merge #63 (TIA1): Allow · Deny</c>,
 /// whose Allow runs the same command as whoever presses it (the person: answering it is theirs alone) and whose Deny closes it, and
 /// either way the asking session is told what the person answered.
