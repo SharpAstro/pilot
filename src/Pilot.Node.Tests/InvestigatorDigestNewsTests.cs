@@ -1,6 +1,7 @@
 using Pilot.Contracts;
 using Pilot.Node.Flights;
 using Pilot.Node.Tests.Sessions;
+using Pilot.Node.Updates;
 using Shouldly;
 using Xunit;
 
@@ -95,6 +96,36 @@ public sealed class InvestigatorDigestNewsTests
         var second = _digest.Raise(_time.GetUtcNow());
         second.Id.ShouldNotBe(first.Id);
         return second;
+    }
+
+    // Two self-updates (two version pairs) and a branches line that deleted and failed nothing, as the node writes them.
+    private void SelfUpdatesAndBranchesLine()
+    {
+        _state.RaiseCard(CardBin.Handled, NodeUpdater.Kind, Verbs.NodeTarget, "pilot 2.3.1 -> 2.3.2, installed by the node; the node restarts", null);
+        _state.RaiseCard(CardBin.Handled, NodeUpdater.Kind, Verbs.NodeTarget, "pilot 2.3.2 -> 2.3.3, installed by the node; the node restarts", null);
+        _state.RaiseCard(CardBin.Handled, LandedBranchSweep.SummaryKind, "branches", "branches: deleted 0, kept 2: 2 repo-gone");
+    }
+
+    [Theory]
+    [InlineData(false, 1)]
+    [InlineData(true, 2)]
+    public async Task SelfUpdatesAndAQuietBranchesLineAreNoNewsButAMergeLineBesideThemIs(bool merged, int runs)
+    {
+        await DecidedDigest();
+        Tick();
+        RoutineLines();
+        SelfUpdatesAndBranchesLine();
+        if (merged)
+        {
+            _state.RaiseCard(CardBin.Handled, "merge-queued", "flight/PIL9", "PIL9's PR #9 was queued", "detail");
+        }
+        Tick();
+        _digest.Raise(_time.GetUtcNow());
+
+        _investigator.Look();
+        await _investigator.SettledAsync();
+
+        _workers.Started.Count.ShouldBe(runs);
     }
 
     [Fact]

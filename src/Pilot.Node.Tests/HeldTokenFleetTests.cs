@@ -39,6 +39,30 @@ public sealed class HeldTokenFleetTests : IDisposable
 
     private static CommandRequest Note() => new() { Verb = Verbs.Note, Target = Verbs.NodeTarget, Args = ["hi"], Who = "tests" };
 
+    // What was kept of a silent peer is dropped only when no grant names it (#2211), so one not yet announced is still a peer of the fleet.
+    [Fact]
+    public void APeerWithNowhereToLookIsStillNamed()
+    {
+        Hold("SE7", "", PairedTestMachine.PairingWithSomebody());
+        var fleet = new HeldTokenFleet(HeldFile, () => []);
+
+        fleet.Peers().ShouldBeEmpty();
+        fleet.Names().ShouldNotBeNull().ShouldBe(["SE7"]);
+    }
+
+    // #2211: a file that cannot be opened says nothing of who is in the fleet, so nothing kept of a silent peer is dropped on it.
+    [Fact]
+    public void AGrantFileThatCannotBeOpenedNamesNobodyKnownRatherThanNobody()
+    {
+        Hold("SE7", "", PairedTestMachine.PairingWithSomebody());
+        var fleet = new HeldTokenFleet(HeldFile, () => []);
+
+        using (new FileStream(HeldFile, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        {
+            fleet.Names().ShouldBeNull();
+        }
+    }
+
     [Fact]
     public async Task APeerWhoseHintIsStaleButWhichIsHeardAtANewAddressIsReachedThereByItsPairing()
     {

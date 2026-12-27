@@ -13,7 +13,7 @@ namespace Pilot.Node.Tests;
 /// and the probe's first answer makes it a peer again. The peers are fakes that count their calls, and the clock is the test's own; nothing waits.
 /// The same fake peer carries a claim to the node that keeps the Opus count, so who a refused claim waits behind is held here too (PIL1190).
 /// </summary>
-public sealed class PeerPresenceTests
+public sealed class PeerPresenceTests : IDisposable
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -24,6 +24,16 @@ public sealed class PeerPresenceTests
     private readonly TimerTime _clock = new(Noon);
 
     private readonly List<(string Kind, string Title)> _said = [];
+
+    private readonly string _folder = Path.Combine(Path.GetTempPath(), "pp-" + Guid.NewGuid().ToString("N")[..8]);
+
+    public void Dispose()
+    {
+        if (Directory.Exists(_folder))
+        {
+            Directory.Delete(_folder, recursive: true);
+        }
+    }
 
     private sealed class FakePeer(string name) : IFleetPeer
     {
@@ -136,6 +146,14 @@ public sealed class PeerPresenceTests
         var presence = new PeerPresence(_clock, () => Bound, (kind, title, _) => _said.Add((kind, title)));
         var fleet = new PresenceFleet(new OneFleet(peer), presence);
         return (peer, fleet, presence, new FleetAdmission("AA1", _clock) { Fleet = fleet });
+    }
+
+    // A fleet whose grant file cannot be read, or that names a peer it has nowhere to look for.
+    private sealed class NamedFleet(IReadOnlyCollection<string>? names) : IFleet
+    {
+        public IReadOnlyList<IFleetPeer> Peers() => [];
+
+        public IReadOnlyCollection<string>? Names() => names;
     }
 
     private sealed class ManyFleet(params IFleetPeer[] peers) : IFleet
@@ -444,6 +462,194 @@ public sealed class PeerPresenceTests
             ("peer-away", CardBin.Handled, Verbs.NodeTarget, "LE1 away since 2026-11-24 12:00 UTC: skipped until it answers"),
             ("peer-back", CardBin.Handled, Verbs.NodeTarget, "LE1 answers again"),
         ]);
+    }
+
+    // #2211: the node restarts about hourly to update itself, so what it knows of a silent peer is kept in a file.
+
+    private PeerPresenceFile KeptFile => new(PeerPresenceFile.FileIn(_folder));
+
+    // One life of the node: a presence over the same file, and a fleet of the one peer.
+    private (PresenceFleet Fleet, PeerPresence Presence) Life(FakePeer peer)
+    {
+        var presence = new PeerPresence(_clock, () => Bound, (kind, title, _) => _said.Add((kind, title)), null, KeptFile);
+        return (new PresenceFleet(new OneFleet(peer), presence), presence);
+    }
+
+    private const string AwayLine = "LE1 away since 2026-11-24 12:00 UTC: skipped until it answers";
+
+    // Fails at noon, and past the bound it is said.
+    private async Task SayItIsAway(FakePeer peer)
+    {
+        var (fleet, presence) = Life(peer);
+        await Should.ThrowAsync<WebSocketException>(() => fleet.Peers()[0].NodeAsync(Ct));
+        _clock.Advance(Bound + TimeSpan.FromMinutes(1));
+        presence.IsAway("LE1").ShouldBeTrue();
+        _said.ShouldHaveSingleItem().ShouldBe((PeerAway.Kind, AwayLine));
+        _said.Clear();
+    }
+
+    [Fact]
+    public async Task A_peer_said_to_be_away_is_still_away_after_a_restart_with_its_first_since_and_nothing_said_again()
+    {
+        var peer = new FakePeer("LE1");
+        await SayItIsAway(peer);
+
+        var (fleet, presence) = Life(peer);
+
+        presence.AwaySince("LE1").ShouldBe(Noon);
+        _said.ShouldBeEmpty();
+        var thrown = await Should.ThrowAsync<PeerAwayException>(() => fleet.Peers()[0].NodeAsync(Ct));
+        thrown.Message.ShouldBe(AwayLine);
+        peer.Calls.ShouldBe(1);
+
+        peer.Down = false;
+        await fleet.PeersAsking()[0].NodeAsync(Ct);
+        await fleet.Peers()[0].NodeAsync(Ct);
+        _said.ShouldHaveSingleItem().ShouldBe((PeerAway.Returned, "LE1 answers again"));
+    }
+
+    [Fact]
+    public async Task A_peer_that_began_failing_before_the_restart_is_asked_and_is_said_once_with_the_first_since()
+    {
+        var peer = new FakePeer("LE1");
+        await Should.ThrowAsync<WebSocketException>(() => Life(peer).Fleet.Peers()[0].NodeAsync(Ct));
+        _clock.Advance(TimeSpan.FromMinutes(40));
+
+        var (fleet, presence) = Life(peer);
+        _clock.Advance(Bound - TimeSpan.FromMinutes(30));
+        await Should.ThrowAsync<WebSocketException>(() => fleet.Peers()[0].NodeAsync(Ct));
+
+        peer.Calls.ShouldBe(2);
+        presence.AwaySince("LE1").ShouldBe(Noon);
+        presence.IsAway("LE1").ShouldBeTrue();
+        _said.ShouldHaveSingleItem().ShouldBe((PeerAway.Kind, AwayLine));
+    }
+
+    [Fact]
+    public async Task A_peer_that_answered_before_the_restart_is_not_kept()
+    {
+        var peer = new FakePeer("LE1");
+        var (fleet, _) = Life(peer);
+        await Should.ThrowAsync<WebSocketException>(() => fleet.Peers()[0].NodeAsync(Ct));
+        KeptFile.Read().ShouldHaveSingleItem().Name.ShouldBe("LE1");
+        peer.Down = false;
+        await fleet.Peers()[0].NodeAsync(Ct);
+
+        KeptFile.Read().ShouldBeEmpty();
+        _clock.Advance(Bound * 2);
+        Life(peer).Presence.FailureOf("LE1").ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task A_kept_failure_not_yet_said_makes_no_peer_away_before_it_fails_again()
+    {
+        var peer = new FakePeer("LE1");
+        await Should.ThrowAsync<WebSocketException>(() => Life(peer).Fleet.Peers()[0].NodeAsync(Ct));
+        _clock.Advance(Bound * 5);
+
+        var (fleet, presence) = Life(peer);
+        presence.IsAway("LE1").ShouldBeFalse();
+        presence.Away().ShouldBeEmpty();
+        _said.ShouldBeEmpty();
+
+        await Should.ThrowAsync<WebSocketException>(() => fleet.Peers()[0].NodeAsync(Ct));
+        presence.AwaySince("LE1").ShouldBe(Noon);
+        _said.ShouldHaveSingleItem().ShouldBe((PeerAway.Kind, AwayLine));
+    }
+
+    [Fact]
+    public void The_file_is_written_on_a_change_and_not_on_every_failure()
+    {
+        var presence = new PeerPresence(_clock, () => Bound, null, null, KeptFile);
+        presence.Failed("LE1", "le1.local:47731", "timed out");
+        _clock.Advance(TimeSpan.FromMinutes(10));
+        presence.Failed("LE1", "le1.local:47731", "timed out");
+        KeptFile.Read().ShouldHaveSingleItem().ShouldBe(new KeptPeer("LE1", Noon, Noon, "le1.local:47731", false));
+
+        _clock.Advance(Bound);
+        presence.IsAway("LE1").ShouldBeTrue();
+        KeptFile.Read().ShouldHaveSingleItem().ShouldBe(new KeptPeer("LE1", Noon, Noon + TimeSpan.FromMinutes(10), "le1.local:47731", true));
+    }
+
+    [Fact]
+    public async Task The_probe_asks_a_peer_kept_as_away_once_at_the_start_and_then_each_Every()
+    {
+        var peer = new FakePeer("LE1");
+        await SayItIsAway(peer);
+        var (fleet, presence) = Life(peer);
+        var probe = new PeerProbe(fleet, _clock);
+        var asked = peer.NextCall();
+
+        await probe.StartAsync(Ct);
+        try
+        {
+            await asked.WaitAsync(TimeSpan.FromSeconds(3), Ct);
+            await _clock.WhenWaiting(1).WaitAsync(TimeSpan.FromSeconds(3), Ct);
+            peer.Calls.ShouldBe(2);
+
+            var again = peer.NextCall();
+            _clock.Advance(probe.Every - TimeSpan.FromMilliseconds(1));
+            peer.Calls.ShouldBe(2);
+            _clock.Advance(TimeSpan.FromMilliseconds(1));
+            await again.WaitAsync(TimeSpan.FromSeconds(3), Ct);
+            peer.Calls.ShouldBe(3);
+        }
+        finally
+        {
+            await probe.StopAsync(Ct);
+        }
+        presence.AwaySince("LE1").ShouldBe(Noon);
+        _said.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task A_kept_name_that_is_no_peer_any_more_is_dropped_from_the_file_at_the_start()
+    {
+        KeptFile.Save([new KeptPeer("GONE1", Noon, Noon, null, true), new KeptPeer("LE1", Noon, Noon, null, false)]);
+        var (fleet, presence) = Life(new FakePeer("LE1"));
+        var probe = new PeerProbe(fleet, _clock);
+
+        await probe.StartAsync(Ct);
+        try
+        {
+            await _clock.WhenWaiting(1).WaitAsync(TimeSpan.FromSeconds(3), Ct);
+            KeptFile.Read().ShouldHaveSingleItem().Name.ShouldBe("LE1");
+            presence.FailureOf("GONE1").ShouldBeNull();
+            presence.FailureOf("LE1").ShouldNotBeNull();
+        }
+        finally
+        {
+            await probe.StopAsync(Ct);
+        }
+    }
+
+    [Fact]
+    public void The_presence_fleet_names_the_peers_the_fleet_underneath_names()
+    {
+        var presence = new PeerPresence(_clock, () => Bound);
+
+        new PresenceFleet(new NamedFleet(["SE7"]), presence).Names().ShouldNotBeNull().ShouldBe(["SE7"]);
+        new PresenceFleet(new NamedFleet(null), presence).Names().ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task Names_that_cannot_be_read_at_the_start_forget_no_kept_peer()
+    {
+        KeptFile.Save([new KeptPeer("LE1", Noon, Noon, null, true)]);
+        var presence = new PeerPresence(_clock, () => Bound, null, null, KeptFile);
+        var probe = new PeerProbe(new PresenceFleet(new NamedFleet(null), presence), _clock);
+
+        await probe.StartAsync(Ct);
+        try
+        {
+            await _clock.WhenWaiting(1).WaitAsync(TimeSpan.FromSeconds(3), Ct);
+            KeptFile.Read().ShouldHaveSingleItem().Name.ShouldBe("LE1");
+            presence.FailureOf("LE1").ShouldNotBeNull();
+        }
+        finally
+        {
+            await probe.StopAsync(Ct);
+        }
     }
 
     // PIL1190: who a refused claim waits behind rides from the keeper of the Opus count to the asking node, after a marker in the refusal's error.

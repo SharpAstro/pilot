@@ -127,15 +127,28 @@ internal sealed class AwayRig
 
     public PresenceFleet Fleet { get; }
 
-    public AwayRig(AskedPeer peer)
+    /// <param name="peer">The peer that is away.</param>
+    /// <param name="kept">Given, the peer is away only by this file, as after a restart of the node (#2211): no call failed in this life.</param>
+    public AwayRig(AskedPeer peer, PeerPresenceFile? kept = null)
     {
         var clock = Clock = new TimerTime(Noon);
-        Presence = new PeerPresence(clock, () => Bound, (kind, title, _) => Said.Add((kind, title)), Logged.Add);
+        kept?.Save([new KeptPeer(peer.Name, Noon - Bound - Bound, Noon - Bound, peer.Endpoint, true)]);
+        Presence = new PeerPresence(clock, () => Bound, (kind, title, _) => Said.Add((kind, title)), Logged.Add, kept);
         Fleet = new PresenceFleet(new One(peer), Presence);
-        Presence.Failed(peer.Name, peer.Endpoint, "Unable to connect");
-        clock.Advance(Bound + TimeSpan.FromMinutes(1));
+        if (kept is null)
+        {
+            Presence.Failed(peer.Name, peer.Endpoint, "Unable to connect");
+            clock.Advance(Bound + TimeSpan.FromMinutes(1));
+        }
         Presence.IsAway(peer.Name).ShouldBeTrue();
-        Said.ShouldHaveSingleItem().Kind.ShouldBe(PeerAway.Kind);
+        if (kept is null)
+        {
+            Said.ShouldHaveSingleItem().Kind.ShouldBe(PeerAway.Kind);
+        }
+        else
+        {
+            Said.ShouldBeEmpty();
+        }
         Said.Clear();
         Logged.Clear();
     }
@@ -217,6 +230,31 @@ public sealed class AwayPeerAskTests : FlightMoveTestsBase
         rig.Presence.IsAway("DE1").ShouldBeTrue();
         rig.Said.ShouldBeEmpty();
         _peer.Sent.ShouldBeEmpty();
+    }
+
+    // #2211: after a restart the peer is away only by what the file kept, and a command a person waits on still asks it once.
+    [Fact]
+    public async Task AMoveByHandAsksAPeerAwayOnlyByTheKeptFileOnce()
+    {
+        Fly(LegState.Done);
+        var peer = new AskedPeer(_peer) { Mood = PeerMood.Answers };
+        var folder = Directory.CreateTempSubdirectory("p2k-");
+        try
+        {
+            var rig = new AwayRig(peer, new PeerPresenceFile(PeerPresenceFile.FileIn(folder.FullName)));
+            _senderFlights.Fleet = rig.Fleet;
+
+            var moved = await MoveByHand();
+
+            moved.Ok.ShouldBeTrue(moved.Error);
+            MovedAway();
+            peer.NodeCalls.ShouldBe(1);
+            rig.ShouldBeBack("DE1");
+        }
+        finally
+        {
+            folder.Delete(recursive: true);
+        }
     }
 
     [Fact]
