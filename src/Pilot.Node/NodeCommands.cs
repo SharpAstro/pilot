@@ -404,6 +404,11 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
             {
                 return Get<Autopilot>().Ask(command);
             }
+            // Nor does an assistant take a repo off that list by itself; it puts one on it.
+            if (command.Verb == Verbs.Set && TakesOffNoAutoMerge(command))
+            {
+                return Get<Autopilot>().Ask(command);
+            }
             // An assistant's Run anyway overrules the script review (#224): with autopilot off it waits on the person's card (Allow runs it as them),
             // with it on it runs at once and a Handled line says so.
             if (command.Verb == Verbs.RunAnyway && !goalVerb && !watchtower.Models.Autopilot)
@@ -549,6 +554,18 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
         return command.Target.StartsWith(Verbs.FlightTargetPrefix, StringComparison.Ordinal)
             && state.Flights().FirstOrDefault(f => f.Code == command.Target[Verbs.FlightTargetPrefix.Length..]) is { } flight
             && Get<RoleModels>().NoAutoMerge(flight.Repo);
+    }
+
+    // Whether a set leaves out a repo that no-auto-merge-repos names now. A value that it does not take is refused by the set itself.
+    private bool TakesOffNoAutoMerge(CommandRequest command)
+    {
+        if (command.Args is not [{ } key, .. var repos] || !string.Equals(key.Trim(), NodeSettings.NoAutoMergeReposKey, StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+        var now = NodeSettings.Read(Get<NodeOptions>().SettingsFile);
+        return NodeSettings.With(now, NodeSettings.NoAutoMergeReposKey, repos).Settings is { } then
+            && (now.NoAutoMergeRepos ?? []).Except(then.NoAutoMergeRepos ?? [], StringComparer.OrdinalIgnoreCase).Any();
     }
 
     // A watchtower-refused card's checked Done (PIL1353): ok only when the node sees the refused command's effect, and then the current

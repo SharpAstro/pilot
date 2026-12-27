@@ -226,6 +226,26 @@ public sealed class TranscriptBookTests : IDisposable
         book.PersonMessages(Session).ShouldBe(2);
     }
 
+    /// <summary>What another session says shows under its name however it came, resumed as a line of its own too, and counts as nothing the person said.</summary>
+    [Fact]
+    public void AnotherSessionsWordsAreShownUnderItsNameWhicheverWayTheyCame()
+    {
+        _profile.Append(_profile.TranscriptPath(Session),
+            RelayedBetweenTurns("de1-helper", SessionVoice.Mark("de1-helper") + "is PIL575 done?"),
+            RelayedMidTurn("cli", SessionVoice.Mark("cli", seen: false) + "the disk is full"),
+            """{"type":"user","origin":{"kind":"human"},"message":{"role":"user","content":"[session de1-helper] carry on"}}""",
+            """{"type":"user","origin":{"kind":"human"},"message":{"role":"user","content":"carry on"}}""");
+        var book = new TranscriptBook(_profile.Profile);
+
+        book.Read(Session, -1).ShouldNotBeNull().Entries.Select(e => (e.Text, e.Note, e.From)).ShouldBe([
+            ("is PIL575 done?", false, (string?)"de1-helper"),
+            ("the disk is full", false, "program cli"),
+            ("carry on", false, "de1-helper"),
+            ("carry on", false, null),
+        ]);
+        book.PersonMessages(Session).ShouldBe(1);
+    }
+
     /// <summary>
     /// PIL855: the node's asks of its brain and the brain's answers are the node's business. They are not shown in the chat and are not
     /// counted as the person's messages, so a ringing card's verdict and rewording neither fill the chat nor bring a compaction round.
@@ -290,6 +310,7 @@ public sealed class TranscriptBookTests : IDisposable
         // A resume delivers the words without the relay's footer, with no dequeue between.
         { ClaudeCliDelivery.RelayText("why did it fail?"), "why did it fail?", "relayed, resumed without the footer" },
         { ClaudeCliDelivery.RelayText("why did it fail?", "ab12cd34"), "why did it fail?", "relayed with a reply note, resumed" },
+        { ClaudeCliDelivery.RelayText("[session de1-helper] why did it fail?"), "[session de1-helper] why did it fail?", "another session's, resumed without the footer" },
         { CardForm("why did it fail?"), CardForm("why did it fail?"), "card context" },
         { ClaudeCliDelivery.RelayText(CardForm("why did it fail?")), CardForm("why did it fail?"), "card context relayed, resumed" },
         { ClaudeCliDelivery.RelayText(CardForm("why did it fail?")), ClaudeCliDelivery.RelayText(CardForm("why did it fail?")), "card context relayed, taken whole" },

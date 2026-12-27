@@ -206,6 +206,18 @@ public sealed class DesignChatTests : IDisposable
         entry.Index.ShouldBe(1);
     }
 
+    /// <summary>What a session says to the designer shows under its name in the chat, as in the watchtower's.</summary>
+    [Fact]
+    public async Task WordsOfASessionShowUnderItsName()
+    {
+        var id = await DesignWithDesignerAsync();
+
+        _commands.Run(new CommandRequest { Verb = Verbs.DesignSay, Target = Verbs.DesignTarget(id), Args = ["make it darker"], Who = "du1-helper", Agent = true }).Ok.ShouldBeTrue();
+        await _designers.Settled;
+
+        Run(Verbs.DesignChat, id).DesignChat.ShouldNotBeNull().Entries.Select(e => (e.Text, e.From)).ShouldBe([("a night list", (string?)null), ("make it darker", "du1-helper")]);
+    }
+
     [Fact]
     public async Task TheDesignersReplyAndAPublishedVersionReadAfterTheLastIndexTheClientHad()
     {

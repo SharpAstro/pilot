@@ -87,8 +87,11 @@ public sealed class RebootResumeTests : LegCommanderTestsBase
     public async Task TheOldAndTheNewFileNamesAreBothReadAndMoveToReadOnce()
     {
         Directory.CreateDirectory(Folder);
-        File.WriteAllText(Path.Combine(Folder, "flight-TIA1-reboot-20261217-1000.md"), "old name");
-        File.WriteAllText(Path.Combine(Folder, "flight-TIA1-planner-reboot-20261218-0900.md"), "planner text");
+        foreach (var (name, text) in new[] { ("flight-TIA1-reboot-20261217-1000.md", "old name"), ("flight-TIA1-planner-reboot-20261218-0900.md", "planner text") })
+        {
+            File.WriteAllText(Path.Combine(Folder, name), text);
+            RebootFiles.Take(Path.Combine(Folder, name));
+        }
         await Task.CompletedTask;
 
         RebootPrep.FileFor(Folder, "TIA1").ShouldNotBeNull().Text.ShouldBe("old name");

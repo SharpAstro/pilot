@@ -333,6 +333,10 @@ public static class DesignWhys
     /// <summary>What a version the owner made by typing starts its why with (PIL1171): <c>owner: &lt;what changed&gt;</c>.</summary>
     public const string OwnerPrefix = "owner: ";
 
+    /// <summary>Whether <paramref name="why"/> begins as a version of the owner's does (<see cref="OwnerPrefix"/>), however that is spaced, cased or marked up.</summary>
+    public static bool SaysOwner(string why) =>
+        why.IndexOf(':', StringComparison.Ordinal) is > 0 and var colon && string.Concat(why[..colon].Where(char.IsLetterOrDigit)).Equals("owner", StringComparison.OrdinalIgnoreCase);
+
     /// <summary>Null when <paramref name="why"/> is a usable why, else what is wrong with it.</summary>
     public static string? Problem(string? why)
     {

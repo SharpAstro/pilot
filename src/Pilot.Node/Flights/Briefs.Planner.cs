@@ -54,6 +54,7 @@ public static partial class Briefs
         text.AppendLine("plan no leg, say no planned, and do not report blocked for it.");
         text.AppendLine(FixPrRule(flight, run));
         text.AppendLine(ReportRule(run));
+        text.AppendLine(VoiceRule);
         text.Append(NoSpinRule);
         if (flight.FromIdea is { Length: > 0 } idea)
         {

@@ -490,8 +490,8 @@ public sealed partial class TranscriptBook(ClaudeProfile profile)
 
         /// <summary>
         /// Something said to the session (a user line, or a message it took mid-turn) while a question may be pending. A card the
-        /// node said is not an answer, and neither is what Claude Code hands the session itself (a subagent's hand-back, a task
-        /// finishing): only the person's own words end the question.
+        /// node said is not an answer, nor is what another session said, nor what Claude Code hands the session itself (a subagent's
+        /// hand-back, a task finishing): only the person's own words end the question.
         /// </summary>
         private void Said(string? said)
         {
@@ -500,9 +500,9 @@ public sealed partial class TranscriptBook(ClaudeProfile profile)
                 return;
             }
             var text = said.TrimStart();
-            if (text.StartsWith(NodeVoice.Prefix, StringComparison.Ordinal))
+            if (text.StartsWith(NodeVoice.Prefix, StringComparison.Ordinal) || SessionVoice.Is(text))
             {
-                // The node's card wakes the session: what it does next is about the card, not an answer to or a drop of the question.
+                // The node's card, or another session, wakes the session: what it does next is about that, not an answer to or a drop of the question.
                 _nodeSpoke = true;
             }
             else if (!text.StartsWith("<task-notification", StringComparison.Ordinal) && !text.StartsWith("<agent-message", StringComparison.Ordinal))
@@ -513,7 +513,8 @@ public sealed partial class TranscriptBook(ClaudeProfile profile)
 
         /// <summary>
         /// What the node says in its own name is a note: a prompt that begins <see cref="NodeVoice.Prefix"/> (a card it said, a
-        /// nudge, a wake-up) with the prefix cut off, and a <c>/compact</c> it ran. The line the relay adds to a message is cut
+        /// nudge, a wake-up) with the prefix cut off, and a <c>/compact</c> it ran. What another session says is under its name,
+        /// the mark cut off (<see cref="SessionVoice"/>). The line the relay adds to a message is cut
         /// off every prompt: a person reads what was said, not how it was carried.
         /// </summary>
         private static TranscriptEntry Noted(TranscriptEntry entry)
@@ -530,6 +531,10 @@ public sealed partial class TranscriptBook(ClaudeProfile profile)
             if (text.StartsWith(NodeVoice.Prefix, StringComparison.Ordinal))
             {
                 return entry with { Text = text[NodeVoice.Prefix.Length..].TrimStart(), Note = true };
+            }
+            if (SessionVoice.TryRead(text, out var from, out var words))
+            {
+                return entry with { Text = words.TrimStart(), From = from };
             }
             return entry with { Text = text, Note = entry.Note || text == "/compact" || text.StartsWith("/compact ", StringComparison.Ordinal) };
         }
