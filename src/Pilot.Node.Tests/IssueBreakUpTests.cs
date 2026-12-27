@@ -18,7 +18,7 @@ internal sealed class FakeIssueSplitter : IIssueSplitter
 
     public List<(IdeaText Issue, int? Into)> Asked { get; } = [];
 
-    public Task<BreakUpPart[]> SplitAsync(IdeaText issue, int? into, string repoPath, CancellationToken cancellationToken)
+    public Task<BreakUpPart[]> SplitAsync(IdeaText issue, int? into, string repoPath, IReadOnlyList<string> open, CancellationToken cancellationToken)
     {
         Asked.Add((issue, into));
         return Fails is { } why ? throw new FlightException(why) : Task.FromResult(Answer);

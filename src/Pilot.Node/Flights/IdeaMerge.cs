@@ -94,7 +94,7 @@ public sealed class ClaudeIdeaMerger : IIdeaMerger
         ClaudeRun run;
         try
         {
-            run = await ClaudeCli.RunAsync(["-p", "--model", Model], Prompt(mine, github), OneShotFolder.Of(Folder), Timeout, cancellationToken);
+            run = await ClaudeCli.RunAsync(OneShotCall.Args(Model), Prompt(mine, github), OneShotFolder.Of(Folder), Timeout, cancellationToken);
         }
         catch (Exception ex) when (ex is TimeoutException or FileNotFoundException or InvalidOperationException)
         {

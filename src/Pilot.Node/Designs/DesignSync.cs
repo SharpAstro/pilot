@@ -129,6 +129,8 @@ public sealed partial class DesignSync(DesignStore store, RepoCatalog repos, IGi
         }
     }
 
+    private readonly IssueOpeners _openers = new(github, time);
+
     private static bool Unsent(DesignRow design) => design.Current is { } current && current > (design.SyncedVersion ?? 0);
 
     private RepoInfo? Resolve(string? given) =>
@@ -154,6 +156,11 @@ public sealed partial class DesignSync(DesignStore store, RepoCatalog repos, IGi
             var token = deadline.Token;
             var now = await github.IssueNowAsync(info.Path, number, token).ConfigureAwait(false)
                 ?? throw new DesignException($"{info.GitHub} has no issue #{number.ToString(CultureInfo.InvariantCulture)}");
+            // Whoever opened an issue may edit its text for good, and what is typed there is read back as the owner's.
+            if (!await RepoVoices.OpenedAsync(github, info.Path, number, token).ConfigureAwait(false))
+            {
+                throw new DesignException($"{info.GitHub}#{number.ToString(CultureInfo.InvariantCulture)} was opened by somebody with no say in the repo, who may edit its text: link an issue of your own");
+            }
             // One issue keeps one design: an issue whose body holds another design's block (or that another design here is linked to) is refused, never overwritten.
             if (DesignIssueDocument.Meta(now.Body) is { } meta && !(string.Equals(meta.Design, design.Id, StringComparison.Ordinal) && string.Equals(meta.Node, node, StringComparison.OrdinalIgnoreCase)))
             {
@@ -518,8 +525,8 @@ public sealed partial class DesignSync(DesignStore store, RepoCatalog repos, IGi
         {
             return;
         }
-        // A claim (version 0) holds an id and nothing to read yet.
-        if (meta.Version == 0)
+        // A claim (version 0) holds an id and nothing to read yet. And the text says what the design is and names the commit its files are read from: whoever opened the issue may edit it.
+        if (meta.Version == 0 || !await _openers.HaveASayAsync(info.Path, issue.Number, token).ConfigureAwait(false))
         {
             return;
         }

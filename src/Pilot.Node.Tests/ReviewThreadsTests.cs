@@ -13,7 +13,7 @@ public sealed class ReviewThreadsTests
           {"id":"T1","path":"src/A.cs","line":12,"originalLine":10,"isResolved":true,"resolvedBy":{"login":"ada"},
            "comments":{"nodes":[
              {"databaseId":101,"body":"first body","createdAt":"2026-12-01T10:00:00Z","author":{"login":"pilot"},"pullRequestReview":{"databaseId":55}},
-             {"databaseId":102,"body":"no, keep it","createdAt":"2026-12-01T11:00:00Z","author":{"login":"ada"},"pullRequestReview":{"databaseId":56}}]}},
+             {"databaseId":102,"body":"no, keep it","createdAt":"2026-12-01T11:00:00Z","author":{"login":"ada"},"authorAssociation":"MEMBER","pullRequestReview":{"databaseId":56}}]}},
           {"id":"T2","path":"src/B.cs","line":null,"originalLine":3,"isResolved":false,"resolvedBy":null,
            "comments":{"nodes":[{"databaseId":201,"body":"other","createdAt":"2026-12-01T10:00:00Z","author":null,"pullRequestReview":null}]}}
         ]}}}}}
@@ -38,6 +38,8 @@ public sealed class ReviewThreadsTests
         (first.Id, first.Path, first.Line, first.OriginalLine, first.IsResolved, first.ResolvedBy).ShouldBe(("T1", "src/A.cs", 12, 10, true, "ada"));
         first.Comments.Select(c => (c.DatabaseId, c.Author, c.Body, c.ReviewId)).ShouldBe([(101L, "pilot", "first body", (long?)55), (102L, "ada", "no, keep it", 56)]);
         first.Comments[1].CreatedAt.ShouldBe(DateTimeOffset.Parse("2026-12-01T11:00:00Z"));
+        first.Comments.Select(c => c.Association).ShouldBe([null, "MEMBER"]);
+        GhCli.ReviewThreadsQuery.ShouldContain("author{login} authorAssociation ");
         threads[1].Line.ShouldBeNull();
         threads[1].ResolvedBy.ShouldBeNull();
         threads[1].Comments[0].Author.ShouldBe("");
@@ -81,6 +83,26 @@ public sealed class ReviewThreadsTests
     [Fact]
     public void ANotInlineFindingHasNoThread() =>
         ReviewThreads.Match(Review(55, Finding("src/A.cs", 12, "first body", inline: false)), GhCli.ParseReviewThreads(Sample)).ShouldBeEmpty();
+
+    [Theory]
+    [InlineData("ada", "OWNER", true)]
+    [InlineData("ada", "MEMBER", true)]
+    [InlineData("ada", "COLLABORATOR", true)]
+    [InlineData("ada", "CONTRIBUTOR", false)]
+    [InlineData("ada", "FIRST_TIME_CONTRIBUTOR", false)]
+    [InlineData("ada", "NONE", false)]
+    [InlineData("ada", null, false)]
+    [InlineData("Pilot", null, true)] // the login the review was posted as: the person's own
+    public void AReplyCountsWhenItsWriterHasASayInTheRepo(string author, string? association, bool counts)
+    {
+        var thread = new ReviewThread("T9", "a.cs", 1, 1, false, null,
+            [new ReviewThreadComment(1, "pilot", "body", DateTimeOffset.UnixEpoch, 5), new ReviewThreadComment(2, author, "words", DateTimeOffset.UnixEpoch, 5, association)]);
+
+        var matched = ReviewThreads.Match(Review(5, Finding("a.cs", 1, "body")), [thread]).ShouldHaveSingleItem();
+
+        matched.HasNews.ShouldBe(counts);
+        matched.Replies.Count.ShouldBe(counts ? 1 : 0);
+    }
 
     [Fact]
     public void AThreadWithOnlyTheFindingsOwnCommentHasNoRepliesAndIsNotResolved()

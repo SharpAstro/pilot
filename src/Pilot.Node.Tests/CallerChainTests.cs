@@ -41,9 +41,9 @@ public sealed class CallerChainTests
         return table;
     }
 
-    private static CallerChain On(FakeProcessTable table, int? peer = Caller, (int, string)[]? sessions = null, JobRow[]? jobs = null, string? watchtower = null) => new(table)
+    private static CallerChain On(FakeProcessTable table, int? peer = Caller, (int, string)[]? sessions = null, JobRow[]? jobs = null) => new(table)
     {
-        PeerOf = _ => peer, Self = Node, CanLook = true, Sessions = () => sessions ?? [], Jobs = () => jobs ?? [], Watchtower = () => watchtower,
+        PeerOf = _ => peer, Self = Node, CanLook = true, Sessions = () => sessions ?? [], Jobs = () => jobs ?? [],
     };
 
     private static SeenAssistant? Look(FakeProcessTable table, int? peer = Caller, (int, string)[]? sessions = null, JobRow[]? jobs = null) => On(table, peer, sessions, jobs).Look(new DefaultHttpContext());
@@ -268,20 +268,36 @@ public sealed class CallerChainTests
         On(Chain(Pilot, OpenPwsh)).AsSeen(persons, context).ShouldBeSameAs(persons);
     }
 
-    [Fact]
-    public void OneThatSaysItIsAnAssistantsIsTakenAtItsWordButForTheWatchtowersName()
+    // A verdict, a leg's end and the watchtower's word go by the name they come with, so a session's name is only its own.
+    [Theory]
+    [InlineData("se1-other")]
+    [InlineData("se1-tia1-review")]
+    [InlineData("se1-watchtower")]
+    public void OneThatSaysItIsAnAssistantsGoesByTheSessionItIsSeenToComeFrom(string named)
     {
         var table = Chain(Pilot, ("bash.exe", ToolShell), ("claude.exe", "claude.exe"));
         var context = new DefaultHttpContext();
-        var said = Command("se1-other", agent: true);
-        On(table, sessions: [(Caller + 2, "se1-helper")], watchtower: "se1-watchtower").AsSeen(said, context).ShouldBeSameAs(said);
-        table.EntryReads.ShouldBe(0);
+        var said = Command(named, agent: true);
 
-        // What the watchtower says at the person's word is the person's, so its name is only its own.
-        var asTower = Command("se1-watchtower", agent: true);
-        var seen = On(table, sessions: [(Caller + 2, "se1-helper")], watchtower: "se1-watchtower").AsSeen(asTower, context);
-        (seen.Who, seen.Agent).ShouldBe(("se1-helper", true));
-        On(table, sessions: [(Caller + 2, "se1-watchtower")], watchtower: "se1-watchtower").AsSeen(asTower, context).Who.ShouldBe("se1-watchtower");
-        On(table, watchtower: "se1-watchtower").AsSeen(asTower, context).ShouldBeSameAs(asTower);
+        var seen = On(table, sessions: [(Caller + 2, "se1-tia1-parser"), (999, named)]).AsSeen(said, context);
+        (seen.Who, seen.Agent, seen.Unseen).ShouldBe(("se1-tia1-parser", true, false));
+        On(table, sessions: [(Caller + 2, named)]).AsSeen(said, context).ShouldBe(said);
+    }
+
+    // It keeps the name, and with it that name's limits, but not what the name alone gives (WhoSpeaksTests has what follows from it).
+    [Fact]
+    public void WhereNoSessionIsSeenOneThatComesInTheNameOfOneThatRunsIsMarked()
+    {
+        var table = Chain(Pilot, ("cmd.exe", "cmd /c pilot flight review pass"));
+        var context = new DefaultHttpContext();
+        var said = Command("se1-tia1-review", agent: true);
+
+        var seen = On(table, sessions: [(999, "se1-tia1-review")]).AsSeen(said, context);
+        (seen.Who, seen.Agent, seen.Unseen, seen.NameNotSeen).ShouldBe(("se1-tia1-review", true, true, true));
+        seen.Seen.ShouldNotBeNull();
+
+        // No session of that name is known to run (not listed yet, or on another machine): it is what it says, and nobody saw it.
+        seen = On(table).AsSeen(said, context);
+        (seen.Who, seen.Agent, seen.Unseen, seen.NameNotSeen).ShouldBe(("se1-tia1-review", true, true, false));
     }
 }

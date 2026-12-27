@@ -21,7 +21,8 @@ public static class ReviewThreads
     /// <summary>
     /// For each inline finding of <paramref name="review"/>, the thread whose first comment is the finding's own: it belongs to the posted review
     /// (<see cref="PrReviewRow.PostedId"/>; when that is null, path, line and body alone decide), on the same path, the same line (or original line)
-    /// and with the finding's body (whitespace runs counted as one space). A finding with no such thread is left out.
+    /// and with the finding's body (whitespace runs counted as one space). A finding with no such thread is left out. A reply counts when its
+    /// writer has a say in the repo (<see cref="RepoVoices"/>) or is the one the review was posted as; anybody else's is left out.
     /// </summary>
     public static IReadOnlyList<FindingThread> Match(PrReviewRow review, IReadOnlyList<ReviewThread>? threads)
     {
@@ -38,7 +39,7 @@ public static class ReviewThreads
                 {
                     continue;
                 }
-                var replies = thread.Comments.Skip(1).Select(c => new ThreadReply($"comment:{c.DatabaseId}", c.Author, c.Body, c.CreatedAt)).ToArray();
+                var replies = thread.Comments.Skip(1).Where(c => RepoVoices.HaveASay(c.Association) || string.Equals(c.Author, first.Author, StringComparison.OrdinalIgnoreCase)).Select(c => new ThreadReply($"comment:{c.DatabaseId}", c.Author, c.Body, c.CreatedAt)).ToArray();
                 matched.Add(new FindingThread(finding, replies, thread.IsResolved, thread.IsResolved ? thread.ResolvedBy ?? "" : null, thread.IsResolved ? $"resolved:{thread.Id}" : null));
                 break;
             }

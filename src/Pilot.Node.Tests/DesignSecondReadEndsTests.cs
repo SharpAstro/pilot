@@ -18,7 +18,7 @@ public sealed class DesignSecondReadEndsTests : PrFixTestsBase
     private WorkerStart[] Reviewers => [.. _workers.Started.Where(s => !s.Name.Contains("-fix-"))];
 
     private void Comment(string text) =>
-        _github.PrConversation.Enqueue((7, new PrComment("ada", text, DateTimeOffset.UtcNow + TimeSpan.FromMinutes(1))));
+        _github.PrConversation.Enqueue((7, new PrComment("ada", text, DateTimeOffset.UtcNow + TimeSpan.FromMinutes(1), "MEMBER")));
 
     [Fact]
     public async Task ReviewFixWithAnAnswerWhileTheSecondReadIsDueActsOnTheAnswerAndStartsNoSecondRead()
@@ -94,7 +94,7 @@ public sealed class DesignSecondReadEndsTests : PrFixTestsBase
     private const string Defect = "README.md:2 the greeting is misspelt";
 
     private void CommentSinceTheFirstReview(string text) =>
-        _github.PrConversation.Enqueue((7, new PrComment("ada", text, Row.DesignAskedAt.GetValueOrDefault() + TimeSpan.FromMilliseconds(1))));
+        _github.PrConversation.Enqueue((7, new PrComment("ada", text, Row.DesignAskedAt.GetValueOrDefault() + TimeSpan.FromMilliseconds(1), "MEMBER")));
 
     [Fact]
     public async Task ACommentWhileTheSecondReadWaitsForASlotIsKeptAndNoReviewStartsWhenTheSlotFrees()

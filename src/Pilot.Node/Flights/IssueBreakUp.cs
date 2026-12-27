@@ -10,13 +10,14 @@ public interface IIssueSplitter
 {
     /// <param name="issue">The issue's title and body as GitHub has them.</param>
     /// <param name="into">How many parts the person wishes for; null leaves it to Claude (at least two either way).</param>
-    /// <param name="repoPath">The issue's repo checkout, where the splitting may look for related issues and PRs.</param>
+    /// <param name="repoPath">The issue's repo checkout, which the splitting may read.</param>
+    /// <param name="open">The repo's open issues and PRs, a line each, for one that is to name related ones.</param>
     /// <returns>Two or more parts, the first of which stays on the original issue.</returns>
     /// <exception cref="FlightException">No split could be had.</exception>
-    Task<BreakUpPart[]> SplitAsync(IdeaText issue, int? into, string repoPath, CancellationToken cancellationToken);
+    Task<BreakUpPart[]> SplitAsync(IdeaText issue, int? into, string repoPath, IReadOnlyList<string> open, CancellationToken cancellationToken);
 }
 
-/// <summary>The split as a one-shot <c>claude -p</c> run in the issue's repo, so it can look at the code and for related issues with <c>gh</c>.</summary>
+/// <summary>The split as a one-shot <c>claude -p</c> run in the issue's repo, which it may read, with the repo's open issues and PRs in its prompt.</summary>
 public sealed class ClaudeIssueSplitter(Attachments? attachments = null) : IIssueSplitter
 {
     public static readonly TimeSpan Timeout = TimeSpan.FromMinutes(3);
@@ -24,7 +25,7 @@ public sealed class ClaudeIssueSplitter(Attachments? attachments = null) : IIssu
     public const string Model = "sonnet";
 
     /// <param name="copies">The local files of the issue's images the node holds, which Claude may Read.</param>
-    public static string Prompt(IdeaText issue, int? into, IReadOnlyList<string>? copies = null)
+    public static string Prompt(IdeaText issue, int? into, IReadOnlyList<string>? copies = null, IReadOnlyList<string>? open = null)
     {
         var count = into is { } n ? $"{n.ToString(CultureInfo.InvariantCulture)} distinct parts" : "two or more distinct parts (as many as it truly holds, usually two or three)";
         var images = IdeaImages.Spans(issue.Body).Length > 0
@@ -37,21 +38,24 @@ public sealed class ClaudeIssueSplitter(Attachments? attachments = null) : IIssu
             - Together the parts cover everything the issue asks for; nothing is dropped and nothing is invented.
             - Each part has a short one-line title and a short Markdown body (bullets, names in code spans). Keep the person's words where they are clear.
             - A question the text leaves open goes to the part it blocks, in that part's "open_questions".
-            - You may look at the code and for related issues and PRs (read-only gh, e.g. gh issue list --search). Change nothing in the repo or on GitHub.
+            - You may look at the code. The repo's open issues and PRs are below, for what is related.
             {{images}}Answer with one JSON object and nothing else: {"parts": [{"title": "...", "body": "...", "open_questions": ["..."]}]}.
+
+            === OPEN ISSUES AND PRS OF THE REPO ===
+            {{(open is { Count: > 0 } ? string.Join('\n', open) : "(not known)")}}
 
             === THE ISSUE ===
             {{issue.Joined}}
             """;
     }
 
-    public async Task<BreakUpPart[]> SplitAsync(IdeaText issue, int? into, string repoPath, CancellationToken cancellationToken)
+    public async Task<BreakUpPart[]> SplitAsync(IdeaText issue, int? into, string repoPath, IReadOnlyList<string> open, CancellationToken cancellationToken)
     {
         ClaudeRun run;
         var copies = IdeaImagePrompt.Copies(issue.Body, attachments);
         try
         {
-            run = await ClaudeCli.RunAsync(IdeaImagePrompt.Args(Model, copies, attachments), Prompt(issue, into, copies), repoPath, Timeout, cancellationToken);
+            run = await ClaudeCli.RunAsync(IdeaImagePrompt.Args(Model, copies, attachments, OneShotCall.Reading), Prompt(issue, into, copies, open), repoPath, Timeout, cancellationToken);
         }
         catch (Exception ex) when (ex is TimeoutException or FileNotFoundException or InvalidOperationException)
         {

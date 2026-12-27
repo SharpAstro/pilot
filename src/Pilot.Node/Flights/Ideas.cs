@@ -667,6 +667,22 @@ public sealed partial class IdeaCommander(NodeState state, Planes planes, RepoCa
             : state.Complete(command, null, way: saved.Way, made: IdeaIds.Id(number));
     }
 
+    /// <summary>The repo's open issues and PRs, a line each, but for issue <paramref name="except"/>: what a one-shot that has no way to look for them itself is given. Empty when GitHub does not answer.</summary>
+    private async Task<IReadOnlyList<string>> OpenInRepoAsync(string path, int except, CancellationToken cancellationToken)
+    {
+        static string Line(int number, string title, string kind) => $"- {kind} #{number.ToString(CultureInfo.InvariantCulture)}: {LegCommander.OneLine(title)}";
+        try
+        {
+            var issues = await github.IssuesAsync(path, cancellationToken);
+            var pulls = await github.OpenPullRequestsAsync(path, cancellationToken);
+            return [.. issues.Where(i => i.Number != except).Select(i => Line(i.Number, i.Title, "issue")), .. pulls.Select(p => Line(p.Number, p.Title, "PR"))];
+        }
+        catch (FlightException)
+        {
+            return [];
+        }
+    }
+
     /// <summary>
     /// <c>tidy-idea idea/&lt;repo&gt;/I&lt;n&gt;</c>: Claude's proposal for the idea as GitHub has it now, with the <c>updated_at</c> it was made from.
     /// Nothing is written: saving it is <see cref="Verbs.SaveTidyIdea"/>, which goes through <see cref="SaveAsync"/>.
@@ -676,7 +692,7 @@ public sealed partial class IdeaCommander(NodeState state, Planes planes, RepoCa
         var (_, path, issue) = await IdeaOfAsync(command, cancellationToken);
         var text = new IdeaText(issue.Title, issue.Body);
         // Both are Claude runs and neither needs the other: together they take the longer one, not the sum (the CLI waits 100 s).
-        var tidying = tidier.TidyAsync(text, path, cancellationToken);
+        var tidying = tidier.TidyAsync(text, path, await OpenInRepoAsync(path, issue.Number, cancellationToken), cancellationToken);
         var proposing = ProposalAsync(text, path, cancellationToken);
         var proposed = await tidying;
         // A proposal never loses an image: one the tidy dropped is put back where it stood.

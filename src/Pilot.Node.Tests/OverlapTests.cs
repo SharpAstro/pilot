@@ -435,7 +435,7 @@ public sealed class OverlapTests1 : OverlapTestsBase
         fresh.Name.ShouldBe("du1-tia1-plan");
         fresh.Brief.ShouldContain("Issues folded into this flight");
         fresh.Brief.ShouldContain("#2, from flight TIA2");
-        fresh.Brief.ShouldContain("gh issue view 2 --comments");
+        fresh.Brief.ShouldContain(RepoVoices.ReadIssue(2));
         fresh.Brief.ShouldContain("plan its points as legs after the ones this flight has");
         fresh.Brief.ShouldContain("- parser (planned): Rework the parser");
     }

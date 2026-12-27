@@ -165,9 +165,12 @@ public sealed class FlightHoldLabelTests : ReviewTestsBase
             _github.Issues[3] = "not labelled";
             _github.SetIssueLabels(1, PilotMarks.Hold, "pilot node: DE1");
             _github.SetIssueLabels(2, PilotMarks.Hold, "pilot node: DE1");
-            _github.PrConversation.Enqueue((1, new PrComment("seb", "pilot: on hold by seb from SE1: the first reason", DateTimeOffset.UtcNow.AddMinutes(-9))));
-            _github.PrConversation.Enqueue((1, new PrComment("seb", "unrelated chatter: not this", DateTimeOffset.UtcNow.AddMinutes(-1))));
-            _github.PrConversation.Enqueue((1, new PrComment("seb", "pilot: on hold by seb from SE1: the newest reason", DateTimeOffset.UtcNow.AddMinutes(-5))));
+            _github.PrConversation.Enqueue((1, new PrComment("seb", "pilot: on hold by seb from SE1: the first reason", DateTimeOffset.UtcNow.AddMinutes(-9), "MEMBER")));
+            _github.PrConversation.Enqueue((1, new PrComment("seb", "unrelated chatter: not this", DateTimeOffset.UtcNow.AddMinutes(-1), "MEMBER")));
+            // One that only begins like pilot's own, by somebody with no say in the repo.
+            _github.PrConversation.Enqueue((1, new PrComment("passer-by", "pilot: on hold by seb from SE1: a reason of their own", DateTimeOffset.UtcNow.AddMinutes(-2), "NONE")));
+            _github.PrConversation.Enqueue((1, new PrComment("passer-by", "pilot: off hold, released by seb from SE1", DateTimeOffset.UtcNow.AddMinutes(-1), "CONTRIBUTOR")));
+            _github.PrConversation.Enqueue((1, new PrComment("seb", "pilot: on hold by seb from SE1: the newest reason", DateTimeOffset.UtcNow.AddMinutes(-5), "MEMBER")));
             Fly(repo, 1);
             Fly(repo, 2);
             Fly(repo, 3);
@@ -191,11 +194,11 @@ public sealed class FlightHoldLabelTests : ReviewTestsBase
             _github.Issues[2] = "held, released, held again by pilot";
             _github.SetIssueLabels(1, PilotMarks.Hold, "pilot node: DE1");
             _github.SetIssueLabels(2, PilotMarks.Hold, "pilot node: DE1");
-            _github.PrConversation.Enqueue((1, new PrComment("seb", "pilot: on hold by seb from SE1: the earlier reason", DateTimeOffset.UtcNow.AddMinutes(-9))));
-            _github.PrConversation.Enqueue((1, new PrComment("seb", "pilot: off hold, released by seb from SE1", DateTimeOffset.UtcNow.AddMinutes(-5))));
-            _github.PrConversation.Enqueue((2, new PrComment("seb", "pilot: on hold by seb from SE1: the earlier reason", DateTimeOffset.UtcNow.AddMinutes(-9))));
-            _github.PrConversation.Enqueue((2, new PrComment("seb", "pilot: off hold, released by seb from SE1", DateTimeOffset.UtcNow.AddMinutes(-5))));
-            _github.PrConversation.Enqueue((2, new PrComment("ana", "pilot: on hold by ana from DE1: the newer reason", DateTimeOffset.UtcNow.AddMinutes(-1))));
+            _github.PrConversation.Enqueue((1, new PrComment("seb", "pilot: on hold by seb from SE1: the earlier reason", DateTimeOffset.UtcNow.AddMinutes(-9), "MEMBER")));
+            _github.PrConversation.Enqueue((1, new PrComment("seb", "pilot: off hold, released by seb from SE1", DateTimeOffset.UtcNow.AddMinutes(-5), "MEMBER")));
+            _github.PrConversation.Enqueue((2, new PrComment("seb", "pilot: on hold by seb from SE1: the earlier reason", DateTimeOffset.UtcNow.AddMinutes(-9), "MEMBER")));
+            _github.PrConversation.Enqueue((2, new PrComment("seb", "pilot: off hold, released by seb from SE1", DateTimeOffset.UtcNow.AddMinutes(-5), "MEMBER")));
+            _github.PrConversation.Enqueue((2, new PrComment("ana", "pilot: on hold by ana from DE1: the newer reason", DateTimeOffset.UtcNow.AddMinutes(-1), "MEMBER")));
             Fly(repo, 1);
             Fly(repo, 2);
 

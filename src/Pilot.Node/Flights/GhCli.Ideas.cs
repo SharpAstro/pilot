@@ -115,6 +115,14 @@ public sealed partial class GhCli
         return ParseIssue(doc.RootElement);
     }
 
+    public async Task<string?> IssueAssociationAsync(string repoPath, int number, CancellationToken cancellationToken)
+    {
+        // The REST form: gh's own --json has no word for it.
+        var (exit, output, error) = await RunAsync(["api", $"repos/{{owner}}/{{repo}}/issues/{Text(number)}", "-q", ".author_association"], repoPath, cancellationToken);
+        return exit == 0 ? output.Trim() is { Length: > 0 } said ? said : null
+            : throw new FlightException($"gh could not say who wrote issue #{number}: {(error.Trim().Length > 0 ? error : output).Trim()}");
+    }
+
     private static MilestoneIssue ParseIssue(JsonElement i)
     {
         DateTimeOffset Stamp(string name) => TextOf(i, name) is { } text && DateTimeOffset.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.None, out var at) ? at : default;

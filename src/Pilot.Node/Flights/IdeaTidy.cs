@@ -8,10 +8,10 @@ public interface IIdeaTidier
 {
     /// <param name="repoPath">The idea's repo checkout, where the tidying may look for related issues and PRs.</param>
     /// <exception cref="FlightException">No tidy could be had.</exception>
-    Task<IdeaText> TidyAsync(IdeaText current, string repoPath, CancellationToken cancellationToken);
+    Task<IdeaText> TidyAsync(IdeaText current, string repoPath, IReadOnlyList<string> open, CancellationToken cancellationToken);
 }
 
-/// <summary>The tidy as a one-shot <c>claude -p</c> run in the idea's repo, so it can look for related issues and PRs with <c>gh</c>.</summary>
+/// <summary>The tidy as a one-shot <c>claude -p</c> run in the idea's repo, which it may read, with the repo's open issues and PRs in its prompt.</summary>
 public sealed class ClaudeIdeaTidier(Attachments? attachments = null) : IIdeaTidier
 {
     public static readonly TimeSpan Timeout = TimeSpan.FromMinutes(3);
@@ -19,26 +19,29 @@ public sealed class ClaudeIdeaTidier(Attachments? attachments = null) : IIdeaTid
     public const string Model = "sonnet";
 
     /// <param name="copies">The local files of the idea's images the node holds, which Claude may Read.</param>
-    public static string Prompt(IdeaText current, IReadOnlyList<string>? copies = null) => $$"""
+    public static string Prompt(IdeaText current, IReadOnlyList<string>? copies = null, IReadOnlyList<string>? open = null) => $$"""
         Tidy this idea, a GitHub issue in the repo you are in. It is an idea, not a plan: keep it short.
         - The title is one short line.
         - The body is short Markdown bullets, from a few lines to about ten bullets, at most one heading level, no "Done when", no walls of text.
         - Put names (files, types, commands, verbs) in code spans.
-        - Fill obvious gaps: what it touches, a related issue or PR you can find (read-only gh, e.g. gh issue list --search, gh pr list --search), and an open question as a question.
+        - Fill obvious gaps: what it touches, a related issue or PR of those open below, and an open question as a question.
         - Keep the person's meaning and words where they are clear; do not invent requirements. Change nothing in the repo or on GitHub.
         {{IdeaImagePrompt.ForTidy(current.Body, copies ?? [])}}Answer with one JSON object and nothing else: {"title": "...", "body": "..."}.
+
+        === OPEN ISSUES AND PRS OF THE REPO ===
+        {{(open is { Count: > 0 } ? string.Join('\n', open) : "(not known)")}}
 
         === THE IDEA ===
         {{current.Joined}}
         """;
 
-    public async Task<IdeaText> TidyAsync(IdeaText current, string repoPath, CancellationToken cancellationToken)
+    public async Task<IdeaText> TidyAsync(IdeaText current, string repoPath, IReadOnlyList<string> open, CancellationToken cancellationToken)
     {
         ClaudeRun run;
         var copies = IdeaImagePrompt.Copies(current.Body, attachments);
         try
         {
-            run = await ClaudeCli.RunAsync(IdeaImagePrompt.Args(Model, copies, attachments), Prompt(current, copies), repoPath, Timeout, cancellationToken);
+            run = await ClaudeCli.RunAsync(IdeaImagePrompt.Args(Model, copies, attachments, OneShotCall.Reading), Prompt(current, copies, open), repoPath, Timeout, cancellationToken);
         }
         catch (Exception ex) when (ex is TimeoutException or FileNotFoundException or InvalidOperationException)
         {

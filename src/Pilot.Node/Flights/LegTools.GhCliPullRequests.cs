@@ -467,7 +467,7 @@ public sealed partial class GhCli
 
     public Task<IReadOnlyList<PrComment>> PrCommentsAsync(string repoPath, int number, CancellationToken cancellationToken) => CommentsAsync("pr", repoPath, number, cancellationToken);
 
-    internal const string ReviewThreadsQuery = "query($owner:String!,$name:String!,$number:Int!,$after:String){repository(owner:$owner,name:$name){pullRequest(number:$number){reviewThreads(first:100,after:$after){pageInfo{hasNextPage endCursor} nodes{id path line originalLine isResolved resolvedBy{login} comments(first:50){nodes{databaseId body createdAt author{login} pullRequestReview{databaseId}}}}}}}}";
+    internal const string ReviewThreadsQuery = "query($owner:String!,$name:String!,$number:Int!,$after:String){repository(owner:$owner,name:$name){pullRequest(number:$number){reviewThreads(first:100,after:$after){pageInfo{hasNextPage endCursor} nodes{id path line originalLine isResolved resolvedBy{login} comments(first:50){nodes{databaseId body createdAt author{login} authorAssociation pullRequestReview{databaseId}}}}}}}}";
 
     public async Task<IReadOnlyList<ReviewThread>?> ReviewThreadsAsync(string repoPath, int number, CancellationToken cancellationToken)
     {
@@ -541,7 +541,8 @@ public sealed partial class GhCli
                             c.TryGetProperty("author", out var a) && a.ValueKind == System.Text.Json.JsonValueKind.Object && a.TryGetProperty("login", out var l) ? l.GetString() ?? "" : "",
                             c.TryGetProperty("body", out var b) ? b.GetString() ?? "" : "",
                             at,
-                            c.TryGetProperty("pullRequestReview", out var rv) && rv.ValueKind == System.Text.Json.JsonValueKind.Object ? LongOf(rv, "databaseId") : null));
+                            c.TryGetProperty("pullRequestReview", out var rv) && rv.ValueKind == System.Text.Json.JsonValueKind.Object ? LongOf(rv, "databaseId") : null,
+                            TextOf(c, "authorAssociation")));
                     }
                 }
                 found.Add(new ReviewThread(
@@ -583,7 +584,7 @@ public sealed partial class GhCli
                 var body = c.TryGetProperty("body", out var b) ? b.GetString() ?? "" : "";
                 if (c.TryGetProperty("createdAt", out var t) && DateTimeOffset.TryParse(t.GetString(), System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AssumeUniversal, out var at))
                 {
-                    found.Add(new PrComment(login, body, at));
+                    found.Add(new PrComment(login, body, at, TextOf(c, "authorAssociation")));
                 }
             }
         }

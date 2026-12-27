@@ -56,8 +56,8 @@ public sealed class NodeClientReplyTests
                 }
                 var payload = Encoding.UTF8.GetBytes(body);
                 var reply = Encoding.ASCII.GetBytes($"HTTP/1.1 {status} {reason}\r\nContent-Type: {contentType}\r\nContent-Length: {payload.Length}\r\nConnection: close\r\n\r\n");
-                await stream.WriteAsync(reply, Ct);
-                await stream.WriteAsync(payload, Ct);
+                // In one write: with an empty body the head is the whole reply, and a client that has it may have closed before a second one.
+                await stream.WriteAsync((byte[])[.. reply, .. payload], Ct);
                 await stream.FlushAsync(Ct);
             }, Ct);
 
