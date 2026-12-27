@@ -3004,6 +3004,8 @@ dropped (`NodeTargets.ForgetAsync`; a machine of the fleet is taken out of it, o
 once and the next 5 s look does not add it back from the grants. A node still heard on the LAN is a row again from the
 next look on, one to pair from; a reached node, or this window's, offers no Forget.
 
+**A silent peer stays away over a restart.** A peer that fails longer than `stale-unreachable-hours` is away: the loops skip it until it answers. The node keeps since when each peer has failed, when it was last asked, its address and whether it was said away in `peer-presence.json` in its data folder, so a restart neither forgets an away peer nor says it away again, and asks the away ones once at the start.
+
 #### Pairing on the Fleet page
 
 A pairing has a view of its own (`PairingView`, one for the window and the terminal), which stands in place of the fleet while it is open, as the new-flight

@@ -289,7 +289,8 @@ public static partial class NodeApp
         });
         builder.Services.AddSingleton(services => new PeerPresence(services.GetRequiredService<TimeProvider>(),
             () => TimeSpan.FromHours(services.GetRequiredService<RoleModels>().Stale.UnreachableHours),
-            PeerAway.Cards(services.GetRequiredService<NodeState>), line => services.GetRequiredService<RollingLog>().Write(line)));
+            PeerAway.Cards(services.GetRequiredService<NodeState>), line => services.GetRequiredService<RollingLog>().Write(line),
+            new PeerPresenceFile(PeerPresenceFile.FileIn(options.DataFolder)) { Error = services.GetRequiredService<LogWriter>() }));
         builder.Services.AddSingleton(services => new PresenceFleet(new HeldTokenFleet(HeldGrantFile.In(options.DataFolder),
                 // What is announced now, when this node runs LAN discovery: one that has moved is looked for there.
                 services.GetService<LAN.Lib.LanDiscovery>() is { } lan ? () => lan.PeersOf(NodeWire.LanService) : null,

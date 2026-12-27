@@ -17,6 +17,9 @@ public interface IFleet
     /// </summary>
     IReadOnlyList<IFleetPeer> PeersAsking() => Peers();
 
+    /// <summary>The name of every peer of the fleet, one that there is nowhere to look for yet included (#2211). By default those of <see cref="Peers"/>.</summary>
+    IReadOnlyCollection<string> Names() => [.. Peers().Select(p => p.Name)];
+
     /// <summary>
     /// A machine that nothing is held for, by <paramref name="was"/>, what was held for it until it went from the fleet: it may have to hear of a removal still (<see cref="FleetOut.Unheard"/>). Null for a fleet that reaches
     /// none but its peers.
@@ -416,6 +419,8 @@ public sealed class HeldTokenFleet(string tokenFile, Func<IReadOnlyList<LanPeer>
     /// read budget gave up on a peer that was making the flight. Two tries of this fit under the sender's own reply deadline (90 s).
     /// </summary>
     public static readonly TimeSpan WriteBudget = TimeSpan.FromSeconds(30);
+
+    public IReadOnlyCollection<string> Names() => [.. new HeldGrantFile(tokenFile).Read().Select(g => g.Name)];
 
     public IReadOnlyList<IFleetPeer> Peers()
     {
