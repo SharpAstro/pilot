@@ -453,6 +453,10 @@ public static partial class NodeApp
         builder.Services.AddHostedService(services => services.GetRequiredService<PrReviews>());
     }
 
+    /// <summary>The live sessions' processes, each with its session's name: how the node tells one that speaks to it.</summary>
+    private static Func<IEnumerable<(int Pid, string Name)>> LiveSessions(IServiceProvider services) => () =>
+        services.GetRequiredService<SessionTracker>().LivePids().Join(services.GetRequiredService<NodeState>().Sessions(), p => p.Id, s => s.Id, (p, s) => (p.Pid, s.Name));
+
     /// <summary>The commands the node takes, the assistant's commands it runs, and the LAN: the grants and, when announced, its discovery.</summary>
     private static void AddCommands(WebApplicationBuilder builder, NodeOptions options)
     {
@@ -460,8 +464,9 @@ public static partial class NodeApp
         builder.Services.AddSingleton<NodeCommands>();
         builder.Services.AddSingleton(services => new CallerChain(OsProcessTable.Instance, services.GetRequiredService<ILogger<CallerChain>>())
         {
-            Sessions = () => services.GetRequiredService<SessionTracker>().LivePids().Join(services.GetRequiredService<NodeState>().Sessions(), p => p.Id, s => s.Id, (p, s) => (p.Pid, s.Name)),
+            Sessions = LiveSessions(services), Looks = services.GetRequiredService<SessionLooks>(),
             Jobs = () => services.GetRequiredService<NodeState>().LocalJobs(),
+            IsSessions = name => Standing.IsASessions(name, services.GetRequiredService<NodeState>(), services.GetRequiredService<Watchtower>().Name),
         });
         builder.Services.AddSingleton<NodeLan>().AddSingleton<SealedLan>().AddHostedService<GrantsAtStart>();
         builder.Services.AddSingleton<IWorkOfMachines>(services => new WorkOfMachines(services.GetRequiredService<JobRunner>, services.GetRequiredService<StandingJobs>));

@@ -44,10 +44,14 @@ public enum StandingKind
 /// since the node acts for the person, and is recognised before any leg, review or session row is read, whatever a row
 /// says. A command from no known session that an agent ran is an assistant's; any other is the person's.
 /// </summary>
-/// <param name="Flight">The flight a <see cref="StandingKind.FlightSession"/> flies; null for any other standing, and for a PR review's reviewer.</param>
-/// <param name="Pr">The PR (as a <c>pr/</c> target) a PR review's reviewer reviews; null otherwise.</param>
-public sealed record Standing(StandingKind Kind, string? Flight = null, string? Pr = null)
+/// <param name="Flight">The flight a <see cref="StandingKind.FlightSession"/> flies; null for any other standing, and for a session of a PR's review or of a design.</param>
+/// <param name="Pr">The PR (as a <c>pr/</c> target) a PR review's reviewer reviews or its fixer fixes; null otherwise.</param>
+/// <param name="Design">The design (as a <c>design/</c> target) a designer makes; null otherwise.</param>
+public sealed record Standing(StandingKind Kind, string? Flight = null, string? Pr = null, string? Design = null)
 {
+    /// <summary>Whether it is the fixer of <see cref="Pr"/>, which pushes its fix and ends it.</summary>
+    public bool Fixes { get; init; }
+
     public static readonly Standing Person = new(StandingKind.Person);
 
     /// <summary>
@@ -164,6 +168,41 @@ public sealed record Standing(StandingKind Kind, string? Flight = null, string? 
         Verbs.FinishLeg, Verbs.Check, Verbs.ValidateLeg, Verbs.Review, Verbs.PrVerdict, Verbs.Planned, Verbs.NothingToPlan, Verbs.EndFix, Verbs.Investigated, Verbs.ReportState,
     };
 
+    /// <summary>Of <see cref="ByName"/>, what says how something was found: its first argument is that word, which a session writes as it is (<see cref="CallerChain"/> looks for it in what the session wrote).</summary>
+    public static readonly IReadOnlySet<string> Verdicts = new HashSet<string>(StringComparer.Ordinal) { Verbs.FinishLeg, Verbs.ValidateLeg, Verbs.Review, Verbs.PrVerdict, Verbs.Investigated };
+
+    /// <summary>What starts sessions, or tells them what to do from then on, in words of the sender's.</summary>
+    private static readonly IReadOnlySet<string> Instructs = new HashSet<string>(StringComparer.Ordinal) { Verbs.CreateFlight, Verbs.Order, Verbs.Schedule };
+
+    /// <summary>Of <see cref="YourOnlyVerbs"/>, what keeps a node running and lets nothing through that it would hold (the lift of a usage limit does): it runs for a caller that nobody was seen to start, too, as what is sent along with ssh is.</summary>
+    private static readonly IReadOnlySet<string> Upkeep = new HashSet<string>(StringComparer.Ordinal)
+    {
+        Verbs.Update, Verbs.RestartNode, Verbs.Reboot, Verbs.Maintenance, Verbs.LabelNode, Verbs.TaintNode, Verbs.RerunChecks, Verbs.Ground,
+    };
+
+    /// <summary>
+    /// Whether <paramref name="command"/> decides something, beside the gates that it may overrule (<see cref="DecisionSources.IsOverride"/>): what is the person's alone, but for the <see cref="Upkeep"/>, and what tells sessions what
+    /// to do. An assistant gives that itself: what it only runs does not (<see cref="CommandRequest.Through"/>), and where nobody was seen to send it the person is asked.
+    /// </summary>
+    public static bool Decides(CommandRequest command, NodeState state) =>
+        Instructs.Contains(command.Verb) || YourOnly(command, state) && !Upkeep.Contains(command.Verb) && !NodeApp.MaintenanceSwitch(command);
+
+    /// <summary>What a designer does beside the work on its own design: it has the node run the lines that its guard lets through (<see cref="Designs.DesignerGuard"/>), sees to those jobs, and says how it stands.</summary>
+    private static readonly IReadOnlySet<string> DesignersOwn = new HashSet<string>(StringComparer.Ordinal)
+    {
+        Verbs.Run, Verbs.FollowJob, Verbs.CancelJob, Verbs.PauseJob, Verbs.ResumeJob, Verbs.StopJob, Verbs.ReportState, Verbs.Raise, Verbs.Note,
+    };
+
+    /// <summary>
+    /// Whether <paramref name="name"/> is a session's of this node: one it has a row for or has given its work to, running or not, or a name that says what its session is for. <paramref name="lookout"/> is the watchtower's.
+    /// </summary>
+    public static bool IsASessions(string name, NodeState state, string lookout) =>
+        string.Equals(name, lookout, StringComparison.Ordinal) || SessionRoles.Resolve(name).Role != SessionRole.AdHoc || SessionRoles.IsInvestigatorName(name)
+        || state.Sessions().Any(s => string.Equals(s.Name, name, StringComparison.Ordinal))
+        || state.Legs().Any(l => string.Equals(l.Worker, name, StringComparison.Ordinal) || string.Equals(l.Validator, name, StringComparison.Ordinal))
+        || state.Flights().Any(f => f.Review?.IsReviewer(name) == true)
+        || state.PrReviews().Any(r => string.Equals(r.Reviewer, name, StringComparison.Ordinal) || string.Equals(r.Fixer, name, StringComparison.Ordinal));
+
     /// <summary>
     /// Whether the person gave <paramref name="command"/>: at their window or in a terminal, or by their own word to the watchtower that sends it. What a session
     /// sends by itself is not, nor is a step of the node's own.
@@ -212,6 +251,16 @@ public sealed record Standing(StandingKind Kind, string? Flight = null, string? 
         if (state.PrReviews().FirstOrDefault(r => string.Equals(r.Reviewer, who, StringComparison.Ordinal)) is { } prReview)
         {
             return new Standing(StandingKind.FlightSession, Pr: Verbs.PrTarget(prReview.Repo, prReview.Number));
+        }
+        // A PR's fixer is that PR's, and one whose review has gone on without it is no PR's.
+        var fixes = state.PrReviews().FirstOrDefault(r => string.Equals(r.Fixer, who, StringComparison.Ordinal));
+        if (fixes is not null || command.Agent && SessionRoles.IsFixerName(who))
+        {
+            return new Standing(StandingKind.FlightSession, Pr: fixes is null ? null : Verbs.PrTarget(fixes.Repo, fixes.Number)) { Fixes = true };
+        }
+        if (command.Agent && SessionRoles.DesignOf(who) is { } design)
+        {
+            return new Standing(StandingKind.FlightSession, Design: Verbs.DesignTarget(design));
         }
         // A planner has no row of its own on a flight, only its session: the rows carry the role and the flight.
         if (state.Sessions().FirstOrDefault(s => s.Role is SessionRole.Planner or SessionRole.Worker or SessionRole.Reviewer && s.Flight is not null && string.Equals(s.Name, who, StringComparison.Ordinal)) is { } session)
@@ -358,8 +407,12 @@ public sealed record Standing(StandingKind Kind, string? Flight = null, string? 
             // A session says its own state only; the person and the watchtower may say any session's.
             case StandingKind.FlightSession or StandingKind.Assistant when command.Verb == Verbs.ReportState && !ReportsOwn(command, state):
                 return "a session reports its own state only: run report-state from the session it is about";
-            case StandingKind.FlightSession when yourOnly || FlightSessionNever.Contains(command.Verb):
-                return $"{command.Verb} is the controller's, not a flight session's: this command counts as {(Flight is { } own ? $"{own}'s flight session" : $"a flight session (the review of PR {Pr})")} because {(Flight is { } plane ? $"it runs in {plane}'s plane" : "it runs in that review's plane")} and its name ({command.Who}) says so; run it from the repo's main checkout or the GUI";
+            case StandingKind.FlightSession when Design is { } design && !string.Equals(command.Target, design, StringComparison.OrdinalIgnoreCase) && !DesignersOwn.Contains(command.Verb) && !AnybodysReads.Contains(command.Verb):
+                return $"{command.Verb} {command.Target} is not a designer's: {command.Who} works on {design}, and says how that stands";
+            case StandingKind.FlightSession when yourOnly || FlightSessionNever.Contains(command.Verb) && !(Fixes && command.Verb is Verbs.EndFix or Verbs.PushFix):
+                return $"{command.Verb} is the controller's, not a flight session's: this command counts as {(Flight is { } own ? $"{own}'s flight session" : $"a flight session ({What()})")} because {(Flight is { } plane ? $"it runs in {plane}'s plane" : "it runs where that one does")} and its name ({command.Who}) says so; run it from the repo's main checkout or the GUI";
+            case StandingKind.FlightSession when Fixes && OutsideItsFlight(command.Target):
+                return $"{command.Target} is not the PR this fix is of ({Pr ?? "none any more"}): a fixer acts on its own PR only";
             case StandingKind.FlightSession when OutsideItsFlight(command.Target):
                 return Flight is { } code
                     ? $"{command.Target} is not {code}'s: a flight's session acts on its own flight only"
@@ -398,7 +451,9 @@ public sealed record Standing(StandingKind Kind, string? Flight = null, string? 
     /// <summary>Whether <paramref name="command"/> answers (any choice) an open card in the ring bin that is no assistant's ask.</summary>
     private static bool AnswersRing(CommandRequest command, NodeState state) => command.Verb == Verbs.Answer && IsRing(command, state) && !IsAsk(command, state);
 
-    private string OwnerName() => Flight is { } code ? $"{code}'s" : "this review's";
+    private string What() => Design is { } design ? $"the designer of {design}" : Fixes ? $"the fix of PR {Pr}" : $"the review of PR {Pr}";
+
+    private string OwnerName() => Flight is { } code ? $"{code}'s" : Design is not null ? "this design's" : Fixes ? "this fix's" : "this review's";
 
     private bool Owns(string? flight, string? name, string who) =>
         string.Equals(name, who, StringComparison.OrdinalIgnoreCase) || Flight is not null && string.Equals(flight, Flight, StringComparison.OrdinalIgnoreCase);
@@ -414,7 +469,7 @@ public sealed record Standing(StandingKind Kind, string? Flight = null, string? 
     private bool OwnsJob(CommandRequest command, NodeState state)
     {
         var id = command.Target.StartsWith(Verbs.JobTargetPrefix, StringComparison.Ordinal) ? command.Target[Verbs.JobTargetPrefix.Length..] : command.Target;
-        return state.Jobs().FirstOrDefault(j => j.Id == id) is { } job && Owns(job.Flight, job.OwnerName, command.Who);
+        return state.Jobs().FirstOrDefault(j => j.Id == id) is { } job && Owns(job.Flight, job.OwnerName ?? job.By, command.Who);
     }
 
     /// <summary>Whether <paramref name="target"/> is a flight or a PR other than the one this session is for.</summary>

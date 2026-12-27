@@ -257,7 +257,7 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
         // runs passes the checks keyed on the watchtower's name too. Without that word the watchtower is fenced as ever.
         // PIL1913: the same word marks a failed leg done anyway (finish accepted on a leg that exists), which has no card choice.
         var wordRecord = default((string Subject, string Title, string Words)?);
-        if (command.PersonsWord is null && command.Who == watchtower.Name && !command.NameNotSeen)
+        if (command.PersonsWord is null && command.Who == watchtower.Name && command.IsItsOwn)
         {
             if (command.Verb is Verbs.Answer or Verbs.Dismiss
                 && command.Target.StartsWith(Verbs.CardTargetPrefix, StringComparison.Ordinal)
@@ -278,14 +278,14 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
                 wordRecord = (command.Target, $"{command.Who} marked {legFlight}/{legName} done anyway at the person's word in the chat", finishWords);
             }
         }
-        var standing = command.PersonsWord is not null ? Standing.Person : Standing.Of(command, state, watchtower.Name, watchtower.ActingForPerson && !command.NameNotSeen);
+        var standing = command.PersonsWord is not null ? Standing.Person : Standing.Of(command, state, watchtower.Name, watchtower.ActingForPerson && command.IsItsOwn);
         // The watchtower sees a flight's work in as the person's assistant would, whoever woke it: the person on
         // Remote Control talks to it past the node, so its turn never read as theirs and it was refused the merge they asked for
         // (#344, DE1, 2026-10-28). Its own merge and landing are then run and recorded; an ask's Allow stays the person's.
         // PIL1285: with autopilot on, the watchtower runs the verbs of its standing goal too, on a --why that names evidence; each is a Handled line.
-        // Neither lift is for one that only came in the name of the watchtower or of an investigator (NameNotSeen).
+        // Neither lift is for one that only came in the name of the watchtower or of an investigator, or that something of theirs sent (IsItsOwn).
         var goalVerb = false;
-        if (standing.Kind == StandingKind.Lookout && !command.NameNotSeen && Standing.LookoutOnGoal.Contains(command.Verb) && watchtower.Models.Autopilot
+        if (standing.Kind == StandingKind.Lookout && command.IsItsOwn && Standing.LookoutOnGoal.Contains(command.Verb) && watchtower.Models.Autopilot
             && !DecisionSources.IsOverride(command, ReviewerOfTarget(command)))
         {
             if (!Standing.NamesEvidence(command.Why))
@@ -303,7 +303,7 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
             {
                 return state.Complete(command, DecisionSources.OverrideIsThePersons(command));
             }
-            if (Standing.InvestigatorActs.Contains(command.Verb) && watchtower.Models.Autopilot && !command.NameNotSeen)
+            if (Standing.InvestigatorActs.Contains(command.Verb) && watchtower.Models.Autopilot && command.IsItsOwn)
             {
                 if (!Standing.NamesEvidence(command.Why))
                 {
@@ -314,7 +314,7 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
                 goalVerb = true;
             }
         }
-        if (standing.Kind == StandingKind.Lookout && !command.NameNotSeen && Standing.LookoutOnAutopilot.Contains(command.Verb))
+        if (standing.Kind == StandingKind.Lookout && command.IsItsOwn && Standing.LookoutOnAutopilot.Contains(command.Verb))
         {
             standing = new Standing(StandingKind.Assistant);
             // Its fixer is marked as the node's, so the node's own guards on fixers hold for it (PrReviews.FixAsync).
@@ -327,13 +327,13 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
         // it before it runs, whatever --why it gives, and with the line that says whose it is (ahead of the standing's own refusal,
         // which says only that the verb is the controller's). It is refused on a card's answer too (the choice runs again as this
         // verb). An assistant acting on the person's message keeps the --why rule below.
-        if (command.PersonsWord is null && command.Who == watchtower.Name && (command.NameNotSeen || !watchtower.ActingForPerson)
+        if (command.PersonsWord is null && command.Who == watchtower.Name && !(command.IsItsOwn && watchtower.ActingForPerson)
             && DecisionSources.IsOverride(command, ReviewerOfTarget(command))
             && command.Verb != Verbs.CreateFlight)
         {
             return state.Complete(command, DecisionSources.OverrideIsThePersons(command));
         }
-        if (standing.Refusal(command, state) is { } refused)
+        if (standing.Refusal(standing.Design is null ? command : command with { Target = DesignByItsKey(command.Target) }, state) is { } refused)
         {
             return state.Complete(command, WithWhatWasSeen(refused, command));
         }
@@ -344,6 +344,21 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
         {
             return state.Complete(command, $"{command.Verb} is {command.Who}'s own to give, and that session was not seen above this command: {command.Seen}. Send it from the session itself, not from a program that it left behind");
         }
+        // What a session runs may be anybody's code: the tests of the PR that it reviews, a script of the branch. What the session decides it gives itself, by pilot's tools or by pilot in its own shell.
+        var decides = standing.Kind is StandingKind.Assistant or StandingKind.Lookout && (Standing.Decides(command, state) || DecisionSources.IsOverride(command, ReviewerOfTarget(command)));
+        if (command.Through is { } through && (decides || Standing.ByName.Contains(command.Verb)))
+        {
+            return state.Complete(command, $"{command.Verb} is {command.Who}'s own to give, and this one was sent by {through}: give it yourself, by pilot's tool or by pilot in your own shell with its words written out, and not from a program, a script or a job");
+        }
+        if (AnothersJob(command) is { } anothers)
+        {
+            return state.Complete(command, anothers);
+        }
+        // A card that waits on the person is before them already, so a program that nobody was seen to start asks for none in its place.
+        if (command.Unseen && decides && command.Verb is Verbs.Answer or Verbs.Dismiss)
+        {
+            return state.Complete(command, WithWhatWasSeen($"{command.Target} is the person's to {command.Verb}: it stays open for them", command));
+        }
         // A gate override (PIL702) needs a reason of the session's own, from anyone but the person and the node: the black box
         // keeps it. A card choice's canned words never count, so a card's answer is held to the same rule through its Why.
         if (standing.Kind != StandingKind.Person && !(command.Who == "node" && command.PersonsWord is null)
@@ -353,13 +368,14 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
             return state.Complete(command,
                 $"{command.Verb} {command.Target} overrides a gate, and the black box keeps why: give --why in your own words, naming the evidence (a job id such as j962, a commit, a card id). A card's canned words do not count");
         }
-        // What waits on the person's card (Allow runs it as them): an override from a caller that the node saw no session above, which may be any program, a worker's own among them; and a
-        // session's flight on an issue that somebody with no say in the repo opened.
+        // What waits on the person's card (Allow runs it as them): what decides something, from a caller that the node saw no session above, which may be any program, a worker's own among them; and a session's flight on an issue
+        // that somebody with no say in the repo opened.
         if (standing.Kind is StandingKind.Assistant or StandingKind.Lookout)
         {
             try
             {
-                if (command.Unseen && DecisionSources.IsOverride(command, ReviewerOfTarget(command))
+                // What answers a machine that asks to come in is never asked for on a card: its codes are typed by the person (NodeLan refuses them to anybody else).
+                if (command.Unseen && decides && command.Verb != Verbs.AnswerGrant
                     || command.Verb == Verbs.CreateFlight && await Get<FlightCommander>().IsOnAnOutsidersIssueAsync(command, cancellationToken))
                 {
                     return Get<Autopilot>().Ask(command);
@@ -438,6 +454,27 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
         command.Seen is not { } seen ? refused
         : command.NameNotSeen ? $"{refused}. It came in {command.Who}'s name, and that session was not seen above it: {seen}"
         : $"{refused}. This counts as an assistant's, as {seen}; it is yours from pilot's window or a terminal, opened by yourself";
+
+    /// <summary>The target of a design by its key on this node: it goes by the id of its repo too (<c>TIA-DSN3</c>), the one that its designer is briefed with.</summary>
+    private string DesignByItsKey(string target) =>
+        Verbs.DesignIdOf(target) is { } id && Get<Designs.DesignStore>().Find(id) is { } design ? Verbs.DesignTarget(design.Id) : target;
+
+    /// <summary>
+    /// Why <paramref name="command"/> may not start, or take over, a job for the session it names; null when it may. A job speaks for its session and wakes it with its end, so a session's is that session's own to start, the person's or
+    /// the node's.
+    /// </summary>
+    private string? AnothersJob(CommandRequest command)
+    {
+        var id = command.Verb switch
+        {
+            Verbs.Run or Verbs.Bench or Verbs.PlaneTest or Verbs.PlaneBuild when command.Target.StartsWith(Verbs.SessionTargetPrefix, StringComparison.Ordinal) => command.Target[Verbs.SessionTargetPrefix.Length..],
+            Verbs.FollowJob => command.Args?.FirstOrDefault(),
+            _ => null,
+        };
+        return command.Agent && id is { Length: > 0 } && state.Sessions().FirstOrDefault(s => s.Id == id) is { } session && (command.NameNotSeen || !string.Equals(session.Name, command.Who, StringComparison.Ordinal))
+            ? $"a job of {session.Name}'s is that session's own to start: this one comes from {(command.NameNotSeen ? $"a program in its name ({command.Seen})" : command.Who)}. Start it for yourself"
+            : null;
+    }
 
     // The card whose answer runs a command, set around that command, so its own run does not record a second decision (it flows with the call).
     private static readonly AsyncLocal<CardRow?> _fromCard = new();

@@ -61,6 +61,7 @@ public sealed partial class JobRunner
             Cwd = ended.Cwd,
             Owner = ended.Owner,
             OwnerName = ended.OwnerName,
+            By = ended.By,
             Flight = ended.Flight,
             Leg = ended.Leg,
             Kind = ended.Kind,

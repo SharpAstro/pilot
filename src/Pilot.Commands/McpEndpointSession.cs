@@ -109,11 +109,13 @@ public sealed class McpEndpointSession(string cwd, string? socket, string? sessi
     private readonly SemaphoreSlim _one = new(1, 1);
 
     /// <summary>The reply to <paramref name="message"/> (one JSON-RPC message), or null for a notification or a response, which get none.</summary>
-    public async Task<string?> AnswerAsync(string message, CancellationToken cancellationToken)
+    /// <param name="caller">Who sent it, where the node knows that by the process and not by what the client says (<see cref="McpServer.Caller"/>).</param>
+    public async Task<string?> AnswerAsync(string message, CancellationToken cancellationToken, string? caller = null)
     {
         await _one.WaitAsync(cancellationToken);
         try
         {
+            _server.Caller = caller;
             return await _server.AnswerAsync(message, cancellationToken);
         }
         finally

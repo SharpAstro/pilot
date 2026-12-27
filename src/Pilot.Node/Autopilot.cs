@@ -33,8 +33,14 @@ public sealed class Autopilot(NodeState state, IServiceProvider services)
         if (open is null)
         {
             var why = command.Why?.Trim();
-            var card = state.RaiseCard(CardBin.ForYou, CardKinds.AssistantAsk, subject, $"{command.Who} asks to {Describe(command).Ask}",
-                why is { Length: > 0 } ? $"Acting on: {why}" : null,
+            // The name is what the caller says where no session was seen above it, and the person reads that here.
+            var card = state.RaiseCard(CardBin.ForYou, CardKinds.AssistantAsk, subject, $"{(command.Unseen ? $"A program that calls itself {command.Who}" : command.Who)} asks to {Describe(command).Ask}",
+                (why is { Length: > 0 } ? $"Acting on: {why}" : null, command.Unseen) switch
+                {
+                    (var acting, false) => acting,
+                    (null, true) => NoSessionSeen,
+                    ({ } acting, true) => $"{acting}\n{NoSessionSeen}",
+                },
                 [new CardChoice { Label = AllowLabel, Verb = command.Verb, Target = command.Target, Args = command.Args }],
                 askedBy: command.Who, why: why is { Length: > 0 } ? why : null);
             // Deny needs the card's own id, which is only known now.
@@ -65,6 +71,8 @@ public sealed class Autopilot(NodeState state, IServiceProvider services)
                 why is { Length: > 0 } ? why : "the node ran it and no message was given");
         }
     }
+
+    private const string NoSessionSeen = "No session was seen to send it: it may come from any program on this machine.";
 
     private const string RunItOption = "Run it";
     private const string AskOption = "Ask the person";

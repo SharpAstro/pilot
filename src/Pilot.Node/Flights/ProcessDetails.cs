@@ -60,6 +60,64 @@ public static class ProcessDetails
         return null;
     }
 
+    /// <summary>What a process has in one of its environment variables; null where it has none of that name, or it cannot be read, as <see cref="Read"/>.</summary>
+    public static string? VariableOf(int pid, string name)
+    {
+        try
+        {
+            if (OperatingSystem.IsWindows())
+            {
+                return Environment.Is64BitProcess ? VariableIn(EnvironmentWindows(pid), name, StringComparison.OrdinalIgnoreCase) : null;
+            }
+            if (OperatingSystem.IsLinux())
+            {
+                return VariableIn(File.ReadAllText($"/proc/{pid}/environ"), name, StringComparison.Ordinal);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or DllNotFoundException or EntryPointNotFoundException)
+        {
+            // Ended since it was asked of, or not ours to read.
+        }
+        return null;
+    }
+
+    /// <summary>The value of <paramref name="name"/> in a process's environment as the OS keeps it: <c>NAME=value</c>, each ended by a NUL.</summary>
+    internal static string? VariableIn(string? environment, string name, StringComparison comparison)
+    {
+        foreach (var entry in (environment ?? "").Split('\0'))
+        {
+            if (entry.Length > name.Length && entry[name.Length] == '=' && entry.StartsWith(name, comparison))
+            {
+                return entry[(name.Length + 1)..];
+            }
+        }
+        return null;
+    }
+
+    /// <summary>The file a process runs, with its folder; null where it cannot be read, as <see cref="Read"/>.</summary>
+    public static string? PathOf(int pid)
+    {
+        try
+        {
+            if (OperatingSystem.IsWindows())
+            {
+                return Environment.Is64BitProcess ? ImageWindows(pid) : null;
+            }
+            if (OperatingSystem.IsLinux())
+            {
+                // One that an update has replaced since is marked as deleted.
+                const string gone = " (deleted)";
+                var path = new FileInfo($"/proc/{pid}/exe").LinkTarget;
+                return path?.EndsWith(gone, StringComparison.Ordinal) == true ? path[..^gone.Length] : path;
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or DllNotFoundException or EntryPointNotFoundException)
+        {
+            // Ended since it was asked of, or not ours to read.
+        }
+        return null;
+    }
+
     /// <summary>A line cut to <see cref="CommandLineCap"/> characters with an ellipsis; null for an empty one (a kernel thread has none).</summary>
     public static string? Cap(string? line)
     {
@@ -160,9 +218,14 @@ public static class ProcessDetails
     private const int ProcessCommandLineInformation = 60;
     private const int ProcessConsoleHostProcess = 49;
 
-    // Offsets in a 64-bit process: PEB.ProcessParameters, and in RTL_USER_PROCESS_PARAMETERS the CurrentDirectory's DosPath.
+    // Offsets in a 64-bit process: PEB.ProcessParameters, and in RTL_USER_PROCESS_PARAMETERS the CurrentDirectory's DosPath, the environment and its size in bytes.
     private const int PebParameters = 0x20;
     private const int ParametersCurrentDirectory = 0x38;
+    private const int ParametersEnvironment = 0x80;
+    private const int ParametersEnvironmentSize = 0x3F0;
+
+    // More than an environment holds; one that says it is larger is not read.
+    private const int EnvironmentCap = 4 * 1024 * 1024;
 
     [StructLayout(LayoutKind.Sequential)]
     private struct BasicInformation
@@ -215,19 +278,75 @@ public static class ProcessDetails
             {
                 return null;
             }
-            var size = 1024u;
-            var path = stackalloc char[1024];
-            if (!QueryFullProcessImageNameW(handle, 0, path, ref size))
-            {
-                return null;
-            }
-            var image = new string(path, 0, (int)size);
-            return ((int)basic.InheritedFromUniqueProcessId, image[(image.LastIndexOf('\\') + 1)..]);
+            return ImageOf(handle) is { } image ? ((int)basic.InheritedFromUniqueProcessId, image[(image.LastIndexOf('\\') + 1)..]) : null;
         }
         finally
         {
             CloseHandle(handle);
         }
+    }
+
+    private static string? ImageWindows(int pid)
+    {
+        var handle = OpenProcess(QueryLimitedInformation, false, pid);
+        if (handle == 0)
+        {
+            return null;
+        }
+        try
+        {
+            return ImageOf(handle);
+        }
+        finally
+        {
+            CloseHandle(handle);
+        }
+    }
+
+    private static unsafe string? ImageOf(nint handle)
+    {
+        var size = 1024u;
+        var path = stackalloc char[1024];
+        return QueryFullProcessImageNameW(handle, 0, path, ref size) ? new string(path, 0, (int)size) : null;
+    }
+
+    private static unsafe string? EnvironmentWindows(int pid)
+    {
+        var handle = OpenProcess(QueryLimitedInformation | VmRead, false, pid);
+        if (handle == 0)
+        {
+            return null;
+        }
+        try
+        {
+            nint environment, size;
+            if (ParametersOf(handle) is not { } parameters
+                || !ReadProcessMemory(handle, parameters + ParametersEnvironment, &environment, sizeof(nint), out _) || environment == 0
+                || !ReadProcessMemory(handle, parameters + ParametersEnvironmentSize, &size, sizeof(nint), out _) || size is <= 0 or > EnvironmentCap)
+            {
+                return null;
+            }
+            var chars = new char[size / 2];
+            fixed (char* into = chars)
+            {
+                return ReadProcessMemory(handle, environment, into, size / 2 * 2, out _) ? new string(chars) : null;
+            }
+        }
+        finally
+        {
+            CloseHandle(handle);
+        }
+    }
+
+    private static unsafe nint? ParametersOf(nint handle)
+    {
+        BasicInformation basic;
+        if (NtQueryInformationProcess(handle, ProcessBasicInformation, &basic, sizeof(BasicInformation), out _) != 0 || basic.PebBaseAddress == 0)
+        {
+            return null;
+        }
+        nint parameters;
+        return ReadProcessMemory(handle, basic.PebBaseAddress + PebParameters, &parameters, sizeof(nint), out _) && parameters != 0 ? parameters : null;
     }
 
     private static unsafe int? ConsoleHostOf(int pid)
@@ -314,13 +433,7 @@ public static class ProcessDetails
 
     private static unsafe string? WorkingDirectoryOf(nint handle)
     {
-        BasicInformation basic;
-        if (NtQueryInformationProcess(handle, ProcessBasicInformation, &basic, sizeof(BasicInformation), out _) != 0 || basic.PebBaseAddress == 0)
-        {
-            return null;
-        }
-        nint parameters;
-        if (!ReadProcessMemory(handle, basic.PebBaseAddress + PebParameters, &parameters, sizeof(nint), out _) || parameters == 0)
+        if (ParametersOf(handle) is not { } parameters)
         {
             return null;
         }

@@ -71,7 +71,7 @@ public static partial class SessionRoles
     private static partial Regex PrReviewerName();
 
     /// <summary>A design's designer as the node names it, <c>&lt;machine&gt;-dsn&lt;n&gt;-designer</c> (<c>de1-dsn3-designer</c>).</summary>
-    [GeneratedRegex(@"^[a-z]{2}[0-9]+-dsn[0-9]+-designer$", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"^[a-z]{2}[0-9]+-dsn([0-9]+)-designer$", RegexOptions.CultureInvariant)]
     private static partial Regex DesignerName();
 
     /// <summary>An investigator as the node names it, <c>&lt;machine&gt;-investigate-&lt;subject&gt;</c> (<c>de1-investigate-pil1285</c>, <c>de1-investigate-c2737</c>).</summary>
@@ -82,7 +82,10 @@ public static partial class SessionRoles
     public static bool IsInvestigatorName(string? name) => name is { Length: > 0 } && InvestigatorName().IsMatch(name);
 
     /// <summary>Whether a session name is a design's designer's.</summary>
-    public static bool IsDesignerName(string? name) => name is { Length: > 0 } && DesignerName().IsMatch(name);
+    public static bool IsDesignerName(string? name) => DesignOf(name) is not null;
+
+    /// <summary>The design (<c>DSN-3</c>) whose designer a session is by its name, or null when it is none's.</summary>
+    public static string? DesignOf(string? name) => name is { Length: > 0 } && DesignerName().Match(name) is { Success: true } made ? $"DSN-{made.Groups[1].Value}" : null;
 
     [GeneratedRegex(@"^([a-z]{2}[0-9]+)-", RegexOptions.CultureInvariant)]
     private static partial Regex MachinePrefix();

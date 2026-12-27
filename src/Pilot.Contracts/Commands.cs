@@ -106,11 +106,22 @@ public sealed record CommandRequest
     public bool Unseen { get; init; }
 
     /// <summary>
-    /// Whether <see cref="Who"/> is the name of a session that runs here and that the node did not see above who sent it. It is held to what that session may do, and what the name alone gives
+    /// Whether <see cref="Who"/> is the name of a session of this node's, running or not, that the node did not see above who sent it. It is held to what that session may do, and what the name alone gives
     /// (<c>Standing.ByName</c>, the watchtower's word) is not given for it. Never on the wire, as <see cref="Unseen"/>.
     /// </summary>
     [JsonIgnore]
     public bool NameNotSeen { get; init; }
+
+    /// <summary>
+    /// What of the session's sent the command in its place, as a refusal says it: a job, a program that it ran, or a script; null where the session gave it itself. The code that runs there may be anybody's, so what the session's name
+    /// alone gives is not given for it either. Never on the wire, as <see cref="Unseen"/>.
+    /// </summary>
+    [JsonIgnore]
+    public string? Through { get; init; }
+
+    /// <summary>Whether what goes by the name in <see cref="Who"/> goes for this command: nothing speaks against its being that session's own word.</summary>
+    [JsonIgnore]
+    public bool IsItsOwn => !NameNotSeen && Through is null;
 }
 
 /// <summary>What became of a command: the response to its post, and a <see cref="CommandResultEvent"/> on the stream.</summary>
