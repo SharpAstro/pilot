@@ -51,6 +51,23 @@ public sealed class PrHeadsFileTests : IDisposable
     private string HeadsFile => PrHeadsFile.FileIn(Path.Combine(_root, "data"));
 
     [Fact]
+    public async Task AForksPrIsNotListedForABranchOfTheRepo()
+    {
+        var repos = Clones(("SharpAstro", "pilot"));
+        var github = new FakeGitHub();
+        github.PutPullRequest(Recorded("ready") with { Repo = "SharpAstro/pilot", Number = 22, Url = "https://github.com/SharpAstro/pilot/pull/22", Head = "feature/x", UpdatedAt = Noon });
+        github.PutPullRequest(Recorded("ready") with { Repo = "SharpAstro/pilot", Number = 23, Url = "https://github.com/SharpAstro/pilot/pull/23", Head = "feature/x", UpdatedAt = Noon.AddHours(1), Fork = true });
+        github.PutPullRequest(Recorded("ready") with { Repo = "SharpAstro/pilot", Number = 24, Url = "https://github.com/SharpAstro/pilot/pull/24", Head = "a-forks", Fork = true });
+        var watch = Watch(repos, github, new TimerTime(Noon), new StringWriter(), HeadsFile);
+
+        await watch.RefreshAsync(Ct);
+
+        using var doc = JsonDocument.Parse(File.ReadAllBytes(HeadsFile));
+        var heads = doc.RootElement.GetProperty("repos").GetProperty("SharpAstro/pilot").GetProperty("heads");
+        heads.EnumerateObject().ShouldHaveSingleItem().Value.GetProperty("number").GetInt32().ShouldBe(22);
+    }
+
+    [Fact]
     public async Task AReadWritesTheVersionEachReposReadTimeAndEachHeadWithItsNumberUrlChecksAndLabelAndARepoWithNoPrHasEmptyHeads()
     {
         var repos = Clones(("SharpAstro", "pilot"), ("sebgod", "mercury"));

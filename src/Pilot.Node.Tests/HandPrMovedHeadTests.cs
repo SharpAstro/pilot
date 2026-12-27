@@ -7,7 +7,8 @@ namespace Pilot.Node.Tests;
 
 /// <summary>
 /// A passed hand PR whose head moved never waits on a note alone (pilot #1776): a move by its base only (GitHub's update-branch, the case of
-/// PR #1874) carries the pass to the new head, as a flight's does; any other move starts the review of the new head by itself.
+/// PR #1874) carries the pass to the new head, as a flight's does; any other move starts the review of the new head by itself. A PR from a
+/// fork is the person's, whatever its head does.
 /// </summary>
 public sealed class HandPrMovedHeadTests : PrReviewTestsBase
 {
@@ -40,6 +41,18 @@ public sealed class HandPrMovedHeadTests : PrReviewTestsBase
 
     /// <summary>A commit of code on the PR, pushed to refs/pull/7/head.</summary>
     private string CodePushed() => PrOrigins.Push(Work, 7, "more code");
+
+    /// <summary>A commit of one file on the PR, pushed to refs/pull/7/head.</summary>
+    private string Pushed(string file, string text)
+    {
+        var path = Path.Combine(Work, file);
+        Directory.CreateDirectory(PathFolder.Of(path));
+        File.WriteAllText(path, text);
+        Git("add", ".");
+        Git("-c", "user.email=t@example.com", "-c", "user.name=t", "commit", "-q", "-m", "one more");
+        Git("push", "-q", "-f", "origin", "HEAD:refs/pull/7/head");
+        return Git("rev-parse", "HEAD");
+    }
 
     private int Started() => _workers.Started.Count;
 
@@ -159,6 +172,180 @@ public sealed class HandPrMovedHeadTests : PrReviewTestsBase
         row.Head.ShouldBe(moved);
         row.State.ShouldBe(PrReviewState.Reviewing);
         _github.Merged.ShouldBeEmpty();
+    }
+
+    // What the commit changes is told by its files' content: the name of one, or what .gitattributes says of it, makes no change look like none.
+    [Theory]
+    [Trait("Category", "Slow")]
+    [InlineData("src/\u00dcberzug.cs")]
+    [InlineData("CLAUDE.md")]
+    [InlineData(".claude/skills/release/SKILL.md")]
+    [InlineData("marked.cs")]
+    public async Task ACommitOfCodeIsReviewedWhateverItsFileIsCalled(string file)
+    {
+        RealGit();
+        _reviews.Models = NodeModels();
+        await ReviewedWidget("approve", checks: ChoiceStatus.Pending);
+        var started = Started();
+        File.WriteAllText(Path.Combine(Work, ".gitattributes"), "marked.cs -diff\n");
+        var moved = Pushed(file, "something new\n");
+        HeadIs(moved);
+        _github.Queue = GhAnswers.MergeQueue("idle", moved);
+        Green();
+
+        await _reviews.SweepAsync(Ct);
+
+        _github.Merged.ShouldBeEmpty();
+        Started().ShouldBe(started + 1);
+        _state.Cards().ShouldNotContain(c => c.Kind == PrReviews.HeadCarriedKind);
+    }
+
+    // A PR from a fork is the person's: its pass goes with no other head, not even one that only took its base in.
+    [Theory]
+    [InlineData(null)]
+    [InlineData("README.md")]
+    [InlineData("src/More.cs")]
+    public async Task AForksHeadThatMovedIsNeitherCarriedNorReviewedNorMerged(string? pushed)
+    {
+        _reviews.Models = NodeModels();
+        await ReviewedWidget("approve", checks: ChoiceStatus.Pending);
+        var started = Started();
+        var moved = pushed is null ? BaseMergedIn() : Pushed(pushed, "something new\n");
+        _github.Prs["acme/widget#7"] = _github.Prs["acme/widget#7"] with { Head = moved, Fork = true };
+        _github.Queue = GhAnswers.MergeQueue("idle", moved);
+        Green();
+
+        await _reviews.SweepAsync(Ct);
+        await _reviews.SweepAsync(Ct);
+
+        _github.Merged.ShouldBeEmpty();
+        Started().ShouldBe(started);
+        Row(Widget, 7).Head.ShouldBe(_widgetHead);
+        Row(Widget, 7).QueueNote.ShouldNotBeNull().ShouldContain("newer than the review");
+        _state.Cards().ShouldNotContain(c => c.Kind == PrReviews.HeadCarriedKind);
+    }
+
+    // One that passed before the node left them to the person: its merge is offered, and made when the person presses it.
+    [Fact]
+    public async Task AForksPrThatPassedIsThePersonsToMerge()
+    {
+        _reviews.Models = NodeModels();
+        await ReviewedWidget("approve", checks: ChoiceStatus.Pending);
+        _github.Prs["acme/widget#7"] = _github.Prs["acme/widget#7"] with { Fork = true };
+        _github.Queue = GhAnswers.MergeQueue("idle", _widgetHead);
+        Green();
+
+        await _reviews.SweepAsync(Ct);
+
+        _github.Merged.ShouldBeEmpty();
+        var card = _state.Cards(openOnly: true).Where(c => c.Kind == PrReviews.MergeKind).ShouldHaveSingleItem();
+        card.Detail.ShouldNotBeNull().ShouldContain("a PR from a fork");
+        var merge = card.Choices.ShouldHaveSingleItem();
+        (await Run(merge.Verb, merge.Target, "controller", [.. merge.Args])).Error.ShouldBeNull();
+        _github.Merged.ShouldHaveSingleItem().Head.ShouldBe(_widgetHead);
+    }
+
+    [Theory]
+    [InlineData(Verbs.ReviewPr)]
+    [InlineData(Verbs.FixPr)]
+    public async Task NoSessionOfTheNodesWorksOnAForksPr(string verb)
+    {
+        _reviews.Models = NodeModels();
+        if (verb == Verbs.FixPr)
+        {
+            await ReviewedWidget("changes", checks: ChoiceStatus.Pending, login: "bob");
+        }
+        var started = Started();
+        _github.Prs["acme/widget#7"] = _github.Prs["acme/widget#7"] with { Fork = true };
+
+        var asked = await Run(verb, "pr/acme/widget#7", "controller");
+
+        asked.Error.ShouldNotBeNull().ShouldContain("comes from a fork");
+        Started().ShouldBe(started);
+    }
+
+    // The node works on branches of the person's own repos: a clone of somebody else's here makes theirs no such repo.
+    [Fact]
+    public async Task NoReviewStartsInARepoThatThePersonMayNotPushTo()
+    {
+        _reviews.Models = NodeModels();
+        _github.OthersRepos.Add(Widget);
+
+        var asked = await Run(Verbs.ReviewPr, "pr/acme/widget#7", "controller");
+
+        asked.Error.ShouldNotBeNull().ShouldContain("may not push to");
+        Started().ShouldBe(0);
+        _state.PrReviews().ShouldBeEmpty();
+    }
+
+    /// <summary>The PR goes into <paramref name="branch"/> now, a branch of origin's at <paramref name="commit"/>.</summary>
+    private void PointedAt(string branch, string commit)
+    {
+        Git("push", "-q", "-f", "origin", $"{commit}:refs/heads/{branch}");
+        _github.Prs["acme/widget#7"] = _github.Prs["acme/widget#7"] with { Base = branch };
+    }
+
+    // Into a base that lacks what its own base had, the PR brings that as well, and nobody read it there.
+    [Fact]
+    public async Task APassedPrPointedAtABaseWhereItBringsMoreIsReviewedAgain()
+    {
+        _reviews.Models = NodeModels();
+        await ReviewedWidget("approve", checks: ChoiceStatus.Pending);
+        var moved = BaseMergedIn();
+        HeadIs(moved);
+        await _reviews.SweepAsync(Ct);
+        Row(Widget, 7).Head.ShouldBe(moved);
+        var started = Started();
+        PointedAt("stable", Git("rev-parse", $"{_widgetHead}~1"));
+        _github.Queue = GhAnswers.MergeQueue("idle", moved);
+        Green();
+
+        (await Run(Verbs.Merge, "pr/acme/widget#7", "controller", moved)).Error.ShouldNotBeNull().ShouldContain("goes into stable now");
+        await _reviews.SweepAsync(Ct);
+
+        _github.Merged.ShouldBeEmpty();
+        Started().ShouldBe(started + 1);
+        Row(Widget, 7).Base.ShouldBe("stable");
+        Row(Widget, 7).State.ShouldBe(PrReviewState.Reviewing);
+    }
+
+    [Fact]
+    public async Task APassedPrPointedAtABaseWhereItBringsTheVerySameKeepsItsPass()
+    {
+        _reviews.Models = NodeModels();
+        await ReviewedWidget("approve", checks: ChoiceStatus.Pending);
+        var started = Started();
+        PointedAt("stable", Git("rev-parse", $"{_widgetHead}~1"));
+        Green();
+
+        await _reviews.SweepAsync(Ct);
+
+        Started().ShouldBe(started);
+        Row(Widget, 7).Base.ShouldBe("stable");
+        _github.Merged.ShouldHaveSingleItem().Head.ShouldBe(_widgetHead);
+    }
+
+    // What a session merges has passed its review at that head; the person may go past what the review asked for.
+    [Theory]
+    [InlineData("changes")]
+    [InlineData("approve")]
+    public async Task ASessionMergesAPrThatPassedAndNoOther(string verdict)
+    {
+        _reviews.Models = NodeModels();
+        await ReviewedWidget(verdict, checks: ChoiceStatus.Pending, login: "bob");
+
+        var merge = await _reviews.RunAsync(new CommandRequest { Verb = Verbs.Merge, Target = "pr/acme/widget#7", Args = [_widgetHead], Who = "du1-helper", Agent = true, Autopilot = true }, Ct);
+
+        if (verdict == "approve")
+        {
+            merge.Error.ShouldBeNull();
+            _github.Merged.ShouldHaveSingleItem().Head.ShouldBe(_widgetHead);
+        }
+        else
+        {
+            merge.Error.ShouldNotBeNull().ShouldContain("no passed review");
+            _github.Merged.ShouldBeEmpty();
+        }
     }
 
     [Fact]

@@ -341,8 +341,7 @@ public sealed class SubmodulePinTests : ReviewTestsBase
             Git(plane, "-c", "user.email=t@example.com", "-c", "user.name=t", "merge", "-q", "--no-ff", "-m", "merge main", "origin/main");
         }
         Git(plane, "push", "-q", "origin", flight.Branch);
-        var head = Git(plane, "rev-parse", "HEAD");
-        _state.UpdateFlight(flight.Code, f => f with { Review = f.Review is { } r ? r with { ReviewedHead = head } : null });
+        ReadAsPushed(flight);
         return (F(flight.Code), inPlane, two, three);
     }
 

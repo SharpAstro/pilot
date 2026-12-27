@@ -11,8 +11,6 @@ namespace Pilot.Node.Tests;
 /// </summary>
 public sealed class NodeFixRoundTests : ReviewTestsBase
 {
-    private protected override bool ShowsThePush => true;
-
     private const string Findings = "## Blocking\n- the parser drops a token";
 
     private CardRow[] FixCards() => [.. Open().Where(c => c.Kind == LegCommander.ReviewChanges)];

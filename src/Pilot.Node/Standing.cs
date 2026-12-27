@@ -155,6 +155,12 @@ public sealed record Standing(StandingKind Kind, string? Flight = null, string? 
         Verbs.Investigated, Verbs.Order, Verbs.OrderDone, Verbs.Schedule, Verbs.ScheduleStop, Verbs.PostReview, Verbs.FixPr, Verbs.PushFix, Verbs.EndFix, Verbs.ClaimPr, Verbs.UnclaimPr, Verbs.KeepFixPatch, Verbs.ClosePr, Verbs.KeepPr, Verbs.Fold, Verbs.Separate, Verbs.ConnectOverlap, Verbs.DesignReplan, Verbs.CreateIssue, Verbs.CreateFlight, Verbs.WithdrawFlight, Verbs.SyncRepos, Verbs.PlanIdea, Verbs.DropIdea, Verbs.EditIdea, Verbs.TidyIdea, Verbs.BreakUpIssue, Verbs.AcceptBreakUp, Verbs.ProposeMilestone, Verbs.SaveTidyIdea, Verbs.FoldIdea, Verbs.SetMilestone, Verbs.PinIssue, Verbs.MarkDesign, Verbs.DesignFromIdea, Verbs.DesignLink, Verbs.DesignUnlink, Verbs.DesignBuild, Verbs.DesignIssue, Verbs.SetPriority, Verbs.CheckReady, Verbs.SuggestMilestones, Verbs.AcceptMilestones, Verbs.DeclineMilestones,
     };
 
+    /// <summary>
+    /// Whether the person gave <paramref name="command"/>: at their window or in a terminal, or by their own word to the watchtower that sends it. What a session
+    /// sends by itself is not, nor is a step of the node's own.
+    /// </summary>
+    public static bool IsThePersons(CommandRequest command) => command.PersonsWord is not null || command is { Agent: false, Autopilot: false } && command.Who != LegWatch.Who;
+
     /// <summary>Whether <paramref name="command"/> is one of the node's own steps: its name, from no agent and under no grant.</summary>
     public static bool IsNodesOwn(CommandRequest command) => command is { Who: LegWatch.Who, Agent: false, Grant: null };
 

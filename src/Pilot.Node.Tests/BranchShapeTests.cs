@@ -31,9 +31,8 @@ public sealed class BranchShapeTests() : ReviewTestsBase(realGit: true)
         Git(plane, "fetch", "-q", "origin");
         Git(plane, "-c", "user.email=t@example.com", "-c", "user.name=t", "merge", "--no-ff", "-q", "-m", "take main", "origin/main");
         Git(plane, "push", "-q", "origin", flight.Branch);
-        var old = Git(plane, "rev-parse", "HEAD");
-        _state.UpdateFlight(flight.Code, f => f with { Review = f.Review is { } r ? r with { ReviewedHead = old } : null });
-        return (F(flight.Code), old);
+        ReadAsPushed(flight);
+        return (F(flight.Code), Git(plane, "rev-parse", "HEAD"));
     }
 
     private static int MergesOver(string plane) =>
@@ -138,6 +137,7 @@ public sealed class BranchShapeTests() : ReviewTestsBase(realGit: true)
         File.WriteAllText(Path.Combine(plane, "f.txt"), "mine2\n");
         Commit(plane, "mine 2");
         Git(plane, "push", "-q", "origin", flight.Branch);
+        PrHeadAsPushed(flight);
 
         var merge = await Run(Verbs.Merge, Verbs.FlightTarget(flight.Code), "controller", _github.PrOrThrow.Head);
 
@@ -171,7 +171,7 @@ public sealed class BranchShapeTests() : ReviewTestsBase(realGit: true)
         Git(plane, "push", "-q", "origin", flight.Branch);
         var old = Git(plane, "rev-parse", "HEAD");
         // The review passed at the head the branch holds now, so it carries to the laid head (whose flight files are the same).
-        _state.UpdateFlight(flight.Code, f => f.Review is { } r ? f with { Review = r with { ReviewedHead = old } } : f);
+        ReadAsPushed(flight);
 
         var merge = await Run(Verbs.Merge, Verbs.FlightTarget(flight.Code), "controller", _github.PrOrThrow.Head);
 

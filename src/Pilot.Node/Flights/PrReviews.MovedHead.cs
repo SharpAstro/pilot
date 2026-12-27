@@ -5,7 +5,7 @@ namespace Pilot.Node.Flights;
 
 public sealed partial class PrReviews
 {
-    /// <summary>The Handled line a passed hand PR leaves when its head moved by its base (or whitespace, or documentation) only and its pass was carried to the new head (pilot #1776).</summary>
+    /// <summary>The Handled line a passed hand PR leaves when its head moved by its base (or documentation) only and its pass was carried to the new head (pilot #1776).</summary>
     public const string HeadCarriedKind = "pr-review-head-carried";
 
     // The head each decided review was last reopened for, by its target: a listed head is asked about once, so a PR the watch lists at a head
@@ -15,20 +15,26 @@ public sealed partial class PrReviews
     private const string MovedHeadWait = "the review of its new head";
 
     /// <summary>
-    /// A passed hand PR whose head is not the reviewed one (GitHub's read confirmed it). A move by the base only (update branch, a merge of
-    /// the base, whitespace or documentation) carries the pass to the new head, as a flight's does; any other move starts the review of the new
-    /// head, in a repo the node tracks. Never while a fixer is on the PR or waits for a slot (<see cref="TendFixerAsync"/> reviews its push), and
+    /// A passed hand PR whose head is not the reviewed one, or that goes into another base than it was reviewed against (GitHub's read confirmed
+    /// it). A move by the base only (update branch, a merge of the base, documentation) carries the pass to the new head, as a flight's does, and
+    /// so does a base where the PR brings the very files that were read; any other move starts the review of the new head, in a repo the node tracks. Never while a fixer is on the PR or waits for a slot (<see cref="TendFixerAsync"/> reviews its push), and
     /// a review with a question of design is never carried: its new head is reviewed afresh. A repo the node does not track keeps the note and
-    /// starts nothing. Returns what <see cref="DecideQueueAsync"/> returns; <paramref name="mayStart"/> is false outside the sweep's lock.
+    /// starts nothing, and so does a PR from a fork, whose pass is carried nowhere: what its author pushes is the person's to read. Returns what
+    /// <see cref="DecideQueueAsync"/> returns; <paramref name="mayStart"/> is false outside the sweep's lock.
     /// </summary>
     private async Task<string?> MovedHeadAsync(PrReviewRow review, PullRequest read, bool mayStart, CancellationToken cancellationToken)
     {
         var pr = PrRef.Of(review.Repo, review.Number);
         var target = Verbs.PrTarget(review.Repo, review.Number);
-        var notNewer = $"its head is newer than the review ({CommitRefs.Short(read.Head)} · reviewed {CommitRefs.Short(review.Head)})";
+        var notNewer = SameBase(review, read) ? $"its head is newer than the review ({CommitRefs.Short(read.Head)} · reviewed {CommitRefs.Short(review.Head)})" : $"it {OtherBaseWords(review, read)}";
         if (FlightOwns(review))
         {
             // A flight's PR has its own review and its own re-pin (LegCommander).
+            state.UpdatePrReview(review, row => row with { QueueNote = notNewer });
+            return null;
+        }
+        if (read.Fork)
+        {
             state.UpdatePrReview(review, row => row with { QueueNote = notNewer });
             return null;
         }
@@ -65,6 +71,12 @@ public sealed partial class PrReviews
         return null;
     }
 
+    /// <summary>Whether the PR goes into the base its review read it against; true where either is not known.</summary>
+    private static bool SameBase(PrReviewRow review, PullRequest read) =>
+        read.Base.Length == 0 || review.Base.Length == 0 || string.Equals(read.Base, review.Base, StringComparison.Ordinal);
+
+    private static string OtherBaseWords(PrReviewRow review, PullRequest read) => $"goes into {read.Base} now, and its review read it against {review.Base}";
+
     /// <summary>The new head in words against the reviewed one, from the PR's clone with both fetched; null when the clone cannot say.</summary>
     private async Task<HeadWords?> DescribeMovedAsync(PrReviewRow review, PullRequest read, CancellationToken cancellationToken)
     {
@@ -74,6 +86,16 @@ public sealed partial class PrReviews
         }
         await git.RunAsync(["fetch", "--quiet", "origin", $"pull/{review.Number}/head"], review.ClonePath, cancellationToken);
         await git.RunAsync(["fetch", "--quiet", "origin", read.Base], review.ClonePath, cancellationToken);
+        if (!SameBase(review, read))
+        {
+            // Into another base the PR brings what lies between the two as well. Only where it brings the very files that were read is it the same;
+            // that is so when the old base went into the new one and the PR's branch was brought up to date with it. The old base may be gone: its last fetch stands.
+            await git.RunAsync(["fetch", "--quiet", "origin", review.Base], review.ClonePath, cancellationToken);
+            return await TreeDiff.OwnAsync(git, review.ClonePath, $"origin/{review.Base}", review.Head, cancellationToken) is { } was
+                && await TreeDiff.OwnAsync(git, review.ClonePath, $"origin/{read.Base}", read.Head, cancellationToken) is { } now && was.SequenceEqual(now)
+                ? new HeadWords(HeadRelation.UpToDateWithBase, $"goes into {read.Base} now and brings the same files there", $"{CommitRefs.Short(read.Head)} · reviewed {CommitRefs.Short(review.Head)}", true)
+                : null;
+        }
         return await HeadWords.DescribeAsync(git, review.ClonePath, read.Base, $"origin/{read.Base}", review.Head, read.Head, cancellationToken);
     }
 
@@ -89,11 +111,12 @@ public sealed partial class PrReviews
         var carried = state.UpdatePrReview(review, row => row with
         {
             Head = read.Head,
+            Base = read.Base.Length > 0 ? read.Base : row.Base,
             QueueNote = null,
             WaitingFor = null,
             WaitingSince = null,
             Raised = [.. row.Raised.Where(k => k != WaitKind)],
-        }) ?? review with { Head = read.Head, QueueNote = null, WaitingFor = null, WaitingSince = null };
+        }) ?? review with { Head = read.Head, Base = read.Base.Length > 0 ? read.Base : review.Base, QueueNote = null, WaitingFor = null, WaitingSince = null };
         _waitLooks.TryRemove(subject, out _);
         state.CloseCardsAbout(subject, $"the head moved to {now}; the pass of {was} was carried to it", MergeKind, QueueRefusedKind, WaitKind);
         var (status, _) = StatusOf(carried);

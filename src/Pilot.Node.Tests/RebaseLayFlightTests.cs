@@ -35,9 +35,8 @@ public sealed class RebaseLayFlightTests() : ReviewTestsBase(realGit: true)
         File.WriteAllText(Path.Combine(plane, "f.txt"), "mine2\n");
         Commit(plane, "mine 2");
         Git(plane, "push", "-q", "origin", flight.Branch);
-        var old = Git(plane, "rev-parse", "HEAD");
-        _state.UpdateFlight(flight.Code, f => f with { Review = f.Review is { } r ? r with { ReviewedHead = old } : null });
-        return (F(flight.Code), old);
+        ReadAsPushed(flight);
+        return (F(flight.Code), Git(plane, "rev-parse", "HEAD"));
     }
 
     [Fact]
@@ -94,6 +93,7 @@ public sealed class RebaseLayFlightTests() : ReviewTestsBase(realGit: true)
         File.WriteAllText(Path.Combine(flight.Worktree, "README.md"), "mine\n");
         Commit(flight.Worktree, "branch rewrites");
         Git(flight.Worktree, "push", "-q", "origin", flight.Branch);
+        ReadAsPushed(flight);
         var head = Git(flight.Worktree, "rev-parse", "HEAD");
 
         var merge = await Run(Verbs.Merge, Verbs.FlightTarget(flight.Code), "controller", _github.Pr.ShouldNotBeNull().Head);

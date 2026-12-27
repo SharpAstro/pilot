@@ -289,9 +289,12 @@ public sealed class HandPrConflictFixTests : PrFixTestsBase
     public async Task AForkIsLeftToTheWaitWithNoPushAndNoFixer()
     {
         var head = OwnBranch(sameLine: true);
+        // Its review was started before the node left forks to the person: none is any more.
+        (await Run(Verbs.ReviewPr, Pr7, "controller")).Error.ShouldBeNull();
         _github.Prs[Pr7] = _github.Prs[Pr7] with { Fork = true };
 
-        await PassedAsync();
+        await GiveVerdict(Row, Pr7, "approve", []);
+        await _reviews.SweepAsync(Ct);
 
         Fixers.ShouldBeEmpty();
         PrOrigins.Git(Origin, "rev-parse", "refs/heads/feature/seven").ShouldBe(head);

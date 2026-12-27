@@ -147,6 +147,9 @@ public sealed record PullRequestStatus
     /// <summary>The branch it comes from.</summary>
     public required string Head { get; init; }
 
+    /// <summary>Whether that branch is a fork's, and not the repo's own of that name. Optional on the wire.</summary>
+    public bool? Fork { get; init; }
+
     public string? Url { get; init; }
 
     /// <summary>A draft, which GitHub will not merge; false once it is ready for review.</summary>

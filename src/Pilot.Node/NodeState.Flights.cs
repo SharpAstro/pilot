@@ -14,6 +14,16 @@ public sealed partial class NodeState
         }
     }
 
+    /// <summary>The number of the PR that the flight on <paramref name="branch"/> of the repo at <paramref name="repoPath"/> opened; null when none that is not landed did.</summary>
+    internal int? PullRequestOf(string repoPath, string branch)
+    {
+        lock (_gate)
+        {
+            return _flights.Values.FirstOrDefault(f => f.State != FlightState.Landed && f.PullRequest is not null && string.Equals(f.Branch, branch, StringComparison.Ordinal)
+                && string.Equals(f.RepoPath, repoPath, StringComparison.OrdinalIgnoreCase))?.PullRequest;
+        }
+    }
+
     /// <summary>Adds a flight, or replaces the one with its code; an unchanged row makes no delta.</summary>
     public void PutFlight(FlightRow flight)
     {
