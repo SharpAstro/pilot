@@ -14,8 +14,8 @@ public sealed class ChineseLinesTests
 {
     private const string Sentence = "请检查一下今天早上合并队列里失败的那几个拉取请求，看看是不是同一个原因造成的（如果是的话，就把修复放在一个分支里）。";
 
-    // What no line may begin and end with, of the marks the texts here hold.
-    private const string Closing = "，。）！？」、ーっ", Opening = "（「";
+    // What no line may begin and end with, of the marks the texts here hold: the wide ones, those Chinese shares with other scripts, and ASCII's.
+    private const string Closing = "，。）！？」、ーっ" + "”’…" + ",.:;!?)", Opening = "（「" + "“‘" + "(";
 
     // The answer and the question of ChatOtherScriptsTests, line by line: the window's Markdown at the body's width on the Chat page 500 and 1400 wide,
     // and the buddy's at its card's text width and at a wider one. What these lines are is what a person reads, so a change to the rule shows here.
@@ -110,6 +110,8 @@ public sealed class ChineseLinesTests
     {
         WrappedProse.Break("你好，今天").ShouldBe(["你好，", "今天"]);
         WrappedProse.Break("修复在src/Pilot.Ui/WindowFonts.cs里").ShouldBe(["修复在", "src/", "Pilot.", "Ui/", "WindowFonts.", "cs", "里"]);
+        // Two ASCII marks side by side are a path's own, and are parted as they are in a path alone.
+        WrappedProse.Break("修复在src/.github/workflows/dotnet.yml里").ShouldBe(["修复在", "src/", ".", "github/", "workflows/", "dotnet.", "yml", "里"]);
     }
 
     [Fact]
@@ -121,20 +123,29 @@ public sealed class ChineseLinesTests
     [InlineData("docs/aaaaaaaaaaaaaaaaaaaaaaaa/，")]
     [InlineData("aaaaaaaaaaaaaaaaaaaaaaaa，然后")]
     [InlineData("修复在docs/aaaaaaaaaaaaaaaaaaaaaaaa，")]
-    public void ProseLeavesOutACutThatWouldBeginALineWithAComma(string word)
+    [InlineData("他说“aaaaaaaaaaaaaaaaaaaaaaaa”然后")]
+    [InlineData("他说“docs/aaaaaaaaaaaaaaaaaaaaaaaa/”然后")]
+    [InlineData("修复在docs/aaaaaaaaaaaaaaaaaaaaaaaa……然后")]
+    [InlineData("docs/aaaaaaaaaaaaaaaaaaaaaaaa/”")]
+    public void ProseLeavesOutACutThatWouldBeginALineWithAClosingMark(string word)
     {
         var pieces = WrappedProse.Break(word).ToArray();
 
         string.Concat(pieces).ShouldBe(word);
-        pieces.ShouldAllBe(p => !p.StartsWith('，'));
+        pieces.ShouldAllBe(p => MayStandAlone(p));
         pieces.Length.ShouldBeGreaterThan(1);
     }
 
     // Every width a column can have, so a mark that would begin a line does so at some of them.
-    [Fact]
-    public void NoLineOfAMarkdownParagraphBeginsWithAClosingMarkAfterACodeSpanEither()
+    [Theory]
+    [InlineData("修复在 `src/x.cs`，分支 `glyphs`（**今天早上**）。")]
+    [InlineData("他说“`src/Pilot.Ui/WindowFonts.cs`”然后")]
+    [InlineData("修复在 `src/Pilot.Ui/WindowFonts.cs`……然后")]
+    [InlineData("把分支命名为“**chinese-glyphs-and-a-long-name**”然后推送。")]
+    [InlineData("他说“docs/aaaaaaaaaaaaaaaaaaaaaaaa/”然后")]
+    public void NoLineOfAMarkdownParagraphBeginsWithAClosingMarkAfterACodeSpanEither(string start)
     {
-        var text = "修复在 `src/x.cs`，分支 `glyphs`（**今天早上**）。" + Sentence;
+        var text = start + Sentence;
         var tree = SelectableTree.Of(Layout.Builder.Markdown(text, TranscriptEntryView.Prose), breakLongWords: true);
 
         for (var width = 90; width <= 700; width += 7)
@@ -179,6 +190,14 @@ public sealed class ChineseLinesTests
     [InlineData("**aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa**，然后（`docs/aaaaaaaaaaaaaaaaaaaaaaaa`）。")]
     [InlineData("看[src/Pilot.Ui/WindowFonts.cs](https://example.com/a)，然后")]
     [InlineData("```\nvar path = aaaaaaaaaaaaaaaaaaaaaaaaaaaa，然后。\n```")]
+    [InlineData("他说“src/Pilot.Ui/WindowFonts.cs”然后")]
+    [InlineData("他说“`src/Pilot.Ui/WindowFonts.cs`”然后")]
+    [InlineData("修复在 `src/Pilot.Ui/WindowFonts.cs`……然后")]
+    [InlineData("把分支命名为“**chinese-glyphs**”然后推送。")]
+    [InlineData("```\n// 他说“src/Pilot.Ui/WindowFonts.cs”……然后\n```")]
+    [InlineData("修复在src/Pilot.Ui/WindowFonts.cs,分支(`chinese-glyphs`)已经推送.")]
+    [InlineData("看`docs/aaaaaaaaaaaaaaaaaaaaaaaa.md`:github.com/SharpAstro/pilot/blob/main/src/Pilot.Ui/WindowFonts.cs然后")]
+    [InlineData("看`docs/aaaaaaaaaaaaaaaaaaaaaaaaaa/`……chinese-glyphs然后")]
     public void NoLineOfTheBuddysBeginsWithAClosingMarkAfterALongName(string markdown)
     {
         var text = markdown.Replace("```\n", "").Replace("\n```", "").Replace("`", "").Replace("*", "").Replace("[", "").Replace("](https://example.com/a)", "");
@@ -186,12 +205,26 @@ public sealed class ChineseLinesTests
         {
             var chat = BuddyLines(markdown, width);
             string.Concat(chat).Replace(" ", "").ShouldBe(text.Replace(" ", ""), $"chat at {width}");
-            chat.ShouldAllBe(l => MayStandAlone(l) && !l.StartsWith('”') && l.Length * 13f <= width, $"chat at {width}");
+            chat.ShouldAllBe(l => MayStandAlone(l) && l.Length * 13f <= width, $"chat at {width}");
 
             var bubble = TextWrap.Lines(Wide, text, width, 100).Lines;
             string.Concat(bubble).Replace(" ", "").ShouldBe(text.Replace(" ", ""), $"bubble at {width}");
-            bubble.ShouldAllBe(l => MayStandAlone(l) && !l.StartsWith('”') && Wide(l) <= width, $"bubble at {width}");
+            bubble.ShouldAllBe(l => MayStandAlone(l) && Wide(l) <= width, $"bubble at {width}");
         }
+    }
+
+    // A curly quote and an ellipsis are no script's own, so they stay with the name in a text with nothing Chinese in it too; the dots and slashes of its path do not.
+    [Fact]
+    public void AQuoteAndAnEllipsisStayWithANameInAnyText()
+    {
+        for (var width = 60; width <= 500; width++)
+        {
+            var chat = BuddyLines("see “`src/Pilot.Ui/WindowFonts.cs`”… then", width);
+            var bubble = TextWrap.Lines(Wide, "see “src/Pilot.Ui/WindowFonts.cs”… then", width, 100).Lines;
+
+            chat.Concat(bubble).ShouldAllBe(l => !l.StartsWith('”') && !l.StartsWith('…') && !l.EndsWith('“'), $"at {width}");
+        }
+        TextWrap.Lines(Wide, "src/Pilot.Ui/WindowFonts.cs", 288, 9).Lines.ShouldBe(["src/Pilot.Ui/WindowFonts", ".cs"]);
     }
 
     [Fact]
@@ -207,12 +240,14 @@ public sealed class ChineseLinesTests
     [Theory]
     [InlineData("docs/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/，看看")]
     [InlineData("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa，看看")]
+    [InlineData("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa”看看")]
+    [InlineData("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa……看看")]
     public void ATooltipLeavesOutSuchACutToo(string word)
     {
         var lines = TooltipLayer<RgbaImage>.Lines(word, text => text.Length * 8f).ToArray();
 
         string.Concat(lines).ShouldBe(word);
-        lines.ShouldAllBe(l => !l.StartsWith('，'));
+        lines.ShouldAllBe(l => MayStandAlone(l));
     }
 
     [Fact]

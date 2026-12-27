@@ -162,6 +162,8 @@ public static class ChatMarkdown
     {
         var result = new List<string>();
         var rest = line;
+        // Asked once for the line, not at every cut: a line of minified JSON is cut over a thousand times on each draw.
+        var unspaced = UnspacedText.In(line);
         const string Separators = " /\\-_.,:;=|";
         while (rest.Length > 0)
         {
@@ -172,10 +174,10 @@ public static class ChatMarkdown
                 break;
             }
             // At least one character a piece, so a room narrower than one still moves on.
-            var at = TextWrap.CutAt(rest, fit);
+            var at = TextWrap.CutAt(rest, fit, unspaced);
             for (var i = Math.Max(fit, 1) - 1; i > 0; i--)
             {
-                if (Separators.Contains(rest[i - 1]) && TextWrap.MayCut(rest, i))
+                if (Separators.Contains(rest[i - 1]) && WrappedProse.MayPart(rest.AsSpan(0, i), rest.AsSpan(i), unspaced))
                 {
                     at = i;
                     break;
@@ -392,9 +394,8 @@ public static class ChatMarkdown
         }
     }
 
-    // Whether a line may not break between two tokens of a Chinese or Japanese sentence: a comma after a name stays on the name's line.
-    private static bool StaysWith(Token before, Token after) =>
-        after.Glued && (UnspacedText.In(before.Text) || UnspacedText.In(after.Text)) && !UnspacedText.MayBreak(before.Text, after.Text);
+    // Whether a line may not break between two tokens: a comma or a closing quote after a name stays on the name's line.
+    private static bool StaysWith(Token before, Token after, bool unspaced) => after.Glued && WrappedProse.StayTogether(before.Text, after.Text, unspaced);
 
     private static float Gap(Token token, float space) => token.Glued ? 0 : space;
 
@@ -417,6 +418,8 @@ public static class ChatMarkdown
         var lines = new List<List<Token>>();
         var line = new List<Token>();
         var x = 0f;
+        // Whether the paragraph holds Chinese or Japanese: a code span or a bold name in it is a token with none.
+        var unspaced = tokens.Any(t => UnspacedText.In(t.Text));
         // What is still to place, the next one on top: a cut word puts its rest back.
         var pending = new Stack<Token>(Enumerable.Reverse(tokens));
         while (pending.TryPop(out var token))
@@ -437,7 +440,7 @@ public static class ChatMarkdown
             if (line.Count == 0)
             {
                 // A path or a name with no space, wider than the room: break it where it fits.
-                var at = TextWrap.CutAt(token.Text, Fitting(token.Text, room));
+                var at = TextWrap.CutAt(token.Text, Fitting(token.Text, room), unspaced);
                 if (at == token.Text.Length)
                 {
                     line.Add(token);
@@ -453,7 +456,7 @@ public static class ChatMarkdown
 
             // What may not begin a line takes the words before it along, unless that leaves none behind or they do not fit beside it.
             var stays = line.Count;
-            while (stays > 0 && StaysWith(line[stays - 1], stays < line.Count ? line[stays] : token))
+            while (stays > 0 && StaysWith(line[stays - 1], stays < line.Count ? line[stays] : token, unspaced))
             {
                 stays--;
             }
@@ -464,14 +467,16 @@ public static class ChatMarkdown
                 line.RemoveRange(stays, along.Count);
                 Next(along);
             }
-            else if (along.Count > 0 && !TextWrap.MayPart(line[^1].Text, token.Text))
+            else if (along.Count > 0 && !WrappedProse.MayPart(line[^1].Text, token.Text, unspaced))
             {
-                if (TakeEnd(stays, room - Gap(token, space) - w) is { } end)
+                var at = TextWrap.CutBack(token.Text, Fitting(token.Text, beside), unspaced);
+                var width = room - Gap(token, space);
+                // A closing mark after a name that fills the line: the name's end goes with it, or with what comes before the first cut of a word too long to go whole.
+                if ((TakeEnd(stays, width - w) ?? (at == 0 ? TakeEnd(stays, width - ToFirstCut(token.Text)) : null)) is { } end)
                 {
-                    // A closing mark after a name that fills the line: the name's end goes with it.
                     Next(end);
                 }
-                else if (TextWrap.CutBack(token.Text, Fitting(token.Text, beside)) is > 0 and var at)
+                else if (at > 0)
                 {
                     // An opening mark before a name too long to stand beside it: the name begins on the mark's line.
                     var (head, rest) = token.Cut(at);
@@ -496,6 +501,16 @@ public static class ChatMarkdown
         lines.RemoveAll(l => l.Count == 0);
         return lines;
 
+        float ToFirstCut(string text)
+        {
+            var at = 1;
+            while (at < text.Length && !WrappedProse.MayPart(text.AsSpan(0, at), text.AsSpan(at), unspaced))
+            {
+                at++;
+            }
+            return pen.Measure(text[..at], size).Width;
+        }
+
         int Fitting(string text, float width) => TextWrap.Fitting(t => pen.Measure(t, size).Width, text, width);
 
         // Ends the line and begins the next one with `start`.
@@ -514,7 +529,7 @@ public static class ChatMarkdown
                 for (var at = line[i].Text.Length - 1; at > 0; at--)
                 {
                     var word = line[i];
-                    if (char.IsLowSurrogate(word.Text[at]) || !TextWrap.MayPart(word.Text.AsSpan(0, at), word.Text.AsSpan(at)))
+                    if (!WrappedProse.MayPart(word.Text.AsSpan(0, at), word.Text.AsSpan(at), unspaced: true))
                     {
                         continue;
                     }

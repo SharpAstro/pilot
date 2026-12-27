@@ -40,7 +40,7 @@ internal static class SelectableTree
     /// together) in pieces the wrap can break between: a word is one leaf, or a row of leaves for parts styled differently, and
     /// each leaf is cut into one leaf per piece with its colour, size and link kept, so the pieces run on with no space the word
     /// did not have and the copy of them is the word. A sentence in Chinese or Japanese comes from Markdown already in pieces, so only a word that is long is
-    /// cut here, and a mark after a cut one stays on its line (<see cref="UnspacedText.MayBreak"/>).
+    /// cut here, and a mark after a cut one stays on its line (<see cref="WrappedProse.StayTogether"/>).
     /// </summary>
     private static ImmutableArray<Layout.Node> BreakLong(ImmutableArray<Layout.Node> words, int longWord)
     {
@@ -69,7 +69,7 @@ internal static class SelectableTree
                 {
                     var next = leaf with { Content = run with { Value = pieces[i] } };
                     // The parts are styled apart but read as one: a comma after a code span stays on its line.
-                    if (i == 0 && before.Length > 0 && (UnspacedText.In(before) || UnspacedText.In(pieces[i])) && !UnspacedText.MayBreak(before, pieces[i]))
+                    if (i == 0 && before.Length > 0 && WrappedProse.StayTogether(before, pieces[i], unspaced: false))
                     {
                         result[^1] = Together(result[^1], next);
                     }

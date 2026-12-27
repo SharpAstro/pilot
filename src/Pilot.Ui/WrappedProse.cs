@@ -143,14 +143,14 @@ internal static class WrappedProse
     /// Chinese and Japanese are cut where their lines may break (<see cref="UnspacedText"/>), and a long name or path among them as it would be alone.
     /// </summary>
     internal static IEnumerable<string> Break(string word, int longWord = LongWord) =>
-        UnspacedText.In(word)
-            ? KeepMarks(UnspacedText.Pieces(word).SelectMany(piece => piece.Length < longWord ? [piece] : AtSeparators(piece, longWord)))
-            : AtSeparators(word, longWord);
+        UnspacedText.In(word) ? KeepMarks(UnspacedText.Pieces(word).SelectMany(piece => piece.Length < longWord ? [piece] : AtSeparators(piece, longWord)))
+        // Markdown hands a sentence over in pieces, so a name with its closing quote (docs/…/”) comes here with nothing Chinese in it.
+        : System.Text.Ascii.IsValid(word) ? AtSeparators(word, longWord)
+        : KeepMarks(AtSeparators(word, longWord));
 
     /// <summary>
     /// <paramref name="pieces"/> of one word, with every cut left out that would begin a line with a closing mark of Chinese or Japanese, or end one with an
-    /// opening mark: a name or path is cut after a separator or by its length without a look at what follows (<c>docs/…/，</c>). A cut with none of those
-    /// scripts beside it stays.
+    /// opening mark: a name or path is cut after a separator or by its length without a look at what follows (<c>docs/…/，</c>). A cut beside ASCII alone stays.
     /// </summary>
     internal static IEnumerable<string> KeepMarks(IEnumerable<string> pieces)
     {
@@ -161,7 +161,7 @@ internal static class WrappedProse
             {
                 held = piece;
             }
-            else if (Parts(held, piece))
+            else if (MayPart(held, piece, HoldsBeside(held, piece)))
             {
                 yield return held;
                 held = piece;
@@ -177,13 +177,31 @@ internal static class WrappedProse
         }
     }
 
-    // Whether a line may end after `before` and begin with `after`: MayBreak answers only for those scripts, so a cut between two others is left to the caller.
-    private static bool Parts(string before, string after)
+    // Whether the character on either side of the cut is Chinese or Japanese.
+    private static bool HoldsBeside(string before, string after)
     {
         var last = before.Length > 1 && char.IsLowSurrogate(before[^1]) ? 2 : 1;
         var first = after.Length > 1 && char.IsHighSurrogate(after[0]) ? 2 : 1;
-        return !(UnspacedText.In(before.AsSpan(before.Length - last)) || UnspacedText.In(after.AsSpan(0, first))) || UnspacedText.MayBreak(before, after);
+        return UnspacedText.In(before.AsSpan(before.Length - last)) || UnspacedText.In(after.AsSpan(0, first));
     }
+
+    /// <summary>
+    /// Whether a word too long for its line may be cut into <paramref name="before"/> and <paramref name="after"/> (neither empty), going by the marks beside the
+    /// cut: no line begins with a closing mark or ends with an opening one, and no surrogate pair is halved. <see cref="UnspacedText.MayBreak"/> says no between
+    /// two Latin letters, where such a word has to be cut, so each side is asked about beside a Chinese character. A mark outside ASCII counts in any text:
+    /// Chinese shares <c>”</c> and <c>…</c> with other scripts, so a piece that holds one need hold nothing Chinese. One of ASCII, of which a path is full, counts only
+    /// with <paramref name="unspaced"/>, for a text of Chinese or Japanese; other text is cut there as it always was.
+    /// </summary>
+    internal static bool MayPart(ReadOnlySpan<char> before, ReadOnlySpan<char> after, bool unspaced) =>
+        ((!unspaced && char.IsAscii(before[^1])) || UnspacedText.MayBreak(before, "中"))
+        && ((!unspaced && char.IsAscii(after[0])) || UnspacedText.MayBreak("中", after));
+
+    /// <summary>
+    /// Whether two parts of one word that are styled apart (a code span and the mark after it) stay on one line: where the marks say so
+    /// (<see cref="MayPart"/>), and where a piece of a Chinese or Japanese sentence runs on into the next part.
+    /// </summary>
+    internal static bool StayTogether(string before, string after, bool unspaced) =>
+        ((UnspacedText.In(before) || UnspacedText.In(after)) && !UnspacedText.MayBreak(before, after)) || !MayPart(before, after, unspaced);
 
     private static IEnumerable<string> AtSeparators(string word, int longWord)
     {
