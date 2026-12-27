@@ -114,6 +114,23 @@ internal sealed class FakeNode
     /// <summary>Completes once the feed has opened <paramref name="count"/> streams.</summary>
     public Task Opened(int count) => _opened.AtLeast(count);
 
+    /// <summary>
+    /// Completes once <paramref name="feed"/> has taken what the node says it is, which it asks beside its first snapshot. Taken before the
+    /// feed starts and awaited before the first event is sent: an answer that comes later is a change in the middle of a test.
+    /// </summary>
+    public static Task Known(NodeFeed feed)
+    {
+        var known = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        feed.Changed += () =>
+        {
+            if (feed.Node is not null)
+            {
+                known.TrySetResult();
+            }
+        };
+        return known.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+    }
+
     /// <summary>Completes once the feed has asked the history <paramref name="count"/> times.</summary>
     public Task Asked(int count) => _asked.AtLeast(count);
 

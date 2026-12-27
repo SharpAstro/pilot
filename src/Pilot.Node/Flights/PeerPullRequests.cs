@@ -107,6 +107,15 @@ public sealed class PeerPullRequests(Func<IFleet?> fleet, TimeProvider time, Fun
         }
     }
 
+    // Whether a stream is kept for the peer. Internal so a test can ask right after Follow, which records it before it returns; a run starts later, on a pool thread.
+    internal bool Follows(string name)
+    {
+        lock (_gate)
+        {
+            return _peers.ContainsKey(name);
+        }
+    }
+
     // A run that has ended disposes its token source; stopping one that is already gone is no error.
     internal static void StopQuietly(CancellationTokenSource? stop)
     {
