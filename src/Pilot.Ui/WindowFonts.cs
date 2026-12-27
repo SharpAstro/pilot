@@ -14,6 +14,7 @@ namespace Pilot.Ui;
 /// After those two come the machine's own faces for the rest: its symbol face (⎿ ⧉), then its faces for other scripts, Chinese first. A character no
 /// face has is drawn as nothing at all, not as a box, so Chinese typed into the chat left the box and the sent row empty. A face's file is read whole
 /// the first time a character is looked for in it, and a script face is 10 to 20 MB, so the small symbol face is asked before them.
+/// A control character is asked of the UI face alone (DIR.Lib 14.12): a tab in a tool's output read them all.
 /// </para>
 /// </summary>
 public static class WindowFonts

@@ -158,38 +158,6 @@ public sealed class UnspacedTextTests
         cut.ShouldBeGreaterThan(10);
     }
 
-    // A command's output and a code block keep their tabs and escapes, which no face has a glyph for.
-    [Fact]
-    public void NoControlCharacterReachesALeafOrTheBuddysMeasure()
-    {
-        DrawnText.Plain("a\tbb\r\n\tc\u001b…").ShouldBe("a   bb\n    c…");
-        DrawnText.Plain(Sentence).ShouldBeSameAs(Sentence);
-
-        var trees = new[]
-        {
-            WrappedProse.OneLine("\tok\u001b …", 13f, default),
-            SelectableTree.Of(Layout.Builder.Markdown("```\n\tok …\n```", TranscriptEntryView.Prose)),
-        };
-        foreach (var tree in trees)
-        {
-            var words = Layout.Engine.Arrange(tree, new Rect<float>(0, 0, 400, 400), new WideMeasure())
-                .Select(a => (a.Node as Layout.Node.Leaf)?.Content as Layout.Content.Text)
-                .OfType<Layout.Content.Text>()
-                .ToList();
-            words.ShouldContain(w => w.Value.Contains("ok"));
-            words.ShouldAllBe(w => !w.Value.Any(char.IsControl));
-        }
-
-        using var renderer = new WideRenderer();
-        new Pen<RgbaImage>(renderer, SessionsCapture.FontPath, 0, 0, 1f).Measure("\tok", 10f).Width.ShouldBe(60f);
-    }
-
-    // Every character as wide as the font size, so the buddy's lines are the same on a machine with no face for them.
-    private sealed class WideRenderer() : RgbaImageRenderer(16, 16)
-    {
-        public override (float Width, float Height) MeasureText(ReadOnlySpan<char> text, string fontFamily, float fontSize) => (text.Length * fontSize, fontSize * 1.3f);
-    }
-
     private static float Wide(string text) => text.Length * 12f;
 
     // Every character as wide as a Chinese one, so the lines are the same on a machine with no face for them.

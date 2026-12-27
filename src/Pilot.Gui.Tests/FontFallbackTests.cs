@@ -90,27 +90,28 @@ public sealed class FontFallbackTests
         InkOf(new FontFaces(ui, null, null), texts).ShouldAllBe(ink => ink == 0, "in the UI face alone they are blank");
     }
 
-    // A character no face has makes every face be read. A line of code in ASCII alone asks no other face, until a narrow column cuts it: the ellipsis that ends
-    // it is beyond ASCII, and then each character of the line is looked for, a tab among them.
-    [Theory]
-    [InlineData(1200)]
-    [InlineData(200)]
-    public void ATabInCodeIsNeverMeasuredWhetherTheColumnCutsTheLineOrNot(int width)
+    // A tab in code or in a tool's output, beside a character past ASCII (the ellipsis that ends a cut line is one): no face has it, so looking for it would read
+    // every face of the machine, tens of megabytes. A face that was read is kept, so with its file gone it would still answer for ∮.
+    [Fact]
+    public void ATabOrAnEscapeReadsNoFaceOfTheMachine()
     {
         var ui = SessionsCapture.FontPath;
-        using var renderer = new Recording((uint)width, 120);
-        var widget = new Widget(renderer)
+        var mono = Path.Combine(Path.GetDirectoryName(ui).ShouldNotBeNull(), "DejaVuSansMono.ttf");
+        var machines = Path.Combine(Path.GetTempPath(), $"pilot-face-{Guid.NewGuid():N}.ttf");
+        File.Copy(ui, machines);
+        try
         {
-            FontPath = ui,
-            FontFallback = WindowFonts.Chain(ui, "", [Path.Combine(Path.GetDirectoryName(ui).ShouldNotBeNull(), "DejaVuSansMono.ttf")]).ShouldNotBeNull(),
-        };
+            var fonts = WindowFonts.Chain(mono, "", [machines]).ShouldNotBeNull();
+            using var renderer = new RgbaImageRenderer(16, 16);
+            fonts.Measure(renderer, "\tcp \u001b[32mbuild…\r", 13f).Width.ShouldBeGreaterThan(0f);
 
-        widget.Paint(SelectableTree.Of(Layout.Builder.Markdown("```\nall:\n\tcp build/output/pilot-gui.exe /usr/local/bin/pilot-gui\n```", TranscriptEntryView.Prose),
-            breakLongWords: true), width, 120);
-
-        renderer.Measured.ShouldContain(t => t.StartsWith("    cp ", StringComparison.Ordinal));
-        renderer.Measured.Any(t => t.EndsWith('…')).ShouldBe(width == 200, "the narrow column cuts the line, the wide one does not");
-        renderer.Measured.ShouldAllBe(t => !t.Any(char.IsControl));
+            File.Delete(machines);
+            fonts.TryResolveFont(new Rune('∮')).ShouldBeNull();
+        }
+        finally
+        {
+            File.Delete(machines);
+        }
     }
 
     [Fact]
@@ -167,18 +168,6 @@ public sealed class FontFallbackTests
             }
             return count;
         })];
-    }
-
-    // Keeps what it is asked to measure.
-    private sealed class Recording(uint width, uint height) : RgbaImageRenderer(width, height)
-    {
-        public List<string> Measured { get; } = [];
-
-        public override (float Width, float Height) MeasureText(ReadOnlySpan<char> text, string fontFamily, float fontSize)
-        {
-            Measured.Add(text.ToString());
-            return base.MeasureText(text, fontFamily, fontSize);
-        }
     }
 
     private sealed class Widget(Renderer<RgbaImage> renderer) : PixelWidgetBase<RgbaImage>(renderer)
