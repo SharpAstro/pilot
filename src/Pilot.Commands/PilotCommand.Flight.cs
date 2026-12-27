@@ -77,7 +77,7 @@ public static partial class PilotCommand
 
             var orderBefore = new Option<string?>("--before") { Description = "Put the flight just before this flight of the node, which must be at the level named" };
             var orderAfter = new Option<string?>("--after") { Description = "Put the flight just after this flight of the node, which must be at the level named" };
-            var order = Action(new Command("order", "Put the flight at a level (writing the issue's Priority field when it changes) and in your place among this node's flights of that level: first in it, or before or after the flight named. Admission takes the place inside the level; it drops when the level is changed another way") { Arguments = { code, level }, Options = { orderBefore, orderAfter } },
+            var order = Action(new Command("order", "Put the flight at a level (writing the issue's Priority field when it changes) and in your place among this node's flights of that level: first in it, or before or after the flight named. Only this flight gets the place; the others keep following the rules, and a flight goes no later than one that waits for it. The place drops when the level is changed another way") { Arguments = { code, level }, Options = { orderBefore, orderAfter } },
                 async (p, client, ct) =>
                 {
                     var beforeCode = p.GetValue(orderBefore);

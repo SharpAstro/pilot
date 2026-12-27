@@ -376,7 +376,9 @@ public static class Verbs
     /// <summary>
     /// <c>flight-order flight/&lt;code&gt; &lt;urgent|high|medium|low|none&gt; [before|after &lt;code&gt;]</c> (pilot #260): puts the flight at that level (writing the
     /// issue's Priority field as <see cref="FlightPriority"/> does when the level changes) and before or after another flight of this node at that level, or
-    /// first in the level with no neighbour named. The place is stored on <see cref="FlightRow.QueuePlace"/> and admission takes it inside the level.
+    /// first in the level with no neighbour named. The place is stored on <see cref="FlightRow.QueuePlace"/> and admission takes it inside the level
+    /// (<see cref="QueueOrder.Of"/>): only the flight named is given one (<see cref="QueuePlace.Given"/>). A place behind a flight that waits for this one,
+    /// or ahead of one it waits for, is refused.
     /// </summary>
     public const string FlightOrder = "flight-order";
 

@@ -102,9 +102,9 @@ public sealed class FlightOrderTests : LegCommanderTestsBase
 
         result.Ok.ShouldBeTrue(result.Error);
         Order(IssuePriority.High).ShouldBe(["TIA2", "TIA1", "TIA3"]);
-        Row(2).QueuePlace.ShouldBe(new QueuePlace(IssuePriority.High, 0));
-        Row(1).QueuePlace.ShouldBe(new QueuePlace(IssuePriority.High, 1));
-        Row(3).QueuePlace.ShouldBe(new QueuePlace(IssuePriority.High, 2));
+        Row(2).QueuePlace.ShouldBe(new QueuePlace(IssuePriority.High, 0) { Given = false });
+        Row(1).QueuePlace.ShouldBe(new QueuePlace(IssuePriority.High, 1) { Given = true });
+        Row(3).QueuePlace.ShouldBe(new QueuePlace(IssuePriority.High, 2) { Given = false });
         result.Made.ShouldBe("TIA1 now after TIA2 at High");
     }
 
@@ -256,6 +256,94 @@ public sealed class FlightOrderTests : LegCommanderTestsBase
         // A level changed some other way (GitHub, the label) leaves the place asleep: it counts for nothing at Medium.
         _state.UpdateFlight("TIA1", f => f with { QueuePlace = new QueuePlace(IssuePriority.High, 0), IssuePriority = IssuePriority.Medium });
         QueueOrder.LiveRank(Row(1).QueuePlace, Row(1).IssuePriority).ShouldBeNull();
+    }
+
+    // The one order of this node's flights, with the waits of their rows.
+    private string[] Queue() =>
+        [.. QueueOrder.Of(_state.Flights().Where(f => f.State != FlightState.Landed).Select(f => new QueueItem("DE1", f.Code, f.IssuePriority,
+            QueueOrder.LiveRank(f.QueuePlace, f.IssuePriority), f.QueuePlace?.Given == true, false, f.CreatedAt, [.. f.Connections.Select(c => ("DE1", c))])))
+            .Select(s => s.Code)];
+
+    private void Waits(int issue, params int[] on) => _state.UpdateFlight($"TIA{issue}", f => f with { Connections = [.. on.Select(i => $"TIA{i}")] });
+
+    [Fact]
+    public async Task OnlyTheFlightNamedIsGivenAPlaceAndTheOthersFollowALaterDependent()
+    {
+        Put(1, IssuePriority.High, 0);
+        Put(2, IssuePriority.High, 1);
+        Put(3, IssuePriority.High, 2);
+        Put(4, IssuePriority.High, 3);
+
+        (await Order("TIA4", "high")).Ok.ShouldBeTrue();
+
+        _state.Flights().Where(f => f.QueuePlace?.Given == true).Select(f => f.Code).ShouldBe(["TIA4"]);
+        Queue().ShouldBe(["TIA4", "TIA1", "TIA2", "TIA3"]);
+        // Now TIA2 is waited for: it goes ahead of the older TIA1, whatever rank it was numbered with.
+        Put(5, IssuePriority.High, 4);
+        Waits(5, 3);
+        Queue().ShouldBe(["TIA4", "TIA3", "TIA1", "TIA2", "TIA5"]);
+    }
+
+    [Fact]
+    public async Task AnEarlierGivenPlaceSurvivesAnotherFlightsOrder()
+    {
+        Put(1, IssuePriority.High, 0);
+        Put(2, IssuePriority.High, 1);
+        Put(3, IssuePriority.High, 2);
+        (await Order("TIA3", "high")).Ok.ShouldBeTrue();
+
+        (await Order("TIA2", "high", "after", "TIA3")).Ok.ShouldBeTrue();
+
+        Row(3).QueuePlace.ShouldBe(new QueuePlace(IssuePriority.High, 0) { Given = true });
+        Row(2).QueuePlace.ShouldBe(new QueuePlace(IssuePriority.High, 1) { Given = true });
+        Row(1).QueuePlace.ShouldBe(new QueuePlace(IssuePriority.High, 2) { Given = false });
+    }
+
+    [Theory]
+    [InlineData("after", 3, "TIA3 waits for TIA1", "cannot go after TIA3")]
+    [InlineData("before", 4, "TIA1 waits for TIA4", "cannot go before TIA4")]
+    public async Task APlaceTheOrderCouldNotHoldIsRefusedAndNothingIsWritten(string side, int neighbour, string waits, string cannot)
+    {
+        _github.HasPriorityField = true;
+        Put(1, IssuePriority.Low, 0);
+        Put(2, IssuePriority.High, 1);
+        Put(3, IssuePriority.High, 2);
+        Put(4, IssuePriority.High, 3);
+        // Either TIA3 waits for TIA1, or TIA1 waits for TIA4, both through TIA2.
+        if (side == "after")
+        {
+            Waits(3, 2);
+            Waits(2, 1);
+        }
+        else
+        {
+            Waits(1, 2);
+            Waits(2, 4);
+        }
+
+        var result = await Order("TIA1", "high", side, $"TIA{neighbour}");
+
+        result.Ok.ShouldBeFalse();
+        var error = result.Error.ShouldNotBeNull();
+        error.ShouldContain(waits);
+        error.ShouldContain(cannot);
+        _github.PrioritySets.ShouldBeEmpty();
+        Row(1).IssuePriority.ShouldBe(IssuePriority.Low);
+        _state.Flights().ShouldAllBe(f => f.QueuePlace == null);
+    }
+
+    [Fact]
+    public async Task AFlightAThirdOneWaitsForIsSaidToGoEarlierThanAsked()
+    {
+        Put(1, IssuePriority.Urgent, 0);
+        Put(2, IssuePriority.High, 1);
+        Put(3, IssuePriority.High, 2);
+        Waits(1, 3);
+
+        var result = await Order("TIA3", "high", "after", "TIA2");
+
+        result.Ok.ShouldBeTrue(result.Error);
+        result.Made.ShouldBe("TIA3 now after TIA2 at High; it still goes earlier than that, as TIA1 waits for it");
     }
 
     [Fact]
