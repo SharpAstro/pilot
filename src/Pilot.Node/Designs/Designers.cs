@@ -79,13 +79,13 @@ public sealed class Designers(NodeState state, DesignStore store, IWorkerLaunche
     }
 
     /// <summary>
-    /// Tells the designer of <paramref name="id"/> what the owner typed into DESIGN.md (PIL1171) without waking it: the words wait on the record and go with its next say,
-    /// resume or start (<see cref="Ask"/>); a designer working now is told at its next turn, never interrupted.
+    /// Tells the designer of <paramref name="id"/> what the owner typed into DESIGN.md (PIL1171), or whose mark stands in <paramref name="voice"/> (<see cref="SessionVoice"/>), without waking it: the words
+    /// wait on the record and go with its next say, resume or start (<see cref="Ask"/>); a designer working now is told at its next turn, never interrupted.
     /// </summary>
-    public void Queue(string id, string part, string cell, string text)
+    public void Queue(string id, string part, string cell, string text, string voice = "")
     {
         var where = cell.Trim().Length == 0 ? part + " of the design" : $"{part} of {cell.Trim()}";
-        var lead = $"The owner typed into DESIGN.md: {where} now reads: ";
+        var lead = $"{(voice.Length == 0 ? "The owner " : voice)}typed into DESIGN.md: {where} now reads: ";
         // Every autosave of one part is one more edit: the designer is told the part's last words once, not each save.
         store.Update(id, r => r with { DesignerTyped = [.. r.DesignerTyped.Where(l => !l.StartsWith(lead, StringComparison.Ordinal)), lead + text.Trim()] });
     }

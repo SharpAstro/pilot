@@ -53,11 +53,11 @@ public sealed class InterruptedSayRetryTests : IDisposable
     private string LedgerFile => SessionLedger.FileIn(Path.Combine(_root, "data"));
 
     /// <summary>The previous node's ledger: the worker was marked as being stopped and resumed for <paramref name="text"/> from <paramref name="who"/>.</summary>
-    private void Mark(string who, string text, bool senderRetries = false, bool compact = false)
+    private void Mark(string who, string text, bool senderRetries = false, bool compact = false, bool persons = false, bool unseen = false)
     {
         var previous = new SessionLedger(LedgerFile);
         previous.Started(Worker, "pil5-worker", SessionRoles.Resolve("pil5-worker", background: true), SessionStartReasons.Other, "claude-sonnet-5-5");
-        previous.ResumeBegun([Worker], who, text, senderRetries, compact);
+        previous.ResumeBegun([Worker], who, text, senderRetries, compact, persons, unseen);
     }
 
     /// <summary>The next node, its first poll done: the worker is listed with a process (<paramref name="live"/>) or stopped with none.</summary>
@@ -144,13 +144,51 @@ public sealed class InterruptedSayRetryTests : IDisposable
     [Fact]
     public async Task APersonsSayCutByTheStopIsResumedWithTheirWordsAsTheyWere()
     {
-        Mark("gui", "please go on");
+        Mark("gui", "please go on", persons: true);
         await StartAsync(live: false);
 
         await _messenger.RetryInterruptedAsync(Ct);
 
         _delivery.Resumes.Single().Text.ShouldBe("please go on");
         _ledger.Find([Worker]).ShouldNotBeNull().ResumeMark.ShouldBeNull();
+    }
+
+    /// <summary>What was not the person's before the stop is not theirs after it, and one that an older release left, which did not say, is taken for a session's.</summary>
+    [Theory]
+    [InlineData("du1-pil5-parser", false, "[session du1-pil5-parser] please go on")]
+    [InlineData("gui", false, "[session gui] please go on")]
+    [InlineData("cli", true, "[program cli] please go on")]
+    public async Task ASayOfAnybodyElseCutByTheStopIsResumedUnderTheirName(string who, bool unseen, string text)
+    {
+        Mark(who, "please go on", unseen: unseen);
+        await StartAsync(live: false);
+
+        await _messenger.RetryInterruptedAsync(Ct);
+
+        _delivery.Resumes.Single().Text.ShouldBe(text);
+    }
+
+    /// <summary>The mark that a say leaves while it stops and resumes a session says whose it is, for the node that finds it.</summary>
+    [Theory]
+    [InlineData("gui", false, false, true, false)]
+    [InlineData("du1-pil5-parser", true, false, false, false)]
+    [InlineData("cli", true, true, false, true)]
+    public async Task ASayInFlightSaysOnTheLedgerWhoseItIs(string who, bool agent, bool unseen, bool persons, bool noted)
+    {
+        new SessionLedger(LedgerFile).Started(Worker, "pil5-worker", SessionRoles.Resolve("pil5-worker", background: true), SessionStartReasons.Other, "claude-sonnet-5-5");
+        await StartAsync(live: true);
+        _agents.Json = AgentRows.List(AgentRows.Background(AgentRows.SessionB, "pil5-worker", "done", pid: 4343, status: "idle", cwd: Cwd));
+        SessionResumeMark? mark = null;
+        _delivery.DuringStop = () =>
+        {
+            mark = _ledger.Find([Worker])?.ResumeMark;
+            return Task.CompletedTask;
+        };
+
+        await _messenger.SayAsync(new CommandRequest { Verb = Verbs.Say, Target = Verbs.SessionTarget(Worker), Args = ["please go on"], Who = who, Agent = agent, Unseen = unseen }, Ct);
+
+        var left = mark.ShouldNotBeNull();
+        (left.Who, left.Text, left.Persons, left.Unseen).ShouldBe((who, "please go on", persons, noted));
     }
 
     [Fact]

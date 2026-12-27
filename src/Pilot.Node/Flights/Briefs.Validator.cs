@@ -70,6 +70,7 @@ public static partial class Briefs
         text.AppendLine($"- A fact is false: `{run} leg validate no-go \"<each stale fact, with the command that showed it and what was true instead>\"`.");
         text.AppendLine("Answer GO unless a fact is false. Then end your turn with the same answer.");
         text.AppendLine(AttachmentRule(run));
+        text.AppendLine(VoiceRule);
         AppendPlacement(text, flight, nodeLabels);
         AppendReboot(text, reboot);
         return text.ToString();

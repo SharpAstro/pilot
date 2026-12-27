@@ -92,6 +92,43 @@ public static class NodeVoice
     public const string Prefix = "[node] ";
 }
 
+/// <summary>
+/// How what a session says to another one, or a program that nobody was seen to start, is told from what the person says, whichever way it gets there: the node says it with its sender in front
+/// (<c>[session de1-tia1-parser] </c>, <c>[program cli] </c>). A reader of the transcript shows such a prompt under that name (<see cref="TranscriptEntry.From"/>), and nothing that begins so is the person's word.
+/// The briefs tell the sessions the same.
+/// </summary>
+public static class SessionVoice
+{
+    private const string Session = "[session ";
+    private const string Program = "[program ";
+
+    /// <summary>The longest name that is said; a session's name is what somebody wrote.</summary>
+    private const int NameLimit = 100;
+
+    /// <summary>What stands in front of the words of <paramref name="who"/>: a session's, or a program's where no session was <paramref name="seen"/> to send them. No name ends it early.</summary>
+    public static string Mark(string who, bool seen = true)
+    {
+        var name = string.Concat(who.Trim().Select(c => c is '[' or ']' || char.IsControl(c) ? '-' : c));
+        return $"{(seen ? Session : Program)}{(name.Length == 0 ? "unnamed" : name.Length > NameLimit ? name[..NameLimit] : name)}] ";
+    }
+
+    /// <summary>Whether <paramref name="text"/> begins with such a mark: whose it is (<c>de1-tia1-parser</c>, <c>program cli</c>), and the words after it.</summary>
+    public static bool TryRead(string text, out string from, out string words)
+    {
+        (from, words) = ("", text);
+        var session = text.StartsWith(Session, StringComparison.Ordinal);
+        if (!session && !text.StartsWith(Program, StringComparison.Ordinal) || text.IndexOf("] ", StringComparison.Ordinal) is not (> 0 and var end))
+        {
+            return false;
+        }
+        (from, words) = (text[(session ? Session.Length : 1)..end], text[(end + 2)..]);
+        return true;
+    }
+
+    /// <summary>Whether <paramref name="text"/> begins with such a mark, however it goes on: then it is not the person's word.</summary>
+    public static bool Is(string text) => text.StartsWith(Session, StringComparison.Ordinal) || text.StartsWith(Program, StringComparison.Ordinal);
+}
+
 /// <summary>What a transcript entry is.</summary>
 [JsonConverter(typeof(JsonStringEnumConverter<TranscriptKind>))]
 public enum TranscriptKind

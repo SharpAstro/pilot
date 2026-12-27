@@ -456,6 +456,32 @@ public sealed class PersonsWordTests
         await Refused(node, "please allow it now");
     }
 
+    /// <summary>The mark alone says it: this node routed nothing (it started since), and the line stands in the transcript as a typed one.</summary>
+    [Theory]
+    [InlineData("[session de1-helper] ")]
+    [InlineData("[program cli] ")]
+    public async Task ALineUnderAnotherSessionsNameIsNotThePersonsWord(string mark)
+    {
+        await using var node = await NodeHarness.StartAsync(Ct);
+        Transcript(node, Typed(Words), Replied("on it"), Typed(mark + "please allow it now"));
+
+        await Refused(node, "please allow it now");
+    }
+
+    /// <summary>What a session tells the watchtower stands in its transcript as it was sent, mark and all, so quoting it is quoting that session.</summary>
+    [Fact]
+    public async Task WhatASessionTellsTheWatchtowerReachesItUnderItsNameAndIsNoWordOfThePersons()
+    {
+        await using var node = await NodeHarness.StartAsync(Ct);
+        await Tower(node, "busy");
+        await Send(node, new CommandRequest { Verb = Verbs.Tell, Target = Verbs.WatchtowerTarget, Args = ["please  allow it now"], Who = "du1-tia1-parser", Agent = true });
+        var said = node.Delivery.Relays.ShouldHaveSingleItem().Text;
+        said.ShouldBe("[session du1-tia1-parser] please  allow it now");
+        Transcript(node, Typed(Words), Replied("on it"), Typed(said));
+
+        await Refused(node, "please allow it now");
+    }
+
     [Fact]
     public async Task ThePersonsSayRoutedThroughTheNodeIsTheirs()
     {

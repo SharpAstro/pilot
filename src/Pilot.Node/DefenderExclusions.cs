@@ -203,10 +203,16 @@ public static partial class DefenderExclusions
         live.Readable || record is null ? live : live with { Readable = true, Paths = record.Paths, Processes = record.Processes };
 
     /// <summary>
-    /// The elevated script: one <c>Add-MpPreference</c> line for each folder and each process, each as a string that
+    /// Loads Defender's commands from the system's folder. Left to find them itself, pwsh 7 takes a module that is not marked for it through Windows PowerShell, and loads what it wrote for that from the temporary folder of the person.
+    /// </summary>
+    internal const string LoadDefender =
+        "Import-Module -SkipEditionCheck -ErrorAction Stop -Name ([IO.Path]::Combine([Environment]::GetFolderPath('System'), 'WindowsPowerShell', 'v1.0', 'Modules', 'Defender', 'Defender.psd1'))\n";
+
+    /// <summary>
+    /// The elevated script: <see cref="LoadDefender"/>, then one <c>Add-MpPreference</c> line for each folder and each process, each as a string that
     /// pwsh takes literally (<see cref="ElevatedScript.Quoted"/>). Adding one that is there changes nothing. With
     /// <paramref name="recordPath"/> it ends by writing Get-MpPreference's exclusions there as JSON (<see cref="Record"/>), when it
-    /// can read them, for the node, which cannot.
+    /// can read them, for the node, which cannot. Empty when there is nothing to add or write.
     /// </summary>
     public static string Script(IEnumerable<string> paths, IEnumerable<string> processes, string? recordPath = null)
     {
@@ -226,7 +232,7 @@ public static partial class DefenderExclusions
             script.Append("if ($now -and -not ($seen -match '^N/A')) { [pscustomobject]@{ At = (Get-Date).ToString('o'); Paths = @($now.ExclusionPath); Processes = @($now.ExclusionProcess) } | ConvertTo-Json -Compress | Set-Content -LiteralPath ")
                 .Append(Quote(recordPath)).Append(" -Encoding utf8 }\n");
         }
-        return script.ToString().TrimEnd('\n');
+        return script.Length == 0 ? "" : LoadDefender + script.ToString().TrimEnd('\n');
     }
 
     private static string Quote(string value) => ElevatedScript.Quoted(value);

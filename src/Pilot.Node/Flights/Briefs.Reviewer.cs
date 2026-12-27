@@ -158,6 +158,7 @@ public static partial class Briefs
         text.AppendLine(AttachmentRule(run));
         text.AppendLine(OtherRepoRule(run));
         text.AppendLine(ReportRule(run));
+        text.AppendLine(VoiceRule);
         text.AppendLine();
         text.AppendLine("## Your verdict");
         text.AppendLine($"- Ready: `{run} review pass \"<what you checked, in a line or two>\"`. With only not blocking findings, still `pass`, and");

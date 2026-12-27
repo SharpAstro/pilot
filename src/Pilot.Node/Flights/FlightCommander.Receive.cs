@@ -104,13 +104,37 @@ public sealed partial class FlightCommander
         }
         foreach (var card in move.Cards.Where(c => c is { State: CardState.Open, Bin: not CardBin.Handled } && FlightMove.IsAbout(c, code)))
         {
-            state.RaiseCard(card.Bin, card.Kind, card.Subject, card.Title, card.Detail, card.Choices, card.Link, card.AskedBy, card.Why, cause: card.Cause);
+            state.RaiseCard(card.Bin, card.Kind, card.Subject, card.Title, card.Detail, ChoicesHere(card, sent, gitHub), card.Link, card.AskedBy, card.Why, cause: card.Cause);
         }
         // The item says it flies here too (the sender takes its own label off once it has let go): a refusal is a card, not a lost flight.
         await LabelAsync(repoPath, sent.Item, code, null, cancellationToken, sent.PullRequest);
         var way = $"{code} {moved.Text}{(filesIn > 0 ? $"; {RebootFilesWay}: {filesIn}" : "")}";
         state.RaiseCard(CardBin.Handled, ReceivedKind, Verbs.FlightTarget(code), way, $"{move.From} handed {code} over to {Machine}, which made its plane at {plane.Worktree} from {plane.Branch} on origin");
         return (code, way);
+    }
+
+    /// <summary>What a button of a card that comes with a flight may do here: an ordinary step of that flight, of a leg of it or of its PR.</summary>
+    private static readonly IReadOnlySet<string> FlightSteps = new HashSet<string>(StringComparer.Ordinal)
+    {
+        Verbs.PlanFlight, Verbs.PlanLeg, Verbs.StartLeg, Verbs.FinishLeg, Verbs.RemoveLeg, Verbs.GoAround, Verbs.HoldForFollowUp, Verbs.ExtendBudget, Verbs.Ground, Verbs.Unground, Verbs.FlyAnyway, Verbs.MoveFlight,
+        Verbs.Fold, Verbs.Separate, Verbs.ConnectOverlap, Verbs.Disconnect, Verbs.EnsureFollowUps, Verbs.FlightPriority, Verbs.OpenPr, Verbs.StartReview, Verbs.Review, Verbs.AllowRound, Verbs.Clear, Verbs.NoteEnd, Verbs.CiBudget,
+        Verbs.RerunChecks, Verbs.Merge, Verbs.Land, Verbs.BranchRetry, Verbs.ReviewPr, Verbs.PostReview, Verbs.FixPr, Verbs.PushFix, Verbs.KeepFixPatch, Verbs.KeepPr, Verbs.ClosePr,
+    };
+
+    /// <summary>
+    /// The buttons of a card that came with <paramref name="flight"/>, as this node takes them over. One runs as the person who presses it, and its words are the other machine's: so it is a step of this very flight, what it does is said from this
+    /// node's own table (<see cref="ChoiceConsequences"/>), and one that overrules a gate stays behind, as its words need not say so. The card's own dismissal is for its number here.
+    /// </summary>
+    private static CardChoice[] ChoicesHere(CardRow card, FlightRow flight, string gitHub)
+    {
+        var own = Verbs.FlightTarget(flight.Code);
+        var pr = flight.PullRequest is { } number ? Verbs.PrTarget(gitHub, number) : null;
+        CardChoice Plain(CardChoice choice, string target) => new() { Label = choice.Label, Verb = choice.Verb, Target = target, Args = choice.Args, AsksFor = choice.AsksFor, Hint = choice.Hint, Status = choice.Status, Note = choice.Note };
+        return [.. card.Choices.Where(c => c.Verb == Verbs.Dismiss && (c.Target.Length == 0 || c.Target == Verbs.CardTarget(card.Id))
+                || FlightSteps.Contains(c.Verb) && (c.Target == own || c.Target.StartsWith(own + "/", StringComparison.Ordinal) || c.Target == pr)
+                    // Whoever presses it is not the reviewer.
+                    && !DecisionSources.IsOverride(new CommandRequest { Verb = c.Verb, Target = c.Target, Args = c.Args, Who = "cli" }, reviewer: ""))
+            .Select(c => Plain(c, c.Verb == Verbs.Dismiss ? "" : c.Target))];
     }
 
     /// <summary>What to do with a flight of a machine outside the fleet, for a refusal to take it over.</summary>
@@ -149,7 +173,7 @@ public sealed partial class FlightCommander
     /// <summary>Where this node keeps reboot files (<c>&lt;data&gt;/reboot</c>); null writes none, as a node made without one.</summary>
     public string? RebootFolder { get; set; }
 
-    // Writes the files a move carries, under their own names (never a path): only a flight-<code> file, which the node's briefs read. Returns how many are in.
+    // Writes the files a move carries, under their own names (never a path): only one of this flight's, which the node's briefs read. Returns how many are in.
     private int TakeRebootFiles(FlightMove move)
     {
         if (RebootFolder is not { Length: > 0 } folder || move.RebootFiles is not { Length: > 0 } files)
@@ -160,15 +184,16 @@ public sealed partial class FlightCommander
         foreach (var file in files)
         {
             var name = Path.GetFileName(file.Name);
-            if (name != file.Name || !name.StartsWith($"flight-{move.Flight.Code}", StringComparison.Ordinal) || !name.EndsWith(".md", StringComparison.Ordinal)
-                || !name.Contains("-reboot-", StringComparison.Ordinal) || file.Text.Trim().Length == 0)
+            if (name != file.Name || !RebootPrep.IsFileOf(name, move.Flight.Code) || file.Text.Trim().Length == 0)
             {
                 continue;
             }
             try
             {
                 Directory.CreateDirectory(folder);
-                File.WriteAllText(Path.Combine(folder, name), file.Text.Length > RebootPrep.MaxBriefText ? file.Text[..RebootPrep.MaxBriefText] : file.Text);
+                var path = Path.Combine(folder, name);
+                File.WriteAllText(path, file.Text.Length > RebootPrep.MaxBriefText ? file.Text[..RebootPrep.MaxBriefText] : file.Text);
+                RebootFiles.Take(path);
                 count++;
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

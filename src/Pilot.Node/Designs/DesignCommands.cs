@@ -23,20 +23,20 @@ public sealed class DesignCommands(NodeState state, DesignStore store, Designers
                 case Verbs.DesignNew:
                     // args: repo, title (either may be empty), brief.
                     // args: repo, title (either may be empty), brief, then any terminal sizes.
-                    var row = MakeNew(args);
+                    var row = MakeNew(command);
                     return state.Complete(command, null, made: row.ShownId);
                 case Verbs.DesignTerminals:
                     var sized = store.SetTerminals(IdOf(command), args);
                     return state.Complete(command, null, made: sized.Terminals.Length == 0 ? $"{sized.ShownId} terminals: none" : $"{sized.ShownId} terminals: {string.Join(' ', sized.Terminals)}");
                 case Verbs.DesignBrief:
-                    var words = string.Join(' ', args);
+                    var words = Voiced(command, string.Join(' ', args));
                     var briefed = store.Brief(IdOf(command), words);
                     // A new piece of the brief resumes the designer with it (or starts it, when there is none).
                     designers?.Ask(briefed.Id, words);
                     return state.Complete(command, null, made: briefed.ShownId);
                 case Verbs.DesignSay:
                     // args: the words, then (optionally) a picture's name and its bytes in base64.
-                    var said = args.Length > 0 ? args[0] : "";
+                    var said = Voiced(command, args.Length > 0 ? args[0] : "");
                     var pictureBytes = args.Length > 2 && args[2].Length > 0 ? Convert.FromBase64String(args[2]) : null;
                     var sayId = KeyOf(command);
                     var picturePath = store.Say(sayId, said, args.Length > 1 ? args[1] : null, pictureBytes);
@@ -59,8 +59,8 @@ public sealed class DesignCommands(NodeState state, DesignStore store, Designers
                     var rendered = store.Render(IdOf(command));
                     return state.Complete(command, null, made: $"{rendered.Length} render{(rendered.Length == 1 ? "" : "s")}: {string.Join(", ", rendered)}");
                 case Verbs.DesignPublish:
-                    // args: the why, then optionally "owner" for a version the owner typed.
-                    var published = store.Publish(IdOf(command), args.Length > 0 ? args[0] : "", owner: args.Length > 1 && string.Equals(args[1], "owner", StringComparison.Ordinal));
+                    // args: the why, then optionally "owner" for a version the owner typed, which nobody else says.
+                    var published = store.Publish(IdOf(command), args.Length > 0 ? args[0] : "", owner: args.Length > 1 && string.Equals(args[1], "owner", StringComparison.Ordinal) && Pilot.Node.Standing.IsThePersons(command));
                     state.RefreshIdeaDesigns();
                     // The labels come off once the version is on the issue (the sync settles them at its end); with no sync here they come off now.
                     locks?.Release(published.Id, kick: sync is null);
@@ -74,7 +74,7 @@ public sealed class DesignCommands(NodeState state, DesignStore store, Designers
                     var editCell = args.Length > 1 ? args[1] : "";
                     var typed = store.Edit(editId, editPart, editCell, args.Length > 2 ? args[2] : "", args.Length > 3 ? args[3] : null);
                     // The designer is told at its next turn, never woken for it.
-                    designers?.Queue(editId, editPart.Trim().ToLowerInvariant(), editCell, typed);
+                    designers?.Queue(editId, editPart.Trim().ToLowerInvariant(), editCell, typed, VoiceOf(command));
                     // The owner typing has the design open for editing: the issue is labelled, in the background, and a failure never blocks the edit.
                     locks?.Want(editId);
                     return state.Complete(command, null, made: $"{Shown(editId)} draft: {editPart.Trim().ToLowerInvariant()} typed");
@@ -145,10 +145,16 @@ public sealed class DesignCommands(NodeState state, DesignStore store, Designers
         }
     }
 
+    // What stands in front of words that go to a designer: nothing for the owner's, else whose they are, as in what is said to a session (SessionVoice).
+    private static string VoiceOf(CommandRequest command) => Pilot.Node.Standing.IsThePersons(command) ? "" : SessionVoice.Mark(command.Who, seen: !command.Unseen);
+
+    private static string Voiced(CommandRequest command, string words) => string.IsNullOrWhiteSpace(words) ? words : VoiceOf(command) + words;
+
     // The design of design-new's args as the node's counter numbers it: DSN-<n>; its brief wakes its designer (PIL1151, in the background, after each other).
-    private DesignRow MakeNew(string[] args)
+    private DesignRow MakeNew(CommandRequest command)
     {
-        var row = store.New(args.Length > 0 ? args[0] : null, args.Length > 1 ? args[1] : null, args.Length > 2 ? args[2] : "", args.Length > 3 ? args[3..] : []);
+        var args = command.Args ?? [];
+        var row = store.New(args.Length > 0 ? args[0] : null, args.Length > 1 ? args[1] : null, Voiced(command, args.Length > 2 ? args[2] : ""), args.Length > 3 ? args[3..] : []);
         if (args.Length > 2 && args[2].Trim().Length > 0)
         {
             designers?.Ask(row.Id, null);
@@ -170,7 +176,7 @@ public sealed class DesignCommands(NodeState state, DesignStore store, Designers
     {
         try
         {
-            var row = MakeNew(command.Args ?? []);
+            var row = MakeNew(command);
             return state.Complete(command, null, made: sync is null ? row.ShownId : await sync.MadeAnswerAsync(row, cancellationToken));
         }
         catch (Exception ex) when (ex is DesignException or FormatException)

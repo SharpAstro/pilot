@@ -428,6 +428,7 @@ public sealed class RebootPrep : BackgroundService
             {
                 SayWorkInFile(expected.File, workNote);
             }
+            RebootFiles.Take(expected.File);
             lock (_gate)
             {
                 // A cancel that came while the work was read ends nobody more; from here this session is ended, whatever comes meanwhile.
@@ -459,6 +460,11 @@ public sealed class RebootPrep : BackgroundService
             }
             finally
             {
+                if (row is { State: SessionState.Working })
+                {
+                    // Past the bound and still at work: it may have written on until now.
+                    RebootFiles.Take(expected.File);
+                }
                 lock (_gate)
                 {
                     _saving = null;
@@ -573,7 +579,7 @@ public sealed class RebootPrep : BackgroundService
         {
             try
             {
-                if (File.Exists(file) && File.ReadAllText(file) is { Length: > 0 } text && text.Trim().Length > 0)
+                if (RebootFiles.Text(file) is { Length: > 0 } text && text.Trim().Length > 0)
                 {
                     carried.Add(new RebootFileText { Name = Path.GetFileName(file), Text = text.Length > MaxBriefText ? text[..MaxBriefText] : text });
                 }
@@ -772,11 +778,22 @@ public sealed class RebootPrep : BackgroundService
             SetMaintenance?.Invoke(false);
         }
         state.CloseCardsAbout(Verbs.NodeTarget, $"resumed by {who}", ReadyKind);
-        var files = saved.Count > 0 ? saved : Directory.Exists(folder) ? [.. Directory.EnumerateFiles(folder, "*-reboot-*.md").Select(f => new Expected("", Path.GetFileName(f), FlightOf(f), f, DateTimeOffset.MinValue, "saved"))] : [];
+        foreach (var file in saved.Where(e => e.Outcome is null && HasText(e.File)))
+        {
+            // The machine went down before the node had looked at it.
+            RebootFiles.Take(file.File);
+        }
+        var files = saved.Count > 0 ? saved : Directory.Exists(folder) ? [.. Directory.EnumerateFiles(folder, "*-reboot-*.md").Where(RebootFiles.IsTaken).Select(f => new Expected("", Path.GetFileName(f), FlightOf(f), f, DateTimeOffset.MinValue, "saved"))] : [];
         foreach (var file in files)
         {
             if (file.Flight is not { } flight || movedAway.Contains(flight))
             {
+                continue;
+            }
+            if (File.Exists(file.File) && RebootFiles.Text(file.File) is null)
+            {
+                state.RaiseCard(CardBin.Handled, Kind, Verbs.FlightTarget(flight), $"{file.Flight} resumes without its reboot file",
+                    $"{file.File} is not as it was when its session ended, so nobody is briefed from it: the next session of {file.Flight} starts from the plane and the branch. Look into the file, and tell it what it needs of that.");
                 continue;
             }
             state.RaiseCard(CardBin.Handled, Kind, Verbs.FlightTarget(flight), $"{file.Flight} resumes from its reboot file",
@@ -829,6 +846,11 @@ public sealed class RebootPrep : BackgroundService
                 _by = record.By ?? "";
                 _maintenanceWasOn = record.MaintenanceWasOn ?? false;
                 _expected = [.. (record.Told ?? []).Select(t => new Expected(t.SessionId ?? "", t.Name ?? "", t.Flight, t.File ?? "", t.ToldAt ?? at - Bound, t.Outcome, t.Work))];
+                foreach (var saved in _expected.Where(e => e is { Outcome: not null, File.Length: > 0 } && !RebootFiles.IsTaken(e.File) && HasText(e.File)))
+                {
+                    // Saved under a release that kept no list of them.
+                    RebootFiles.Take(saved.File);
+                }
                 _moves.Clear();
                 foreach (var m in record.Moves ?? [])
                 {
@@ -1021,7 +1043,7 @@ public sealed class RebootPrep : BackgroundService
     /// <summary>
     /// The newest unread file of the session keyed <paramref name="key"/> (<c>flight-PIL916</c>, <c>flight-PIL916-planner</c>, <c>pr-pilot-12-fixer</c>,
     /// <c>watchtower</c>), with its text cut at <see cref="MaxBriefText"/>; null when there is none. A file of the old name (<c>flight-&lt;code&gt;-reboot-…</c>)
-    /// is the same key, so a file an older node wrote is still read.
+    /// is the same key, so a file an older node wrote is still read. One that the node did not take in, or that was changed since, is handed to nobody (<see cref="RebootFiles"/>).
     /// </summary>
     public static (string File, string Text)? FileForKey(string folder, string key)
     {
@@ -1031,13 +1053,13 @@ public sealed class RebootPrep : BackgroundService
             {
                 return null;
             }
-            var newest = Directory.EnumerateFiles(folder, $"{key}-reboot-*.md").Where(f => string.Equals(KeyOfFile(f), key, StringComparison.OrdinalIgnoreCase))
+            var newest = Directory.EnumerateFiles(folder, $"{key}-reboot-*.md").Where(f => string.Equals(KeyOfFile(f), key, StringComparison.OrdinalIgnoreCase) && RebootFiles.IsTaken(f))
                 .OrderByDescending(f => Path.GetFileName(f), StringComparer.Ordinal).FirstOrDefault();
-            if (newest is null)
+            // Never an older one in its place: what that says is no longer so.
+            if (newest is null || RebootFiles.Text(newest) is not { } text)
             {
                 return null;
             }
-            var text = File.ReadAllText(newest);
             return (newest, text.Length > MaxBriefText ? text[..MaxBriefText] + "\n(cut: the rest is in the file)" : text);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -1076,6 +1098,7 @@ public sealed class RebootPrep : BackgroundService
                 var to = ReadPathOf(each);
                 Directory.CreateDirectory(PathFolder.Of(to));
                 AtomicFile.Replace(each, to);
+                RebootFiles.Forget(each);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
@@ -1093,6 +1116,11 @@ public sealed class RebootPrep : BackgroundService
     // The key a file name carries: everything before "-reboot-<stamp>.md".
     private static string? KeyOfFile(string path) =>
         Path.GetFileName(path) is var name && name.LastIndexOf("-reboot-", StringComparison.Ordinal) is > 0 and var end ? name[..end] : null;
+
+    /// <summary>Whether <paramref name="name"/> is a file name of a session of flight <paramref name="code"/>, as <see cref="FileName"/> makes one: a plain name, and no other flight's (<c>TIA1</c> is not <c>TIA10</c>).</summary>
+    internal static bool IsFileOf(string name, string code) =>
+        name.EndsWith(".md", StringComparison.Ordinal) && name.All(c => char.IsLetterOrDigit(c) || c is '-' or '_' or '.')
+        && KeyOfFile(name) is { } key && (key == FlightKey(code) || key.StartsWith(FlightKey(code) + "-", StringComparison.Ordinal));
 
     // The flight a file belongs to: flight-<code>-reboot-… and flight-<code>-<role>-reboot-…; null for any other file.
     private static string? FlightOf(string path) =>
