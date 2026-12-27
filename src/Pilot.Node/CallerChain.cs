@@ -33,8 +33,8 @@ public sealed class CallerChain(IProcessTable table, ILogger<CallerChain>? logge
 {
     private const int MaxHops = 64;
 
-    /// <summary>The live sessions' processes, each with its session's name.</summary>
-    public Func<IEnumerable<(int Pid, string Name)>> Sessions { get; init; } = () => [];
+    /// <summary>The live sessions' processes, each with its session's name and when it was listed.</summary>
+    public Func<IEnumerable<ListedSession>> Sessions { get; init; } = () => [];
 
     /// <summary>The node's jobs; the ones that run count.</summary>
     public Func<IEnumerable<JobRow>> Jobs { get; init; } = () => [];
@@ -108,7 +108,7 @@ public sealed class CallerChain(IProcessTable table, ILogger<CallerChain>? logge
             {
                 return new SeenAssistant(null, "the program it came from has ended, or is another user's");
             }
-            var sessions = Sessions().GroupBy(s => s.Pid).ToDictionary(g => g.Key, g => g.First().Name);
+            var sessions = Sessions().ToList();
             var jobs = Jobs().Where(j => j is { EndedAt: null, Pid: not null }).ToLookup(j => j.Pid);
             var (somebody, overSsh) = (false, false);
             var visited = new HashSet<int>();
@@ -117,7 +117,7 @@ public sealed class CallerChain(IProcessTable table, ILogger<CallerChain>? logge
             for (ProcessEntry? next = caller; next is { } entry && entry.Pid != Self && visited.Count < MaxHops && visited.Add(entry.Pid); next = ParentOf(entry))
             {
                 last = entry;
-                if (sessions.TryGetValue(entry.Pid, out var name))
+                if (SessionProcesses.NameOf(table, entry, sessions) is { } name)
                 {
                     return new SeenAssistant(name, $"it comes from the session {name}", Between(below, command));
                 }
@@ -126,7 +126,7 @@ public sealed class CallerChain(IProcessTable table, ILogger<CallerChain>? logge
                     return new SeenAssistant(job.OwnerName ?? job.By, $"it comes from job {job.Id}", $"job {job.Id}");
                 }
                 var line = table.DetailsOf(entry.Pid)?.CommandLine;
-                if (IsClaudeCode(entry, line))
+                if (SessionProcesses.IsClaudeCode(entry, line))
                 {
                     return new SeenAssistant(null, $"it comes from Claude Code ({Named(entry)})", Unlisted: entry.Pid);
                 }
@@ -258,12 +258,6 @@ public sealed class CallerChain(IProcessTable table, ILogger<CallerChain>? logge
 
         static bool InWord(char c) => char.IsLetterOrDigit(c) || c is '_' or '-';
     }
-
-    // By its name, as everywhere here. On Linux its own installer names it after its version, and the one that npm installs runs as node, so what it runs counts too: the program and the script, never what follows, which can be a prompt.
-    private static bool IsClaudeCode(ProcessEntry entry, string? line) =>
-        entry.Name.StartsWith("claude", StringComparison.OrdinalIgnoreCase)
-        || line is { Length: > 0 } && StrayFinder.SplitArgs(line).Take(2).Select(a => a.Replace('\\', '/'))
-            .Any(a => a.Contains("/claude/versions/", StringComparison.Ordinal) || a.Contains("/@anthropic-ai/claude-code/", StringComparison.Ordinal));
 
     /// <summary>
     /// Whether the caller is one of pilot's own windows, where a person presses, however it came to be open: after an update a window starts itself again, and its parent is gone. It lies where pilot does, as a program of that name

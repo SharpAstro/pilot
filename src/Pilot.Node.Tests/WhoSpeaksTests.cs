@@ -54,7 +54,7 @@ public sealed class WhoSpeaksTests
             var rig = new Rig { Session = session };
             rig._node = await NodeHarness.StartAsync(Ct, lanPort: lanPort, machine: "DU1", jobLauncher: new FakeJobLauncher(TimeProvider.System), services: services => services.AddSingleton(new CallerChain(rig.Table)
             {
-                PeerOf = _ => rig._caller, CanLook = true, Sessions = () => [(202, rig.Session), .. rig.Others.Select(name => (999, name))], Jobs = () => [rig.Job],
+                PeerOf = _ => rig._caller, CanLook = true, Sessions = () => [new ListedSession(202, rig.Session, T0), .. rig.Others.Select(name => new ListedSession(999, name, T0))], Jobs = () => [rig.Job],
                 IsSessions = name => rig._node is { } node && Standing.IsASessions(name, node.State, node.App.Services.GetRequiredService<Watchtower>().Name),
             }));
             return rig;

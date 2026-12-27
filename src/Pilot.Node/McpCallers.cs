@@ -1,14 +1,17 @@
 using System.Net;
 
+using Pilot.Node.Flights;
+
 namespace Pilot.Node;
 
 /// <summary>
 /// Which session is at the other end of a connection to the MCP port, by the process that made it. A token stands in a file that every program of this user's can read, and a client gives itself its name, so both say who somebody wants to be.
 /// Claude Code makes the connection itself, in the session's own process, and that one the node knows.
 /// </summary>
-/// <param name="sessions">The live sessions' processes, each with its session's name.</param>
+/// <param name="table">The processes of this machine, which tell a session's own from one that has its id since.</param>
+/// <param name="sessions">The live sessions' processes, each with its session's name and when it was listed.</param>
 /// <param name="looks">Looks again for a process that is not among them.</param>
-public sealed class McpCallers(Func<IEnumerable<(int Pid, string Name)>> sessions, SessionLooks looks)
+public sealed class McpCallers(IProcessTable table, Func<IEnumerable<ListedSession>> sessions, SessionLooks looks)
 {
     /// <summary>The name that a call with the person's token goes out under where its process is no session's that the node knows: <see cref="CallerChain"/> takes it for one that nobody was seen to send.</summary>
     public const string Nobody = "mcp";
@@ -39,5 +42,5 @@ public sealed class McpCallers(Func<IEnumerable<(int Pid, string Name)>> session
         return Named(pid);
     }
 
-    private string? Named(int pid) => sessions().Where(s => s.Pid == pid).Select(s => s.Name).FirstOrDefault();
+    private string? Named(int pid) => table.EntryOf(pid) is { } entry ? SessionProcesses.NameOf(table, entry, sessions()) : null;
 }

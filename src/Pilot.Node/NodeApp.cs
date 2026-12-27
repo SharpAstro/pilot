@@ -93,7 +93,7 @@ public static partial class NodeApp
         AddSettings(builder, options);
         AddSessions(builder, options, logWriter);
         builder.Services.AddSingleton(services => new SessionLooks(ct => services.GetRequiredService<SessionTracker>().PollAsync(ct), services.GetRequiredService<ILogger<SessionLooks>>(), services.GetRequiredService<TimeProvider>()));
-        builder.Services.AddSingleton(services => new McpCallers(LiveSessions(services), services.GetRequiredService<SessionLooks>()));
+        builder.Services.AddSingleton(services => new McpCallers(OsProcessTable.Instance, LiveSessions(services), services.GetRequiredService<SessionLooks>()));
         builder.Services.AddSingleton(services => new McpHttp(options, services.GetRequiredService<NodeState>(), services.GetRequiredService<ILogger<McpHttp>>()) { Callers = services.GetRequiredService<McpCallers>() });
         // The guard's git call: bounded at 2 s and run off the request thread by HookHttp; a test replaces it.
         builder.Services.AddSingleton<MergeGuard.GitQuery>(MergeGuard.RunGit);

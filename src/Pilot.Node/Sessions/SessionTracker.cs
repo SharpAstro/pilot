@@ -59,6 +59,10 @@ public sealed class SessionTracker : BackgroundService
         try
         {
             _stopped[id] = why;
+            if (!_resuming.ContainsKey(id))
+            {
+                _pids.TryRemove(id, out _);
+            }
             Changed();
             if (_state.Sessions().FirstOrDefault(r => r.Id == id) is { } row)
             {
@@ -73,7 +77,7 @@ public sealed class SessionTracker : BackgroundService
     }
 
     /// <summary>The pid the last listing gave row <paramref name="id"/>, or null when it has no process.</summary>
-    public int? PidOf(string id) => _pids.TryGetValue(id, out var pid) ? pid : null;
+    public int? PidOf(string id) => _pids.TryGetValue(id, out var held) ? held.Pid : null;
 
     /// <summary>
     /// The process a listing taken now gives <paramref name="row"/>'s session, or null when it has none (#1206). Not the
@@ -358,6 +362,8 @@ public sealed class SessionTracker : BackgroundService
                 {
                     failure = ex.Message;
                 }
+                // When the listing named these processes: taken here, as the wait for the gate is no part of it.
+                var listedAt = _time.GetUtcNow();
 
                 await _gate.WaitAsync(cancellationToken);
                 try
@@ -371,7 +377,7 @@ public sealed class SessionTracker : BackgroundService
                     {
                         continue;
                     }
-                    Apply(text, clock);
+                    Apply(text, clock, listedAt);
                     return;
                 }
                 finally
@@ -449,8 +455,9 @@ public sealed class SessionTracker : BackgroundService
             // Held as it is while it is resumed: a look would end it, as a poll would.
             return true;
         }
+        // A row that left the listing has given up its process: what has the id now may be anybody's, so only a listing says.
         if (!_rows.ContainsKey(id) || !_listed.TryGetValue(id, out var agent) || agent.Pid is not { } pid || _stopped.ContainsKey(id)
-            || !IsAlive(pid) || _options.Profile.ReadSessionRecord(pid) is not { } record)
+            || !_pids.TryGetValue(id, out var held) || !IsAlive(pid) || _options.Profile.ReadSessionRecord(pid) is not { } record)
         {
             return false;
         }
@@ -462,7 +469,8 @@ public sealed class SessionTracker : BackgroundService
             // changed the row counts as a change, as a stop or a resume does, so that listing is taken again.
             Changed();
         }
-        Track(fresh, id, _time.GetUtcNow());
+        // Listed when it was last listed: a look sees only that some process has the id.
+        Track(fresh, id, _time.GetUtcNow(), held.At);
         RefreshSpentCosts();
         return true;
     }
@@ -579,7 +587,7 @@ public sealed class SessionTracker : BackgroundService
         }
     }
 
-    private void Apply(string? text, Stopwatch clock)
+    private void Apply(string? text, Stopwatch clock, DateTimeOffset listedAt)
     {
         // A listing that is not one says nothing about the sessions: they stay as they were.
         if (ClaudeAgentsJson.Parse(text) is not { } listed)
@@ -612,7 +620,7 @@ public sealed class SessionTracker : BackgroundService
             if ((present.Add(id) || folded) && !_resuming.ContainsKey(id))
             {
                 var isNew = !_rows.ContainsKey(id);
-                Track(agent, id, now);
+                Track(agent, id, now, listedAt);
                 if (isNew && agent.Kind == "background" && _rows.TryGetValue(id, out var added))
                 {
                     // A background session listed under a new session id, though nobody here resumed it: it continues an
@@ -644,6 +652,9 @@ public sealed class SessionTracker : BackgroundService
                 }
                 continue;
             }
+
+            // Not listed: its process is gone, and the id is soon another's.
+            _pids.TryRemove(id, out _);
 
             if (_rowOf.TryGetValue(previous.SessionId, out var holder) && holder != id && _rows.ContainsKey(holder))
             {
@@ -876,11 +887,14 @@ public sealed class SessionTracker : BackgroundService
         return older.Id;
     }
 
-    // The process of each live session, by row id, as the last listing gave it; read by the machine sampler off the poll's thread.
-    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, int> _pids = new(StringComparer.Ordinal);
+    // The process of each live session, by row id, as the last listing gave it, with when that listing returned; read by the machine sampler off the poll's thread.
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, (int Pid, DateTimeOffset At)> _pids = new(StringComparer.Ordinal);
 
     /// <summary>The live sessions' processes, as (row id, pid): what the machine sampler marks the node's own processes by.</summary>
-    public List<(string Id, int Pid)> LivePids() => [.. _pids.Select(p => (p.Key, p.Value))];
+    public List<(string Id, int Pid)> LivePids() => [.. _pids.Select(p => (p.Key, p.Value.Pid))];
+
+    /// <summary>The same processes, each with when the listing that named it returned: what tells a session's process from one that has its id since (<see cref="SessionProcesses"/>).</summary>
+    public List<(string Id, int Pid, DateTimeOffset ListedAt)> ListedPids() => [.. _pids.Select(p => (p.Key, p.Value.Pid, p.Value.At))];
 
     // Unknown statuses already warned about; read and written under the gate, like the rest of the tracking state.
     private readonly HashSet<string> _unknownStatuses = new(StringComparer.Ordinal);
@@ -899,7 +913,7 @@ public sealed class SessionTracker : BackgroundService
         }
     }
 
-    private void Track(ClaudeAgentRow agent, string id, DateTimeOffset now)
+    private void Track(ClaudeAgentRow agent, string id, DateTimeOffset now, DateTimeOffset listedAt)
     {
         if (agent.Pid is not null && agent.Status is { Length: > 0 } status && !SessionStates.IsKnown(status) && _unknownStatuses.Add(status))
         {
@@ -908,7 +922,7 @@ public sealed class SessionTracker : BackgroundService
         _listed[id] = agent;
         if (agent.Pid is { } listedPid)
         {
-            _pids[id] = listedPid;
+            _pids[id] = (listedPid, listedAt);
         }
         else
         {

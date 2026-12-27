@@ -48,7 +48,7 @@ public sealed class CallerChainTests
 
     private static CallerChain On(FakeProcessTable table, int? peer = Caller, (int, string)[]? sessions = null, JobRow[]? jobs = null) => new(table)
     {
-        PeerOf = _ => peer, Self = Node, CanLook = true, Sessions = () => sessions ?? [], Jobs = () => jobs ?? [], Home = Home + Path.DirectorySeparatorChar,
+        PeerOf = _ => peer, Self = Node, CanLook = true, Sessions = () => [.. (sessions ?? []).Select(s => new ListedSession(s.Item1, s.Item2, T0))], Jobs = () => jobs ?? [], Home = Home + Path.DirectorySeparatorChar,
     };
 
     private static SeenAssistant? Look(FakeProcessTable table, int? peer = Caller, (int, string)[]? sessions = null, JobRow[]? jobs = null, CommandRequest? command = null) =>
@@ -161,10 +161,42 @@ public sealed class CallerChainTests
         Look(table, sessions: [(Caller + 5, "se1-first"), (Caller + 2, "se1-second")]).ShouldNotBeNull().Session.ShouldBe("se1-second");
     }
 
+    /// <summary>A session that is over leaves its id to whatever Windows starts next.</summary>
+    [Theory]
+    [InlineData(Caller)] // pilot itself
+    [InlineData(Caller + 1)] // the shell
+    public void AShellOrPilotThatHasTheIdOfAnEndedSessionIsWalkedPast(int had)
+    {
+        var table = Chain(Pilot, ("bash.exe", ToolShell), ("claude.exe", "claude.exe"), OpenPwsh, Terminal);
+
+        Look(table, sessions: [(had, "se1-ended"), (Caller + 2, "se1-helper")]).ShouldNotBeNull().Session.ShouldBe("se1-helper");
+    }
+
+    [Fact]
+    public void AProcessIsASessionsOnlyWhereItHadStartedWhenTheSessionWasListed()
+    {
+        var table = Chain(Pilot, ("bash.exe", ToolShell), ("claude.exe", "claude.exe"));
+        var started = T0.AddMinutes(-2);
+        SeenAssistant Listed(params (string Name, DateTimeOffset At)[] at) =>
+            new CallerChain(table) { PeerOf = _ => Caller, Self = Node, CanLook = true, Sessions = () => at.Select(s => new ListedSession(Caller + 2, s.Name, s.At)) }
+                .Look(new DefaultHttpContext()).ShouldNotBeNull();
+
+        // Listed a moment after its start, or, as Linux tells a start only to about a second, a moment before it.
+        Listed(("se1-helper", started.AddMilliseconds(1))).Session.ShouldBe("se1-helper");
+        Listed(("se1-helper", started - ProcessIdentity.Tolerance)).Session.ShouldBe("se1-helper");
+        // One that started after the listing has the id of the one that was listed, and is none that is known.
+        var newer = Listed(("se1-ended", started.AddMinutes(-1)));
+        (newer.Session, newer.Unlisted).ShouldBe((null, Caller + 2));
+        // Of the sessions that had one id, the one listed last counts.
+        Listed(("se1-old", started.AddMinutes(1)), ("se1-new", started.AddMinutes(2))).Session.ShouldBe("se1-new");
+        Listed(("se1-new", started.AddMinutes(2)), ("se1-old", started.AddMinutes(1))).Session.ShouldBe("se1-new");
+    }
+
     [Theory]
     [InlineData("claude.exe.old.1766740000.4", null, "claude")] // an update renamed it while it ran
     [InlineData("node", "node /usr/lib/node_modules/@anthropic-ai/claude-code/cli.js -p x", "node")]
     [InlineData("2.1.354", "/home/me/.local/share/claude/versions/2.1.354 --resume a", "2.1.354")]
+    [InlineData("node", "node /usr/lib/node_modules/@anthropic-ai/claude-agent-sdk/cli.js", "node")]
     public void ClaudeCodeIsKnownByWhatItRuns(string name, string? line, string said) =>
         Look(Chain(Pilot, ("bash", "bash -c x"), (name, line), OpenPwsh, Terminal)).ShouldNotBeNull().Why.ShouldBe($"it comes from Claude Code ({said} 102)");
 
@@ -425,7 +457,7 @@ public sealed class CallerChainTests
             : PowerShellChain(PowerShellWrapper, handover: true);
         var session = bash ? Caller + 2 : Caller + 3;
         var warnings = new Warnings();
-        var chain = new CallerChain(table, warnings) { PeerOf = _ => Caller, Self = Node, CanLook = true, Sessions = () => [(session, "se1-tia1-review")], Home = Home + Path.DirectorySeparatorChar };
+        var chain = new CallerChain(table, warnings) { PeerOf = _ => Caller, Self = Node, CanLook = true, Sessions = () => [new ListedSession(session, "se1-tia1-review", T0)], Home = Home + Path.DirectorySeparatorChar };
 
         foreach (var command in ASessionsOwnCommands)
         {

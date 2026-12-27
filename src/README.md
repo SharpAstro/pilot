@@ -3642,7 +3642,9 @@ session's token, and with the person's it counts as sent by nobody that was seen
 
 A refusal that rests on this says what the node went by, and so do the Handled line and `node.log`. A window or a terminal that a session
 opened is the session's as long as that one stands above it, so open your own for a yes that is yours. On Windows an id is handed out
-again, so a parent that started after its child is none; and where a parent has ended the console leads on, as Git Bash ends one between the
+again, so a parent that started after its child is none, and a process is a session's only where it still is the one that was listed: the
+session is listed still, and the process is Claude Code and had started when the listing named it (`SessionProcesses`). Where a parent has
+ended the console leads on, as Git Bash ends one between the
 shell and `env`, `nohup` or a script. On Linux the terminal says that somebody is there. macOS, which no release of pilot is for, is not
 asked, and there the mark is all there is. This is no sandbox: what runs as you has your rights. It is so that a yes of yours is one that you
 gave.
