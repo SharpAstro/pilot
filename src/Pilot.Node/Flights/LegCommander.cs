@@ -728,15 +728,14 @@ public sealed partial class LegCommander(
                 var repaired = await RepairBaseAsync(flight, cancellationToken);
                 // What is merged in is the base as GitHub has it. Where it does not say, what was fetched is, and no pass goes along.
                 var tip = await BaseTip.AskAsync(git, github, flight.Worktree, repaired.Base, cancellationToken);
-                var brings = tip ?? repaired.Base;
                 // The passed review is kept when the plane is the head it read and only a clean base merge moves it (nothing taken from the remote).
                 var reviewed = tip is not null && flight.Review is { State: ReviewState.Passed, ReviewedHead: { Length: > 0 } read } && string.Equals(read, plane, StringComparison.OrdinalIgnoreCase)
                     && string.Equals((await git.RunAsync(["rev-parse", "HEAD"], flight.Worktree, cancellationToken)).Output.Trim(), plane, StringComparison.OrdinalIgnoreCase);
                 // A branch that holds its base already (merged in, as a squashing merge queue allows) has nothing to update.
-                if (!(await git.RunAsync(["merge-base", "--is-ancestor", brings, "HEAD"], flight.Worktree, cancellationToken)).Ok)
+                if (!(await git.RunAsync(["merge-base", "--is-ancestor", tip ?? repaired.Base, "HEAD"], flight.Worktree, cancellationToken)).Ok)
                 {
-                    string[] merges = ["merge", "--no-edit", "-m", $"Merge remote-tracking branch '{repaired.Base}' into {flight.Branch}", brings];
-                    var merge = await PlaneSubmodules.AfterMoveAsync(git, flight.Worktree, await git.RunAsync(merges, flight.Worktree, cancellationToken), cancellationToken);
+                    var brought = await BaseTip.MergeAsync(git, flight.Worktree, repaired.Base, tip, flight.Branch, cancellationToken);
+                    var merge = await PlaneSubmodules.AfterMoveAsync(git, flight.Worktree, brought, cancellationToken);
                     if (!merge.Ok)
                     {
                         await git.RunAsync(["merge", "--abort"], flight.Worktree, cancellationToken);

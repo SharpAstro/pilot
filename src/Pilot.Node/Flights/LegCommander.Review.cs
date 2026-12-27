@@ -231,12 +231,13 @@ public sealed partial class LegCommander
         {
             return false;
         }
-        if (await BaseTip.AskAsync(git, github, flight.Worktree, flight.Base, cancellationToken) is not { } tip
-            || !await HeadWords.OnlyTheBaseCameInAsync(git, flight.Worktree, tip, old, head, cancellationToken))
+        if (!await OffLockAsync(null, async () => await BaseTip.AskAsync(git, github, flight.Worktree, flight.Base, cancellationToken) is { } tip
+            && await HeadWords.OnlyTheBaseCameInAsync(git, flight.Worktree, tip, old, head, cancellationToken)))
         {
             return false;
         }
-        if (state.Flights().FirstOrDefault(f => f.Code == flight.Code) is not { Review: { State: ReviewState.Passed } } now)
+        // The lock was let go meanwhile: what is kept is the pass at the head that was compared, and no other.
+        if (state.Flights().FirstOrDefault(f => f.Code == flight.Code) is not { Review: { State: ReviewState.Passed, ReviewedHead: { } still } } now || !string.Equals(still, old, StringComparison.OrdinalIgnoreCase))
         {
             return false;
         }

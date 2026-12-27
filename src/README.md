@@ -688,11 +688,11 @@ carries them (`Reviewed lightly, usage at 88%: <the reviewer's words>`).
   (one decision card); a worker that stops otherwise is the leg-failed card's to say. When no worker could be put on the conflict at all, a sweep
   writes why on the node's log and rings no one.
 - **How a flight's branch is brought up to date** (`BringUpToDateAsync`, before every push and before the merge queue) is always a merge,
-  in every repo, whatever its merge queue or the node's merge method: `git fetch`, `git merge --no-edit origin/<base>`, a plain push. There is
+  in every repo, whatever its merge queue or the node's merge method: `git fetch`, a merge of the base (`BaseTip.MergeAsync`, titled as git titles `git merge origin/<base>`), a plain push. There is
   no rebase way and no `UpdateWay`; a repaired base (a base that is no branch on the remote) is the remote's default merged in, not rebased onto.
   GitHub rebase-merging a PR that holds a merge commit is its own business, and the merge queue's method decides only how the PR lands.
 - **Every push of a flight's branch goes through `PushAsync`**, which calls `FetchAndMergeBaseAsync` first (it fetches and takes in
-  what the remote holds that the plane lacks, `TakeRemoteAsync`, then merges the base in, a conflict aborted and refused saying how to resolve it), then refuses a head whose base is not an ancestor, or whose pushed history (`origin/<branch>`) is not an ancestor, then
+  what the remote holds that the plane lacks, `TakeRemoteAsync`, then merges the base in, the commit GitHub says it is at, a conflict aborted and refused saying how to resolve it), then refuses a head whose base is not an ancestor, or whose pushed history (`origin/<branch>`) is not an ancestor, then
   pushes plain. So PR open, a go-around's finish and the node's own update never push a
   branch behind its base. A go-around's last leg is brought up to date before its check runs: a conflict leaves the leg flying for its
   worker, whose brief says to merge the base in, rerun the check and push plain before it says done.

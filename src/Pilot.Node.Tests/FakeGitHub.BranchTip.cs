@@ -12,6 +12,10 @@ internal sealed partial class FakeGitHub
 
     public async Task<string?> BranchTipAsync(string repoPath, string branch, CancellationToken cancellationToken)
     {
+        if (OnCall is { } onCall)
+        {
+            await onCall(nameof(BranchTipAsync));
+        }
         if (TipOf is { } told)
         {
             return told(branch);

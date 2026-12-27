@@ -8,7 +8,7 @@ public partial interface IGitHub
 
 /// <summary>
 /// The commit that a branch of the remote is at, as GitHub says it. A clone says that from its last fetch, and by a name that may stand for something else there. So GitHub is asked where it decides: before a pass goes along
-/// to a new head, before the node itself brings the base into a branch that keeps its pass or pushes to the base, and for what a reviewer compares with.
+/// to a new head, before the node itself brings the base into a branch or pushes to the base, and for what a reviewer compares with. It is a call, so never under a lock.
 /// </summary>
 internal static class BaseTip
 {
@@ -27,6 +27,11 @@ internal static class BaseTip
         {
             return null;
         }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            // gh's own time ran out, which is no answer either.
+            return null;
+        }
         if (tip is null || !MergeBatcher.WholeSha(tip))
         {
             return null;
@@ -39,4 +44,11 @@ internal static class BaseTip
 
         async Task<bool> HeldAsync() => (await git.RunAsync(["cat-file", "-e", $"{tip}^{{commit}}"], folder, cancellationToken)).Ok;
     }
+
+    /// <summary>
+    /// Merges the base <paramref name="baseRef"/> (<c>origin/main</c>) into <paramref name="branch"/>, which is checked out at <paramref name="folder"/>: the commit that GitHub says it is at (<paramref name="tip"/>), else what
+    /// was fetched of it. The merge is titled by the base's name, as git titles one.
+    /// </summary>
+    public static Task<GitRun> MergeAsync(IGit git, string folder, string baseRef, string? tip, string branch, CancellationToken cancellationToken) =>
+        git.RunAsync(["merge", "--no-edit", "-m", RemoteNames.MergeTitle(baseRef, branch), tip ?? baseRef], folder, cancellationToken);
 }

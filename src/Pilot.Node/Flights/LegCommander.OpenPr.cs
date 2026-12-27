@@ -58,7 +58,8 @@ public sealed partial class LegCommander
                 if (!taken.Ok)
                 {
                     await git.RunAsync(["fetch", "--quiet", "origin"], repaired.Worktree, cancellationToken);
-                    var onto = await git.RunAsync(["merge", "--no-edit", repaired.Base], repaired.Worktree, cancellationToken);
+                    var tip = await BaseTip.AskAsync(git, github, repaired.Worktree, repaired.Base, cancellationToken);
+                    var onto = await BaseTip.MergeAsync(git, repaired.Worktree, repaired.Base, tip, repaired.Branch, cancellationToken);
                     if (!onto.Ok)
                     {
                         await git.RunAsync(["merge", "--abort"], repaired.Worktree, cancellationToken);
@@ -255,19 +256,20 @@ public sealed partial class LegCommander
     }
 
     /// <summary>
-    /// Fetches, takes in what the remote holds that the plane lacks (<see cref="TakeRemoteAsync"/>), then merges the base in
-    /// (<c>git merge --no-edit origin/&lt;base&gt;</c>) when the branch lacks it; a conflict is aborted (<c>git merge --abort</c>) and refused.
+    /// Fetches, takes in what the remote holds that the plane lacks (<see cref="TakeRemoteAsync"/>), then merges the base in, the commit that GitHub
+    /// says it is at (<see cref="BaseTip"/>), when the branch lacks it; a conflict is aborted (<c>git merge --abort</c>) and refused.
     /// Never a rebase: a pushed branch is only ever added to.
     /// </summary>
     private async Task FetchAndMergeBaseAsync(FlightRow flight, CancellationToken cancellationToken)
     {
         await git.RunAsync(["fetch", "--quiet", "origin"], flight.Worktree, cancellationToken);
         await TakeRemoteAsync(flight, cancellationToken);
-        if ((await git.RunAsync(["merge-base", "--is-ancestor", flight.Base, "HEAD"], flight.Worktree, cancellationToken)).Ok)
+        var tip = await BaseTip.AskAsync(git, github, flight.Worktree, flight.Base, cancellationToken);
+        if ((await git.RunAsync(["merge-base", "--is-ancestor", tip ?? flight.Base, "HEAD"], flight.Worktree, cancellationToken)).Ok)
         {
             return;
         }
-        var merge = await git.RunAsync(["merge", "--no-edit", flight.Base], flight.Worktree, cancellationToken);
+        var merge = await BaseTip.MergeAsync(git, flight.Worktree, flight.Base, tip, flight.Branch, cancellationToken);
         if (!merge.Ok)
         {
             await git.RunAsync(["merge", "--abort"], flight.Worktree, cancellationToken);
@@ -389,9 +391,10 @@ public sealed partial class LegCommander
         {
             throw new FlightException($"{flight.Code}'s base {flight.Base} is not a branch on the remote, and its plane holds changes not committed: commit them, then open the PR, which merges {remoteBase} into it");
         }
-        if (!(await git.RunAsync(["merge-base", "--is-ancestor", remoteBase, "HEAD"], flight.Worktree, cancellationToken)).Ok)
+        var tip = await BaseTip.AskAsync(git, github, flight.Worktree, remoteBase, cancellationToken);
+        if (!(await git.RunAsync(["merge-base", "--is-ancestor", tip ?? remoteBase, "HEAD"], flight.Worktree, cancellationToken)).Ok)
         {
-            var merge = await git.RunAsync(["merge", "--no-edit", remoteBase], flight.Worktree, cancellationToken);
+            var merge = await BaseTip.MergeAsync(git, flight.Worktree, remoteBase, tip, flight.Branch, cancellationToken);
             if (!merge.Ok)
             {
                 await git.RunAsync(["merge", "--abort"], flight.Worktree, cancellationToken);

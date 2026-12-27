@@ -265,7 +265,7 @@ public sealed class PlaneGit(NodeState state, IGit git)
             return Failed(command, "fetch", fetch);
         }
         var baseRef = $"origin/{BaseOf(flight)}";
-        var merge = await Git(plane, cancellationToken, "merge", "--no-edit", baseRef);
+        var merge = await Git(plane, cancellationToken, "merge", "--no-edit", "-m", RemoteNames.MergeTitle(baseRef, flight.Branch), baseRef);
         if (!merge.Ok)
         {
             var unmerged = await Git(plane, cancellationToken, "diff", "--name-only", "--diff-filter=U");

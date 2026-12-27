@@ -28,6 +28,9 @@ internal static class RemoteNames
         return name.StartsWith(Origin, StringComparison.Ordinal) ? name[Origin.Length..] : name;
     }
 
+    /// <summary>The title git gives a merge of <paramref name="name"/> (<c>origin/main</c>) into <paramref name="branch"/>. It goes with the merge, as git would write what it was given to merge: the full name or a commit's id.</summary>
+    public static string MergeTitle(string name, string branch) => $"Merge remote-tracking branch '{name}' into {branch}";
+
     /// <summary>
     /// What <c>git symbolic-ref --short</c> says a remote's HEAD points at, as the node writes it everywhere (<c>origin/main</c>). Git puts more of the full name before it as soon as something else has the short one.
     /// </summary>

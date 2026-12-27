@@ -46,6 +46,27 @@ public sealed class BaseTipTests : ReviewTestsBase
         Git(plane, "rev-parse", "HEAD^2").ShouldBe(main);
     }
 
+    /// <summary>What the node brings in with each push of a flight's branch, before anybody has reviewed it, is that commit too.</summary>
+    [Fact]
+    public async Task ABranchIsPushedWithTheBaseAsGitHubHasIt()
+    {
+        var flight = await NewFlight("6", "parser");
+        await Fly(flight, "parser");
+        File.WriteAllText(Path.Combine(Repo, "later.txt"), "later\n");
+        Git(Repo, "add", ".");
+        Git(Repo, "commit", "-q", "-m", "later on main");
+        Git(Repo, "push", "-q", "origin", "main");
+        var main = Git(Repo, "rev-parse", "main");
+        // The clone's own name for the base stays where it was, as after a fetch that failed.
+        _testGit.Intercept = (args, _) => args is ["fetch", "--quiet", "origin"] ? new GitRun(1, "", "could not resolve host") : null;
+
+        (await Run(Verbs.OpenPr, Verbs.FlightTarget("TIA6"), "controller")).Error.ShouldBeNull();
+
+        var plane = F("TIA6").Worktree;
+        File.Exists(Path.Combine(plane, "later.txt")).ShouldBeTrue();
+        Git(plane, "rev-parse", "HEAD^2").ShouldBe(main);
+    }
+
     [Fact]
     public async Task NoPassGoesAlongWhereGitHubDoesNotSayWhereTheBaseIs()
     {
@@ -93,6 +114,10 @@ public sealed class BaseTipTests : ReviewTestsBase
         (await BaseTip.AskAsync(_git, _github, Repo, "main", Ct)).ShouldBeNull("a commit's id and nothing else");
         _github.TipOf = _ => throw new FlightException("gh is out of calls");
         (await BaseTip.AskAsync(_git, _github, Repo, "main", Ct)).ShouldBeNull();
+        // gh that hangs is ended by its own time limit, which is no stop of the node's.
+        _github.TipOf = _ => throw new OperationCanceledException();
+        (await BaseTip.AskAsync(_git, _github, Repo, "main", Ct)).ShouldBeNull();
+        await Should.ThrowAsync<OperationCanceledException>(() => BaseTip.AskAsync(_git, _github, Repo, "main", new CancellationToken(canceled: true)));
 
         GitRun Fetched(IReadOnlyList<string> args)
         {
@@ -168,5 +193,41 @@ public sealed class RemoteNamesTests : IDisposable
             run.Ok.ShouldBeTrue($"git {string.Join(' ', args)}: {run.Error}");
             return run.Output.Trim();
         }
+    }
+
+    /// <summary>A merge of the base reads in the branch's history as it does when somebody types <c>git merge origin/main</c>, whatever the node gives git to merge.</summary>
+    [Fact]
+    [Trait("Category", "Slow")]
+    public async Task AMergeOfTheBaseIsTitledAsGitTitlesIt()
+    {
+        string Git(params string[] args) => HelperGit.Run(_root, args).Trim();
+        void Commit(string name)
+        {
+            File.WriteAllText(Path.Combine(_root, name), name);
+            Git("add", ".");
+            Git("commit", "-q", "-m", name);
+        }
+        Git("init", "-q", "-b", "main", ".");
+        Git("config", "user.name", "t");
+        Git("config", "user.email", "t@example.com");
+        Commit("a.txt");
+        Git("checkout", "-q", "-b", "flight/tia6");
+        Commit("b.txt");
+        var mine = Git("rev-parse", "HEAD");
+        Git("checkout", "-q", "main");
+        Commit("c.txt");
+        var main = Git("rev-parse", "HEAD");
+        Git("update-ref", "refs/remotes/origin/main", main);
+        Git("checkout", "-q", "flight/tia6");
+        Git("merge", "-q", "--no-edit", "origin/main");
+        var title = Git("log", "-1", "--format=%s");
+
+        foreach (var tip in new[] { main, null })
+        {
+            Git("reset", "-q", "--hard", mine);
+            (await BaseTip.MergeAsync(new GitCli(), _root, "origin/main", tip, "flight/tia6", Ct)).Ok.ShouldBeTrue();
+            (Git("log", "-1", "--format=%s"), Git("rev-parse", "HEAD^2")).ShouldBe((title, main));
+        }
+        title.ShouldBe("Merge remote-tracking branch 'origin/main' into flight/tia6");
     }
 }
