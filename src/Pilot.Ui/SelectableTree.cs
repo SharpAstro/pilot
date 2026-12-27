@@ -17,8 +17,8 @@ internal static class SelectableTree
     /// markdown gives a shorter one, as a table's cell in the cards panel holds some fifteen characters (#1441).
     public static Layout.Node Of(Layout.Node node, bool breakLongWords = false, bool selectable = true, int longWord = WrappedProse.LongWord) => node switch
     {
-        // A code block of Markdown keeps its tabs: they are drawn as spaces (DrawnText).
-        Layout.Node.Leaf { Content: Layout.Content.Text run } leaf => Marked(DrawnText.Plain(run.Value) is var plain && ReferenceEquals(plain, run.Value) ? leaf : leaf with { Content = run with { Value = plain } }, selectable),
+        // A code block of Markdown keeps its tabs for the copy, but where they would be looked for in every face.
+        Layout.Node.Leaf { Content: Layout.Content.Text run } leaf => Marked(DrawnText.Code(run.Value) is var plain && ReferenceEquals(plain, run.Value) ? leaf : leaf with { Content = run with { Value = plain } }, selectable),
         Layout.Node.Stack stack => stack with { Children = Each(stack.Children, breakLongWords, selectable, longWord) },
         Layout.Node.Wrap wrap => wrap with { Children = breakLongWords ? BreakLong(Each(wrap.Children, breakLongWords, selectable, longWord), longWord) : Each(wrap.Children, breakLongWords, selectable, longWord) },
         Layout.Node.Grid grid => grid with { Cells = Each(grid.Cells, breakLongWords, selectable, longWord) },

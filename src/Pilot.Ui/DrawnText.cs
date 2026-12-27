@@ -10,6 +10,12 @@ internal static class DrawnText
 {
     private const int TabColumns = 4;
 
+    /// <summary>
+    /// As <see cref="Plain"/>, for code a person may select and use. A selection copies the text as it is drawn, and a Makefile needs its tabs: a line of ASCII
+    /// alone keeps them, since no other face is asked for it, and in any other a tab is two spaces, as wide as the UI face draws the tabs of the lines beside it.
+    /// </summary>
+    public static string Code(string text) => Ascii.IsValid(text) ? text : Plain(text.Replace("\t", "  "));
+
     /// <summary><paramref name="text"/> without its control characters; the same instance where it has none.</summary>
     public static string Plain(string text)
     {

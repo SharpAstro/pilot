@@ -184,6 +184,19 @@ public sealed class UnspacedTextTests
         new Pen<RgbaImage>(renderer, SessionsCapture.FontPath, 0, 0, 1f).Measure("\tok", 10f).Width.ShouldBe(60f);
     }
 
+    // A selection copies what is drawn, and a Makefile copied with spaces fails: only a line that another face is asked for loses its tabs.
+    [Fact]
+    public void CodeInMarkdownKeepsItsTabsWhereNoOtherFaceIsAsked()
+    {
+        DrawnText.Code("\tcp a b\t# copy").ShouldBe("\tcp a b\t# copy");
+        DrawnText.Code("\tcp a b\t# 复制").ShouldBe("  cp a b  # 复制");
+
+        var tree = SelectableTree.Of(Layout.Builder.Markdown("```\nall:\n\tcp a b\n```", TranscriptEntryView.Prose), breakLongWords: true);
+        Layout.Engine.Arrange(tree, new Rect<float>(0, 0, 400, 400), new WideMeasure())
+            .Select(a => ((a.Node as Layout.Node.Leaf)?.Content as Layout.Content.Text)?.Value)
+            .ShouldContain("\tcp a b");
+    }
+
     // Every character as wide as the font size, so the buddy's lines are the same on a machine with no face for them.
     private sealed class WideRenderer() : RgbaImageRenderer(16, 16)
     {

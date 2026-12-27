@@ -527,6 +527,16 @@ public sealed class JobsTests
         Cells(jobs, ScreenWithPid()).ShouldContain("testhost 6044");
     }
 
+    // A tab or an escape beside a character past ASCII would be looked for in every face the machine has (DrawnText).
+    [Fact]
+    public async Task AJobsOutputIsDrawnWithSpacesForItsTabsAndWithoutItsEscapes()
+    {
+        using var vessel = new RgbaImageRenderer(1, 1);
+        var jobs = await Following(vessel, new JobLog { Lines = ["a\tok \u001b[32m✓"], Length = 64 }, ScreenWithPid());
+
+        Cells(jobs, ScreenWithPid()).ShouldContain("a   ok [32m✓");
+    }
+
     [Fact]
     public async Task TheSelectedJobsOutputIsReadFromTheNodeAndFollowed()
     {
