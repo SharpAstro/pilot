@@ -10,6 +10,9 @@ internal static class DecisionSources
 {
     private static readonly string[] AcceptWords = ["accepted", "verified", "pushed-with-lease", "merged-with-origin"];
 
+    // The words a direct flight-order call is kept as, written by ChoiceOf and read back by TryOrderLevel.
+    private const string OrderAt = "Order at";
+
     /// <summary>The <see cref="DecisionKinds"/> a command makes, or null when its verb is no decision.</summary>
     public static string? KindOf(string verb, string[]? args)
     {
@@ -45,9 +48,33 @@ internal static class DecisionSources
         Verbs.Separate => "Plan on its own",
         Verbs.ConnectOverlap => $"Connect to {command.Args.FirstOrDefault()}".Trim(),
         Verbs.FlightPriority => $"Priority {command.Args.FirstOrDefault()}".Trim(),
-        Verbs.FlightOrder => $"Order at {command.Args.FirstOrDefault()}".Trim(),
+        Verbs.FlightOrder => $"{OrderAt} {command.Args.FirstOrDefault()}".Trim(),
         _ => command.Verb,
     };
+
+    /// <summary>
+    /// The level a <c>flight-order</c> call kept as <paramref name="choice"/> put its flight at, the words matched as
+    /// <c>FlightCommander.ParseLevel</c> matches them (<c>none</c> is the unset level). False when the choice is no such call.
+    /// </summary>
+    public static bool TryOrderLevel(string choice, out IssuePriority? level)
+    {
+        level = null;
+        if (!choice.StartsWith(OrderAt + " ", StringComparison.Ordinal))
+        {
+            return false;
+        }
+        var word = choice[OrderAt.Length..].Trim();
+        if (string.Equals(word, "none", StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+        if (!IssuePriorities.TryParse(word, out var parsed))
+        {
+            return false;
+        }
+        level = parsed;
+        return true;
+    }
 
     /// <summary>The question a command given straight answers.</summary>
     public static string QuestionOf(CommandRequest command) => command.Verb switch

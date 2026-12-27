@@ -128,9 +128,9 @@ internal sealed partial class FlightsView<TSurface>
         {
             var line = screen.Lines[i];
             // Under Planned a header opens each level's band (a header is no flight row: it has no list item, so the cursor steps over it).
-            if (banded && (i == 0 || screen.Lines[i - 1].Level != line.Level))
+            if (banded && (i == 0 || screen.Lines[i - 1].Band != line.Band))
             {
-                rows.Add(BandHeader(line.Level, screen.Lines.Count(l => l.Level == line.Level), i));
+                rows.Add(BandHeader(line.Band, screen.Lines.Count(l => l.Band == line.Band), i));
             }
             // Everything Row reads: the line, its place (parity, selection), the columns, the palette and theme, the PR the chip shows, and the Ask button's
             // state. The handlers read state when they run.
@@ -239,6 +239,17 @@ internal sealed partial class FlightsView<TSurface>
     private Layout.Node? DoingNode(FlightLine line, float size) =>
         line.Doing is { } text ? Layout.Builder.Text(text, size, Body).WithTooltip(line.DoingTip ?? text) : null;
 
+    /// <summary>The height of the line a pulled-forward row gains, saying why it stands there.</summary>
+    internal const float PulledLineHeight = 18f;
+
+    private const float PulledRowHeight = RowHeight + PulledLineHeight;
+
+    // Why the row stands where it does (#2188), on a line of its own across the columns: a narrow window drops the What column, not this.
+    private Layout.Node? PulledLine(FlightLine line) =>
+        line.PulledWords is { } words
+            ? Layout.Builder.HStack(Layout.Builder.Spacer().WFixed(GripsShown ? GripWidth : 0f).HStar(), Whole(Layout.Builder.Text(words, 11f, Body), words, 0).WStar()).RowH(PulledLineHeight)
+            : null;
+
     /// <summary>The colour of a flight's state: dim for a stale row, which no longer says what the flight is doing.</summary>
     private RGBAColor32 StateColor(FlightLine line) =>
         line.Stale is not null ? Dim : line.MoveMark is not null ? P.FailedText : line.Place switch
@@ -340,8 +351,9 @@ internal sealed partial class FlightsView<TSurface>
         {
             cells.Insert(0, ListTable.Top(Layout.Builder.Text(line.Node?.Name ?? "", 13f, landed ? Dim : Body).Whole(line.Node?.Name)));
         }
-        var row = Table.Row(columns, Layout.Builder.Spacer().Bg(StripeColor(line)), cells)
-            .RowH(RowHeight)
+        var why = PulledLine(line);
+        var row = Table.Row(columns, Layout.Builder.Spacer().Bg(StripeColor(line)), cells, under: why)
+            .RowH(why is null ? RowHeight : PulledRowHeight)
             .BgHover(RowHoverBg)
             .BgFocus(failed ? P.FailedFocusBg : RowFocusBg)
             .BgFocusHover(failed ? P.FailedFocusHoverBg : RowFocusHoverBg)

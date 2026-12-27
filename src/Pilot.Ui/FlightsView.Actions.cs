@@ -64,34 +64,52 @@ internal sealed partial class FlightsView<TSurface>
     }
 
     /// <summary>
-    /// The Move up and Move down entries of <paramref name="line"/> at <paramref name="index"/> of the banded list: each names the neighbour on the flight's
-    /// own node inside its band (rows of other nodes are skipped), and is dead with the reason at the band's end, for a stale row or while one is pending.
+    /// The Move up and Move down entries of <paramref name="line"/> at <paramref name="index"/> of the banded list: each names the nearest flight on the
+    /// flight's own node in its band whose own level is the band's (the node refuses any other), and is dead with the reason for a flight pulled into
+    /// another level's band, at the band's end, past a flight that waits for it or that it waits for, for a stale row or while one is pending. A flight that is done (one a jump keeps in the list) has neither entry and is no neighbour.
     /// </summary>
     private IEnumerable<DropdownItem<string>> MoveItems(FlightLine line, int index)
     {
+        if (PlayRule.IsDone(line))
+        {
+            yield break;
+        }
         var lines = _screen.Lines;
         string? Neighbour(int step)
         {
-            for (var i = index + step; i >= 0 && i < lines.Count && lines[i].Level == line.Level; i += step)
+            for (var i = index + step; i >= 0 && i < lines.Count && lines[i].Band == line.Band; i += step)
             {
-                if ((lines[i].Node?.Key ?? "") == (line.Node?.Key ?? ""))
+                if (!PlayRule.IsDone(lines[i]) && (lines[i].Node?.Key ?? "") == (line.Node?.Key ?? "") && lines[i].Level == line.Band)
                 {
                     return lines[i].Code;
                 }
             }
             return null;
         }
-        var band = PlayRule.BandName(line.Level);
+        var band = PlayRule.BandName(line.Band);
+        var pulled = PulledRefusal(line);
         foreach (var up in new[] { true, false })
         {
             var neighbour = Neighbour(up ? -1 : 1);
             var action = FlightAction.Move(line, neighbour ?? "", up);
+            var refused = neighbour is null || pulled is not null ? null : Refusal(line, line.Band, neighbour, after: !up);
             yield return line.Stale is not null ? DropdownItem<string>.Disabled(action.Label, action.Key, StaleWhy(line))
+                : pulled is not null ? DropdownItem<string>.Disabled(action.Label, action.Key, pulled)
                 : neighbour is null ? DropdownItem<string>.Disabled(action.Label, action.Key, up ? $"{line.Code} is first of its node's flights at {band}" : $"{line.Code} is last of its node's flights at {band}")
+                : refused is not null ? DropdownItem<string>.Disabled(action.Label, action.Key, refused)
                 : Presses.PendingOf(OrderKey(line.Code)) is not null ? DropdownItem<string>.Disabled(action.Label, action.Key, "a move of this flight is still pending")
                 : new DropdownItem<string>(action.Label, action.Key) { OnChoose = () => _ = RunOrder(action, line.Code) };
         }
     }
+
+    // Why the node would refuse to put the flight at the level before (or after) its neighbour, or first with none, asked of the function flight-order asks. The whole
+    // page is handed over, as a wait can run through a peer's flight; the function looks only at what the flight's node holds of it.
+    private string? Refusal(FlightLine line, IssuePriority? level, string? neighbour, bool after) =>
+        QueueOrder.Place(_screen.Queue, (PlayRule.NodeOf(line), line.Code), level, neighbour, before: !after).Refused;
+
+    // Why a pulled-forward flight takes no move inside the band it stands in: flight-order would write that band's level to its issue.
+    private static string? PulledRefusal(FlightLine line) =>
+        line.Band != line.Level ? $"{line.Code} goes at {PlayRule.BandName(line.Band)} because {line.PulledBy} waits for it; a move here would set its priority" : null;
 
     private readonly HashSet<string> _priorityOpen = [];
 

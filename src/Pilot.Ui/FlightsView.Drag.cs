@@ -26,8 +26,12 @@ internal sealed partial class FlightsView<TSurface>
     /// <summary>Where a drop would put the dragged flight: the gap (the index of the row it goes before, and whether it is the gap above a band's header), the level and the neighbour.</summary>
     internal sealed record DropPlace(int Before, bool AboveHeader, IssuePriority? Level, string? Neighbour, bool After, bool Stays)
     {
+        /// <summary>Why the node would refuse this drop; null when it would take it. A refused drop sends nothing.</summary>
+        public string? Refused { get; init; }
+
         /// <summary>What the drop does, in words.</summary>
-        public string Words => Stays ? "Drop: stays where it is"
+        public string Words => Refused is { } why ? $"Drop: refused, {why}"
+            : Stays ? "Drop: stays where it is"
             : Neighbour is null ? $"Drop: {PlayRule.BandName(Level)}, first"
             : $"Drop: {PlayRule.BandName(Level)}, {(After ? "after" : "before")} {Neighbour}";
     }
@@ -51,8 +55,8 @@ internal sealed partial class FlightsView<TSurface>
     /// <summary>Whether the grips show at all: the banded list, in a window that can command and has a node to send to.</summary>
     private bool GripsShown => Banded && CanCommand && OnAction is not null;
 
-    /// <summary>Whether <paramref name="line"/> can be dragged: grips shown, not stale, and its node is one this window commands.</summary>
-    private bool DragOffered(FlightLine line) => GripsShown && line.Stale is null && WatchOnly(line) is null;
+    /// <summary>Whether <paramref name="line"/> can be dragged: grips shown, not stale, and its node is one this window commands. A flight that is done (one a jump keeps in the list) has no place to be dragged to.</summary>
+    private bool DragOffered(FlightLine line) => GripsShown && !PlayRule.IsDone(line) && line.Stale is null && WatchOnly(line) is null;
 
     private Layout.Node? Grip(FlightLine line) =>
         DragOffered(line)
@@ -85,7 +89,7 @@ internal sealed partial class FlightsView<TSurface>
                 _dragKey = null;
                 _drop = null;
                 Presses.Changed?.Invoke();
-                if (drop is { Stays: false } place && DragOffered(line) && Presses.PendingOf(OrderKey(line.Code)) is null)
+                if (drop is { Stays: false, Refused: null } place && DragOffered(line) && Presses.PendingOf(OrderKey(line.Code)) is null)
                 {
                     _ = RunOrder(FlightAction.Place(line, place.Level, place.Neighbour, place.After), line.Code);
                 }
@@ -123,8 +127,8 @@ internal sealed partial class FlightsView<TSurface>
         {
             return null;
         }
-        var level = above ? lines[before - 1].Level : lines[before].Level;
-        if (level == dragged.Level && (before == own || before == own + 1))
+        var level = above ? lines[before - 1].Band : lines[before].Band;
+        if (level == lines[own].Band && (before == own || before == own + 1))
         {
             return new DropPlace(before, above, level, null, false, Stays: true);
         }
@@ -134,7 +138,8 @@ internal sealed partial class FlightsView<TSurface>
         var nearest = int.MaxValue;
         for (var j = 0; j < lines.Count; j++)
         {
-            if (j == own || lines[j].Level != level || (lines[j].Node?.Key ?? "") != node)
+            // Only a waiting flight whose own level is the band's: the node refuses any other (#2188).
+            if (j == own || PlayRule.IsDone(lines[j]) || lines[j].Band != level || lines[j].Level != level || (lines[j].Node?.Key ?? "") != node)
             {
                 continue;
             }
@@ -148,7 +153,8 @@ internal sealed partial class FlightsView<TSurface>
                 after = upper;
             }
         }
-        return new DropPlace(before, above, level, neighbour, after, Stays: false);
+        var pulled = level == lines[own].Band ? PulledRefusal(lines[own]) : null;
+        return new DropPlace(before, above, level, neighbour, after, Stays: false) { Refused = pulled ?? Refusal(lines[own], level, neighbour, after) };
     }
 
     // The gap under a pointer, from what was painted: the index of the row it goes before (0 to the row count), and whether it is the gap above a band's
@@ -183,7 +189,7 @@ internal sealed partial class FlightsView<TSurface>
         (int, bool) Gap(int before, bool above)
         {
             // Above a header only where a header is: between two rows of one band the gap is just the gap.
-            above = above && (before >= lines.Count || (before > 0 && lines[before].Level != lines[before - 1].Level));
+            above = above && (before >= lines.Count || (before > 0 && lines[before].Band != lines[before - 1].Band));
             return (before, above || before >= lines.Count);
         }
         var first = rows.First();
@@ -214,7 +220,7 @@ internal sealed partial class FlightsView<TSurface>
 
     // Which edge of row <index> carries the insertion line now: 1 its top, 2 its bottom, 0 none.
     private int GapEdge(int index, int count) =>
-        _drop is { Stays: false } drop
+        _drop is { Stays: false, Refused: null } drop
             ? drop.Before < count && !drop.AboveHeader && drop.Before == index ? 1
               : drop.Before - 1 == index && (drop.AboveHeader || drop.Before >= count) ? 2 : 0
             : 0;

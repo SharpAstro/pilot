@@ -267,9 +267,38 @@ public sealed class PlannedDragTests
         page.View.Shown.Select(l => l.Code).ShouldBe(Order);
 
         // The node's next read puts it first of High: only then does the row move.
-        var moved = PlannedOrderTests.World().Select(f => f.Code == "HIGH3" ? f with { QueuePlace = new QueuePlace(IssuePriority.High, -1) } : f).ToArray();
+        var moved = PlannedOrderTests.World().Select(f => f.Code == "HIGH3" ? f with { QueuePlace = new QueuePlace(IssuePriority.High, -1) { Given = true } } : f).ToArray();
         page.View.Render(PlannedOrderTests.Screen(moved), new RectF32(0, 0, page.Width, page.Height));
         page.View.Shown.Select(l => l.Code).ShouldBe(["URGENT1", "HIGH3", "HIGH1", "HIGH2", "MED1"]);
+    }
+
+    // URGENT1 (0) | HIGH2 (1) DOT390 (2, pulled up from Low) DOT392 (3)
+    [Theory]
+    [InlineData(1, "after", "HIGH2")]
+    [InlineData(2, "before", "DOT392")]
+    public void ADropBesideAPulledFlightNamesAFlightOfTheBandsOwnLevel(int rowAbove, string side, string neighbour)
+    {
+        using var page = PlannedOrderTests.Open(PlannedOrderTests.Screen(PlannedOrderTests.Pulled()));
+        var capture = Lift(page, "URGENT1");
+        var y = Lower(RowOf(page, rowAbove));
+        capture.Move(At(ListX, y));
+        capture.Release(At(ListX, y));
+        page.Sent.Single().Args.ShouldBe(["high", side, neighbour]);
+    }
+
+    [Fact]
+    public void ADropPastAFlightThatWaitsForItIsRefusedInWordsAndSendsNothing()
+    {
+        var screen = PlannedOrderTests.Screen([PlannedOrderTests.Planned("A", IssuePriority.High, 9, false), PlannedOrderTests.Planned("B", IssuePriority.High, 1, false) with { Connections = ["A"] }]);
+        using var page = PlannedOrderTests.Open(screen);
+        var capture = Lift(page, "A");
+        var y = Lower(RowOf(page, 1));
+        capture.Move(At(ListX, y));
+        page.View.Drop.ShouldNotBeNull().Words.ShouldBe("Drop: refused, B waits for A, directly or through others, so A cannot go after B");
+        page.Draw();
+        page.Texts().Select(t => t.Text).ShouldContain("Drop: refused, B waits for A, directly or through others, so A cannot go after B");
+        capture.Release(At(ListX, y));
+        page.Sent.ShouldBeEmpty();
     }
 
     [Theory]
@@ -379,5 +408,182 @@ public sealed class PlannedDragTests
         File.WriteAllText(Path.Combine(Folder("planned-drag"), "frame-time.txt"), line);
         // Loose: a CPU render on a loaded machine; the number is what is recorded.
         perFrame.ShouldBeLessThan(500d);
+    }
+
+    [Fact]
+    public void APulledFlightDroppedInTheBandItStandsInIsRefusedAsItsMenuRefusesIt()
+    {
+        // URGENT1 (0) | HIGH2 (1) DOT390 (2, Low, pulled by DOT392) DOT392 (3)
+        using var page = PlannedOrderTests.Open(PlannedOrderTests.Screen(PlannedOrderTests.Pulled()));
+        var capture = Lift(page, "DOT390");
+
+        capture.Move(At(ListX, Upper(RowOf(page, 1))));
+        page.View.Drop.ShouldNotBeNull().Words.ShouldBe("Drop: refused, DOT390 goes at High because DOT392 waits for it; a move here would set its priority");
+        capture.Release(At(ListX, Upper(RowOf(page, 1))));
+        page.Sent.ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData(760, false)]
+    [InlineData(760, true)]
+    [InlineData(1280, false)]
+    [InlineData(2000, false)]
+    public void ALongRefusalDrawsWholeWithNoTextOverTextAndIsCaptured(int width, bool night)
+    {
+        const string words = "Drop: refused, DOT390 goes at High because DOT392 waits for it; a move here would set its priority";
+        using var page = PlannedOrderTests.Open(PlannedOrderTests.Screen(PlannedOrderTests.Pulled()), width: width, night: night);
+        var capture = Lift(page, "DOT390");
+        capture.Move(At(ListX, Upper(RowOf(page, 1))));
+        page.Draw();
+        TextOverlap.Faults(page.Arranged()).Select(f => f.Line).ShouldBeEmpty($"at {width} wide");
+        page.View.Drop.ShouldNotBeNull().Words.ShouldBe(words);
+
+        var path = Path.Combine(Folder("planned-drag"), $"planned-drag-refused-{width}-{(night ? "dark" : "light")}.png");
+        File.WriteAllBytes(path, PngWriter.Encode(page.Renderer.Surface.Pixels, width, 900));
+        TestContext.Current.SendDiagnosticMessage("capture: " + path);
+    }
+
+    [Fact]
+    public void ADropBeforeAFlightThatAnotherHoldsAheadIsRefused()
+    {
+        // N is brought forward by W, which has the first place: N W A.
+        using var page = PlannedOrderTests.Open(PlannedOrderTests.Screen(
+        [
+            PlannedOrderTests.Planned("N", IssuePriority.High, 9, queues: false),
+            PlannedOrderTests.Planned("W", IssuePriority.High, 5, queues: false, place: 0) with { Connections = ["N"] },
+            PlannedOrderTests.Planned("A", IssuePriority.High, 1, queues: false),
+        ]));
+        var capture = Lift(page, "A");
+
+        capture.Move(At(ListX, Upper(RowOf(page, 0))));
+
+        page.View.Drop.ShouldNotBeNull().Words.ShouldBe("Drop: refused, N goes earlier than its place, as W waits for it, so A cannot go before N");
+    }
+
+    [Fact]
+    public void ADropInABandWithNoFlightOfItsNodeIsRefusedWhenAFlightItWaitsForWouldGoAheadOfItThere()
+    {
+        // DE1's URGENT1 (0) | SE1's Z (1) F (2, waits for Z)
+        using var page = PlannedOrderTests.Open(PlannedOrderTests.Screen(
+        [
+            PlannedOrderTests.Planned("URGENT1", IssuePriority.Urgent, 4, queues: false),
+            PlannedOrderTests.Planned("Z", IssuePriority.High, 9, queues: false),
+            PlannedOrderTests.Planned("F", IssuePriority.High, 1, queues: false) with { Connections = ["Z"] },
+        ], (l, _) => l with { Node = l.Code == "URGENT1" ? De1 : Se1 }));
+        var capture = Lift(page, "F");
+        var y = Lower(RowOf(page, 0));
+
+        capture.Move(At(ListX, y));
+        page.View.Drop.ShouldNotBeNull().Words.ShouldBe("Drop: refused, F waits for Z, directly or through others, so F cannot go first");
+        capture.Release(At(ListX, y));
+        page.Sent.ShouldBeEmpty();
+
+        // Z waits for nothing: it is taken, at the level alone.
+        capture = Lift(page, "Z");
+        capture.Move(At(ListX, y));
+        capture.Release(At(ListX, y));
+        page.Sent.Single().Args.ShouldBe(["urgent"]);
+    }
+
+    // SE1's URGENT1 (0) | SE1's P (1) | DE1's F (2), which waits for P. DE1 has no other flight, so a drop of F names none.
+    [Theory]
+    [InlineData("lower:0", "urgent")]
+    [InlineData("upper:1", "high")]
+    [InlineData("lower:1", "high")]
+    public void ADropInABandWithNoFlightOfItsNodeIsTakenWhenTheFlightItWaitsForIsAnotherNodes(string gap, string level)
+    {
+        using var page = PlannedOrderTests.Open(PlannedOrderTests.Screen(
+        [
+            PlannedOrderTests.Planned("URGENT1", IssuePriority.Urgent, 4, queues: false),
+            PlannedOrderTests.Planned("P", IssuePriority.High, 9, queues: false),
+            PlannedOrderTests.Planned("F", IssuePriority.Medium, 1, queues: false) with { PeerConnections = [new PeerConnection { Node = "SE1", Code = "P", Since = Live.At }] },
+        ], (l, _) => l with { Node = l.Code == "F" ? De1 : Se1 }));
+        page.View.Shown.Select(l => l.Code).ShouldBe(["URGENT1", "P", "F"]);
+        var row = RowOf(page, int.Parse(gap.Split(':')[1], System.Globalization.CultureInfo.InvariantCulture));
+        var y = gap.StartsWith("upper", StringComparison.Ordinal) ? Upper(row) : Lower(row);
+        var capture = Lift(page, "F");
+
+        capture.Move(At(ListX, y));
+        page.View.Drop.ShouldNotBeNull().Refused.ShouldBeNull();
+        capture.Release(At(ListX, y));
+
+        // DE1 holds nothing of P, which waits for none of its flights, so it takes the call (FlightOrderTests has the node's side).
+        var sent = page.Sent.Single();
+        sent.Node.ShouldBe(De1);
+        sent.Args.ShouldBe([level]);
+    }
+
+    [Fact]
+    public void ADropAheadOfAnotherNodesFlightThatItsNodeHoldsIsRefusedAsTheNodeRefusesIt()
+    {
+        // DE1's B (0, Low, brought forward by P) SE1's P (1) | DE1's F (2), which waits for P: P waits for DE1's B, so DE1 holds it.
+        using var page = PlannedOrderTests.Open(PlannedOrderTests.Screen(
+        [
+            PlannedOrderTests.Planned("P", IssuePriority.High, 9, queues: false) with { PeerConnections = [new PeerConnection { Node = "DE1", Code = "B", Since = Live.At }] },
+            PlannedOrderTests.Planned("F", IssuePriority.Medium, 1, queues: false) with { PeerConnections = [new PeerConnection { Node = "SE1", Code = "P", Since = Live.At }] },
+            PlannedOrderTests.Planned("B", IssuePriority.Low, 5, queues: false),
+        ], (l, _) => l with { Node = l.Code == "P" ? Se1 : De1 }));
+        page.View.Shown.Select(l => l.Code).ShouldBe(["B", "P", "F"]);
+        var capture = Lift(page, "F");
+
+        capture.Move(At(ListX, Lower(RowOf(page, 1))));
+
+        page.View.Drop.ShouldNotBeNull().Words.ShouldBe("Drop: refused, F waits for B, directly or through others, so F cannot go first");
+        capture.Release(At(ListX, Lower(RowOf(page, 1))));
+        page.Sent.ShouldBeEmpty();
+    }
+
+    // HIGHA (0) | MED1 (1) | DONE1 (2), landed and kept in Planned by a jump to its page.
+    private static PlannedOrderTests.Page WithLandedKept(IssuePriority level)
+    {
+        var page = PlannedOrderTests.Open(PlannedOrderTests.Screen(
+        [
+            PlannedOrderTests.Planned("HIGHA", IssuePriority.High, 9, queues: false),
+            PlannedOrderTests.Planned("MED1", IssuePriority.Medium, 5, queues: false),
+            PlannedOrderTests.Planned("DONE1", level, 7, queues: false) with { State = FlightState.Landed, LandedAt = Live.At },
+        ]));
+        page.View.OpenDetail("DONE1");
+        page.View.CloseDetail();
+        page.Draw();
+        page.View.Shown.Select(l => l.Code).ShouldBe(["HIGHA", "MED1", "DONE1"]);
+        return page;
+    }
+
+    [Theory]
+    [InlineData(IssuePriority.High)]
+    [InlineData(IssuePriority.Medium)]
+    public void ALandedRowKeptByAJumpHasNoGripAndNoMoveAndIsNoNeighbourInAMenu(IssuePriority level)
+    {
+        using var page = WithLandedKept(level);
+        GripOf(page, "DONE1").ShouldBeNull();
+        GripOf(page, "MED1").ShouldNotBeNull();
+
+        DropdownItem<string>[] Moves(int index)
+        {
+            page.View.OpenMenu(page.View.Shown[index], index, new PointerPress(100f, 100f, MouseButton.Right, InputModifier.None, 1));
+            return [.. page.View.MenuItems.Where(i => i.Label is FlightAction.MoveUp or FlightAction.MoveDown)];
+        }
+        Moves(2).ShouldBeEmpty();
+        // MED1 is alone among the waiting flights of its band, whatever the landed row under it says.
+        var moves = Moves(1);
+        moves.Length.ShouldBe(2);
+        moves.ShouldAllBe(i => !i.IsEnabled && i.Tooltip != null && i.Tooltip.Contains("of its node's flights at Medium"));
+    }
+
+    [Theory]
+    [InlineData(IssuePriority.High, "MED1", "high", "HIGHA")]
+    [InlineData(IssuePriority.Medium, "HIGHA", "medium", "MED1")]
+    public void ADropBesideALandedRowKeptByAJumpNamesAWaitingFlight(IssuePriority landedAt, string dragged, string level, string neighbour)
+    {
+        using var page = WithLandedKept(landedAt);
+        foreach (var lower in new[] { false, true })
+        {
+            page.Sent.Clear();
+            var capture = Lift(page, dragged);
+            var y = lower ? Lower(RowOf(page, 2)) : Upper(RowOf(page, 2));
+            capture.Move(At(ListX, y));
+            capture.Release(At(ListX, y));
+            page.Sent.Single().Args.ShouldBe([level, "after", neighbour]);
+        }
     }
 }

@@ -85,8 +85,11 @@ public sealed record FleetFlight(string Node, string Code, string Repo, Admissio
     /// <summary>The issue's Priority field, where the repo has it; the label counts as High where it does not. Orders the queue before the dependents rule and age.</summary>
     public IssuePriority? Level { get; init; }
 
-    /// <summary>The person's place inside its level while it counts (<see cref="QueueOrder.LiveRank"/>, pilot #260); null for none. Orders the queue after the Level and before the dependents rule.</summary>
+    /// <summary>Its rank inside its level while it counts (<see cref="QueueOrder.LiveRank"/>, pilot #260); null for none. A place of its own only when <see cref="Given"/>.</summary>
     public int? Place { get; init; }
+
+    /// <summary>Whether the person gave it <see cref="Place"/> (<see cref="QueuePlace.Given"/>, #2188): only then is the place a fixed one.</summary>
+    public bool Given { get; init; }
 
     /// <summary>Its legs are all done and its PR waits only for its review to start (#1521): it goes before a flight whose next step is a leg, a go-around or a planner, after the Level and the dependents rule.</summary>
     public bool ReviewNext { get; init; }
@@ -229,17 +232,15 @@ public static class Admission
             : null;
 
     /// <summary>
-    /// The flights of <paramref name="codes"/> (on <paramref name="node"/>) in the order admission would let them go: the ones the
-    /// most others wait for first, then those whose only step left is their review (<see cref="FleetFlight.ReviewNext"/>, #1521), then the
-    /// older, then by code. What a sweep takes its queued starts in.
+    /// The flights of <paramref name="codes"/> (on <paramref name="node"/>) in the order admission would let them go (<see cref="QueueOrder.Of"/>
+    /// over the fleet's live flights). What a sweep takes its queued starts in.
     /// </summary>
     public static IReadOnlyList<string> Order(AdmissionInput input, string node, IEnumerable<string> codes)
     {
-        var live = input.Flights.Where(f => f.Phase != AdmissionPhase.Landed).ToArray();
-        var dependents = Dependents(live, live.ToDictionary(f => f.Key, StringComparer.Ordinal));
+        var spots = Spots(input.Flights.Where(f => f.Phase != AdmissionPhase.Landed));
         var wanted = codes.ToArray();
         var flights = wanted.Select(c => input.Flights.FirstOrDefault(f => f.Node.Equals(node, StringComparison.OrdinalIgnoreCase) && f.Code.Equals(c, StringComparison.OrdinalIgnoreCase)))
-            .OfType<FleetFlight>().OrderBy(f => f, Ranking(dependents)).Select(f => f.Code);
+            .OfType<FleetFlight>().OrderBy(f => spots.TryGetValue(f.Key, out var spot) ? spot.Position : int.MaxValue).Select(f => f.Code);
         return [.. flights.Concat(wanted.Where(c => !input.Flights.Any(f => f.Code.Equals(c, StringComparison.OrdinalIgnoreCase))))];
     }
 
@@ -249,7 +250,7 @@ public static class Admission
         var live = input.Flights.Where(f => f.Phase != AdmissionPhase.Landed).ToArray();
         var byKey = live.ToDictionary(f => f.Key, StringComparer.Ordinal);
         var holders = live.Where(f => f.Key != flight.Key && f.HoldsRepo && SameRepo(f, flight)).ToArray();
-        var dependents = Dependents(live, byKey);
+        var spots = Spots(live);
         if (holders.Length > 0)
         {
             var edges = Edges(live, byKey);
@@ -258,7 +259,7 @@ public static class Admission
                 var wanting = cycle.Select(e => byKey[e.From]).Where(f => WantsRepo(f) && !f.Priority).ToArray();
                 // A held (not Ready) asking flight is not in the wanting set, and the set can be empty: nobody breaks it here. (A priority
                 // asking flight never gets here, Decide admits it first; the priority flights missing from the set are the others.)
-                var breaker = wanting.OrderBy(f => f, Ranking(dependents)).FirstOrDefault();
+                var breaker = wanting.MinBy(f => spots[f.Key].Position);
                 if (breaker is null)
                 {
                     return new AdmissionDecision.Wait(AdmissionReasons.BuildRepoHolds(flight.Repo, Name(holders[0], flight)), Name(holders[0], flight));
@@ -272,14 +273,13 @@ public static class Admission
             var holder = holders[0];
             return new AdmissionDecision.Wait(AdmissionReasons.BuildRepoHolds(flight.Repo, Name(holder, flight), HoldsBecause(holder)), Name(holder, flight));
         }
-        // Nobody holds it: the ones others depend on go first, so a flight a held flight waits for is never behind it.
-        var first = live.Where(f => SameRepo(f, flight) && WantsRepo(f) && !f.Priority && !f.HoldsRepo)
-            .OrderBy(f => f, Ranking(dependents)).FirstOrDefault();
+        // Nobody holds it: the first of the queue's order goes, so a flight a held flight waits for is never behind it.
+        var first = live.Where(f => SameRepo(f, flight) && WantsRepo(f) && !f.Priority && !f.HoldsRepo).MinBy(f => spots[f.Key].Position);
         // Nobody wants the repo (a held, not Ready, asking flight is not one, and a Ready priority flight is left out of the set): nobody
         // goes first, so there is no wait.
-        if (first is not null && first.Key != flight.Key && Ranking(dependents).Compare(first, flight) < 0)
+        if (first is not null && first.Key != flight.Key && spots[first.Key].Position < spots[flight.Key].Position)
         {
-            var count = dependents.GetValueOrDefault(first.Key);
+            var count = spots[first.Key].Dependents;
             return new AdmissionDecision.Wait(AdmissionReasons.BuildTurn(flight.Repo, Name(first, flight), count, first.ReviewNext), Name(first, flight));
         }
         return null;
@@ -291,8 +291,8 @@ public static class Admission
     private static FleetFlight? FirstHolder(AdmissionInput input, FleetFlight flight)
     {
         var live = input.Flights.Where(f => f.Phase != AdmissionPhase.Landed).ToArray();
-        var dependents = Dependents(live, live.ToDictionary(f => f.Key, StringComparer.Ordinal));
-        return live.Where(f => f.HoldsRepo && !f.Priority && f.Phase != AdmissionPhase.Held && SameRepo(f, flight)).OrderBy(f => f, Ranking(dependents)).FirstOrDefault();
+        var spots = Spots(live);
+        return live.Where(f => f.HoldsRepo && !f.Priority && f.Phase != AdmissionPhase.Held && SameRepo(f, flight)).MinBy(f => spots[f.Key].Position);
     }
 
     private static bool SameRepo(FleetFlight a, FleetFlight b) => a.Repo.Equals(b.Repo, StringComparison.OrdinalIgnoreCase);
@@ -318,63 +318,13 @@ public static class Admission
         _ => "its plane is up",
     };
 
-    // Ordered first: by Priority (Urgent, High, Medium, unset, Low), then the person's place inside the level (QueueOrder, shared with QueuedFlight.Of), then the flights most others wait for, then the flights whose only
-    // step left is their review (#1521: the step closest to landing, and a passed review frees the repo), then the older, then by code.
-    private static IComparer<FleetFlight> Ranking(Dictionary<string, int> dependents) => Comparer<FleetFlight>.Create((a, b) =>
-    {
-        var byLevel = QueueOrder.Compare(a.Level, a.Place, b.Level, b.Place);
-        if (byLevel != 0)
-        {
-            return byLevel;
-        }
-        var byDependents = dependents.GetValueOrDefault(b.Key).CompareTo(dependents.GetValueOrDefault(a.Key));
-        if (byDependents != 0)
-        {
-            return byDependents;
-        }
-        var byReview = b.ReviewNext.CompareTo(a.ReviewNext);
-        if (byReview != 0)
-        {
-            return byReview;
-        }
-        var bySince = (a.Since ?? DateTimeOffset.MaxValue).CompareTo(b.Since ?? DateTimeOffset.MaxValue);
-        return bySince != 0 ? bySince : string.CompareOrdinal(a.Key, b.Key);
-    });
+    // Each live flight's spot in the one order of the fleet, by its key.
+    private static Dictionary<string, QueueSpot> Spots(IEnumerable<FleetFlight> live) =>
+        QueueOrder.Of(live.Select(ItemOf)).ToDictionary(s => KeyOf(s.Node, s.Code), StringComparer.Ordinal);
 
-    // How many live flights wait for each one, directly or through others (connections, folds and packages, never the repo).
-    private static Dictionary<string, int> Dependents(FleetFlight[] live, Dictionary<string, FleetFlight> byKey)
-    {
-        var waiters = new Dictionary<string, List<string>>(StringComparer.Ordinal);
-        foreach (var f in live)
-        {
-            foreach (var wait in f.Waits)
-            {
-                if (byKey.ContainsKey(KeyOf(wait.Node, wait.Code)))
-                {
-                    waiters.TryAdd(KeyOf(wait.Node, wait.Code), []);
-                    waiters[KeyOf(wait.Node, wait.Code)].Add(f.Key);
-                }
-            }
-        }
-        var counts = new Dictionary<string, int>(StringComparer.Ordinal);
-        foreach (var f in live)
-        {
-            var seen = new HashSet<string>(StringComparer.Ordinal) { f.Key };
-            var queue = new Queue<string>([f.Key]);
-            while (queue.TryDequeue(out var at))
-            {
-                foreach (var next in waiters.GetValueOrDefault(at) ?? [])
-                {
-                    if (seen.Add(next))
-                    {
-                        queue.Enqueue(next);
-                    }
-                }
-            }
-            counts[f.Key] = seen.Count - 1;
-        }
-        return counts;
-    }
+    /// <summary>A flight of the fleet as <see cref="QueueOrder.Of"/> takes it.</summary>
+    internal static QueueItem ItemOf(FleetFlight f) =>
+        new(f.Node, f.Code, f.Level, f.Place, f.Given, f.ReviewNext, f.Since, [.. f.Waits.Select(w => (w.Node, w.Code))]);
 
     private sealed record Edge(string From, string To, WaitKind? Kind);
 

@@ -113,7 +113,7 @@ public sealed class AdmissionGate(NodeState state, Func<RoleModels> models, stri
             {
                 waits = waits.Append(new FlightWait(machine, into, WaitKind.Fold));
             }
-            return new FleetFlight(machine, f.Code, f.Repo, phase) { Waits = [.. waits], Priority = IsPriority(f), Level = LevelOf(f), Place = QueueOrder.LiveRank(f.QueuePlace, LevelOf(f)), Since = f.CreatedAt, ReviewNext = AdmissionPhases.ReviewNext(f, state.Legs(f.Code)), ByPlannerOnly = byPlannerOnly };
+            return new FleetFlight(machine, f.Code, f.Repo, phase) { Waits = [.. waits], Priority = IsPriority(f), Level = LevelOf(f), Place = QueueOrder.LiveRank(f.QueuePlace, LevelOf(f)), Given = f.QueuePlace?.Given == true, Since = f.CreatedAt, ReviewNext = AdmissionPhases.ReviewNext(f, state.Legs(f.Code)), ByPlannerOnly = byPlannerOnly };
         }).Concat(FleetAdmission.FlightsOf(view)).ToArray();
         var (cap, onePerRepo) = Fleet.Settings(view, settings);
         return new AdmissionInput(sessions, flights, cap, onePerRepo) { ReviewLimit = settings.ReviewLimit, FreeMemory = free, MemoryFloor = SessionMemoryFloor };
@@ -330,7 +330,25 @@ public sealed class AdmissionGate(NodeState state, Func<RoleModels> models, stri
             PeersNotCounted = FleetAdmission.Note(view),
             PeersAway = [.. view.Away],
             WaitingOnPerson = WaitingOnPerson(),
+            PeerWaiters = PeerWaiters(view),
         });
+    }
+
+    // The peers' flights that wait for one of this node's, directly or through others (QueueOrder.HeldBy), as the snapshot carries them
+    // (AdmissionRow.PeerWaiters): the fleet's flights as admission itself reads them, with a wait on this node named by the empty node.
+    private PeerWaiter[] PeerWaiters(FleetAdmission.View view)
+    {
+        QueueItem[] fleet =
+        [
+            .. state.Flights().Where(f => f.State != FlightState.Landed).Select(f => QueueOrder.ItemOf(machine, f, [], f.IssuePriority)),
+            .. FleetAdmission.FlightsOf(view).Where(f => f.Phase != AdmissionPhase.Landed).Select(Admission.ItemOf),
+        ];
+        var waiting = QueueOrder.HeldBy(fleet, machine).Where(f => !f.Node.Equals(machine, StringComparison.OrdinalIgnoreCase));
+        return [.. waiting.OrderBy(f => Admission.KeyOf(f.Node, f.Code), StringComparer.Ordinal).Select(f => new PeerWaiter
+        {
+            Node = f.Node, Code = f.Code, Level = f.Level, Rank = f.Rank, Given = f.Given, ReviewNext = f.ReviewNext, Since = f.Since,
+            Waits = [.. f.Waits.Select(w => new QueueWait(w.Node.Equals(machine, StringComparison.OrdinalIgnoreCase) ? "" : w.Node, w.Code))],
+        })];
     }
 
     /// <summary>What this node publishes of its admission: its settings, the sessions it counts and, when it keeps the count, the leases.</summary>

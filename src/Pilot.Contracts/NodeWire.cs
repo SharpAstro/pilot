@@ -30,6 +30,7 @@ public static class NodeWire
     /// 52: no node gives a token or takes one, nor one that is reached over SSH alone, which did until now: an ask is for a pairing, and what the ticket and the node said of tokens is gone. A machine of 50 pairs with one
     /// of 52 as before. Where it was let in by a token, or asks for one (<c>pilot nodes add</c>), it is refused and told to pair, or to update. A node of 50 that is asked to pair by one of 52 does so over SSH too.
     /// An encrypted connection that was meant for another key is answered now (<see cref="SealedConnection"/>), and one before 52 just ends it, which reads as a node that is not there.
+    /// Unraised: <see cref="AdmissionRow.PeerWaiters"/> (#2188) is defaulted, so an older reader skips it and an older node says none.
     /// </summary>
     public const int Version = 52;
 

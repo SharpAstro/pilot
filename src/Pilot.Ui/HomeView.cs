@@ -149,7 +149,7 @@ internal sealed record HomeScreen(FlightsScreen Flights, SessionsScreen Sessions
     private IEnumerable<FlightLine> ChosenFlights => Choice switch
     {
         PlayChoice.InPlay => Flights.Lines.Where(PlayRule.IsInPlay),
-        PlayChoice.Planned => PlayRule.AdmissionOrder(Flights.Lines.Where(PlayRule.IsPlanned)),
+        PlayChoice.Planned => PlayRule.AdmissionOrder(Flights.Lines, Flights.Waiters, PlayRule.IsPlanned),
         _ => Flights.Lines.Where(l => !PlayRule.IsDone(l)),
     };
 
