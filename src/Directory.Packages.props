@@ -131,8 +131,8 @@
          night reds, and 14.12 looks no control character up in the faces of WindowFonts (SharpAstro/DIR.Lib#458), which a tab in a tool's output had read whole. What else these bring to pilot: a text field in a disabled node is disabled with it, disabled controls are in an ink that reads 3:1 and every switch
          knob is one size (14.7), no label ends in an ellipsis in a box made for it (14.9) and no emoji has a dark rim (14.10). -->
     <!-- SdlVulkan 9.9.7871 and DIR 14.13.16941 (from 9.8.7821 and 14.12.16871; all twins together): a window lays text out at once and other threads make the pictures of
-         characters it has not drawn yet, those on screen first (SharpAstro/SdlVulkan.Renderer#256, SharpAstro/DIR.Lib#459); an answer in Chinese had held it for a third of a
-         second. The buddy, which rests after two more frames, keeps making them in the frame that shows them (RasterizeGlyphsInBackground in BuddyHost). -->
+         characters it has not drawn yet (emoji excepted), those on screen first (SharpAstro/SdlVulkan.Renderer#256, SharpAstro/DIR.Lib#459); an answer in Chinese had held it
+         for a third of a second. The buddy, which rests after two more frames, keeps making them in the frame that shows them (RasterizeGlyphsInBackground in BuddyHost). -->
     <PackageVersion Include="SharpAstro.SdlVulkan" Version="9.9.7871" />
     <PackageVersion Include="SharpAstro.SdlVulkan.Debug" Version="9.9.7871" />
     <!-- 1.9.541 (from 1.9.491) makes a secret's file, and the folder it makes for it, the owner's alone in the call that creates them, off Windows

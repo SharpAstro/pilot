@@ -2171,8 +2171,9 @@ asks for a read at once); leaving the page stops the reads and coming back resum
   DejaVu Sans lacks is drawn from the machine's emoji face, its symbol face or its face for that script, asked in that order
   (`WindowFonts`; `gui.log` and `buddy.log` name the faces found at the start). A character no installed face has is drawn as nothing,
   not as a box. A Chinese or Japanese line breaks between any two characters, but not before a closing mark such as a comma (`UnspacedText`).
-  A character the window has not drawn before has its place at once and shows a moment later, while another thread makes its picture
-  (SharpAstro/SdlVulkan.Renderer#256); the buddy waits for it, since it rests after a few frames (`RasterizeGlyphsInBackground` in `BuddyHost`).
+  A character other than an emoji that the window has not drawn before has its place at once and shows a moment later, while another thread
+  makes its picture (SharpAstro/SdlVulkan.Renderer#256). An emoji is made in the frame that shows it, and in the buddy no character comes later
+  than its frame, since the buddy rests after a few (`RasterizeGlyphsInBackground` in `BuddyHost`).
   What an input method composes is drawn underlined where it is typed, with its candidates under it: SdlVulkan.Renderer does that for the window's
   fields and the buddy for its own box (`BuddyChat.Composing`), since SDL is told that the program draws it (`SDL_IME_IMPLEMENTED_UI`);
 - **● working…** while the watchtower is on a turn, **● sending…** while a message is on its way; while a turn runs a **Stop** button
