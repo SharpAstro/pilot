@@ -123,7 +123,7 @@ public sealed partial class FlightCommander
 
     /// <summary>
     /// The buttons of a card that came with <paramref name="flight"/>, as this node takes them over. One runs as the person who presses it, and its words are the other machine's: so it is a step of this very flight, what it does is said from this
-    /// node's own table (<see cref="ChoiceConsequences"/>), and one that goes past a gate or a wait stays behind (<see cref="GoesPastAGate"/> says which), as its words need not say so. The card's own dismissal is for its number here.
+    /// node's own table (<see cref="ChoiceConsequences"/>), and one that goes past a gate stays behind (<see cref="GoesPastAGate"/> says which), as its words need not say so. The card's own dismissal is for its number here.
     /// </summary>
     private static CardChoice[] ChoicesHere(CardRow card, FlightRow flight, string gitHub)
     {
@@ -136,7 +136,7 @@ public sealed partial class FlightCommander
     }
 
     // What DecisionSources.IsOverride knows, a leg's validation or the package it waits for, and the stop of the flight's CI. (Verbs.FlyAnyway and Verbs.Clear, the package a flight waits for and the notes of its
-    // review, are no FlightSteps.) The person gives these by command. Verbs.Unground comes along: the line under it says that the flight flies again.
+    // review, are no FlightSteps.) The person gives these by command. Verbs.Unground and Verbs.Disconnect come along: the line under each says what it ends (the ground stop, or the wait on the other flight).
     private static bool GoesPastAGate(CardChoice choice) =>
         choice.Verb == Verbs.StartLeg && choice.Args.Contains("anyway", StringComparer.OrdinalIgnoreCase)
         || choice.Verb == Verbs.CiBudget && choice.Args.Contains(Verbs.CiContinue, StringComparer.OrdinalIgnoreCase)
