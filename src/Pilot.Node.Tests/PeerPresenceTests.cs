@@ -247,9 +247,9 @@ public sealed class PeerPresenceTests
         // Called here, not through StartAsync: .NET 10 runs ExecuteAsync on the pool, so a stop at once may come before the first rescan.
         cache.Follow(Ct);
 
+        // Asked of Follow itself: the PresenceFleet refuses a stream on an away peer with no call on it, so the peer's count alone would not show one kept.
+        cache.Follows("LE1").ShouldBeFalse();
         peer.Streams.ShouldBe(0);
-        // A stream opened anyway would be refused by the PresenceFleet with no call on the peer, and wait out a backoff on the clock.
-        _clock.Waiting.ShouldBe(0);
         error.ToString().ShouldNotContain("stream failed");
     }
 
