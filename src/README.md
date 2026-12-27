@@ -2179,8 +2179,10 @@ asks for a read at once); leaving the page stops the reads and coming back resum
 - **Chinese, Japanese, Korean and the symbols a tool prints** (⎿), here, on every other page and in the buddy's card: what the bundled
   DejaVu Sans lacks is drawn from the machine's emoji face, its symbol face or its face for that script, asked in that order
   (`WindowFonts`; `gui.log` and `buddy.log` name the faces found at the start). A character no installed face has is drawn as nothing,
-  not as a box. The file of a face is mapped and opened once in a process (DIR.Lib 14.15), so the first Chinese character allocates about 0.6 MB and the
-  first Korean one about 0.5 MB (`FontFaceMemoryTests`, Windows x64, msyh.ttc of 19.7 MB and malgun.ttf of 13.5 MB; 41.5 and 28.9 MB before). A mapped
+  not as a box. The file of a face is mapped and opened once in a process (DIR.Lib 14.15), and every face asked on the way
+  to the character is opened. In a window that has drawn only Latin text, the first Chinese character allocates about 3.2 MB and the first Korean one
+  about 4.0 MB (Windows x64; 59.6 and 85.9 MB on DIR.Lib 14.14). The script face's own share, over the UI face and that face alone, is about 0.6 MB of
+  msyh.ttc's 19.7 MB and 0.5 MB of malgun.ttf's 13.5 MB (`FontFaceMemoryTests`). A mapped
   font is replaced by a new file and never written in place, which an update does already. A Chinese or Japanese line breaks between any two characters, but not before a closing mark such as a comma; the rule is DIR.Lib's (`DIR.Lib.UnspacedText`, since 14.14), used by its Markdown and by the views here that wrap their own text.
   A character other than an emoji that the window has not drawn before has its place at once and shows a moment later, while another thread
   makes its picture (SharpAstro/SdlVulkan.Renderer#256). The window's own thread still makes an emoji, and the buddy's own thread every

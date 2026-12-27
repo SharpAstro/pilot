@@ -115,6 +115,12 @@ public sealed class FontFaceMemoryTests(ITestOutputHelper output) : IDisposable
         using var renderer = new RgbaImageRenderer(96, 96);
         Draw(renderer, fonts, runes[0]);
 
+        // Windows refuses to overwrite a mapped file, which a face read into memory would allow: without this the rest passes for a face that is not mapped.
+        if (OperatingSystem.IsWindows())
+        {
+            Should.Throw<IOException>(() => File.WriteAllBytes(copy, []));
+        }
+
         File.Move(copy, copy + ".old");
         File.Copy(Ui, copy);
 
