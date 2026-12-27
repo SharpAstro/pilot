@@ -50,7 +50,7 @@ public sealed class WhoSpeaksTests
         public static async Task<Rig> StartAsync(string session = "du1-helper", int? lanPort = null)
         {
             var rig = new Rig { Session = session };
-            rig._node = await NodeHarness.StartAsync(Ct, lanPort: lanPort, machine: "DU1", services: services => services.AddSingleton(new CallerChain(rig.Table)
+            rig._node = await NodeHarness.StartAsync(Ct, lanPort: lanPort, machine: "DU1", jobLauncher: new FakeJobLauncher(TimeProvider.System), services: services => services.AddSingleton(new CallerChain(rig.Table)
             {
                 PeerOf = _ => rig._caller, CanLook = true, Sessions = () => [(202, rig.Session), .. rig.Others.Select(name => (999, name))], Jobs = () => [rig.Job],
                 IsSessions = name => rig._node is { } node && Standing.IsASessions(name, node.State, node.App.Services.GetRequiredService<Watchtower>().Name),
@@ -234,6 +234,7 @@ public sealed class WhoSpeaksTests
 
         (await rig.RefusalAsync(From.Nobody, set)).ShouldNotBeNull().ShouldContain("set is the person's: it waits on their card");
         (await rig.RefusalAsync(From.Nobody, Command(Verbs.Order, Verbs.NodeTarget, "merge what is green") with { Agent = saysSo })).ShouldNotBeNull().ShouldContain("order is the person's: it waits on their card");
+        (await rig.RefusalAsync(From.Ssh, Command(Verbs.LiftLimit, Verbs.NodeTarget, "go on") with { Agent = saysSo })).ShouldNotBeNull().ShouldContain("lift-limit is the person's: it waits on their card");
         (await rig.RefusalAsync(From.Nobody, Command(Verbs.Note, Verbs.NodeTarget, "n") with { Agent = saysSo })).ShouldBeNull();
         // What only keeps the node running needs nobody: it is what is sent along with ssh to a machine that nobody sits at.
         (await rig.RefusalAsync(From.Ssh, Command(Verbs.Set, Verbs.NodeTarget, NodeSettings.MaintenanceKey, "on") with { Agent = saysSo })).ShouldBeNull();
@@ -242,7 +243,7 @@ public sealed class WhoSpeaksTests
 
         Saved().ShouldBeNull();
         var asks = rig.Node.State.Cards(openOnly: true).Where(c => c.Kind == CardKinds.AssistantAsk).ToList();
-        asks.Count.ShouldBe(2);
+        asks.Count.ShouldBe(3);
         asks.ShouldAllBe(c => c.Title.StartsWith("A program that calls itself gui asks to ") && c.Detail.ShouldNotBeNull().EndsWith("No session was seen to send it: it may come from any program on this machine."));
         // The person's Allow does it, and nobody else's.
         var ask = asks.Single(c => c.Choices[0].Verb == Verbs.Set);
@@ -275,6 +276,27 @@ public sealed class WhoSpeaksTests
 
         (await rig.RefusalAsync(From.Session, pass)).ShouldBeNull();
         rig.Node.State.Flights().Single().Review.ShouldNotBeNull().State.ShouldBe(ReviewState.Passed);
+    }
+
+    /// <summary>A design has a key on its node and an id in its repo; its designer, which is briefed with the second, may act on it by both.</summary>
+    [Fact]
+    public async Task ADesignerActsOnItsDesignByEitherOfItsIds()
+    {
+        await using var rig = await Rig.StartAsync(session: "du1-dsn1-designer");
+        var store = rig.Node.App.Services.GetRequiredService<Designs.DesignStore>();
+        store.New("tianwen", "Sky map", "A map of the sky");
+        store.New("tianwen", "Moon", "The moon");
+        store.Update("DSN-1", r => r with { RepoId = "TIA-DSN3" });
+        store.Update("DSN-2", r => r with { RepoId = "TIA-DSN4" });
+
+        foreach (var own in new[] { "design/DSN-1", "design/TIA-DSN3", "design/tia-dsn3" })
+        {
+            (await rig.RefusalAsync(From.Session, Command(Verbs.DesignDraft, own, "replace"))).ShouldBeNull(own);
+        }
+        foreach (var other in new[] { "design/DSN-2", "design/TIA-DSN4", "design/TIA-DSN9" })
+        {
+            (await rig.RefusalAsync(From.Session, Command(Verbs.DesignDraft, other, "replace"))).ShouldNotBeNull(other).ShouldContain("is not a designer's: du1-dsn1-designer works on design/DSN-1");
+        }
     }
 
     /// <summary>A job speaks for its session and wakes it with its end, so nobody starts one for another.</summary>

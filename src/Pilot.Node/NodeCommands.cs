@@ -333,7 +333,7 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
         {
             return state.Complete(command, DecisionSources.OverrideIsThePersons(command));
         }
-        if (standing.Refusal(command, state) is { } refused)
+        if (standing.Refusal(standing.Design is null ? command : command with { Target = DesignByItsKey(command.Target) }, state) is { } refused)
         {
             return state.Complete(command, WithWhatWasSeen(refused, command));
         }
@@ -454,6 +454,10 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
         command.Seen is not { } seen ? refused
         : command.NameNotSeen ? $"{refused}. It came in {command.Who}'s name, and that session was not seen above it: {seen}"
         : $"{refused}. This counts as an assistant's, as {seen}; it is yours from pilot's window or a terminal, opened by yourself";
+
+    /// <summary>The target of a design by its key on this node: it goes by the id of its repo too (<c>TIA-DSN3</c>), the one that its designer is briefed with.</summary>
+    private string DesignByItsKey(string target) =>
+        Verbs.DesignIdOf(target) is { } id && Get<Designs.DesignStore>().Find(id) is { } design ? Verbs.DesignTarget(design.Id) : target;
 
     /// <summary>
     /// Why <paramref name="command"/> may not start, or take over, a job for the session it names; null when it may. A job speaks for its session and wakes it with its end, so a session's is that session's own to start, the person's or

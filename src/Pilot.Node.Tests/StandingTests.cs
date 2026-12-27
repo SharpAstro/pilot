@@ -103,8 +103,13 @@ public sealed class StandingTests
         Refused(designer, Verbs.DesignPublish, "design/DSN-3").ShouldBeNull();
         Refused(designer, Verbs.DesignShow, "design/DSN-4").ShouldBeNull();
         Refused(designer, Verbs.ReportState, Verbs.NodeTarget, "working").ShouldBeNull();
+        // Its jobs run what its guard lets through (DesignerGuard), and those it sees to.
+        Refused(designer, Verbs.Run, Verbs.NodeTarget, "/w", "0", "pilot design render DSN-3").ShouldBeNull();
+        state.PutJob(job with { Id = "j4", By = designer });
+        Refused(designer, Verbs.CancelJob, "job/j4").ShouldBeNull();
+        Refused(designer, Verbs.CancelJob, "job/j1").ShouldNotBeNull().ShouldContain("is not this design's job");
         Refused(designer, Verbs.DesignPublish, "design/DSN-4").ShouldBe("design-publish design/DSN-4 is not a designer's: du1-dsn3-designer works on design/DSN-3, and says how that stands");
-        foreach (var verb in new[] { Verbs.Merge, Verbs.Set, Verbs.Say, Verbs.Run, Verbs.CreateFlight })
+        foreach (var verb in new[] { Verbs.Merge, Verbs.Set, Verbs.Say, Verbs.Order, Verbs.CreateFlight })
         {
             Refused(designer, verb, Verbs.NodeTarget, "x").ShouldNotBeNull($"{verb} is not a designer's");
         }

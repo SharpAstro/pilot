@@ -176,22 +176,23 @@ public sealed class CallerChain(IProcessTable table, ILogger<CallerChain>? logge
 
     private static string Folder(string? path) => path is { Length: > 0 } ? Path.TrimEndingDirectorySeparator(Path.GetFullPath(path)) : "";
 
-    // What only starts the command it is given: Git Bash's and Linux's own, a console's host, and the sandbox that Claude Code can put its shell in.
-    private static readonly HashSet<string> HandsOn = new(StringComparer.OrdinalIgnoreCase) { "env", "nice", "nohup", "timeout", "xargs", "winpty", "conhost", "OpenConsole", "bwrap" };
+    // What only starts the command it is given: Git Bash's and Linux's own, a console's host (the SSH server of Windows starts a login's shell under one), and the sandbox that Claude Code can put its shell in.
+    private static readonly HashSet<string> HandsOn = new(StringComparer.OrdinalIgnoreCase) { "env", "nice", "nohup", "timeout", "xargs", "winpty", "conhost", "OpenConsole", "ssh-shellhost", "bwrap" };
 
     // Claude Code hands its PowerShell what to run in this variable. Its Bash has it on its own line, behind an eval.
     private const string ScriptVariable = "CLAUDE_CODE_SHELL_LAUNCHER_SCRIPT";
 
     /// <summary>
     /// What sent a session's command in the session's place, or null where the session gave it itself: pilot, started by a shell, with nothing between the session and pilot but shells and what hands a command on (<see cref="HandsOn"/>).
+    /// A shell that speaks to the node without pilot does what a script says, so the caller itself is pilot.
     /// A script runs in such a shell too. So where it can be seen what the session wrote for its shell (<see cref="Written"/>), the command has to stand there.
     /// </summary>
     /// <param name="below">The programs under the session, the caller first.</param>
     private string? Between(List<ProcessEntry> below, CommandRequest? command)
     {
-        foreach (var entry in below)
+        foreach (var (at, entry) in below.Index())
         {
-            if (!IsPilots(entry) && !ProcessChain.IsShell(Program(entry)) && !HandsOn.Contains(Program(entry)))
+            if (!IsPilots(entry) && (at == 0 || !ProcessChain.IsShell(Program(entry)) && !HandsOn.Contains(Program(entry))))
             {
                 return $"{Named(entry)}, a program that it ran";
             }
@@ -277,10 +278,13 @@ public sealed class CallerChain(IProcessTable table, ILogger<CallerChain>? logge
         {
             return terminal;
         }
-        if (below is not [.., var shell])
+        // The nearest below that is not there to start another: a login's shell on Windows stands under its console's host.
+        var at = below.FindLastIndex(under => !HandsOn.Contains(Program(under)));
+        if (at < 0)
         {
             return false;
         }
+        var shell = below[at];
         var line = table.DetailsOf(shell.Pid)?.CommandLine;
         return IsLogin(entry) || Program(entry).Equals("explorer", StringComparison.OrdinalIgnoreCase) ? ProcessChain.IsOpenShell(Program(shell), line)
             : Places.Contains(Program(entry)) && (!ProcessChain.IsShell(Program(shell)) || ProcessChain.StaysOpen(Program(shell), line));
