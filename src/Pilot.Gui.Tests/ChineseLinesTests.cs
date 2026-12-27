@@ -127,13 +127,98 @@ public sealed class ChineseLinesTests
     [InlineData("他说“docs/aaaaaaaaaaaaaaaaaaaaaaaa/”然后")]
     [InlineData("修复在docs/aaaaaaaaaaaaaaaaaaaaaaaa……然后")]
     [InlineData("docs/aaaaaaaaaaaaaaaaaaaaaaaa/”")]
+    [InlineData("修复在docs/aaaaaaaaaaaaaaaaaaaaaaaa,然后")]
     public void ProseLeavesOutACutThatWouldBeginALineWithAClosingMark(string word)
     {
         var pieces = WrappedProse.Break(word).ToArray();
 
         string.Concat(pieces).ShouldBe(word);
-        pieces.ShouldAllBe(p => MayStandAlone(p));
+        pieces.ShouldAllBe(p => MayStandAlone(p) && p.Length <= WrappedProse.LongWord);
         pieces.Length.ShouldBeGreaterThan(1);
+    }
+
+    private const string Thai = "การทดสอบนี้ล้มเหลวเพราะเครื่องช้าเกินไปและคิวงานยาวมากจึงต้องรอให้งานก่อนหน้าทำเสร็จก่อนแล้วจึงเริ่มใหม่อีกครั้งในวันพรุ่งนี้เช้าที่สำนักงาน";
+    private const string Faces = "x😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀";
+
+    // Thai puts no space between words either, and many of its characters are accents: a cut the marks refuse moves to the character before, and is not left out.
+    // From every start, since where the cuts by length fall is what decides whether one is refused.
+    [Theory]
+    [InlineData(Thai, 24)]
+    [InlineData(Thai, 12)]
+    [InlineData(Faces, 24)]
+    [InlineData(Faces, 12)]
+    [InlineData("ẹ̀ẹ̀ẹ̀ẹ̀ẹ̀ẹ̀ẹ̀ẹ̀ẹ̀ẹ̀ẹ̀ẹ̀ẹ̀ẹ̀ẹ̀ẹ̀ẹ̀ẹ̀ẹ̀ẹ̀ẹ̀ẹ̀ẹ̀ẹ̀", 24)]
+    [InlineData("他说“" + Thai + "”然后", 24)]
+    public void ALongWordFullOfRefusedCutsIsStillInPiecesOfItsLength(string text, int longWord)
+    {
+        for (var start = 0; start < text.Length - longWord; start++)
+        {
+            if (char.IsLowSurrogate(text[start]))
+            {
+                continue;
+            }
+            var word = text[start..];
+            var pieces = WrappedProse.Break(word, longWord).ToArray();
+
+            string.Concat(pieces).ShouldBe(word, $"from {start}");
+            pieces.ShouldAllBe(p => p.Length <= longWord, $"from {start}");
+            pieces.Skip(1).ShouldAllBe(p => !IsAccent(p[0]) && !char.IsLowSurrogate(p[0]), $"from {start}");
+            // Moved by a few characters, so the pieces are as few as they can be.
+            pieces.Length.ShouldBeLessThanOrEqualTo(word.Length / (longWord - 4) + 3, $"from {start}");
+        }
+    }
+
+    // The dots of a table of contents: no cut among them keeps one off a line's start, and one piece of them runs past the page.
+    [Fact]
+    public void ARunOfMarksLongerThanALineIsCutByItsLength()
+    {
+        var word = "第一章" + new string('…', 60) + "12";
+
+        var pieces = WrappedProse.Break(word).ToArray();
+
+        string.Concat(pieces).ShouldBe(word);
+        pieces.ShouldAllBe(p => p.Length <= WrappedProse.LongWord);
+        TooltipLayer<RgbaImage>.Lines(word, Wide).ShouldAllBe(l => Wide(l) <= TooltipLayer<RgbaImage>.MaxWidth);
+    }
+
+    [Theory]
+    [InlineData(Thai)]
+    [InlineData(Faces)]
+    public void ALongWordInAnotherScriptStaysInItsColumnAndIsShownWhole(string word)
+    {
+        var measure = new GlyphMeasure();
+        foreach (var width in new[] { 290, 420 })
+        {
+            var page = Layout.Engine.Arrange(SelectableTree.Of(Layout.Builder.Markdown(word, TranscriptEntryView.Prose), breakLongWords: true), new Rect<float>(0, 0, width, 4000), measure);
+            var prose = Layout.Engine.Arrange(WrappedProse.Of(word, 13f, default, maxLines: 6), new Rect<float>(0, 0, width, 4000), measure);
+
+            foreach (var arranged in new[] { page, prose })
+            {
+                arranged.Where(a => a.Node is Layout.Node.Leaf { Content: Layout.Content.Text }).ShouldAllBe(a => a.Bounds.X + a.Bounds.Width <= width, $"at {width}");
+                string.Concat(Lines(arranged)).Trim().ShouldBe(word, $"at {width}");
+            }
+        }
+        // A table's cell in a card, where a word is long at 12 characters.
+        var cell = Layout.Engine.Arrange(SelectableTree.Of(Layout.Builder.Markdown(word, TranscriptEntryView.Prose), breakLongWords: true, longWord: 12), new Rect<float>(0, 0, 110, 4000), measure);
+        cell.Where(a => a.Node is Layout.Node.Leaf { Content: Layout.Content.Text }).ShouldAllBe(a => a.Bounds.X + a.Bounds.Width <= 110);
+
+        var tip = TooltipLayer<RgbaImage>.Lines(word, text => measure.MeasureText(text, 12f).Width).ToArray();
+        string.Concat(tip).ShouldBe(word);
+        tip.ShouldAllBe(l => l.Length > 0 && !IsAccent(l[0]) && !char.IsLowSurrogate(l[0]) && measure.MeasureText(l, 12f).Width <= TooltipLayer<RgbaImage>.MaxWidth);
+    }
+
+    // A name that is a word of its own, its comma ASCII's: it holds nothing Chinese, and the sentence it is in does.
+    [Fact]
+    public void NoLineOfProseBeginsWithTheCommaOfANameThatIsAWordOfItsOwn()
+    {
+        const string Text = "修复在 docs/aaaaaaaaaaaaaaaaaaaaaaaa, 然后告诉我结果。";
+        for (var width = 90; width <= 700; width += 7)
+        {
+            var lines = Lines(Layout.Engine.Arrange(WrappedProse.Of(Text, 13f, default), new Rect<float>(0, 0, width, 4000), new WideMeasure()));
+
+            string.Concat(lines).TrimEnd().ShouldBe(Text, $"at {width}");
+            lines.ShouldAllBe(l => MayStandAlone(l), $"at {width}");
+        }
     }
 
     // Every width a column can have, so a mark that would begin a line does so at some of them.
@@ -143,6 +228,7 @@ public sealed class ChineseLinesTests
     [InlineData("修复在 `src/Pilot.Ui/WindowFonts.cs`……然后")]
     [InlineData("把分支命名为“**chinese-glyphs-and-a-long-name**”然后推送。")]
     [InlineData("他说“docs/aaaaaaaaaaaaaaaaaaaaaaaa/”然后")]
+    [InlineData("修复在 `src/Pilot.Ui/WindowFonts.cs`,分支 docs/aaaaaaaaaaaaaaaaaaaaaaaa, 然后(`src/Pilot.Ui/WindowFonts.cs`)")]
     public void NoLineOfAMarkdownParagraphBeginsWithAClosingMarkAfterACodeSpanEither(string start)
     {
         var text = start + Sentence;
@@ -345,6 +431,24 @@ public sealed class ChineseLinesTests
 
         public float ToSurface(float designUnits) => designUnits;
     }
+
+    // Half its size a character and none for an accent or the second half of a pair, about as a font draws Thai.
+    private sealed class GlyphMeasure : Layout.IMeasureContext<float>
+    {
+        public Layout.Size<float> MeasureText(ReadOnlySpan<char> text, float fontSize)
+        {
+            var width = 0f;
+            foreach (var c in text)
+            {
+                width += IsAccent(c) || char.IsLowSurrogate(c) ? 0f : char.IsHighSurrogate(c) ? fontSize : fontSize * 0.55f;
+            }
+            return new(width, fontSize * 1.3f);
+        }
+
+        public float ToSurface(float designUnits) => designUnits;
+    }
+
+    private static bool IsAccent(char c) => char.GetUnicodeCategory(c) is System.Globalization.UnicodeCategory.NonSpacingMark or System.Globalization.UnicodeCategory.SpacingCombiningMark;
 
     private static bool MayStandAlone(string line) => !Closing.Contains(line.TrimStart()[0]) && !Opening.Contains(line.TrimEnd()[^1]);
 

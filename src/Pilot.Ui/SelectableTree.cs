@@ -45,6 +45,8 @@ internal static class SelectableTree
     private static ImmutableArray<Layout.Node> BreakLong(ImmutableArray<Layout.Node> words, int longWord)
     {
         var result = ImmutableArray.CreateBuilder<Layout.Node>(words.Length);
+        // Whether the line holds Chinese or Japanese, asked once it has a long word: that word, a path in the sentence, holds none.
+        bool? unspaced = null;
         foreach (var word in words)
         {
             ImmutableArray<Layout.Node> parts = word switch
@@ -59,17 +61,18 @@ internal static class SelectableTree
                 result.Add(word);
                 continue;
             }
+            var inSentence = unspaced ??= words.Any(HoldsUnspaced);
             var before = "";
             foreach (var part in parts)
             {
                 var leaf = (Layout.Node.Leaf)part;
                 var run = (Layout.Content.Text)leaf.Content;
-                string[] pieces = [.. WrappedProse.Break(run.Value, longWord)];
+                string[] pieces = [.. WrappedProse.Break(run.Value, longWord, inSentence)];
                 for (var i = 0; i < pieces.Length; i++)
                 {
                     var next = leaf with { Content = run with { Value = pieces[i] } };
                     // The parts are styled apart but read as one: a comma after a code span stays on its line.
-                    if (i == 0 && before.Length > 0 && WrappedProse.StayTogether(before, pieces[i], unspaced: false))
+                    if (i == 0 && before.Length > 0 && WrappedProse.StayTogether(before, pieces[i], inSentence))
                     {
                         result[^1] = Together(result[^1], next);
                     }
@@ -83,6 +86,13 @@ internal static class SelectableTree
         }
         return result.ToImmutable();
     }
+
+    private static bool HoldsUnspaced(Layout.Node word) => word switch
+    {
+        Layout.Node.Leaf { Content: Layout.Content.Text run } => UnspacedText.In(run.Value),
+        Layout.Node.Stack row => row.Children.Any(HoldsUnspaced),
+        _ => false,
+    };
 
     // Two leaves the wrap does not part, as Markdown makes a word of parts styled differently.
     private static Layout.Node Together(Layout.Node first, Layout.Node second) => first is Layout.Node.Stack { Axis: Layout.Axis.Horizontal } row

@@ -174,7 +174,7 @@ public static class ChatMarkdown
                 break;
             }
             // At least one character a piece, so a room narrower than one still moves on.
-            var at = TextWrap.CutAt(rest, fit, unspaced);
+            var at = WrappedProse.CutAt(rest, fit, unspaced);
             for (var i = Math.Max(fit, 1) - 1; i > 0; i--)
             {
                 if (Separators.Contains(rest[i - 1]) && WrappedProse.MayPart(rest.AsSpan(0, i), rest.AsSpan(i), unspaced))
@@ -440,7 +440,7 @@ public static class ChatMarkdown
             if (line.Count == 0)
             {
                 // A path or a name with no space, wider than the room: break it where it fits.
-                var at = TextWrap.CutAt(token.Text, Fitting(token.Text, room), unspaced);
+                var at = WrappedProse.CutAt(token.Text, Fitting(token.Text, room), unspaced);
                 if (at == token.Text.Length)
                 {
                     line.Add(token);
@@ -469,7 +469,7 @@ public static class ChatMarkdown
             }
             else if (along.Count > 0 && !WrappedProse.MayPart(line[^1].Text, token.Text, unspaced))
             {
-                var at = TextWrap.CutBack(token.Text, Fitting(token.Text, beside), unspaced);
+                var at = WrappedProse.CutBack(token.Text, Fitting(token.Text, beside), unspaced);
                 var width = room - Gap(token, space);
                 // A closing mark after a name that fills the line: the name's end goes with it, or with what comes before the first cut of a word too long to go whole.
                 if ((TakeEnd(stays, width - w) ?? (at == 0 ? TakeEnd(stays, width - ToFirstCut(token.Text)) : null)) is { } end)

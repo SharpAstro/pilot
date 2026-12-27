@@ -265,7 +265,7 @@ public static class TextWrap
                     continue;
                 }
                 // A word wider than the line: the longest prefix that fits goes on this line, the rest on the next.
-                var take = CutAt(word, Fitting(measure, word, width), unspaced);
+                var take = WrappedProse.CutAt(word, Fitting(measure, word, width), unspaced);
                 lines.Add((word[..take], gap));
                 word = word[take..];
                 gap = string.Empty;
@@ -286,33 +286,6 @@ public static class TextWrap
         var kept = lines.Take(maxLines).Select(l => l.Text).ToList();
         kept[^1] = WithEllipsis(measure, kept[^1] + string.Concat(lines.Skip(maxLines).Select(l => l.Joiner + l.Text)), width);
         return new Result(kept, true);
-    }
-
-    /// <summary>
-    /// Where a word too wide for its line is cut when its first <paramref name="fits"/> characters fit: there, or further back where the rest would begin
-    /// with a mark no line begins with (<c>，</c>, <c>”</c>), so the character before the mark goes with it. At least one character stays on the line.
-    /// <paramref name="unspaced"/> says whether the text the word is from holds Chinese or Japanese (<see cref="WrappedProse.MayPart"/>).
-    /// </summary>
-    internal static int CutAt(string word, int fits, bool unspaced)
-    {
-        fits = Math.Clamp(fits, 1, word.Length);
-        if (fits == word.Length || CutBack(word, fits, unspaced) is not (> 0 and var cut))
-        {
-            // Nowhere better: what fits, a surrogate pair kept whole.
-            return fits < word.Length && char.IsLowSurrogate(word[fits]) ? (fits > 1 ? fits - 1 : 2) : fits;
-        }
-        return cut;
-    }
-
-    /// <summary>The last place at or before <paramref name="fits"/> where <paramref name="word"/> may be cut, or 0 for none.</summary>
-    internal static int CutBack(string word, int fits, bool unspaced)
-    {
-        var cut = Math.Min(fits, word.Length - 1);
-        while (cut > 0 && !WrappedProse.MayPart(word.AsSpan(0, cut), word.AsSpan(cut), unspaced))
-        {
-            cut--;
-        }
-        return Math.Max(cut, 0);
     }
 
     // The length of the longest start of `text` no wider than `room`: doubled until it is too wide, then halved down to the edge. The card lays the answer out
