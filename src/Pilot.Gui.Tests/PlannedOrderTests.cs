@@ -23,7 +23,7 @@ public sealed class PlannedOrderTests
         FlightPlaceViewTests.Flight(code, queued: queues ? HomeQueueCaptureTests.OpusSlot : null) with
         {
             HasPriorityField = true, IssuePriority = level, CreatedAt = Live.At.AddHours(-age),
-            QueuePlace = place is { } rank ? new QueuePlace(level, rank) : null,
+            QueuePlace = place is { } rank ? new QueuePlace(level, rank) { Given = true } : null,
         };
 
     // Three levels: Urgent (one), High (HIGH1 placed, HIGH2 unplaced and old, HIGH3 unplaced, younger and queued: the list's order), Medium (one).
@@ -120,15 +120,15 @@ public sealed class PlannedOrderTests
     [Fact]
     public void AReviewNextFlightGoesAheadOfOlderUnplacedOnesAndAfterAPlacedOneInOneOrderWithTheNode()
     {
-        // HIGHRN has all its legs done and an open PR: the node's order for a level (QueueOrder.Within) puts it before the older unplaced HIGH2.
+        // HIGHRN has all its legs done and an open PR: the node's order for a level (QueueOrder.Of) puts it before the older unplaced HIGH2.
         var flights = World().Append(Planned("HIGHRN", IssuePriority.High, 1, queues: false) with { PullRequest = 9, PullRequestUrl = "https://github.com/SharpAstro/pilot/pull/9" }).ToArray();
         var legs = Legs(flights).Where(l => l.Flight != "HIGHRN").Append(FlightPlaceViewTests.Leg("HIGHRN", LegState.Done, 1, "a")).ToArray();
         var admission = HomeQueueCaptureTests.Admission();
         var lines = FlightLine.Build(flights, [], Now, legs, admission);
-        var shown = PlayRule.AdmissionOrder(lines.Where(l => l.Level == IssuePriority.High)).Select(l => l.Code).ToArray();
+        var shown = PlayRule.AdmissionOrder(lines, [], l => l.Level == IssuePriority.High).Select(l => l.Code).ToArray();
         shown.ShouldBe(["HIGH1", "HIGHRN", "HIGH2", "HIGH3"]);
-        QueueOrder.Within(flights.Where(f => f.IssuePriority == IssuePriority.High), f => QueueOrder.LiveRank(f.QueuePlace, IssuePriority.High),
-            f => QueuedFlight.ReviewNext(f, legs.Where(l => l.Flight == f.Code)), f => f.CreatedAt, f => f.Code).Select(f => f.Code).ShouldBe(shown);
+        QueueOrder.Of(flights.Where(f => f.IssuePriority == IssuePriority.High).Select(f => QueueOrder.ItemOf("", f, legs.Where(l => l.Flight == f.Code), IssuePriority.High)))
+            .Select(s => s.Code).ShouldBe(shown);
     }
 
     [Fact]
@@ -283,6 +283,110 @@ public sealed class PlannedOrderTests
         page.View.Shown.Select(l => l.Code).ShouldBe(["URGENT1", "HIGH1", "HIGH2", "HIGH3", "MED1"]);
     }
 
+    // DOT390 is Low and DOT392, High, waits for it, so DOT390 goes just ahead of DOT392, in the High band.
+    internal static FlightRow[] Pulled() =>
+    [
+        Planned("URGENT1", IssuePriority.Urgent, 4, queues: true),
+        Planned("HIGH2", IssuePriority.High, 50, queues: false),
+        Planned("DOT392", IssuePriority.High, 5, queues: false) with { Connections = ["DOT390"] },
+        Planned("DOT390", IssuePriority.Low, 1, queues: false),
+    ];
+
+    private const string Why = "goes before DOT392, which waits for it";
+
+    [Fact]
+    public void AFlightOthersWaitForStandsInTheirBandAndSaysWhy()
+    {
+        var screen = Screen(Pulled());
+        var planned = screen.Planned();
+        Codes(planned).ShouldBe(["URGENT1", "HIGH2", "DOT390", "DOT392"]);
+        var pulled = planned.Lines.Single(l => l.Code == "DOT390");
+        (pulled.Level, pulled.Band, pulled.PulledBy).ShouldBe((IssuePriority.Low, IssuePriority.High, "DOT392"));
+        pulled.PulledWords.ShouldBe(Why);
+        using var page = Open(screen);
+        page.Headers().ShouldBe(["Urgent · 1", "High · 3"]);
+        page.Texts().Select(t => t.Text).ShouldContain(Why);
+
+        var home = new HomeScreen(screen, new SessionsScreen([], "test", Now), new JobsScreen([], "test", Now), CardsScreen.Empty, []) { Choice = PlayChoice.Planned };
+        home.FlightChips.Select(c => c.Flight?.Code).ShouldBe(Codes(planned));
+    }
+
+    [Fact]
+    public void APulledFlightHasNoMoveAndANeighbourIsAFlightOfTheBandsOwnLevel()
+    {
+        using var page = Open(Screen(Pulled()));
+        page.MenuLabels(2);
+        page.View.MenuItems.Where(i => i.Label is FlightAction.MoveUp or FlightAction.MoveDown)
+            .ShouldAllBe(i => !i.IsEnabled && i.Tooltip != null && i.Tooltip.Contains("DOT392 waits for it") && i.Tooltip.Contains("priority"));
+
+        // HIGH2's move down skips the pulled DOT390, which the node would refuse as a neighbour (it is Low).
+        page.MenuLabels(1);
+        page.View.MenuItems.Single(i => i.Label == FlightAction.MoveDown).OnChoose.ShouldNotBeNull()();
+        page.Sent.Single().Args.ShouldBe(["high", "after", "DOT392"]);
+    }
+
+    [Fact]
+    public void AMovePastAFlightThatWaitsForItIsDeadWithTheReason()
+    {
+        var screen = Screen([Planned("A", IssuePriority.High, 9, false), Planned("B", IssuePriority.High, 1, false) with { Connections = ["A"] }]);
+        using var page = Open(screen);
+        page.MenuLabels(0);
+        var down = page.View.MenuItems.Single(i => i.Label == FlightAction.MoveDown);
+        down.IsEnabled.ShouldBeFalse();
+        down.Tooltip.ShouldNotBeNull().ShouldContain("B waits for A");
+        page.MenuLabels(1);
+        var up = page.View.MenuItems.Single(i => i.Label == FlightAction.MoveUp);
+        up.IsEnabled.ShouldBeFalse();
+        up.Tooltip.ShouldNotBeNull().ShouldContain("B waits for A");
+    }
+
+    // SE1 flies DOT390, DE1 flies DOT392, which waits for it; SE1's admission lists DOT392 too, as a node that reached DE1 does.
+    private static FlightsScreen Merged(bool theirsShown)
+    {
+        var flights = Pulled().Select(f => f.Code == "DOT392" ? f with { Connections = [], PeerConnections = [new PeerConnection { Node = "SE1", Code = "DOT390", Since = Now }] } : f).ToArray();
+        var screen = Screen(flights, (l, _) => l with { Node = l.Code == "DOT392" ? De1 : Se1 });
+        var listed = new QueueItem("DE1", "DOT392", IssuePriority.High, null, false, false, Live.At.AddHours(-5), [("SE1", "DOT390")]);
+        return screen with { Lines = [.. screen.Lines.Where(l => theirsShown || l.Code != "DOT392")], Waiters = [listed] };
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AMergedListOfTwoNodesTakesTheOrderAcrossThemAndAddsAPeersWaitingFlightOnlyWhenNoLineIsIt(bool theirsShown)
+    {
+        var planned = Merged(theirsShown).Planned();
+        Codes(planned).ShouldBe(theirsShown ? ["URGENT1", "HIGH2", "DOT390", "DOT392"] : ["URGENT1", "HIGH2", "DOT390"]);
+        var pulled = planned.Lines.Single(l => l.Code == "DOT390");
+        (pulled.Band, pulled.PulledBy).ShouldBe((IssuePriority.High, "DOT392 on DE1"));
+        planned.Queue.Count(i => i.Code == "DOT392").ShouldBe(1);
+    }
+
+    [Theory]
+    [InlineData(760, false)]
+    [InlineData(760, true)]
+    [InlineData(1280, false)]
+    [InlineData(1280, true)]
+    public void APulledFlightDrawsItsWordsWithNoTextOverText(int width, bool night)
+    {
+        foreach (var (name, screen) in new[] { ("pulled", Screen(Pulled())), ("pulled-merged", Merged(theirsShown: true)) })
+        {
+            using var page = Open(screen, width: width, night: night);
+            TextOverlap.Faults(page.Arranged()).Select(f => f.Line).ShouldBeEmpty($"{name} at {width} wide");
+            page.Texts().Select(t => t.Text).ShouldContain(t => t.StartsWith("goes before DOT392", StringComparison.Ordinal));
+            Capture(page, $"planned-{name}-{width}-{(night ? "dark" : "light")}.png", width);
+        }
+    }
+
+    private static void Capture(Page page, string file, int width)
+    {
+        var folder = Environment.GetEnvironmentVariable("PILOT_TEST_CAPTURE") is { Length: > 0 } capture ? Directory.CreateDirectory(capture).FullName
+            : Environment.GetEnvironmentVariable("PILOT_JOB_ARTIFACTS") is { Length: > 0 } artifacts ? Directory.CreateDirectory(Path.Combine(artifacts, "planned-bands")).FullName
+            : CaptureFolder.Value;
+        var path = Path.Combine(folder, file);
+        File.WriteAllBytes(path, PngWriter.Encode(page.Renderer.Surface.Pixels, width, 900));
+        TestContext.Current.SendDiagnosticMessage("capture: " + path);
+    }
+
     [Fact]
     public void BandHeaderWordsHoldFourPointFiveToOneOnTheHeaderGroundInLightAndDark()
     {
@@ -310,11 +414,6 @@ public sealed class PlannedOrderTests
         // Rows share one pitch inside a band (the header sits between bands only).
         (codes[2].Bounds.Y - codes[1].Bounds.Y).ShouldBe(codes[3].Bounds.Y - codes[2].Bounds.Y, 0.5f);
 
-        var folder = Environment.GetEnvironmentVariable("PILOT_TEST_CAPTURE") is { Length: > 0 } capture ? Directory.CreateDirectory(capture).FullName
-            : Environment.GetEnvironmentVariable("PILOT_JOB_ARTIFACTS") is { Length: > 0 } artifacts ? Directory.CreateDirectory(Path.Combine(artifacts, "planned-bands")).FullName
-            : CaptureFolder.Value;
-        var path = Path.Combine(folder, $"planned-bands-{width}-{(night ? "dark" : "light")}.png");
-        File.WriteAllBytes(path, PngWriter.Encode(page.Renderer.Surface.Pixels, width, 900));
-        TestContext.Current.SendDiagnosticMessage("capture: " + path);
+        Capture(page, $"planned-bands-{width}-{(night ? "dark" : "light")}.png", width);
     }
 }

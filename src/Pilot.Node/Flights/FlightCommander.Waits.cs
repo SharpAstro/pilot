@@ -122,19 +122,8 @@ public sealed partial class FlightCommander
 
     // This node's not-landed flights as the one order takes them.
     private QueueItem[] QueueItems(AdmissionRow? admission) =>
-        [.. state.Flights().Where(f => f.State != FlightState.Landed).Select(f =>
-        {
-            var level = QueuedFlight.LevelOf(f, admission);
-            var waits = f.Connections.Select(c => (Machine, c))
-                .Concat(f.PeerConnections.Select(c => (c.Node, c.Code)))
-                .Concat(f.PackageWaits.Select(w => (Machine, w.Producer)));
-            if (f.FoldedInto is { } into)
-            {
-                waits = waits.Append((Machine, into));
-            }
-            return new QueueItem(Machine, f.Code, level, QueueOrder.LiveRank(f.QueuePlace, level), f.QueuePlace?.Given == true,
-                QueuedFlight.ReviewNext(f, state.Legs(f.Code)), f.CreatedAt, [.. waits]);
-        })];
+        [.. state.Flights().Where(f => f.State != FlightState.Landed)
+            .Select(f => QueueOrder.ItemOf(Machine, f, state.Legs(f.Code), QueuedFlight.LevelOf(f, admission)))];
 
     private static string LevelText(IssuePriority? level) => level is { } l ? IssuePriorities.Name(l) : "no priority";
 

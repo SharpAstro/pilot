@@ -60,13 +60,25 @@ internal sealed record FlightLine
     /// <summary>PIL1780: the place of <see cref="QueuedEntry"/> in its node's <see cref="QueuedFlight.Of"/> order, the order admission lets the flights go; -1 for none.</summary>
     public int QueuedIndex { get; init; } = -1;
 
-    /// <summary>The level the flight ranks at in admission (<see cref="QueuedFlight.LevelOf"/>: the field's value, High for the label alone, else unset); the band Planned lists it in.</summary>
+    /// <summary>The level the flight ranks at in admission (<see cref="QueuedFlight.LevelOf"/>: the field's value, High for the label alone, else unset); its own level. Planned lists it in <see cref="Band"/>.</summary>
     public IssuePriority? Level { get; init; }
+
+    /// <summary>The flight that waits for this one and so brought it forward in the admission order, <c>DOT392</c> or <c>DOT392 on SE1</c>; null when it goes on its own. Set on the Planned list's lines (<see cref="PlayRule.AdmissionOrder"/>).</summary>
+    public string? PulledBy { get; init; }
+
+    /// <summary>The level of <see cref="PulledBy"/>, which this flight goes at; read only with it, see <see cref="Band"/>.</summary>
+    public IssuePriority? PulledLevel { get; init; }
+
+    /// <summary>The level the flight goes at, and the band Planned lists it in: its own, or that of the flight that pulled it forward.</summary>
+    public IssuePriority? Band => PulledBy is null ? Level : PulledLevel;
+
+    /// <summary>Why it stands where it does, in words; null when nothing pulled it forward.</summary>
+    public string? PulledWords => PulledBy is { } by ? $"goes before {by}, which waits for it" : null;
 
     /// <summary>The person's place of the flight inside <see cref="Level"/> while it counts (<see cref="QueueOrder.LiveRank"/>); null for none.</summary>
     public int? QueueRank { get; init; }
 
-    /// <summary>Whether only the flight's review is left (<see cref="QueuedFlight.ReviewNext"/>); the tail of <see cref="QueueOrder.Within"/>.</summary>
+    /// <summary>Whether only the flight's review is left (<see cref="QueuedFlight.ReviewNext"/>).</summary>
     public bool ReviewNext { get; init; }
 
     /// <summary>The mark on a priority flight's row and page (<see cref="FlightMarks.PriorityMark"/>); null for any other flight.</summary>

@@ -33,9 +33,49 @@ public sealed record AdmissionRow
     /// <summary>Peers that are away (PIL1312), one line each (<c>LE1 away since 2026-11-24 14:03 UTC: skipped until it answers</c>), said once here instead of as "did not answer" on every line. Optional: an older store hands it null.</summary>
     public string[] PeersAway { get; init => field = value ?? []; } = [];
 
+    /// <summary>
+    /// The peers' flights that wait for a flight of this node, directly or through others (#2188), so a client that holds this node's snapshot alone orders
+    /// them as admission does (<see cref="QueueOrder.Of"/>). Empty from an older node, whose flights are then ordered by its own rows alone.
+    /// </summary>
+    public PeerWaiter[] PeerWaiters { get; init => field = value ?? []; } = [];
+
     /// <summary>The line the clients show: <c>Opus 2/3</c>, or <c>Opus 2 (no cap)</c>, with <c>, peers not counted</c> when so.</summary>
     public string Line() =>
         (OpusCap > 0 ? $"Opus {OpusCount}/{OpusCap}" : $"Opus {OpusCount} (no cap)") + (PeersNotCounted is null ? "" : ", peers not counted");
+}
+
+/// <summary>A flight a <see cref="PeerWaiter"/> waits for; an empty <see cref="Node"/> is the node whose admission lists it.</summary>
+public sealed record QueueWait(string Node, string Code);
+
+/// <summary>A peer's flight that waits for one of this node's (<see cref="AdmissionRow.PeerWaiters"/>), with what <see cref="QueueOrder.Of"/> needs of it.</summary>
+public sealed record PeerWaiter
+{
+    public required string Node { get; init; }
+
+    public required string Code { get; init; }
+
+    public IssuePriority? Level { get; init; }
+
+    /// <summary>The rank of the person's place while it counts (<see cref="QueueOrder.LiveRank"/>).</summary>
+    public int? Rank { get; init; }
+
+    public bool Given { get; init; }
+
+    public bool ReviewNext { get; init; }
+
+    public DateTimeOffset? Since { get; init; }
+
+    public QueueWait[] Waits { get; init => field = value ?? []; } = [];
+
+    /// <summary>The item of the order, with the waits on the listing node named <paramref name="listingNode"/>.</summary>
+    public QueueItem ToItem(string listingNode) =>
+        new(Node, Code, Level, Rank, Given, ReviewNext, Since, [.. Waits.Select(w => (w.Node.Length == 0 ? listingNode : w.Node, w.Code))]);
+
+    // By value, waits included, so a sweep that finds the same list adds no delta.
+    public bool Equals(PeerWaiter? other) => other is not null && Node == other.Node && Code == other.Code && Level == other.Level && Rank == other.Rank
+        && Given == other.Given && ReviewNext == other.ReviewNext && Since == other.Since && Waits.SequenceEqual(other.Waits);
+
+    public override int GetHashCode() => HashCode.Combine(Node, Code, Level, Rank, Given, ReviewNext, Since, Waits.Length);
 }
 
 /// <summary>One flight waiting for admission and why: its own planner or reviewer's wait, else its first queued leg's. <c>AskedAt</c> is when the node last asked for that reason (PIL1749), for <see cref="FlightPhases.WithAsOf"/>.</summary>
@@ -45,31 +85,29 @@ public sealed record QueuedFlight(string Code, string? Title, string Why, bool P
     public string? MarkName() => this is { FromField: true, Level: { } level } ? IssuePriorities.Name(level).ToLowerInvariant() : Priority ? "priority" : null;
 
     /// <summary>
-    /// The flights waiting for admission, by Priority (Urgent, High, Medium, unset, Low), then the person's place inside the level
-    /// (<see cref="QueueOrder"/>, <c>flight-order</c>), then the flights whose only step left is their
-    /// review (<see cref="ReviewNext"/>, #1521), then in the order they formed; the one read every client shows, in the order admission
-    /// lets them go. Admission also puts the flights others wait for (its dependents count, which AdmissionGate makes from each flight's
-    /// Connections, PeerConnections and PackageWaits, a peer's flights included) before the review-next ones; this read does not take those
-    /// waits into account, so a flight others wait for is listed by its level and age here.
+    /// The flights waiting for admission, the one read every client shows, in the order admission lets them go: <see cref="QueueOrder.Of"/> over every
+    /// flight that is not landed, with the peers' flights that wait for one of them (<see cref="AdmissionRow.PeerWaiters"/>), then the queued ones of it.
     /// </summary>
     public static QueuedFlight[] Of(IEnumerable<FlightRow> flights, IEnumerable<LegRow> legs, AdmissionRow? admission)
     {
         var all = legs as IReadOnlyCollection<LegRow> ?? [.. legs];
-        return [.. flights
-            .Where(f => f.State != FlightState.Landed)
-            .Select(f => (Flight: f, Why: f.Queued ?? all.Where(l => l.Flight == f.Code && l.State == LegState.Planned && l.Queued is not null).OrderBy(l => l.Order).Select(l => l.Queued).FirstOrDefault()))
+        var legsOf = all.ToLookup(l => l.Flight, StringComparer.Ordinal);
+        var live = flights.Where(f => f.State != FlightState.Landed).ToArray();
+        // The empty name is this node: a snapshot does not say what it is called, and a peer's waits on it are listed without it.
+        var spots = QueueOrder.Of(live.Select(f => QueueOrder.ItemOf("", f, legsOf[f.Code], LevelOf(f, admission)))
+            .Concat(admission?.PeerWaiters.Select(w => w.ToItem("")) ?? []));
+        var position = spots.Where(s => s.Node.Length == 0).ToDictionary(s => s.Code, s => s.Position, StringComparer.OrdinalIgnoreCase);
+        return [.. live
+            .Select(f => (Flight: f, Why: f.Queued ?? legsOf[f.Code].Where(l => l.State == LegState.Planned && l.Queued is not null).OrderBy(l => l.Order).Select(l => l.Queued).FirstOrDefault()))
             .Where(x => x.Why is not null)
+            .OrderBy(x => position[x.Flight.Code])
             .Select(x =>
             {
                 var why = x.Why ?? throw new InvalidOperationException($"flight {x.Flight.Code} passed the queued filter with no reason");
                 var priority = admission?.Priority.Contains(x.Flight.Code) == true;
-                var level = LevelOf(x.Flight, admission);
-                return (Queued: new QueuedFlight(x.Flight.Code, x.Flight.Title, why, priority, x.Flight.CreatedAt, level, x.Flight.HasPriorityField, FlightPhases.QueuedAtOf(x.Flight, all.Where(l => l.Flight == x.Flight.Code))),
-                    ReviewNext: ReviewNext(x.Flight, all.Where(l => l.Flight == x.Flight.Code)),
-                    Place: QueueOrder.LiveRank(x.Flight.QueuePlace, level));
-            })
-            .OrderBy(x => IssuePriorities.Rank(x.Queued.Level)).ThenBy(x => QueueOrder.Key(x.Place)).ThenBy(x => x.ReviewNext ? 0 : 1).ThenBy(x => x.Queued.Since)
-            .Select(x => x.Queued)];
+                return new QueuedFlight(x.Flight.Code, x.Flight.Title, why, priority, x.Flight.CreatedAt, LevelOf(x.Flight, admission), x.Flight.HasPriorityField,
+                    FlightPhases.QueuedAtOf(x.Flight, legsOf[x.Flight.Code]));
+            })];
     }
 
     /// <summary>

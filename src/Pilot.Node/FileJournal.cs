@@ -176,6 +176,7 @@ public sealed class FileJournal : INodeJournal, IDisposable
     /// Not bumped for <c>madeOn</c> on a leg's artifact: nullable, and an older node that drops it when it compacts the snapshot opens every artifact as one made here, as it did before there was a name; nothing breaks.
     /// Not bumped for <c>fixPr</c> on a planner question (pilot #2167): nullable, and an older node that drops it shows the wait as a nothing-to-plan report, whose card it never raised, so Plan again or Withdraw still end it.
     /// Not bumped for <c>given</c> on a flight's queue place (pilot #2188): nullable, and an older node that drops it ranks every placed flight ahead of the unplaced ones of its level, as before; nothing breaks.
+    /// Not bumped for <c>peerWaiters</c> on the admission (pilot #2188): defaulted, and an older node that drops it only orders its flights by its own rows.
     /// </remarks>
     public const int StoreContract = 20;
 

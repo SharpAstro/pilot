@@ -16,6 +16,16 @@ internal sealed record FlightsScreen(IReadOnlyList<FlightLine> Lines, string Sou
     /// <summary>What the node said of its Opus count and cap (the line Home and the page show); null from a node that says none, and for a snapshot written before it did.</summary>
     public AdmissionRow? Admission { get; init; }
 
+    /// <summary>The peers' flights that wait for a flight of a node the page shows (<see cref="AdmissionRow.PeerWaiters"/>), each with its waits named by node.</summary>
+    public IReadOnlyList<QueueItem> Waiters
+    {
+        get => field ?? [.. Admission?.PeerWaiters.Select(w => w.ToItem("")) ?? []];
+        init;
+    }
+
+    /// <summary>Every not-landed flight of the whole page as the one order takes it, set by <see cref="Planned"/>: what says which moves the node would refuse.</summary>
+    public IReadOnlyList<QueueItem> Queue { get; init => field = value ?? []; } = [];
+
     /// <summary>The PR review and review-fix rounds the node runs outside a flight (pilot #1007); empty when none.</summary>
     public IReadOnlyList<PrRoundLine> Rounds { get; init => field = value ?? []; } = [];
 
@@ -130,9 +140,9 @@ internal sealed record FlightsScreen(IReadOnlyList<FlightLine> Lines, string Sou
     /// <param name="keep">The code of a flight to show whatever its place (a jump to it), which the page says is outside Planned.</param>
     public FlightsScreen Planned(string? keep = null)
     {
-        var kept = PlayRule.AdmissionOrder(Lines.Where(l => PlayRule.IsPlanned(l) || l.Code == keep));
+        var kept = PlayRule.AdmissionOrder(Lines, Waiters, l => PlayRule.IsPlanned(l) || l.Code == keep);
         var outside = keep is null ? null : Lines.FirstOrDefault(l => l.Code == keep && !PlayRule.IsPlanned(l));
-        return this with { Lines = kept, HiddenMark = null, PlannedTotal = PlannedCount, InPlayTotal = Lines.Count(PlayRule.IsInPlay), Outside = outside is null ? null : $"{outside.Code} is outside Planned" };
+        return this with { Lines = kept, Queue = PlayRule.QueueItems(Lines, Waiters), HiddenMark = null, PlannedTotal = PlannedCount, InPlayTotal = Lines.Count(PlayRule.IsInPlay), Outside = outside is null ? null : $"{outside.Code} is outside Planned" };
     }
 }
 
@@ -152,14 +162,34 @@ internal static class PlayRule
     /// <summary>Whether the flight has left the gate, or a session works on it, and it is not done.</summary>
     public static bool IsInPlay(FlightLine line) => !IsDone(line) && !IsPlanned(line);
 
+    /// <summary>The name of the node a line's flight is on as the order keys it; empty for this window's node while it is the only one.</summary>
+    public static string NodeOf(FlightLine line) => line.Node?.Name ?? "";
+
     /// <summary>
-    /// The flights in the order admission lets them go (#260): by level (<see cref="IssuePriorities.Rank"/>), then inside a level by
-    /// <see cref="QueueOrder.Within"/>, the same order the node numbers a level in when it takes a <c>flight-order</c>: the person's place (a placed flight
-    /// before an unplaced one), review-next, age, code. Whether the node holds a flight in its queue does not change where it stands.
+    /// The not-landed flights of the page as <see cref="QueueOrder.Of"/> takes them: its lines, and the peers' waiting flights
+    /// (<paramref name="waiters"/>) no line of the page is.
     /// </summary>
-    public static IReadOnlyList<FlightLine> AdmissionOrder(IEnumerable<FlightLine> lines) =>
-        [.. lines.GroupBy(l => IssuePriorities.Rank(l.Level)).OrderBy(g => g.Key)
-            .SelectMany(g => QueueOrder.Within(g, l => l.QueueRank, l => l.ReviewNext, l => l.Row.CreatedAt, l => l.Code))];
+    public static IReadOnlyList<QueueItem> QueueItems(IEnumerable<FlightLine> lines, IEnumerable<QueueItem> waiters)
+    {
+        var all = lines.ToList();
+        var shown = all.Select(l => (NodeOf(l).ToUpperInvariant(), l.Code.ToUpperInvariant())).ToHashSet();
+        return [.. all.Where(l => l.Row.State != FlightState.Landed).Select(l => QueueOrder.ItemOf(NodeOf(l), l.Row, l.LegRows, l.Level))
+            .Concat(waiters.Where(w => !shown.Contains((w.Node.ToUpperInvariant(), w.Code.ToUpperInvariant()))))];
+    }
+
+    /// <summary>
+    /// The lines <paramref name="keep"/> picks, in the order admission lets their flights go (#2188): <see cref="QueueOrder.Of"/> over every not-landed
+    /// flight of the page, so a flight the pick leaves out can still pull one forward. Each line pulled forward says the flight that did
+    /// (<see cref="FlightLine.PulledBy"/>) and goes at its level. A landed line (one kept for a jump) goes last.
+    /// </summary>
+    public static IReadOnlyList<FlightLine> AdmissionOrder(IReadOnlyList<FlightLine> lines, IReadOnlyList<QueueItem> waiters, Func<FlightLine, bool> keep)
+    {
+        var spots = QueueOrder.Of(QueueItems(lines, waiters)).ToDictionary(s => (s.Node.ToUpperInvariant(), s.Code.ToUpperInvariant()));
+        QueueSpot? SpotOf(FlightLine l) => spots.GetValueOrDefault((NodeOf(l).ToUpperInvariant(), l.Code.ToUpperInvariant()));
+        return [.. lines.Where(keep).OrderBy(l => SpotOf(l)?.Position ?? int.MaxValue).Select(l => SpotOf(l) is { ForCode: { } by } spot
+            ? l with { PulledBy = string.Equals(spot.ForNode, NodeOf(l), StringComparison.OrdinalIgnoreCase) || string.IsNullOrEmpty(spot.ForNode) ? by : $"{by} on {spot.ForNode}", PulledLevel = spot.Level }
+            : l with { PulledBy = null, PulledLevel = null })];
+    }
 
     /// <summary>The words of a band's header: the level's name, or No priority for the unset one.</summary>
     public static string BandName(IssuePriority? level) => level is { } l ? IssuePriorities.Name(l) : "No priority";

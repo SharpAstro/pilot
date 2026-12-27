@@ -60,8 +60,8 @@ public sealed class FlightOrderTests : LegCommanderTestsBase
         // The others in the list's order are TIA3 (review-next), TIA1, TIA2; TIA4 goes after TIA1.
         Order(IssuePriority.High).ShouldBe(["TIA3", "TIA1", "TIA4", "TIA2"]);
         // The very order the Planned list sorts by, so the next read shows the flight where it was put.
-        QueueOrder.Within(_state.Flights().Where(f => f.QueuePlace is not null), f => QueueOrder.LiveRank(f.QueuePlace, IssuePriority.High),
-            f => QueuedFlight.ReviewNext(f, _state.Legs(f.Code)), f => f.CreatedAt, f => f.Code).Select(f => f.Code).ShouldBe(["TIA3", "TIA1", "TIA4", "TIA2"]);
+        QueueOrder.Of(_state.Flights().Where(f => f.QueuePlace is not null).Select(f => QueueOrder.ItemOf("", f, _state.Legs(f.Code), IssuePriority.High)))
+            .Select(s => s.Code).ShouldBe(["TIA3", "TIA1", "TIA4", "TIA2"]);
     }
 
     [Fact]

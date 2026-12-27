@@ -267,9 +267,38 @@ public sealed class PlannedDragTests
         page.View.Shown.Select(l => l.Code).ShouldBe(Order);
 
         // The node's next read puts it first of High: only then does the row move.
-        var moved = PlannedOrderTests.World().Select(f => f.Code == "HIGH3" ? f with { QueuePlace = new QueuePlace(IssuePriority.High, -1) } : f).ToArray();
+        var moved = PlannedOrderTests.World().Select(f => f.Code == "HIGH3" ? f with { QueuePlace = new QueuePlace(IssuePriority.High, -1) { Given = true } } : f).ToArray();
         page.View.Render(PlannedOrderTests.Screen(moved), new RectF32(0, 0, page.Width, page.Height));
         page.View.Shown.Select(l => l.Code).ShouldBe(["URGENT1", "HIGH3", "HIGH1", "HIGH2", "MED1"]);
+    }
+
+    // URGENT1 (0) | HIGH2 (1) DOT390 (2, pulled up from Low) DOT392 (3)
+    [Theory]
+    [InlineData(1, "after", "HIGH2")]
+    [InlineData(2, "before", "DOT392")]
+    public void ADropBesideAPulledFlightNamesAFlightOfTheBandsOwnLevel(int rowAbove, string side, string neighbour)
+    {
+        using var page = PlannedOrderTests.Open(PlannedOrderTests.Screen(PlannedOrderTests.Pulled()));
+        var capture = Lift(page, "URGENT1");
+        var y = Lower(RowOf(page, rowAbove));
+        capture.Move(At(ListX, y));
+        capture.Release(At(ListX, y));
+        page.Sent.Single().Args.ShouldBe(["high", side, neighbour]);
+    }
+
+    [Fact]
+    public void ADropPastAFlightThatWaitsForItIsRefusedInWordsAndSendsNothing()
+    {
+        var screen = PlannedOrderTests.Screen([PlannedOrderTests.Planned("A", IssuePriority.High, 9, false), PlannedOrderTests.Planned("B", IssuePriority.High, 1, false) with { Connections = ["A"] }]);
+        using var page = PlannedOrderTests.Open(screen);
+        var capture = Lift(page, "A");
+        var y = Lower(RowOf(page, 1));
+        capture.Move(At(ListX, y));
+        page.View.Drop.ShouldNotBeNull().Words.ShouldBe("Drop: refused, B waits for A, directly or through others");
+        page.Draw();
+        page.Texts().Select(t => t.Text).ShouldContain("Drop: refused, B waits for A, directly or through others");
+        capture.Release(At(ListX, y));
+        page.Sent.ShouldBeEmpty();
     }
 
     [Theory]

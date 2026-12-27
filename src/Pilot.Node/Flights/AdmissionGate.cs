@@ -330,7 +330,28 @@ public sealed class AdmissionGate(NodeState state, Func<RoleModels> models, stri
             PeersNotCounted = FleetAdmission.Note(view),
             PeersAway = [.. view.Away],
             WaitingOnPerson = WaitingOnPerson(),
+            PeerWaiters = PeerWaiters(view),
         });
+    }
+
+    // The peers' flights that wait for one of this node's, directly or through others, as the snapshot carries them (AdmissionRow.PeerWaiters):
+    // the fleet's flights as admission itself reads them, with a wait on this node named by the empty node.
+    private PeerWaiter[] PeerWaiters(FleetAdmission.View view)
+    {
+        var rest = FleetAdmission.FlightsOf(view).Where(f => f.Phase != AdmissionPhase.Landed).ToList();
+        var reached = state.Flights().Where(f => f.State != FlightState.Landed).Select(f => Admission.KeyOf(machine, f.Code)).ToHashSet(StringComparer.Ordinal);
+        var waiting = new List<FleetFlight>();
+        while (rest.Where(f => f.Waits.Any(w => reached.Contains(Admission.KeyOf(w.Node, w.Code)))).ToList() is { Count: > 0 } next)
+        {
+            waiting.AddRange(next);
+            reached.UnionWith(next.Select(f => f.Key));
+            rest.RemoveAll(next.Contains);
+        }
+        return [.. waiting.OrderBy(f => f.Key, StringComparer.Ordinal).Select(f => new PeerWaiter
+        {
+            Node = f.Node, Code = f.Code, Level = f.Level, Rank = f.Place, Given = f.Given, ReviewNext = f.ReviewNext, Since = f.Since,
+            Waits = [.. f.Waits.Select(w => new QueueWait(w.Node.Equals(machine, StringComparison.OrdinalIgnoreCase) ? "" : w.Node, w.Code))],
+        })];
     }
 
     /// <summary>What this node publishes of its admission: its settings, the sessions it counts and, when it keeps the count, the leases.</summary>

@@ -128,9 +128,9 @@ internal sealed partial class FlightsView<TSurface>
         {
             var line = screen.Lines[i];
             // Under Planned a header opens each level's band (a header is no flight row: it has no list item, so the cursor steps over it).
-            if (banded && (i == 0 || screen.Lines[i - 1].Level != line.Level))
+            if (banded && (i == 0 || screen.Lines[i - 1].Band != line.Band))
             {
-                rows.Add(BandHeader(line.Level, screen.Lines.Count(l => l.Level == line.Level), i));
+                rows.Add(BandHeader(line.Band, screen.Lines.Count(l => l.Band == line.Band), i));
             }
             // Everything Row reads: the line, its place (parity, selection), the columns, the palette and theme, the PR the chip shows, and the Ask button's
             // state. The handlers read state when they run.
@@ -239,6 +239,19 @@ internal sealed partial class FlightsView<TSurface>
     private Layout.Node? DoingNode(FlightLine line, float size) =>
         line.Doing is { } text ? Layout.Builder.Text(text, size, Body).WithTooltip(line.DoingTip ?? text) : null;
 
+    // Why the row stands where it does (#2188), on its second line, whole on hover when cut.
+    private Layout.Node? PulledNode(FlightLine line) =>
+        line.PulledWords is { } words ? Whole(Layout.Builder.Text(words, 11f, Body), words, 0) : null;
+
+    // The second line under a title: why it stands there, then what it is doing; null with neither.
+    private Layout.Node? SecondLine(FlightLine line) => (PulledNode(line), DoingNode(line, 11f)) switch
+    {
+        ({ } pulled, { } doing) => Layout.Builder.HStack(pulled.WStar(), doing.WStar()).WithGap(6f),
+        ({ } pulled, null) => pulled,
+        (null, { } doing) => doing,
+        _ => null,
+    };
+
     /// <summary>The colour of a flight's state: dim for a stale row, which no longer says what the flight is doing.</summary>
     private RGBAColor32 StateColor(FlightLine line) =>
         line.Stale is not null ? Dim : line.MoveMark is not null ? P.FailedText : line.Place switch
@@ -302,14 +315,15 @@ internal sealed partial class FlightsView<TSurface>
                     [Layout.Builder.VStack(
                         Whole(Layout.Builder.Text(line.Title, 14f, landed ? Dim : Body).RowH(22f), line.Title, 0),
                         Layout.Builder.HStack(
-                            [Whole(Layout.Builder.Text(staleSummary, 11f, Held), $"{staleSummary}{(line.StaleRaise is { } raise ? $" ({raise})" : "")}", 0).WStar(),
+                            [.. PulledNode(line) is { } pulledFirst ? new[] { pulledFirst.WStar() } : [],
+                             Whole(Layout.Builder.Text(staleSummary, 11f, Held), $"{staleSummary}{(line.StaleRaise is { } raise ? $" ({raise})" : "")}", 0).WStar(),
                              .. (DoingNode(line, 11f) is { } doingAfter ? new[] { doingAfter.WStar() } : [])]).WithGap(6f).RowH(20f)).WStar(),
                      .. (AskButton(line) is { } ask ? new[] { ask } : [])]).WithGap(6f).CrossCenter()
-                : DoingNode(line, 11f) is { } doing
+                : SecondLine(line) is { } second
                     // The line under the title, on the 20 high second line the stale summary uses.
                     ? Layout.Builder.VStack(
                         Whole(Layout.Builder.Text(line.Title, 14f, landed ? Dim : Body).RowH(22f), line.Title, TitleFits),
-                        doing.RowH(20f))
+                        second.RowH(20f))
                     : ListTable.Top(Whole(Layout.Builder.Text(line.Title, 14f, landed ? Dim : Body), line.Title, TitleFits)),
             ListTable.Top(Layout.Builder.Text(line.Where, 13f, dim)),
             Layout.Builder.VStack(

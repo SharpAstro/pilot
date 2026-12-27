@@ -39,9 +39,9 @@ public sealed record QueueItem(string Node, string Code, IssuePriority? Level, i
 public sealed record QueueSpot(string Node, string Code, int Position, int Listed, IssuePriority? Level, int Dependents, string? ForCode, string? ForNode);
 
 /// <summary>
-/// The order of waiting flights. <see cref="Of"/> is the one admission and <c>flight-order</c> use: it takes the whole list, since a flight goes
-/// no later than the best placed flight that waits for it, which no compare of two flights can say. <see cref="Compare"/> and <see cref="Within"/>
-/// order by the level and the person's place alone, as the lists of the clients still do.
+/// The order of waiting flights. <see cref="Of"/> is the one admission, <c>flight-order</c> and every client's list use: it takes the whole list,
+/// since a flight goes no later than the best placed flight that waits for it, which no compare of two flights can say. <see cref="Compare"/>
+/// orders by the level and the person's place alone.
 /// </summary>
 public static class QueueOrder
 {
@@ -59,12 +59,23 @@ public static class QueueOrder
     }
 
     /// <summary>
-    /// The one order of the flights inside one level, for the node's renumbering (<c>flight-order</c>) and the Planned list alike: the person's live place
-    /// (a placed flight before every unplaced one, by rank), then the flights whose only step left is their review (<see cref="QueuedFlight.ReviewNext"/>), then
-    /// age, then code. <see cref="QueuedFlight.Of"/> ends in the same tail, so the list, the node and admission cannot disagree.
+    /// A flight of <paramref name="node"/> as <see cref="Of"/> takes it. It waits for what <see cref="FlightRow.Connections"/>,
+    /// <see cref="FlightRow.PeerConnections"/>, <see cref="FlightRow.PackageWaits"/> and <see cref="FlightRow.FoldedInto"/> say, as admission reads them.
     /// </summary>
-    public static IEnumerable<T> Within<T>(IEnumerable<T> items, Func<T, int?> liveRank, Func<T, bool> reviewNext, Func<T, DateTimeOffset> since, Func<T, string> code) =>
-        items.OrderBy(x => Key(liveRank(x))).ThenBy(x => reviewNext(x) ? 0 : 1).ThenBy(since).ThenBy(code, StringComparer.Ordinal);
+    /// <param name="legs">The flight's own legs.</param>
+    /// <param name="level">The level it ranks at (<see cref="QueuedFlight.LevelOf"/>).</param>
+    public static QueueItem ItemOf(string node, FlightRow flight, IEnumerable<LegRow> legs, IssuePriority? level)
+    {
+        var waits = flight.Connections.Select(c => (node, c))
+            .Concat(flight.PeerConnections.Select(c => (c.Node, c.Code)))
+            .Concat(flight.PackageWaits.Select(w => (node, w.Producer)));
+        if (flight.FoldedInto is { } into)
+        {
+            waits = waits.Append((node, into));
+        }
+        return new QueueItem(node, flight.Code, level, LiveRank(flight.QueuePlace, level), flight.QueuePlace?.Given == true,
+            QueuedFlight.ReviewNext(flight, legs), flight.CreatedAt, [.. waits]);
+    }
 
     /// <summary>
     /// The one order of the flights of <paramref name="items"/> (the not-landed flights, of one node or the fleet), first first. A flight's dependents
