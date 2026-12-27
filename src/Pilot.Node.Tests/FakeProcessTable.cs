@@ -14,6 +14,8 @@ internal sealed class FakeProcessTable : IProcessTable
     private readonly Dictionary<int, ProcessEntry> _newer = [];
     private readonly Dictionary<int, bool> _terminals = [];
     private readonly Dictionary<int, int> _consoles = [];
+    private readonly Dictionary<int, string> _paths = [];
+    private readonly Dictionary<(int Pid, string Name), string> _variables = [];
 
     /// <summary>Whole-table reads.</summary>
     public int Snapshots { get; private set; }
@@ -61,6 +63,24 @@ internal sealed class FakeProcessTable : IProcessTable
         _consoles[pid] = opener;
         return this;
     }
+
+    /// <summary>Says where a process's program lies; without it nothing is said.</summary>
+    public FakeProcessTable At(int pid, string path)
+    {
+        _paths[pid] = path;
+        return this;
+    }
+
+    /// <summary>Gives a process an environment variable.</summary>
+    public FakeProcessTable WithVariable(int pid, string name, string value)
+    {
+        _variables[(pid, name)] = value;
+        return this;
+    }
+
+    public string? PathOf(int pid) => _paths.GetValueOrDefault(pid);
+
+    public string? VariableOf(int pid, string name) => _variables.GetValueOrDefault((pid, name));
 
     public FakeProcessTable Remove(int pid)
     {

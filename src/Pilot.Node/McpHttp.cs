@@ -25,6 +25,7 @@ namespace Pilot.Node;
 /// as <c>application/json</c> (202 with no body for a notification). A GET opens the server-sent-events stream back to the client, which
 /// carries the session's notices (<see cref="StreamAsync"/>); no <c>Mcp-Session-Id</c> is issued to a session, so a node that restarted between two
 /// calls answers the second as it answered the first, and the stream and the kept subscriptions are keyed by the session's name.
+/// A tool is called for the session whose process sent the call (<see cref="McpCallers"/>), as a token stands in a file that every program of this user's can read.
 /// The person's own token (<see cref="PersonToken"/>, PIL1385) is for the sessions they start themselves: it maps to no session, each initialize
 /// gets an <c>Mcp-Session-Id</c> (an id the node does not know is that connection again), and the calls run in the first root the client's
 /// roots/list names, or the home folder.
@@ -60,6 +61,9 @@ public sealed class McpHttp(NodeOptions options, NodeState state, ILogger<McpHtt
     private IBuddyLink _pipeLink => BuddyLink ?? (_pipe ??= new PipeBuddyLink(BuddyPipeName.Current, BuddyDeadline, Time));
 
     private IBuddyLink? _pipe;
+
+    /// <summary>Whose process is at the other end; null (a test without one) goes by the token.</summary>
+    public McpCallers? Callers { get; init; }
 
     private readonly McpStreamStore _store = new(options.DataFolder);
 
@@ -171,10 +175,21 @@ public sealed class McpHttp(NodeOptions options, NodeState state, ILogger<McpHtt
             // A batch: the protocol versions pilot speaks after 2025-03-26 have none, and the client sends one message a POST.
             return Refused(context, Results.BadRequest("one JSON-RPC message per request"));
         }
+        string? caller = null;
+        if (Callers is { CanLook: true } callers && CallOf(message) is { } call)
+        {
+            // What a call does goes out in a session's name, so in that of the one whose process sent it. The rest is the same for everybody.
+            caller = await callers.SessionAtAsync(context, person ? null : name, cancellationToken) ?? (person ? McpCallers.Nobody : null);
+            if (caller is null)
+            {
+                return NotItsSession(context, call, name);
+            }
+        }
         if (person)
         {
-            return await AnswerPersonAsync(context, message, cancellationToken);
+            return await AnswerPersonAsync(context, message, caller, cancellationToken);
         }
+        name = caller ?? name;
         // Counted under the session's name (UseCommandCallers sees only the socket or the address), so the hourly line names who calls.
         context.RequestServices.GetService<CommandCallers>()?.CountLan($"mcp {name}");
         if (IsInitialize(message))
@@ -216,6 +231,10 @@ public sealed class McpHttp(NodeOptions options, NodeState state, ILogger<McpHtt
         if (message.TrimStart().StartsWith('['))
         {
             return Refused(context, Results.BadRequest("one JSON-RPC message per request"));
+        }
+        if (Callers is { CanLook: true } callers && CallOf(message) is { } call && await callers.SessionAtAsync(context, name, cancellationToken) != name)
+        {
+            return NotItsSession(context, call, name);
         }
         context.RequestServices.GetService<CommandCallers>()?.CountLan($"mcp {name} buddy");
         var reply = await new BuddyMcpServer(_pipeLink).HandleAsync(message, cancellationToken);
@@ -279,7 +298,8 @@ public sealed class McpHttp(NodeOptions options, NodeState state, ILogger<McpHtt
         return made;
     }
 
-    private async Task<IResult> AnswerPersonAsync(HttpContext context, string message, CancellationToken cancellationToken)
+    /// <param name="caller">Whom a call is from, by its process; null for what is no call, and where the system does not say.</param>
+    private async Task<IResult> AnswerPersonAsync(HttpContext context, string message, string? caller, CancellationToken cancellationToken)
     {
         context.RequestServices.GetService<CommandCallers>()?.CountLan("mcp person");
         PersonConnection connection;
@@ -299,7 +319,7 @@ public sealed class McpHttp(NodeOptions options, NodeState state, ILogger<McpHtt
             connection.TakeRoots(answered.Id, answered.Uris);
             return Results.StatusCode(StatusCodes.Status202Accepted);
         }
-        var reply = await connection.Session.AnswerAsync(message, cancellationToken);
+        var reply = await connection.Session.AnswerAsync(message, cancellationToken, caller);
         return reply is null ? Results.StatusCode(StatusCodes.Status202Accepted) : Results.Text(reply, "application/json", Encoding.UTF8);
     }
 
@@ -411,6 +431,30 @@ public sealed class McpHttp(NodeOptions options, NodeState state, ILogger<McpHtt
             }
             _host.Log.LogInformation("mcp: person connection {Id} runs from the home folder {Folder}: its roots named no folder here", Id, _host.Home);
         }
+    }
+
+    /// <summary>The id of a message that calls a tool, as it stands there; null for any other message.</summary>
+    private static string? CallOf(string message)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(message);
+            return doc.RootElement.ValueKind == JsonValueKind.Object && doc.RootElement.TryGetProperty("method", out var method) && method.ValueEquals("tools/call")
+                ? doc.RootElement.TryGetProperty("id", out var id) ? id.GetRawText() : "null" : null;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    // The refusal of a call in the name of a session whose process did not send it, as a tool's own error and not the protocol's: the model reads it.
+    private IResult NotItsSession(HttpContext context, string id, string name)
+    {
+        logger.LogWarning("mcp: refused a call in the name of {Session}: the process that sent it is not known as that session's", name);
+        Refused(context, Results.Empty);
+        var text = JsonEncodedText.Encode($"refused: this call came in the name of {name}, from a process that pilot does not know as that session's. A session that has just started is known within seconds: call again then");
+        return Results.Text($$$"""{"jsonrpc":"2.0","id":{{{id}}},"result":{"content":[{"type":"text","text":"{{{text}}}"}],"isError":true}}""", "application/json", Encoding.UTF8);
     }
 
     private static bool IsInitialize(string message)

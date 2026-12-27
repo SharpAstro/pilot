@@ -136,6 +136,9 @@ internal sealed partial class McpServer(string cwd, string? node, string? socket
     /// <summary>Who the calls are from: the client by its name from <c>initialize</c>, until then <c>mcp</c>.</summary>
     internal string Who { get; private set; } = "mcp";
 
+    /// <summary>Whom the calls go out for, as the host found it; null where they go by the session's id, else by the plane they run in, else by the client's own name (<see cref="Who"/>).</summary>
+    internal string? Caller { get; set; }
+
     /// <summary>
     /// Answers each line of <paramref name="input"/> on <paramref name="output"/> until the input ends, or hands the session
     /// over to the installed binary's server when that is newer (checked after the reply in hand, and while the input is
@@ -537,7 +540,7 @@ internal sealed partial class McpServer(string cwd, string? node, string? socket
         // another machine would be no use to this session.
         List<(byte[] Bytes, string Mime, string Line)> pictures = [];
         // One call path, with or without a test's stand-in: the arguments below are the ones the real command gets.
-        var exit = await (Invoker ?? PilotCommand.InvokeAsync)([.. NodeArgs(target, here), .. args], Folder, output, error, Who, bySession: true, console: false, cancellationToken, agent: true, sessionId: sessionId,
+        var exit = await (Invoker ?? PilotCommand.InvokeAsync)([.. NodeArgs(target, here), .. args], Folder, output, error, Caller ?? Who, bySession: Caller is null, console: false, cancellationToken, agent: true, sessionId: sessionId,
             pictures: (mime, bytes, line) => { pictures.Add((bytes, mime, line)); return Task.CompletedTask; }, nodeWait: _nodeWait.Budget,
             waiting: line => waited.WriteLineAsync(line));
         // The command's stderr is always part of the result: a command can exit 0 and still say on stderr why something did not happen

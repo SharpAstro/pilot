@@ -28,6 +28,11 @@ public static class ProcessChain
 
     private static readonly HashSet<string> Shells = new(StringComparer.OrdinalIgnoreCase) { "pwsh", "powershell", "cmd", "bash", "sh", "zsh", "fish" };
 
+    /// <summary>Whether <paramref name="program"/> (with or without <c>.exe</c>) is a shell that is known here.</summary>
+    internal static bool IsShell(string program) => Shells.Contains(Bare(program));
+
+    private static string Bare(string program) => program.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? program[..^4] : program;
+
     private static readonly HashSet<string> Terminals = new(StringComparer.OrdinalIgnoreCase)
     {
         "WindowsTerminal", "OpenConsole", "conhost", "mintty", "alacritty", "wezterm-gui", "wezterm", "tmux", "screen", "sshd", "login", "systemd", "launchd",
@@ -98,8 +103,15 @@ public static class ProcessChain
     /// </summary>
     internal static bool IsOpenShell(string name, string? commandLine)
     {
-        var bare = name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? name[..^4] : name;
+        var bare = Bare(name);
         return Shells.Contains(bare) && commandLine is { Length: > 0 } && !NamesWork(bare, ArgumentsOf(bare, commandLine), alsoWhenItStaysOpen: true);
+    }
+
+    /// <summary>Whether it is a shell that is there for typing, also where it was given something to run first. No where its command line cannot be read.</summary>
+    internal static bool StaysOpen(string name, string? commandLine)
+    {
+        var bare = Bare(name);
+        return Shells.Contains(bare) && commandLine is { Length: > 0 } && !NamesWork(bare, ArgumentsOf(bare, commandLine));
     }
 
     // A shell's arguments name work when they hold a script or a command and do not keep the shell open. Only the shell's own options are
@@ -171,7 +183,7 @@ public static class ProcessChain
 
     // The arguments after the program. An unquoted program path with spaces (C:\Program Files\PowerShell\7\pwsh.exe) is several tokens:
     // it ends at the one whose file name is the image's, so its own tail is never read as a script.
-    private static List<string> ArgumentsOf(string bare, string commandLine)
+    internal static List<string> ArgumentsOf(string bare, string commandLine)
     {
         var tokens = StrayFinder.SplitArgs(commandLine);
         var program = 0;
