@@ -3628,7 +3628,8 @@ about a millisecond. The first of these that holds decides:
 **What a session decides it gives itself.** What it only runs may be anybody's code, as the tests of the PR that it reviews are. So its verdicts, its
 state and what decides something are taken from pilot's tools and from pilot in its own shell, and not from a job, nor from a program or a
 script that it ran (`CommandRequest.Through`). Between the session and pilot there may stand shells and what hands a command on (`env`, `timeout`),
-and the command has to stand in what the session wrote for its shell, where that is to be seen; a verdict by its word, `pass` or `changes`. The
+and the command has to stand in what the session wrote for its shell, where that is to be seen; a verdict by its word, `pass` or `changes`. A
+shell that Claude Code started beforehand does not show what the session wrote, so the command is taken then, with a line in `node.log`. The
 rest of what its programs send is done as the session's. A job is started for a session by that session, the person or the node.
 
 **Over MCP** it is the session whose process holds the connection to the node's port (`McpCallers`), whatever the client calls itself and whichever
