@@ -244,10 +244,12 @@ public sealed class PeerPresenceTests
 
         var error = new StringWriter();
         using var cache = new PeerPullRequests(() => fleet, _clock, () => TimeSpan.FromMinutes(1), presence.IsAway) { Error = error, Rescan = TimeSpan.FromHours(1) };
-        await cache.StartAsync(Ct);
-        await cache.StopAsync(Ct);
+        // Called here, not through StartAsync: .NET 10 runs ExecuteAsync on the pool, so a stop at once may come before the first rescan.
+        cache.Follow(Ct);
 
         peer.Streams.ShouldBe(0);
+        // A stream opened anyway would be refused by the PresenceFleet with no call on the peer, and wait out a backoff on the clock.
+        _clock.Waiting.ShouldBe(0);
         error.ToString().ShouldNotContain("stream failed");
     }
 
