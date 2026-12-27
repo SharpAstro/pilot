@@ -312,7 +312,7 @@ internal sealed record RepoLine
             Action = card is not null ? $"card waiting: {card.Title}" : leg is not null ? $"leg {leg.Name} flying" : "nothing",
             ActionLeg = card is null ? leg?.Name : null,
             CardWaiting = card is not null,
-            Pull = status.Branch is { } branch ? pulls.FirstOrDefault(p => p.Pr.Head == branch) : null,
+            Pull = status.Branch is { } branch ? pulls.FirstOrDefault(p => p.Pr.Head == branch && p.Pr.Fork != true) : null,
         };
     }
 

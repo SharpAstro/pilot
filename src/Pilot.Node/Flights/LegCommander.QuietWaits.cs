@@ -25,7 +25,11 @@ public sealed partial class LegCommander
 
     /// <summary>True for an outcome the node itself closed a PR-ready card with (a leg wait or a hold), which the restore sweep does not read as a dismissal.</summary>
     internal static bool IsNodeWaitOutcome(string? outcome) =>
-        outcome is not null && (outcome.StartsWith(LegWaitOutcome, StringComparison.Ordinal) || outcome.StartsWith(HoldingCloseOutcome, StringComparison.Ordinal));
+        outcome is not null && (outcome.StartsWith(LegWaitOutcome, StringComparison.Ordinal) || outcome.StartsWith(HoldingCloseOutcome, StringComparison.Ordinal) || IsOnHoldOutcome(outcome));
+
+    // "<code> is on hold by <who>": what a hold on the flight closes its merge card with, here and from the label on its issue.
+    private static bool IsOnHoldOutcome(string outcome) =>
+        outcome.IndexOf(' ', StringComparison.Ordinal) is > 0 and var code && outcome.AsSpan(code).StartsWith(" is on hold by ", StringComparison.Ordinal);
 
     /// <summary>The Handled line a restored PR-ready card leaves, unless the card came back after a wait on legs (that has its own line).</summary>
     private void RaiseRestoredLine(string subject, string code, bool afterLegWait)

@@ -84,13 +84,15 @@ public sealed class RetryAndHoldTests : IDisposable
 
     private static string Branch(string code) => $"flight/{code.ToLowerInvariant()}";
 
-    private void Flight(string code, int pr, string[]? armed = null, LegState leg = LegState.Done)
+    // Its review passed at the head `read`: what is queued again without a look is only that.
+    private void Flight(string code, int pr, string[]? armed = null, LegState leg = LegState.Done, char? read = null)
     {
         _state.PutFlight(new FlightRow
         {
             Code = code, Repo = "tianwen", RepoPath = "/r/tianwen", Issue = int.Parse(code[3..], System.Globalization.CultureInfo.InvariantCulture), Branch = Branch(code),
             Worktree = Path.Combine(_root, "plane", code), Base = "origin/main", State = FlightState.Flying, CreatedAt = _time.GetUtcNow(),
             PullRequest = pr, PullRequestUrl = $"https://github.com/x/tianwen/pull/{pr}", MergeWhenGreen = armed,
+            Review = read is { } head ? new ReviewRow { State = ReviewState.Passed, Reviewer = "du1-review", StartedAt = _time.GetUtcNow(), ReviewedHead = Head(head) } : null,
         });
         _state.PutLeg(new LegRow { Flight = code, Name = "a", Order = 1, Goal = "g", DoneWhen = "d", State = leg, Check = "dotnet test" });
     }
@@ -119,7 +121,7 @@ public sealed class RetryAndHoldTests : IDisposable
     // A flight whose queue entry was taken out on the failed test, looked at.
     private async Task QueueFlight(string code, int pr, char head, long run)
     {
-        Flight(code, pr);
+        Flight(code, pr, read: head);
         _github.PrFiles[pr] = ["src/Pilot.Node/Flights/PrChecks.cs"];
         _github.PrOf[Branch(code)] = GhAnswers.PullRequestByBranch(number: pr, head: Head(head), url: $"https://github.com/x/tianwen/pull/{pr}");
         FailedRun(pr, queue: true, run);
@@ -141,7 +143,7 @@ public sealed class RetryAndHoldTests : IDisposable
     [Fact]
     public async Task AForceCancelledJobIsRetriedOnceAndARepeatOnAnotherFlightRaisesTheAlertAndHoldsBoth()
     {
-        Flight("TIA71", 71);
+        Flight("TIA71", 71, read: 'a');
         _github.PrFiles[71] = ["src/Pilot.Node/Flights/PrChecks.cs"];
         _github.PrOf[Branch("TIA71")] = GhAnswers.PullRequestByBranch(number: 71, head: Head('a'), url: "https://github.com/x/tianwen/pull/71");
         ForceCancelledRun(71, queue: true, 5061);

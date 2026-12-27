@@ -113,41 +113,144 @@ public sealed class HeadWordsTests : IDisposable
         words.Words.ShouldContain("CHANGELOG blank line");
     }
 
-    [Fact]
-    public async Task AWhitespaceOnlyChangeIsRepinnableAndALineOfCodeIsNot()
+    // A blank is code as any other character is: an indentation, the end of a line, a return that ends a comment in the middle of one.
+    [Theory]
+    [InlineData("code.cs", "class C\n{\n        int x = 1;\n}\n")]
+    [InlineData("code.cs", "class C\n{\n    int x = 1;   \n}\n")]
+    [InlineData("code.cs", "class C\n{\n    int x = 1;\n\n}\n")]
+    [InlineData("code.cs", "class C\r\n{\r\n    int x = 1;\r\n}\r\n")]
+    public async Task AChangeOfBlanksAloneIsReadAgain(string file, string text)
     {
+        G("config", "core.autocrlf", "false");
         var reviewed = Head;
-        Write("code.cs", "class C\n{\n        int x = 1;   \n}\n");
-        Commit("indent");
-        var spaced = Head;
-        Write("code.cs", "class C\n{\n        int x = 3;\n}\n");
-        Commit("change");
+        Write(file, text);
+        Commit("blanks");
 
-        (await Describe(reviewed, spaced)).Repinnable.ShouldBeTrue();
         (await Describe(reviewed, Head)).Repinnable.ShouldBeFalse();
     }
 
-    [Fact]
-    public async Task SpaceInsideALineAndIndentationWhereItIsMeaningAreChangesOfCode()
+    // What a commit holds decides nothing about how it is compared: not a name git writes quoted, not one that reads as a pathspec, not an
+    // attribute that says a file is no text, not a mode, a link or a submodule's pointer.
+    [Theory]
+    [InlineData("src/\u00dcberzug.cs", "class B { }\n")]
+    [InlineData("src/[a].cs", "class B { }\n")]
+    [InlineData("a file, with spaces.cs", "class B { }\n")]
+    [InlineData("marked.cs", "class B { }\n")]
+    public async Task ACodeChangeIsOneWhateverTheFileIsCalledAndWhateverAnAttributeSaysOfIt(string file, string text)
     {
-        Write("code.cs", "class C\n{\n    string s = \"a b\";\n}\n");
-        Commit("a string");
+        Directory.CreateDirectory(Path.Combine(_dir, "src"));
+        Write(".gitattributes", "marked.cs -diff\n");
+        Write(file, "class A { }\n");
+        Commit("its first content");
         var reviewed = Head;
-        Write("code.cs", "class C\n{\n    string s = \"ab\";\n}\n");
-        Commit("space inside a string");
+        Write(file, text);
+        Commit("its second");
+
+        var words = await Describe(reviewed, Head);
+
+        words.CodeUnchanged.ShouldBeFalse();
+        words.Repinnable.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task ANewFileAModeALinkAndASubmoduleAreCode()
+    {
+        var reviewed = Head;
+        Write("\u00fcber.cs", "class A { }\n");
+        Commit("a new file");
         (await Describe(reviewed, Head)).Repinnable.ShouldBeFalse();
 
-        Write("run.py", "if x:\n    y()\nz()\n");
-        Commit("py");
-        var py = Head;
-        Write("run.py", "if x:\n    y()\n    z()\n");
-        Commit("py indent");
-        (await Describe(py, Head)).Repinnable.ShouldBeFalse();
+        reviewed = Head;
+        G("update-index", "--chmod=+x", "code.cs");
+        G("commit", "-q", "-m", "a script now");
+        (await Describe(reviewed, Head)).Repinnable.ShouldBeFalse();
 
-        var indented = Head;
-        Write("run.py", "if x:\n    y()   \n    z()\n\n");
-        Commit("py trailing space and a blank line");
-        (await Describe(indented, Head)).Repinnable.ShouldBeTrue();
+        reviewed = Head;
+        G("update-index", "--add", "--cacheinfo", $"120000,{G("rev-parse", "HEAD:a.txt")},link.md");
+        G("commit", "-q", "-m", "a link with a document's name");
+        (await Describe(reviewed, Head)).Repinnable.ShouldBeFalse();
+
+        G("update-index", "--add", "--cacheinfo", $"160000,{reviewed},lib");
+        G("commit", "-q", "-m", "a submodule");
+        reviewed = Head;
+        G("update-index", "--cacheinfo", $"160000,{G("rev-parse", "main")},lib");
+        G("commit", "-q", "-m", "its pointer moves");
+        (await Describe(reviewed, Head)).Repinnable.ShouldBeFalse();
+    }
+
+    // Markdown is documentation, and so no code, but for what a session is told to follow.
+    [Theory]
+    [InlineData("README.md", true)]
+    [InlineData("docs/guide.md", true)]
+    [InlineData("CLAUDE.md", false)]
+    [InlineData("src/part/claude.md", false)]
+    [InlineData("AGENTS.md", false)]
+    [InlineData("PILOT.md", false)]
+    [InlineData(".claude/rules.md", false)]
+    [InlineData(".github/copilot-instructions.md", false)]
+    [InlineData("plugin/skills/release/notes.md", false)]
+    [InlineData("plugin/agents/reviewer.md", false)]
+    [InlineData("code.cs", false)]
+    public async Task WhatASessionIsToldToFollowIsCodeAndOtherMarkdownIsNot(string file, bool documentation)
+    {
+        HeadWords.IsDocumentation(file).ShouldBe(documentation);
+        var reviewed = Head;
+        Directory.CreateDirectory(PathFolder.Of(Path.Combine(_dir, file)));
+        Write(file, "something else\n");
+        Commit("one text");
+
+        (await Describe(reviewed, Head)).Repinnable.ShouldBe(documentation);
+    }
+
+    // Where both changed a file, the head is what was read and its base when git put the two together and nothing was added by hand (a flight keeps its pass
+    // then). In words it is newer all the same: each side was read alone.
+    [Theory]
+    [InlineData("", true)]
+    [InlineData("one more line\n", false)]
+    public async Task AFileThatBothChangedIsReadAgainAlsoWhereGitMergesIt(string byHand, bool gitsOwn)
+    {
+        Write("both.txt", "1\n2\n3\n4\n5\n6\n7\n8\n9\n");
+        Commit("a file of both");
+        G("checkout", "-q", "main");
+        G("merge", "-q", "--ff-only", "flight");
+        G("checkout", "-q", "flight");
+        Write("both.txt", "1 of the flight\n2\n3\n4\n5\n6\n7\n8\n9\n");
+        Commit("the flight's end of it");
+        var reviewed = Head;
+        G("checkout", "-q", "main");
+        Write("both.txt", "1\n2\n3\n4\n5\n6\n7\n8\n9 of the base\n");
+        Commit("the base's end of it");
+        G("checkout", "-q", "flight");
+        G("merge", "--no-ff", "--no-commit", "-q", "main");
+        Write("both.txt", "1 of the flight\n2\n3\n4\n5\n6\n7\n8\n9 of the base\n" + byHand);
+        Commit("merge of main");
+        G("rev-list", "--count", "--no-merges", "--first-parent", $"{reviewed}..HEAD").ShouldBe("0", "a merge commit is all there is past the head read");
+
+        var words = await Describe(reviewed, Head);
+
+        words.CodeUnchanged.ShouldBeFalse();
+        words.Repinnable.ShouldBeFalse();
+        (await TreeDiff.PastTheBaseAsync(new GitCli(), _dir, "main", reviewed, Head, Ct)).ShouldNotBeNull().Count.ShouldBe(gitsOwn ? 0 : 1);
+    }
+
+    // Nor where the two do not merge by themselves, whichever side was kept.
+    [Fact]
+    public async Task AConflictWithTheBaseIsReadAgainHoweverItWasSettled()
+    {
+        Write("a.txt", "a\nof the flight\n");
+        Commit("a file of the base's too");
+        var reviewed = Head;
+        G("checkout", "-q", "main");
+        Write("a.txt", "a\nof the base\n");
+        Commit("the base changes it");
+        G("checkout", "-q", "flight");
+        G("merge", "--no-ff", "-q", "-s", "ours", "-m", "merge of main, its change left out", "main");
+        G("diff", "--name-only", reviewed, "HEAD").ShouldBeEmpty();
+
+        var words = await Describe(reviewed, Head);
+
+        words.CodeUnchanged.ShouldBeFalse();
+        words.Repinnable.ShouldBeFalse();
     }
 
     [Fact]

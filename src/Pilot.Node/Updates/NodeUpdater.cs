@@ -89,12 +89,21 @@ public sealed class NodeUpdater(NodeState state, NodeOptions options, IReleaseFe
     /// <summary>The way back from an update that does not start, for this install, data folder and version.</summary>
     private UpdateRollback Rollback => new(InstallFolder, options.DataFolder, Version);
 
-    protected override async Task ExecuteAsync(CancellationToken stopping)
+    /// <summary>
+    /// Clears what earlier installs left, before the node answers anybody: an install that is pressed as soon as it does has its own files in the folder that
+    /// goes here. (All of <see cref="ExecuteAsync"/> runs beside the start of the host.)
+    /// </summary>
+    public override Task StartAsync(CancellationToken cancellationToken)
     {
         if (Installed is not null && ReleaseInstall.CleanAside(InstallFolder) is > 0 and var left)
         {
             logger.LogInformation("update: {Left} file(s) a former release left aside are still in use; they go at a later start", left);
         }
+        return base.StartAsync(cancellationToken);
+    }
+
+    protected override async Task ExecuteAsync(CancellationToken stopping)
+    {
         try
         {
             // A node that was put back on the last release says so once, with the error the new one died of.

@@ -102,6 +102,10 @@ public sealed class BuddyGeometry(SceneLayout layout)
     /// <summary>The open card's rectangle, or null when none shows.</summary>
     public (float X, float Y, float W, float H)? Card => Layout.Card is { } c ? (Layout.CardX, Layout.CardY, c.Width * S, c.Height * S) : null;
 
+    /// <summary>Where an input method's candidates belong (<see cref="ChatCard.Typing"/>), or null when no box takes text.</summary>
+    public (float X, float Y, float W, float H)? Typing =>
+        Layout.Card is ChatCard { Typing: { } t } ? (Layout.CardX + t.X * S, Layout.CardY + t.Y * S, t.Width * S, t.Height * S) : null;
+
     private static bool In((float X, float Y, float W, float H) r, float x, float y) => x >= r.X && x < r.X + r.W && y >= r.Y && y < r.Y + r.H;
 
     /// <summary>What is at (<paramref name="x"/>, <paramref name="y"/>), the topmost first: a button or a hit, then the bubble or the card, then the cat.</summary>
@@ -303,7 +307,7 @@ public sealed class BuddyDesk(
     public string ContentKey() => Card switch
     {
         DeskCard.Peek => feed.Peek() is { } peek ? "peek|" + peek.Header + "|" + string.Join('|', peek.Rows.Select(r => $"{r.State},{r.Node},{r.What},{r.Status}")) + "|" + HoveredHit : "peek",
-        DeskCard.Chat => $"chat|{chat.Input}|{chat.Answer}|{chat.Refused}|{chat.DisabledReason}|{chat.Working}|{chat.PendingAsk?.Question}|{chat.PendingAsk?.Keeps}|{chat.Question}|{_scrollTop}|{HoveredHit}|{HoveredNth}|{ChatTipText()}|{RevealKey()}|{_revealedNth}",
+        DeskCard.Chat => $"chat|{chat.Input}|{chat.Composing}|{chat.Answer}|{chat.Refused}|{chat.DisabledReason}|{chat.Working}|{chat.PendingAsk?.Question}|{chat.PendingAsk?.Keeps}|{chat.Question}|{_scrollTop}|{HoveredHit}|{HoveredNth}|{ChatTipText()}|{RevealKey()}|{_revealedNth}",
         DeskCard.Settings => "settings|" + settings(),
         _ when ShownDigest is { } digest => "digest|" + string.Join('|', digest.Items.Select(i => $"{i.Id},{i.Kind},{i.Title},{i.Body}")) + "|" + HoveredHit,
         _ => HoverShows ? "hover|" + feed.Hover().Text : string.Empty,
@@ -576,6 +580,8 @@ public sealed class BuddyDesk(
         if (chatChanged)
         {
             window.TextInput(card == DeskCard.Chat);
+            // The input method drops what it composes when text input stops, and says so to a card that is no longer there.
+            chat.Compose(string.Empty, 0);
         }
         model.Engaged(card != DeskCard.None);
         chat.CardOpen = card == DeskCard.Chat;
@@ -741,6 +747,16 @@ public sealed class BuddyDesk(
         if (Card == DeskCard.Chat && _inputFocus)
         {
             chat.Type(text);
+            Changed();
+        }
+    }
+
+    /// <summary>What an input method composes in the chat input (<see cref="BuddyChat.Compose"/>).</summary>
+    public void TextComposed(string text, int caret)
+    {
+        if (Card == DeskCard.Chat && _inputFocus)
+        {
+            chat.Compose(text, caret);
             Changed();
         }
     }

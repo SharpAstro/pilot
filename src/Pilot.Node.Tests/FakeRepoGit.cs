@@ -345,6 +345,7 @@ internal sealed class FakeRepoGit : IGit
             "rev-list" => RevList(a, wt),
             "log" => Log(a, wt),
             "diff" => Diff(a, wt),
+            "diff-tree" => DiffTree(a, wt),
             "show" => Show(a, wt),
             "cat-file" => CatFile(a, wt),
             "status" => Status(a, wt),
@@ -1308,6 +1309,8 @@ internal sealed class FakeRepoGit : IGit
     private GitRun MergeBaseCommand(List<string> a, Worktree? wt)
     {
         var ancestor = a.Remove("--is-ancestor");
+        // --all: every best common ancestor. The model's histories have one.
+        _ = a.Remove("--all");
         if (a.Count != 2)
         {
             throw new NotSupportedException("merge-base form");
@@ -1730,6 +1733,41 @@ internal sealed class FakeRepoGit : IGit
             .Where(c => c.Old != c.New),
     ];
 
+    // The trees merge-tree made, by their ids.
+    private readonly Dictionary<string, IReadOnlyDictionary<string, string>> _trees = [];
+
+    private static string BlobId(string? text)
+    {
+        if (text is null)
+        {
+            return new string('0', 40);
+        }
+        var bytes = Encoding.UTF8.GetBytes(text);
+        return Convert.ToHexStringLower(SHA1.HashData([.. Encoding.ASCII.GetBytes($"blob {bytes.Length}\0"), .. bytes]));
+    }
+
+    /// <summary><c>git diff-tree -r -z --raw --no-renames --no-abbrev &lt;a&gt; &lt;b&gt;</c>, each a commit or a tree of merge-tree's: each path the two hold differently, with its ids. The model's files are plain ones.</summary>
+    private GitRun DiffTree(List<string> a, Worktree? wt)
+    {
+        if (!(a.Remove("-r") & a.Remove("-z") & a.Remove("--raw") & a.Remove("--no-renames") & a.Remove("--no-abbrev")))
+        {
+            throw new NotSupportedException("diff-tree form");
+        }
+        a.Remove("--ignore-submodules=none");
+        if (a.Count != 2 || a.Any(x => x.StartsWith('-')))
+        {
+            throw new NotSupportedException("diff-tree form");
+        }
+        IReadOnlyDictionary<string, string>? TreeOf(string rev) => _trees.TryGetValue(rev, out var tree) ? tree : Resolve(rev, wt) is { } id ? _commits[id].Tree : null;
+        if (TreeOf(a[0]) is not { } from || TreeOf(a[1]) is not { } to)
+        {
+            return Fail($"fatal: ambiguous argument '{(TreeOf(a[0]) is null ? a[0] : a[1])}': unknown revision or path not in the working tree.", 128);
+        }
+        static string Mode(string? text) => text is null ? "000000" : "100644";
+        return Ok(string.Concat(Changes(from, to).Select(c =>
+            $":{Mode(c.Old)} {Mode(c.New)} {BlobId(c.Old)} {BlobId(c.New)} {(c.Old is null ? "A" : c.New is null ? "D" : "M")}\0{c.Path}\0")));
+    }
+
     private GitRun Diff(List<string> a, Worktree? wt)
     {
         var nameOnly = a.Remove("--name-only");
@@ -1743,7 +1781,8 @@ internal sealed class FakeRepoGit : IGit
         var unmerged = a.Remove("--diff-filter=U");
         // -b and --ignore-blank-lines: a change of whitespace or blank lines is no change.
         var ignoreSpace = a.Remove("-b") | a.Remove("--ignore-blank-lines");
-        a.RemoveAll(x => x is "--no-color" or "--no-ext-diff" or "--src-prefix=a/" or "--dst-prefix=b/" or "--no-renames");
+        // The model holds text only, no submodules and no attributes, so what says how to show anything else changes nothing.
+        a.RemoveAll(x => x is "--no-color" or "--no-ext-diff" or "--src-prefix=a/" or "--dst-prefix=b/" or "--no-renames" or "--binary" or "--no-textconv" or "--ignore-submodules=none");
         var dash = a.IndexOf("--");
         var pathspec = dash < 0 ? [] : a.Skip(dash + 1).ToList();
         var revs = dash < 0 ? a : a.Take(dash).ToList();
@@ -2408,7 +2447,7 @@ internal sealed class FakeRepoGit : IGit
 
     /// <summary>
     /// <c>git merge-tree --write-tree [--name-only] [--no-messages] &lt;a&gt; &lt;b&gt;</c>: a test merge that touches no folder. The tree's id on the first line, then (when it
-    /// conflicts, exit 1) the conflicted paths. The id is a hash of the merged files, not a stored tree: nothing in the model reads a tree object back.
+    /// conflicts, exit 1) the conflicted paths. The id is a hash of the merged files; <c>diff-tree</c> alone reads the tree back.
     /// </summary>
     /// <summary>A tree's id: the same for the same paths and contents, as <c>merge-tree</c> and <c>rev-parse X^{tree}</c> both say it.</summary>
     private static string TreeId(IReadOnlyDictionary<string, string> tree)
@@ -2463,6 +2502,7 @@ internal sealed class FakeRepoGit : IGit
         var id = TreeId(merged);
         if (conflicts.Count == 0)
         {
+            _trees[id] = merged;
             return Ok(id + "\n");
         }
         return new GitRun(1, id + "\n" + (nameOnly ? string.Concat(conflicts.Select(p => p + "\n")) : ""), "");

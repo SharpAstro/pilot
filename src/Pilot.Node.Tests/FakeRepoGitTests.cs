@@ -583,6 +583,8 @@ public sealed class FakeRepoGitTests : IDisposable
         Ask("plane", "rev-list", "--count", "origin/main..HEAD"),
         Ask("plane", "rev-list", "--left-right", "--count", "origin/main...HEAD"),
         Ask("plane", "merge-base", "--is-ancestor", "origin/main", "HEAD"),
+        Ask("plane", "merge-base", "--all", "origin/main", "HEAD"),
+        Ask("plane", "diff-tree", "-r", "-z", "--raw", "--no-renames", "--no-abbrev", "--ignore-submodules=none", "origin/main", "HEAD"),
         Ask("plane", "show", "origin/main:README.md"),
         Ask("plane", "show", "origin/main:PILOT.md"),
         Ask("plane", "rev-parse", "--verify", "--quiet", "refs/remotes/origin/flight/x"),
@@ -600,6 +602,8 @@ public sealed class FakeRepoGitTests : IDisposable
         Ask("plane", "status", "--porcelain"),
         Do("plane", "add", "."),
         Save("plane", "commit", "-q", "-m", "work in progress"),
+        Ask("plane", "diff-tree", "-r", "-z", "--raw", "--no-renames", "--no-abbrev", "--ignore-submodules=none", "HEAD~1", "HEAD"),
+        Ask("plane", "diff-tree", "-r", "-z", "--raw", "--no-renames", "--no-abbrev", "--ignore-submodules=none", "HEAD", "origin/main"),
         // The limit takes the newest first and --reverse turns those around: with one allowed, the newest of the two commits, not the oldest.
         Ask("plane", "log", "--reverse", "--max-count=1", "--format=%s", "origin/main..HEAD"),
         Ask("plane", "log", "--reverse", "--format=%s", "origin/main..HEAD"),

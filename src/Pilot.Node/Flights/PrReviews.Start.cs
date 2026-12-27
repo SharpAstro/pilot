@@ -11,6 +11,38 @@ public sealed partial class PrReviews
     public PrReviewRow? Of(PrRef pr) =>
         state.PrReviews().FirstOrDefault(r => string.Equals(r.Repo, pr.Repo, StringComparison.OrdinalIgnoreCase) && r.Number == pr.Number);
 
+    /// <summary>
+    /// No session of the node's works on a PR from a fork: it would work in the files of somebody who may not push here, on this computer and
+    /// under the person's logins. The person reads such a PR, and merges it, on GitHub.
+    /// </summary>
+    private static void RefuseForkOf(PrRef pr, PullRequest read)
+    {
+        if (read.Fork)
+        {
+            throw new FlightException($"{pr} comes from a fork, and no session of the node's works on one: read it on GitHub and merge it there, or take its commits into a branch of {pr.Repo}, whose PR is reviewed as any");
+        }
+    }
+
+    // The repos the person was found to have a part in, asked once a run each.
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, bool> _mayPush = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Nor does one work on a PR of a repo that the person may not push to, whoever's clone lies here: its branches, and the hooks and instructions
+    /// in them, are other people's.
+    /// </summary>
+    private async Task RefuseOthersRepoAsync(PrRef pr, CancellationToken cancellationToken)
+    {
+        if (_mayPush.ContainsKey(pr.Repo))
+        {
+            return;
+        }
+        if (!await github.MayPushAsync(pr.Repo, cancellationToken))
+        {
+            throw new FlightException($"{pr} is in a repo you may not push to, and no session of the node's works on other people's branches: read it on GitHub");
+        }
+        _mayPush[pr.Repo] = true;
+    }
+
     /// <summary>Starts a fresh review of <paramref name="pr"/>; says what it started, as <c>started &lt;reviewer&gt; at &lt;head8&gt;</c>.</summary>
     private async Task<string> StartAsync(PrRef pr, CancellationToken cancellationToken)
     {
@@ -19,6 +51,8 @@ public sealed partial class PrReviews
         {
             throw new PrNotOpenException($"{pr} is {read.State.ToLowerInvariant()}, not open");
         }
+        RefuseForkOf(pr, read);
+        await RefuseOthersRepoAsync(pr, cancellationToken);
         if (read.Head.Length == 0 || read.Base.Length == 0)
         {
             throw new FlightException($"gh did not say {pr}'s head and base");

@@ -78,7 +78,7 @@ internal sealed class PrPollSchedule(TimeProvider time, GhBudget? budget = null)
     /// <summary>The node wrote to PR <paramref name="number"/>: the same as <see cref="MarkDue"/>, for a writer that knows the number and not the branch (every PR of a repo not known by number is marked).</summary>
     public void MarkDueNumber(string repoPath, int number)
     {
-        if (Last(repoPath)?.FirstOrDefault(p => p.Pull.Number == number) is { } known)
+        if (Last(repoPath)?.FirstOrDefault(p => p.Pull.Number == number) is { Pull.Fork: false } known)
         {
             MarkDue(repoPath, known.HeadBranch);
             return;
@@ -99,7 +99,7 @@ internal sealed class PrPollSchedule(TimeProvider time, GhBudget? budget = null)
         var usual = RunLength(repoPath);
         foreach (var branch in branches)
         {
-            var pr = batch.FirstOrDefault(p => p.HeadBranch == branch);
+            var pr = batch.FirstOrDefault(p => p.IsOf(branch));
             _prs.AddOrUpdate((repoPath, branch), _ => Next(null, pr, now, usual), (_, before) => Next(before, pr, now, usual));
         }
     }

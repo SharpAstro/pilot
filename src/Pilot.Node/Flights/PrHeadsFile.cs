@@ -45,8 +45,9 @@ public sealed class PrHeadsFile(string file)
             {
                 stamps[read.Repo] = read;
             }
-            var byRepo = row.PullRequests.Where(p => p.Head is { Length: > 0 }).GroupBy(p => p.Repo, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.ToArray(), StringComparer.OrdinalIgnoreCase);
-            var closedBy = row.Closed.Where(c => c.Head is { Length: > 0 } && c.ClosedAt is { } at && now - at <= ClosedWindow)
+            // By a branch of the repo: a fork's may have the same name, and its PR is not that branch's.
+            var byRepo = row.PullRequests.Where(p => p.Head is { Length: > 0 } && p.Fork != true).GroupBy(p => p.Repo, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.ToArray(), StringComparer.OrdinalIgnoreCase);
+            var closedBy = row.Closed.Where(c => c.Head is { Length: > 0 } && c.Fork != true && c.ClosedAt is { } at && now - at <= ClosedWindow)
                 .GroupBy(c => c.Repo, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.ToArray(), StringComparer.OrdinalIgnoreCase);
             var repos = stamps.Keys.Concat(row.PullRequests.Select(p => p.Repo)).Concat(closedBy.Keys).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase).ToArray();
 
@@ -74,7 +75,7 @@ public sealed class PrHeadsFile(string file)
                         json.WriteStartObject(head);
                         if (open.TryGetValue(head, out var group))
                         {
-                            // An open PR wins over a closed one; two open PRs from one head name (forks): the most recently updated keeps it.
+                            // An open PR wins over a closed one; two open PRs from one branch (into two bases): the most recently updated keeps it.
                             var pr = group.OrderByDescending(p => p.UpdatedAt ?? DateTimeOffset.MinValue).ThenByDescending(p => p.Number).First();
                             json.WriteNumber("number", pr.Number);
                             json.WriteString("url", pr.Url);

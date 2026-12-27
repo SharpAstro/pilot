@@ -88,7 +88,7 @@ public static class NodeSetupCommand
         // After the node is up: the user-level Claude Code entry goes to http while it serves the endpoint (stdio otherwise), and a session the person
         // starts then has no pilot mcp process of its own.
         endpoint = others ? null : await EndpointAsync(settings, dataFolder, servesEndpoint, cancellationToken);
-        await Step(NodeSetup.McpKey, endpoint is null ? "Claude Code's pilot entry is the stdio one (the node serves no endpoint, or mcp-transport is stdio)" : "Claude Code's pilot entry reaches the node over http");
+        await Step(NodeSetup.McpKey, endpoint is null ? $"Claude Code's pilot entry is the stdio one ({(others ? "others have an account on this computer" : "the node serves no endpoint, or mcp-transport is stdio")})" : "Claude Code's pilot entry reaches the node over http");
         if (firewall && OperatingSystem.IsWindows())
         {
             if (setup.FirewallScript() is not { } script)

@@ -84,7 +84,7 @@ public sealed partial class PrReviews
                 return null;
             }
         }
-        if (!string.Equals(read.Head, review.Head, StringComparison.OrdinalIgnoreCase))
+        if (!string.Equals(read.Head, review.Head, StringComparison.OrdinalIgnoreCase) || !SameBase(review, read))
         {
             return await MovedHeadAsync(review, read, mayStart, cancellationToken);
         }
@@ -119,13 +119,13 @@ public sealed partial class PrReviews
         {
             return null;
         }
-        // A repo set to no-auto-merge is never merged by the node by itself: the person's card, as a flight's merge is.
-        if (NeverMergedByNode(review))
+        // A repo set to no-auto-merge is never merged by the node by itself, and no PR from a fork is: the person's card, as a flight's merge is.
+        if (read.Fork || NeverMergedByNode(review))
         {
-            var why = $"{review.Repo} is set to no-auto-merge";
+            var why = read.Fork ? "it comes from a fork" : $"{review.Repo} is set to no-auto-merge";
             state.UpdatePrReview(review, row => row with { QueueNote = why });
             state.RaiseCard(CardBin.ForYou, MergeKind, subject, $"{review.Repo}#{review.Number} is reviewed and green, ready to merge",
-                $"Reviewed {review.Verdict} at {at}, checks green. The node does not merge this repo by itself: merge it when you are ready.",
+                $"Reviewed {review.Verdict} at {at}, checks green. The node does not merge {(read.Fork ? "a PR from a fork" : "this repo")} by itself: merge it when you are ready.",
                 [new CardChoice { Label = "Merge the PR", Verb = Verbs.Merge, Target = subject, Args = [review.Head] }], link: review.Url,
                 summary: $"Merge it when you are ready: {why}, so the node leaves it to you.");
             return null;
@@ -220,6 +220,16 @@ public sealed partial class PrReviews
         if (!read.Head.StartsWith(head, StringComparison.OrdinalIgnoreCase))
         {
             throw new FlightException($"{pr}'s head is newer than the review ({CommitRefs.Short(read.Head)} · reviewed {CommitRefs.Short(head)}): review it again");
+        }
+        if (!SameBase(review, read))
+        {
+            throw new FlightException($"{pr} {OtherBaseWords(review, read)}: review it again");
+        }
+        // The node and every session merge what a review passed and read; the person may merge past what their review asked for.
+        if (!Standing.IsThePersons(command)
+            && (read.Fork || review is not { State: not PrReviewState.Reviewing, Verdict: "approve" or "comment" } || !string.Equals(read.Head, review.Head, StringComparison.OrdinalIgnoreCase)))
+        {
+            throw new FlightException($"{pr} has no passed review at {CommitRefs.Short(read.Head)}, and only the person merges one without: from its card in pilot's window, or on GitHub");
         }
         if (!FlightOwns(review) && await FixerHoldAsync(review, read, cancellationToken) is { } held)
         {

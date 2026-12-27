@@ -15,7 +15,7 @@ public sealed partial class LegCommander(
     NodeState state, IWorkerLauncher workers, ICheckRunner checks, IGitHub gitHub, IGit git, Planes planes, FlightCommander flights, NodeOptions options, TimeProvider time)
 {
     // Reads of a flight's PR inside a PrChecks look are answered from its snapshot (LookSnapshot); anywhere else they go to GitHub.
-    private readonly IGitHub github = LookGitHub.Of(gitHub, state.PrPolls);
+    private readonly IGitHub github = LookGitHub.Of(gitHub, state.PrPolls, state.PullRequestOf);
 
     // The one lock of the leg verbs, which says what holds it (a command waiting past LockWait.Patience is told).
     private readonly NamedLock _one = new(time);
@@ -24,7 +24,7 @@ public sealed partial class LegCommander(
     public NamedLock Lock => _one;
 
     // What a flight's review leaves on its PR on GitHub: the COMMENT review, the pilot/review status, the pilot: label.
-    private readonly PrMarks _marks = new(state, LookGitHub.Of(gitHub, state.PrPolls), options);
+    private readonly PrMarks _marks = new(state, LookGitHub.Of(gitHub, state.PrPolls, state.PullRequestOf), options);
 
     // Which failed runs never reached a model, read once from their logs (pilot #1283).
     private readonly OutsideReviews _outsideReviews = new(gitHub, time);
@@ -336,19 +336,33 @@ public sealed partial class LegCommander(
                     ExtendBudget(command);
                     break;
                 case Verbs.StartReview:
-                    if (command.Args is [UnreadHeadArg, ..])
+                    if (command.Args is [UnreadHeadArg, .. var seen])
                     {
                         // Asked by the sweep outside the lock: what it saw may be stale now, so the flight is looked at again, and a command
-                        // that has calls out for it, a review running or a head read by now leaves it alone, quietly.
+                        // that has calls out for it, a review running or a head read by now leaves it alone, quietly. A plane at the head read
+                        // has nothing unread, unless the merge that met a newer one names it: pushed from outside, it is taken in below.
                         var flight = FlightOf(command.Target);
                         if (_calling.ContainsKey(flight.Code) || flight.Review is not { State: not ReviewState.Reviewing, ReviewedHead: { Length: > 0 } read })
                         {
                             break;
                         }
-                        var head = await git.RunAsync(["rev-parse", "HEAD"], flight.Worktree, cancellationToken);
-                        if (head.Ok && string.Equals(read, head.Output.Trim(), StringComparison.OrdinalIgnoreCase))
+                        async Task<bool> NothingUnreadAsync() =>
+                            await git.RunAsync(["rev-parse", "HEAD"], flight.Worktree, cancellationToken) is { Ok: true } head && string.Equals(read, head.Output.Trim(), StringComparison.OrdinalIgnoreCase);
+                        if (await NothingUnreadAsync())
                         {
-                            break;
+                            if (seen is not [{ Length: > 0 } outside, ..] || string.Equals(read, outside, StringComparison.OrdinalIgnoreCase))
+                            {
+                                break;
+                            }
+                            using (Calling(flight.Code, "taking in what was pushed from outside its plane"))
+                            {
+                                await OffLockAsync(null, () => TakeRemoteAsync(flight, cancellationToken));
+                            }
+                            // The branch on origin does not hold what GitHub shows (yet): there is nothing to read.
+                            if (await NothingUnreadAsync())
+                            {
+                                break;
+                            }
                         }
                         await Lifting(command.Target, PushAndReviewAsync(flight, planeHead: null, cancellationToken));
                     }
@@ -594,10 +608,10 @@ public sealed partial class LegCommander(
             state.MarkMerged(command.Target);
             try
             {
-                // The head that merged is the review's head: a head re-pinned by the look (moved only by its base) is no longer the one asked for.
+                // The head that GitHub merged. Where it was found merged already that is the review's: a head re-pinned by the look (moved only by its base) is no longer the one asked for.
                 var asked = (command.Args ?? [""])[0].Trim();
                 var landed = FlightOf(command.Target);
-                var mergedAt = landed.Review?.ReviewedHead is { Length: > 0 } pinned && !pinned.StartsWith(asked, StringComparison.OrdinalIgnoreCase) ? pinned : asked;
+                var mergedAt = _held.Value?.Head ?? (landed.Review?.ReviewedHead is { Length: > 0 } pinned && !pinned.StartsWith(asked, StringComparison.OrdinalIgnoreCase) ? pinned : asked);
                 await flights.LandAfterMergeAsync(landed.Code, mergedAt, cancellationToken);
             }
             catch (AlreadyLandingException)

@@ -1,5 +1,4 @@
 using System.Net;
-using System.Net.Sockets;
 using System.Text.Json;
 using Console.Lib;
 using DIR.Lib;
@@ -96,7 +95,7 @@ public sealed class RemoteJobLogTests(PairedWindow window) : IClassFixture<Paire
     /// <summary>A node on loopback, paired with this window's machine, that answers <c>GET /api/v1/jobs/{id}/log</c> with the lines it holds now.</summary>
     private sealed class LogNode : IDisposable
     {
-        private readonly HttpListener _listener = new();
+        private readonly HttpListener _listener;
         private readonly PairedFront _front;
         private readonly CancellationTokenSource _stop = new();
         private readonly string _jobId;
@@ -106,13 +105,8 @@ public sealed class RemoteJobLogTests(PairedWindow window) : IClassFixture<Paire
         {
             _jobId = jobId;
             _lines = [.. lines];
-            var probe = new TcpListener(IPAddress.Loopback, 0);
-            probe.Start();
-            var port = ((IPEndPoint)probe.LocalEndpoint).Port;
-            probe.Stop();
+            _listener = LoopbackHttp.Start(out var port);
             _front = new PairedFront(port);
-            _listener.Prefixes.Add($"http://127.0.0.1:{port}/");
-            _listener.Start();
             _ = Task.Run(async () =>
             {
                 while (!_stop.IsCancellationRequested)

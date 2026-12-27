@@ -292,7 +292,7 @@ public sealed class PackageCachePruneTests : IDisposable
             Commands.Add(file + " " + string.Join(' ', args));
             var output = file switch
             {
-                "gh" => "[{\"number\":7,\"headRefName\":\"feature/x\"}]",
+                "gh" => "[{\"number\":7,\"headRefName\":\"feature/x\",\"isCrossRepository\":false},{\"number\":8,\"headRefName\":\"a-forks\",\"isCrossRepository\":true}]",
                 "fsutil" => "DisableLastAccess = 0 (User Managed, Last Access Updates Enabled)",
                 _ when args[0] == "ls-tree" => "Directory.Packages.props\nsrc/App/App.csproj\nREADME.md",
                 _ when args[0] == "show" && args[1].EndsWith("Directory.Packages.props", StringComparison.Ordinal) => "<Project><ItemGroup><PackageVersion Include=\"Pinned\" Version=\"1.0.0\" /></ItemGroup></Project>",
@@ -311,9 +311,10 @@ public sealed class PackageCachePruneTests : IDisposable
 
         pins.Complete.ShouldBeTrue();
         pins.Pins.ShouldContain(("Pinned", "1.0.0"));
-        calls.Commands[0].ShouldBe("gh pr list --state open --limit 100 --json number,headRefName");
+        calls.Commands[0].ShouldBe("gh pr list --state open --limit 100 --json number,headRefName,isCrossRepository");
         calls.Commands.Skip(1).ShouldAllBe(c => c.StartsWith("git ", StringComparison.Ordinal));
-        calls.Commands.ShouldContain("git fetch --quiet origin feature/x");
+        calls.Commands.ShouldContain("git fetch --quiet origin refs/heads/feature/x");
+        calls.Commands.ShouldAllBe(c => !c.Contains("a-forks"), "a fork's branch is not in the repo");
         calls.Commands.Count(c => c.StartsWith("git show ", StringComparison.Ordinal)).ShouldBe(2, "the props and the project file, not the readme");
     }
 

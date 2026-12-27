@@ -77,7 +77,9 @@ public sealed partial class LegCommander
             // Pushed every time, not only for a new PR: a go-around's commits must reach the PR before it is reviewed again.
             await PushAsync(repaired, cancellationToken);
             var pr = await github.PullRequestAsync(repaired.RepoPath, repaired.Branch, cancellationToken);
-            if (pr is null || !string.Equals(pr.State, "OPEN", StringComparison.OrdinalIgnoreCase))
+            // One that the flight did not open and that goes into another base would take its work elsewhere: the flight's own is opened beside it.
+            var elsewhere = pr is { Base.Length: > 0 } && pr.Number != repaired.PullRequest && !string.Equals(pr.Base, BaseBranch(repaired), StringComparison.Ordinal);
+            if (pr is null || elsewhere || !string.Equals(pr.State, "OPEN", StringComparison.OrdinalIgnoreCase))
             {
                 // A flight made untitled (its title could not be read then, pilot #1401) asks again, so its PR, and the commit it lands as, read
                 // what it is about and not "issue #N". A second failure is said, and the PR falls back to the item as before.

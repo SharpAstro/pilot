@@ -274,7 +274,7 @@ public sealed class RateLimitedMergeTests : ReviewTestsBase
         Git(plane, "-c", "user.email=t@example.com", "-c", "user.name=t", "commit", "-q", "-a", "-m", "mine 2");
         Git(plane, "push", "-q", "origin", flight.Branch);
         var old = Git(plane, "rev-parse", "HEAD");
-        _state.UpdateFlight(flight.Code, f => f.Review is { } r ? f with { Review = r with { ReviewedHead = old } } : f);
+        ReadAsPushed(flight);
         _github.MergeScript.Enqueue(Limit);
 
         var merge = await Run(Verbs.Merge, Verbs.FlightTarget(flight.Code), "node", _github.Pr.ShouldNotBeNull().Head);

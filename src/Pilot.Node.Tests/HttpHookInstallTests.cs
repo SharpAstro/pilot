@@ -181,7 +181,9 @@ public sealed class HttpHookInstallTests : IDisposable
         var held = Check(setup, "Claude Code hooks");
         (held.Ok, held.Fix).ShouldBe((false, "Replace hooks"));
         held.Line.ShouldContain("others have an account on this computer");
-        Check(setup, "Merge guard").Ok.ShouldBeFalse();
+        var guard = Check(setup, "Merge guard");
+        (guard.Ok, guard.Fix).ShouldBe((false, "Install merge guard"));
+        guard.Line.ShouldContain("others have an account on this computer");
 
         (await setup.FixAsync(NodeSetup.HooksKey, TestContext.Current.CancellationToken)).ShouldBeNull();
         (await setup.FixAsync(NodeSetup.MergeGuardKey, TestContext.Current.CancellationToken)).ShouldBeNull();
