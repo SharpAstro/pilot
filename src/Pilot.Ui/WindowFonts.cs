@@ -12,9 +12,10 @@ namespace Pilot.Ui;
 /// Measured with PageFrameCostTests: the Flights page's repeat frame is the same with it as without (11.4 ms before, 11.3 ms after at 1400 wide).
 /// <para>
 /// After those two come the machine's own faces for the rest: its symbol face (⎿ ⧉), then its faces for other scripts, Chinese first. A character no
-/// face has is drawn as nothing at all, not as a box, so Chinese typed into the chat left the box and the sent row empty. A face's file is read whole
-/// the first time a character is looked for in it, and a script face is 10 to 20 MB, so the small symbol face is asked before them.
-/// A control character is asked of the UI face alone (DIR.Lib 14.12): a tab in a tool's output read them all.
+/// face has is drawn as nothing at all, not as a box, so Chinese typed into the chat left the box and the sent row empty. A face is opened the first time a
+/// character is looked for in it: its file is mapped, not read, and that one face serves the look-up and the drawing for the whole process (DIR.Lib 14.15).
+/// The symbol face is asked before the script faces, so that a symbol it has is drawn from it and opens none of them.
+/// A control character is asked of the UI face alone (DIR.Lib 14.12), so a tab in a tool's output opens no other face.
 /// </para>
 /// </summary>
 public static class WindowFonts
