@@ -349,6 +349,50 @@ public sealed class RebootPrepTests
         RebootFiles.Text(file).ShouldBe("# state");
     }
 
+    [Fact]
+    public async Task WhatAnOlderReleaseLeftUnreadIsNamedOnceAsTheNodeStarts()
+    {
+        ThreeSessions();
+        var asked = Prep();
+        await asked.RequestAsync("seb", "", Ct);
+        foreach (var expected in asked.Sessions)
+        {
+            File.WriteAllText(expected.File, "# state");
+        }
+        foreach (var live in _state.Sessions().Where(s => s.State == SessionState.Working))
+        {
+            _state.PutSession(live with { State = SessionState.Idle });
+        }
+        await asked.TickAsync(Ct);
+        File.Delete(Path.Combine(_folder, "taken.sha256"));
+        File.WriteAllText(Path.Combine(_folder, "flight-PIL700-reboot-20261109-1912.md"), "# state");
+
+        Prep().Resume();
+        Prep().Resume();
+
+        var card = _state.Cards().Where(c => c.Title.Contains("handed to nobody", StringComparison.Ordinal)).ShouldHaveSingleItem();
+        (card.Title, card.Bin).ShouldBe(("1 saved state is handed to nobody", CardBin.Handled));
+        card.Detail.ShouldNotBeNull().ShouldContain("flight-PIL700-reboot-20261109-1912.md");
+        RebootPrep.FileForKey(_folder, RebootPrep.FlightKey("PIL700", null)).ShouldBeNull();
+    }
+
+    [Fact]
+    public void AListThatCannotBeReadIsNotWrittenAnewWithoutWhatItHolds()
+    {
+        Directory.CreateDirectory(_folder);
+        var first = TakenIn("flight-PIL895-reboot-20261109-1912.md", "first");
+        var list = Path.Combine(_folder, "taken.sha256");
+        // Held against readers, and not against a file that takes its place.
+        using (new FileStream(list, FileMode.Open, FileAccess.Read, OperatingSystem.IsWindows() ? FileShare.Delete : FileShare.None))
+        {
+            RebootFiles.Text(first).ShouldBeNull();
+            TakenIn("flight-PIL896-reboot-20261109-1912.md", "second");
+            RebootFiles.Forget(Path.Combine(_folder, "flight-PIL897-reboot-20261109-1912.md"));
+        }
+
+        RebootFiles.Text(first).ShouldBe("first");
+    }
+
     [Theory]
     [InlineData("flight-TIA1-reboot-20261218-0900.md", true)]
     [InlineData("flight-TIA1-reviewer-reboot-20261218-0900.md", true)]

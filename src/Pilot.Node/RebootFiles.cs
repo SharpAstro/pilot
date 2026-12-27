@@ -31,6 +31,25 @@ internal static class RebootFiles
         }
     }
 
+    /// <summary>Whether <paramref name="folder"/> has a list: not before the first file is taken in, or before a release that keeps one.</summary>
+    public static bool HasList(string folder) => File.Exists(Path.Combine(folder, ListName));
+
+    /// <summary>Gives <paramref name="folder"/> a list where it has none, with nothing in it.</summary>
+    public static void Begin(string folder)
+    {
+        lock (Gate)
+        {
+            try
+            {
+                Write(folder, _ => { });
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // The next start tries again.
+            }
+        }
+    }
+
     /// <summary>Takes <paramref name="file"/> off the list: it was handed on, and a file of its name that comes later is another one.</summary>
     public static void Forget(string file)
     {
@@ -47,6 +66,7 @@ internal static class RebootFiles
         }
     }
 
+    // Nothing is written where the list cannot be read: what stands in it would be lost.
     private static void Write(string folder, Action<Dictionary<string, string>> change)
     {
         var taken = List(folder);
@@ -87,27 +107,26 @@ internal static class RebootFiles
     {
         lock (Gate)
         {
-            return List(PathFolder.Of(file)).GetValueOrDefault(Path.GetFileName(file));
+            try
+            {
+                return List(PathFolder.Of(file)).GetValueOrDefault(Path.GetFileName(file));
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                return null;
+            }
         }
     }
 
     private static Dictionary<string, string> List(string folder)
     {
         var taken = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        var list = Path.Combine(folder, ListName);
-        try
+        foreach (var line in HasList(folder) ? File.ReadAllLines(Path.Combine(folder, ListName)) : [])
         {
-            foreach (var line in File.Exists(list) ? File.ReadAllLines(list) : [])
+            if (line.IndexOf(' ', StringComparison.Ordinal) is > 0 and var end)
             {
-                if (line.IndexOf(' ', StringComparison.Ordinal) is > 0 and var end)
-                {
-                    taken[line[(end + 1)..]] = line[..end];
-                }
+                taken[line[(end + 1)..]] = line[..end];
             }
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            // A list that cannot be read has nothing in it.
         }
         return taken;
     }

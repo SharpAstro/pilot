@@ -38,8 +38,12 @@ public sealed class RebootPrep : BackgroundService
         this.time = time;
         this.folder = folder;
         this.hold = hold;
+        _firstList = !RebootFiles.HasList(folder);
         Load();
     }
+
+    // Whether this is the first start that finds no list of the files taken in: the one after a release that kept none.
+    private bool _firstList;
 
     /// <summary>The card kind that says the machine can reboot now: every session's file is in.</summary>
     public const string ReadyKind = "reboot-ready";
@@ -815,10 +819,29 @@ public sealed class RebootPrep : BackgroundService
             state.RaiseCard(CardBin.Handled, Kind, Verbs.NodeTarget, "A reboot request could not be read back", $"{RequestFile} was left by a request made before the node restarted, and reads {why}. "
                 + "The node ends nothing by itself: maintenance mode stays as it is. Look at the file, then pilot node reboot cancel or done, or request again.");
         }
+        SayUnlisted();
         if (Requested)
         {
             SetMaintenance?.Invoke(true);
         }
+    }
+
+    // What stood unread in the folder before the node kept a list, and is not of the request that stands (Load took those in), is handed to nobody: said once, with the names, as a person can still look into them.
+    private void SayUnlisted()
+    {
+        if (!_firstList || !Directory.Exists(folder))
+        {
+            return;
+        }
+        _firstList = false;
+        var left = Directory.EnumerateFiles(folder, "*-reboot-*.md").Where(f => !RebootFiles.IsTaken(f) && HasText(f)).Select(Path.GetFileName).Order(StringComparer.Ordinal).ToList();
+        if (left.Count > 0)
+        {
+            state.RaiseCard(CardBin.Handled, Kind, Verbs.NodeTarget, $"{left.Count} saved {(left.Count == 1 ? "state is" : "states are")} handed to nobody",
+                $"Unread in {folder} from before this release, which hands on only what it noted as it came in: {string.Join(", ", left.Take(20))}{(left.Count > 20 ? ", …" : "")}. The next session of each starts from its plane and its branch. "
+                + "Look into the files, and tell a session what it needs of them.");
+        }
+        RebootFiles.Begin(folder);
     }
 
     /// <summary>Where the request is kept: <c>request.json</c> in the reboot folder.</summary>

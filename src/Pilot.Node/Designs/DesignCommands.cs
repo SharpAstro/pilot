@@ -59,8 +59,14 @@ public sealed class DesignCommands(NodeState state, DesignStore store, Designers
                     var rendered = store.Render(IdOf(command));
                     return state.Complete(command, null, made: $"{rendered.Length} render{(rendered.Length == 1 ? "" : "s")}: {string.Join(", ", rendered)}");
                 case Verbs.DesignPublish:
-                    // args: the why, then optionally "owner" for a version the owner typed, which nobody else says.
-                    var published = store.Publish(IdOf(command), args.Length > 0 ? args[0] : "", owner: args.Length > 1 && string.Equals(args[1], "owner", StringComparison.Ordinal) && Pilot.Node.Standing.IsThePersons(command));
+                    // args: the why, then optionally "owner" for a version the owner typed, which nobody else says, in the why neither.
+                    var owners = Pilot.Node.Standing.IsThePersons(command);
+                    var why = args.Length > 0 ? args[0] : "";
+                    if (!owners && DesignWhys.SaysOwner(why))
+                    {
+                        throw new DesignException($"only the owner's own version says '{DesignWhys.OwnerPrefix.Trim()}' in front: publish it with --why <what changed> alone");
+                    }
+                    var published = store.Publish(IdOf(command), why, owner: owners && args.Length > 1 && string.Equals(args[1], "owner", StringComparison.Ordinal));
                     state.RefreshIdeaDesigns();
                     // The labels come off once the version is on the issue (the sync settles them at its end); with no sync here they come off now.
                     locks?.Release(published.Id, kick: sync is null);

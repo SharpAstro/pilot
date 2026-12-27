@@ -1304,7 +1304,7 @@ by `RebootPrep.KeyOf`: `flight-<code>` for the worker at work on a flight, `flig
 read as before. A file is taken as in when it has text and its session's turn is over, or at the bound: the setting `reboot-bound` (default 5
 minutes, 1 minute to 1 hour, group Machine). What the node takes in it notes with its hash (`RebootFiles`, `<data>/reboot/taken.sha256`), as it does with a
 file it writes itself or gets with a flight: a later session is handed such a file only, and only as it was then. One that was changed since briefs nobody, and
-the flight's Handled line at `done` says so; any other file in the folder was asked for by nobody. The node then ends the session with `SessionMessenger.StopAsync` (its queued jobs stay queued), and
+the flight's Handled line at `done` says so; any other file in the folder was asked for by nobody. What stood there unread before the node kept that list is named once, on a Handled line as the node starts. The node then ends the session with `SessionMessenger.StopAsync` (its queued jobs stay queued), and
 puts back what it held through the owning commander (`LegCommander.RebootSavedAsync`, `PrReviews.RebootSavedAsync`): the leg to Planned with a
 `resumed:` report and its ticks, artifacts and go-around count untouched, a validation to be asked again, a flight whose plan is next, a flight
 review cleared (its round not counted), a PR review queued again, a fixer due again
@@ -3225,7 +3225,8 @@ The plane is not in it: the sender pushes the flight's branch first (`FlightMove
   `<checkout>/.claude/worktrees/<code>` on `origin/<branch>`), so the worktree stands at the pushed head, and the flight's
   `RepoPath`, `Worktree` and `Branch` are this machine's own;
 - puts the flight, its legs as they were, and the open cards about the flight (raised again here, numbered by this node; of their
-  buttons it takes over those for an ordinary step of this flight, its legs or its PR and the card's own dismissal, and says what each does from its own table: a button runs as whoever presses it here, and its words are the sender's), and
+  buttons it takes over those for an ordinary step of this flight, its legs or its PR and the card's own dismissal, and says what each does from its own table: a button runs as whoever presses it here, and its words are the sender's; one that goes past something that
+  holds the flight, as a gate, a leg's validation, a package it waits for, the notes of its review or the stop of its CI, stays behind and is given by command), and
   records where it came from in `FlightRow.MovedFrom` (`From`, `AfterLeg`, `At`, journaled with the row; `FlightMoved.Text` says it
   for every client: `moved from SE1 after leg parser`), plus a Handled `received` card saying the same;
 - answers first, then takes the flight's next step by the node's ordinary advance (`LegCommander.AdvanceFlightAsync`, the sweep's own

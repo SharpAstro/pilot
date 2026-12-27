@@ -265,6 +265,10 @@ public sealed class DesignTypingTests : IDisposable
         _store.Find("DSN-1").ShouldNotBeNull().DesignerTyped.ShouldBe(["[session du1-helper] typed into DESIGN.md: notes of Home now reads: Louder."]);
         By("du1-helper", Verbs.DesignPublish, "louder", "owner").Error.ShouldBeNull();
         _store.Find("DSN-1").ShouldNotBeNull().History[^1].Why.ShouldBe("louder");
+        foreach (var why in new[] { "owner: louder", " Owner : louder", "**owner:** louder" })
+        {
+            By("du1-helper", Verbs.DesignPublish, why).Error.ShouldNotBeNull().ShouldContain("only the owner's own version");
+        }
 
         By("gui", Verbs.DesignEdit, "notes", "Home", "Calmer.").Ok.ShouldBeTrue();
         By("gui", Verbs.DesignPublish, "calmer", "owner").Error.ShouldBeNull();
