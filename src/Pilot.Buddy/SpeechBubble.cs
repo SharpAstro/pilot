@@ -243,6 +243,7 @@ public static class TextWrap
         var lines = new List<(string Text, string Joiner)>();
         var current = string.Empty;
         var joiner = string.Empty;
+        var unspaced = UnspacedText.In(text);
         foreach (var (raw, space) in text.Replace('\n', ' ').Split(' ', StringSplitOptions.RemoveEmptyEntries).SelectMany(w =>
             UnspacedText.In(w) ? UnspacedText.Pieces(w).Select((piece, i) => (piece, i == 0 ? " " : "")) : [(w, " ")]))
         {
@@ -264,11 +265,7 @@ public static class TextWrap
                     continue;
                 }
                 // A word wider than the line: the longest prefix that fits goes on this line, the rest on the next.
-                var take = 1;
-                while (take < word.Length && measure(word[..(take + 1)]) <= width)
-                {
-                    take++;
-                }
+                var take = WrappedProse.CutAt(word, Fitting(measure, word, width), unspaced);
                 lines.Add((word[..take], gap));
                 word = word[take..];
                 gap = string.Empty;
@@ -289,6 +286,34 @@ public static class TextWrap
         var kept = lines.Take(maxLines).Select(l => l.Text).ToList();
         kept[^1] = WithEllipsis(measure, kept[^1] + string.Concat(lines.Skip(maxLines).Select(l => l.Joiner + l.Text)), width);
         return new Result(kept, true);
+    }
+
+    // The length of the longest start of `text` no wider than `room`: doubled until it is too wide, then halved down to the edge. The card lays the answer out
+    // on every draw, so a very long code line (minified JSON) is measured only about as far as the room reaches, never whole once a piece.
+    internal static int Fitting(Func<string, float> measure, string text, float room)
+    {
+        var fits = 0;
+        var probe = 1;
+        while (probe <= text.Length && measure(text[..probe]) <= room)
+        {
+            fits = probe;
+            probe *= 2;
+        }
+        // `fits` is known to fit and `over` not to (a length past the end counts as not fitting).
+        var over = Math.Min(probe, text.Length + 1);
+        while (over - fits > 1)
+        {
+            var mid = fits + (over - fits) / 2;
+            if (measure(text[..mid]) <= room)
+            {
+                fits = mid;
+            }
+            else
+            {
+                over = mid;
+            }
+        }
+        return fits;
     }
 
     private static string WithEllipsis(Func<string, float> measure, string line, float width)

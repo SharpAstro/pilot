@@ -108,13 +108,15 @@
          pilot declares its night reds in its UiPalette and wires no tint itself (pilot #2001). SharpAstro.Fonts 3.1.1741 (GlyphTint) comes in through DIR, so pilot still pins no Fonts. -->
     <!-- DIR 14.4 to 14.6 (pilot #2057): 14.4 resolves bold and mono runs through their own face (SharpAstro/DIR.Lib#440); 14.5 takes SharpAstro.Fonts 3.2
          (text drawn by Raster's sweep) and Codecs 4.7 (#442); 14.6 ships DIR.Lib.RowDrag and the DragCapture cancel that InputRouter runs on Escape (#443). -->
-    <PackageVersion Include="SharpAstro.DIR" Version="14.13.16941" />
-    <PackageVersion Include="SharpAstro.DIR.Debug" Version="14.13.16941" />
+    <!-- DIR 14.14.17071 (from 14.13.16941, pilot #2209; SharpAstro/DIR.Lib#457): the rule for where a Chinese or Japanese line may break is DIR.Lib.UnspacedText, which its
+         Markdown uses itself, and a selection measures a run in the faces it was drawn with, so a copy of wrapped Chinese has no spaces in it. -->
+    <PackageVersion Include="SharpAstro.DIR" Version="14.14.17071" />
+    <PackageVersion Include="SharpAstro.DIR.Debug" Version="14.14.17071" />
     <!-- Pilot.Contracts takes it (PIL1703): HtmlPrototype, a design written in HTML and CSS. -->
-    <PackageVersion Include="SharpAstro.DIR.Html" Version="14.13.16941" />
+    <PackageVersion Include="SharpAstro.DIR.Html" Version="14.14.17071" />
     <!-- Pilot.Gui.Tests takes it (PIL1735): HandMadeTextButtonScan, the shared scan of EveryTextButtonIsABuilderButtonTests (SharpAstro/DIR.Lib#395).
          It rides the DIR.Lib pin above (same version, 11.139). -->
-    <PackageVersion Include="SharpAstro.DIR.Testing" Version="14.13.16941" />
+    <PackageVersion Include="SharpAstro.DIR.Testing" Version="14.14.17071" />
     <!-- LAN 3.4 (from 3.3): an announce has a length, 4096 characters (SharpAstro/LAN.Lib#25), so what the peer table holds and the node lists draw of
          one has too. Of the rest that 3.4 brought, LanSessionStream and LanDeviceKeys, pilot has its own.
          3.4.781 (SharpAstro/LAN.Lib#26, pilot #2174) reads grants.json without keeping a writer out; the number is exact because 3.4.* may restore one without it. -->
