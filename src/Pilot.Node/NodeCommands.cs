@@ -682,6 +682,10 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
         NoteWork(command);
         if (command.Verb == Verbs.Run)
         {
+            if (await MergeOfRunAsync(command) is { } merges)
+            {
+                return state.Complete(command, merges);
+            }
             // A session's run for another node (pilot #229): handed to that node, with a mirror row kept here. Awaited, never the synchronous Run.
             if (command.Args is [Verbs.PeerArg, ..])
             {
@@ -730,7 +734,7 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
         }
         if (command.Verb == Verbs.Bench)
         {
-            return await Get<BenchRun>().RunAsync(command, cancellationToken, ReviewedSender(command) ? Get<ScriptGate>() : null);
+            return await Get<BenchRun>().RunAsync(command, cancellationToken, ReviewedSender(command) ? Get<ScriptGate>() : null, (line, folder) => MergeOfLineAsync(command, line, folder));
         }
         if (command.Verb == Verbs.CancelJob)
         {

@@ -2930,7 +2930,7 @@ sessions, flights and jobs, and never speaks for another. To bring a second mach
    until the next `pilot-node setup` (or the Settings page's Firewall fix). An optional "Old firewall rules" check counts
    the per-path inbound allow rules of programs that no longer exist (worktree builds, under the repo roots, scratch and
    temp folders); `pilot-node setup` only says how many, and its `Remove (asks for elevation)` fix deletes exactly those
-   rules (inbound, by program path) with one readable elevated script. `pilot-node setup --check` prints the
+   rules (inbound, by program path) with one elevated script. `pilot-node setup --check` prints the
    checklist and changes nothing. It ends with the checklist: what is left is a person's.
 3. **What is left**, which the GUI's **Settings** page (Ctrl+8) also lists with a button for each the node can fix:
    the watchtower's folder trusted once (Claude Code's own prompt, which the page opens in a titled window; a folder
@@ -3271,7 +3271,8 @@ Above the settings, the page has the setup checklist: started at logon, Claude C
 LAN, the firewall's two port rules (UDP discovery port, TCP LAN port; Windows; any binary at any path is let in), the watchtower's folder trusted (read from Claude Code's own record,
 a folder above it counting), gh signed in, and usage figures. Each says how it stands; those the node can fix have a
 button (`setup node <check>`): the logon entry, the hooks, the LAN, the firewall rules (one elevation prompt, which
-replaces an earlier install's per-program rule with the two port rules), the Windows Defender exclusions (below), the trust prompt (opened in a window titled for what it is), the crash-dump setting (Install and Remove, one elevation prompt each), gh's sign-in (a window that runs `gh auth login`) and the hooks' and the merge guard's URL in `allowedHttpHookUrls` (**Allow the URL**; where the hooks or the guard are missing too, the same press installs them and the button says so, **Allow and install hooks**). A row that asks for something the node cannot do for the person (a runaway-agent clone, the Shortcut token, a status line that writes the usage figures) says so and has "Show the commands" or its own setting. `pilot settings`
+replaces an earlier install's per-program rule with the two port rules), the Windows Defender exclusions (below), the trust prompt (opened in a window titled for what it is), the crash-dump setting (Install and Remove, one elevation prompt each), gh's sign-in (a window that runs `gh auth login`) and the hooks' and the merge guard's URL in `allowedHttpHookUrls` (**Allow the URL**; where the hooks or the guard are missing too, the same press installs them and the button says so, **Allow and install hooks**). A row that asks for something the node cannot do for the person (a runaway-agent clone, the Shortcut token, a status line that writes the usage figures) says so and has "Show the commands" or its own setting. What such a press runs as administrator stands on the command line that Windows asks about
+(`ElevatedScript`): the script itself, or, for one too long for that, the SHA-256 of the file it is in, whose text runs only when it is that one. `pilot settings`
 prints both. The route and both verbs are this machine's only: a grant from the LAN never reaches them, and nor does
 the watchtower.
 
@@ -3286,9 +3287,9 @@ under the repo roots too. Defender shows its exclusions to an elevated process o
 to tell and says so, offering the (idempotent) fix.
 
 The **Merge guard** check (`setup node merge-guard`, not optional) says whether `~/.claude/settings.json` has the merge
-guard for this binary: a user-wide `PreToolUse` hook on `Bash` and `PowerShell` (matcher `Bash|PowerShell`) running
+guard for this binary: a user-wide `PreToolUse` hook on the tools that run a shell line (matcher `Bash|PowerShell|Monitor`) running
 `pilot-node merge-guard` (see Hooks). It is TODO until its button (or `pilot-node setup`, or `pilot settings setup
-merge-guard`) installs it; a guard for another path of the binary, or an older one on `Bash` alone, fails it until the
+merge-guard`) installs it; a guard for another path of the binary, or an older one on fewer tools, fails it until the
 fix replaces it, and a second install changes nothing.
 
 The **Claude Code permissions** check (`setup node claude-permissions`, not optional) reads `permissions.allow` in the same
@@ -3767,27 +3768,48 @@ node, a slow one or a hook it cannot read prints nothing, which lets the stop th
 
 **The merge guard: merges lead back to the node.** `pilot-node merge-guard` is a second hook, installed user-wide by
 `pilot-node setup` (the **Merge guard** check; `pilot-node hooks remove` takes it out with the others) as a `PreToolUse`
-HTTP hook on `Bash` and `PowerShell` (the sessions' main shell on Windows) to `POST /api/v1/hooks/guard` on the hooks
-port, with the same token and `X-Pilot-Session: $PILOT_SESSION` (`allowedEnvVars`), timeout 5 s: above the guard's 2 s per git
-call, as a deny that arrives after the timeout is lost and the call runs. The `pilot-node merge-guard` command stays for a
-node that serves no hooks port. It reads the hook's JSON and
-refuses, naming `pilot flight merge <code> <head>` (or the Merge button on the flight's card), a command with a part
-that is `gh pr merge`, `gh api graphql` with `enqueuePullRequest` or `mergePullRequest`, `gh api -X PUT
-repos/.../pulls/N/merge`, or a `git push` whose destination is `main`, `master` or the repo's default branch
-(`origin/HEAD`): a refspec's right side (`HEAD:master`, `+main`, `:main` too), `HEAD` read as the checkout's branch,
-`--all` and `--mirror`, and a bare `git push` (or one naming only a remote) from a checkout on the default branch; the refusal adds that a change another repo needs is recorded with `pilot follow-up <owner/name> --package`, whose flight the node pushes and opens the PR for (PIL401). A line is
-split on `&&`, `||`, `;`, `|`, `&`, newlines, backticks and parentheses outside quotes and each part is matched, after
+HTTP hook on the tools that run a shell line (`Bash`, `PowerShell`, the sessions' main shell on Windows, and `Monitor`) to
+`POST /api/v1/hooks/guard` on the hooks port, with the same token and `X-Pilot-Session: $PILOT_SESSION` (`allowedEnvVars`), timeout 5 s:
+above what the guard gives git in all (2 s a call, and no further one once they took 2 s), as a deny that arrives after the timeout is
+lost and the call runs. The `pilot-node merge-guard` command stays for a node that serves no hooks port. It binds the sessions the node
+starts, by their folder (a plane, the watchtower's) and, in any other folder, by `PILOT_SESSION` or the roster (see the test guard below);
+a person's own session merges as they say. It reads the hook's JSON and refuses, naming `pilot flight merge <code> <head>` (or the Merge
+button on the flight's card), a command with a part that merges, or writes to `main`, `master` or the repo's default branch (`origin/HEAD`):
+
+- **`git push`** to one of them: a refspec's right side by any name git takes (`HEAD:master`, `+main`, `:main`, `heads/main`, a pattern
+  such as `refs/heads/*`), `HEAD` and `@` read as the checkout's branch, `:`, `--all`, `--branches` and `--mirror`, and a push that names no
+  branch from a checkout on the default one, or where git's configuration sends it there (`push.default`, a remote's `push` and `mirror`, a
+  branch's upstream, `-c` on the line included). `git send-pack`, `git subtree push` and `git submodule foreach` are read too, and an alias is
+  read as what it stands for. The refusal adds that a change another repo needs is recorded with `pilot follow-up <owner/name> --package`,
+  whose flight the node pushes and opens the PR for (PIL401).
+- **gh:** `gh pr merge`; `gh api` with any method but GET on `pulls/N/merge`, or on `merges`, `merge-upstream`, `contents` (which writes the
+  default branch unless `branch` names another), `git/refs` or a branch's `rename` where it reaches a default branch; the GraphQL mutations
+  that merge or write a branch (`mergePullRequest`, `enqueuePullRequest`, `enablePullRequestAutoMerge`, `mergeBranch`, `createCommitOnBranch`,
+  `updateRef`, `updateRefs`, `createRef`, `deleteRef`); what makes another branch the default one; one of gh's own aliases for any of these,
+  where it is used and where it is made; and `enqueue` and `ready` of the merge-queue skill's script. A request to GitHub's API by `curl` or
+  `Invoke-RestMethod` is read as gh's is. What a call sends is read where the line has it (a field, a file, a heredoc, a variable the line
+  sets), and a GraphQL query that cannot be read before it runs is refused, saying so.
+- **Releases of the repository that nodes update from** (`NodeUpdater.Repo`): `gh release create|upload|edit|delete|delete-asset` and the
+  same over `gh api`. Its workflow makes those; another repository's releases pass.
+
+**A job is read as the shell is.** What a session of the node's hands it to run (`pilot run`, a `--restart-if`, a run for another node,
+`pilot bench`, a leg's check) the node reads in the same way before it is reviewed or queued, and refuses in the same words
+(`MergeGuard.DecideJob`). The person's own runs, and their own sessions', are not read. The guard covers the ways that come up, never all
+there are: it keeps a session to the node's way of merging, and what the account may do at all is GitHub's to say.
+
+A line is split on `&&`, `||`, `;`, `|`, `&`, newlines, backticks and parentheses outside quotes and each part is matched, after
 leading `VAR=x`, shell keywords (`if`, `then`, `do`, `!`, `{`…) and wrappers (`sudo`/`env`/`command`/`nice`, `timeout <duration>`,
 `xargs`), and with `gh`'s `-R`/`--repo` value skipped before `pr` or `api`; a bash backslash-newline joins the line, a
 heredoc's body (`<<EOF` … `EOF`) and a PowerShell here-string (`@'`…`'@`) are text, not commands; a `$(…)` or backticks inside double quotes are commands of their own
 (so `git commit -m "$(cat <<'EOF' … EOF)"` is a commit whatever quotes its body holds, and a merge inside one is still refused); a redirection (`2>&1`, `> /dev/null`) is not a refspec, and
 `git push --tags` alone moves no branch and passes (`--follow-tags` pushes the branch too); `cd` and `git -C` move where the checkout is read, with `~`, `$HOME` and Git Bash's `/c/…` mapped to
 real paths (a `cd`, `pushd` or `Set-Location` inside `( … )`, `$( … )` or backticks is gone when they end, and `popd` / `Pop-Location` undoes a
-`pushd` / `Push-Location`, so the push after `(cd ../main && git fetch)` is read where the session is), and `bash -c '…'` (also in combined flags, `-lc`, `-ec`) and `eval` are read inside.
+`pushd` / `Push-Location`, so the push after `(cd ../main && git fetch)` is read where the session is), and `bash -c '…'` (also in combined flags, `-lc`, `-ec`), `eval`,
+`cmd /c` and what a shell gets on its stdin (`bash <<'EOF'`, `echo … | sh`) are read inside. A variable that the line itself sets is read as its value (`B=main; git push origin HEAD:$B`).
 A `#` that starts a word outside quotes is a comment to the end of the line (in PowerShell `<# … #>` too), so a merge or an apostrophe in
 one is no code. A `PowerShell` call is read with PowerShell's own quoting (the backtick is the escape, a
 backslash is a path's, `''` and `""` are literal quotes), split on `{` and `}` too, and `Set-Location`, `iex` /
-`Invoke-Expression` and `pwsh -Command '…'` are followed as `cd`, `eval` and `bash -c` are, and a leading `$name =` assignment is skipped
+`Invoke-Expression` and `pwsh -Command '…'` (`-EncodedCommand` too) are followed as `cd`, `eval` and `bash -c` are, and a leading `$name =` assignment is skipped
 (`$out = gh pr merge 1` is a merge). It also refuses a background session started without the machine's prefix: a `claude`
 call with `--bg` and a name (`-n NAME`, `--name NAME`, `--name=NAME`), through wrappers and `pwsh -Command` too, whose name does not start
 with `<machine>-` (case-insensitive) is denied, the reason giving the prefixed name to use (`de1-tia1241-nudge`). The machine is
@@ -3800,7 +3822,7 @@ flight branch included, passes untouched.
 started (worker, validator, planner, reviewer, fixer, watchtower) it refuses a direct `dotnet test` and a `dotnet build` of a `.sln`,
 `.slnx` or `*Tests*.csproj`, pointing at `pilot test`, `pilot build` or `pilot run -- <command>`, or the leg's check; `dotnet --version`, `--list-sdks`, `--info`, `restore`,
 a `dotnet build` of anything else and anything under `pilot run --` pass, and a person's own session is untouched. The command line is
-read exactly as the merge rule reads it (wrappers, `cd x &&`, `bash -c`, `pwsh -Command`, PowerShell quoting). The hook is its own
+split as the merge rule splits it (wrappers, `cd x &&`, `bash -c`, `pwsh -Command`, PowerShell quoting). The hook is its own
 process and cannot ask the node who a session is, so the node marks its sessions two ways and either is enough: `PILOT_SESSION=<role>` on
 the `claude` call that starts or resumes it (`ClaudeCli.StartInfo`), and its job id in `node-sessions.json` in the data folder
 (`SessionRoster`), because `claude --bg` hands the session to a daemon whose hooks may not see that call's environment. The roster is
@@ -3868,7 +3890,7 @@ A session the API stopped (its transcript's `apiError`, `usage_limit_reached` wi
 | `POST /api/v1/pair-back` | The end of a pairing, over the encrypted connection: the asker says that this node's code was typed right there, and is let in. |
 | `GET /api/v1/caller` | Whether the node sees an assistant in the program that asks (Who is speaking), for a command of that program to another machine's node. This machine only. |
 | `POST /api/v1/hooks` | One Claude Code hook's stdin, as `pilot-node hook` forwards it, or as Claude Code's HTTP hook posts it to the loopback hooks port 47733 (from a program of the node's own user, with the bearer token from `hook-token`, 401 without); 204, or the answer to a Stop it holds or a permission it allows. |
-| `POST /api/v1/hooks/guard` | A Bash or PowerShell PreToolUse, on the hooks port like the route above: the merge guard's deny, or 204. |
+| `POST /api/v1/hooks/guard` | A shell call's PreToolUse (Bash, PowerShell, Monitor), on the hooks port like the route above: the merge guard's or the test guard's deny, or 204. |
 
 HTTP responses come in a `ResponseEnvelope` (`response`, `error`, `statusCode`, `success`); stream events are sent
 bare, each with its `kind` and `seq`. A client that falls behind is closed and resumes with `since`.

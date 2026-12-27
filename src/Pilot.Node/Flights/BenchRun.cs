@@ -58,7 +58,8 @@ public sealed class BenchRun(NodeState state, NodeOptions options, RepoCatalog r
     private sealed record Spec(string Repo, string? Ref, string? Baseline, string? Candidate, string? Fetch, int? Pr, TimeSpan Timeout, string[] Command, bool Local = false);
 
     /// <summary>Queues the benchmark; its result's <c>Made</c> is the job's id. The post follows when the job ends.</summary>
-    public async Task<CommandResult> RunAsync(CommandRequest command, CancellationToken cancellationToken, ScriptGate? gate = null)
+    /// <param name="merges">Says why a line may not run in a folder at all (<see cref="NodeCommands"/>, the merge guard), asked before anything is reviewed; null for a bench with no such rule.</param>
+    public async Task<CommandResult> RunAsync(CommandRequest command, CancellationToken cancellationToken, ScriptGate? gate = null, Func<string, string, Task<string?>>? merges = null)
     {
         if (Parse(command.Args ?? []) is not { } spec)
         {
@@ -100,11 +101,20 @@ public sealed class BenchRun(NodeState state, NodeOptions options, RepoCatalog r
             return state.Complete(command, $"bench takes a session to wake ({Verbs.SessionTargetPrefix}<id>) or the node, not {command.Target}");
         }
 
+        var lines = new[] { spec.Fetch, ShellLine.Join(spec.Command, OperatingSystem.IsWindows()) }.OfType<string>().Where(h => h.Length > 0).ToList();
+        foreach (var handed in lines)
+        {
+            if (merges is not null && await merges(handed, repo.Path) is { } why)
+            {
+                return state.Complete(command, why);
+            }
+        }
+
         // A session's bench command is reviewed as a job's line is (#224): the fetch step and the benchmark command it is handed, before any worktree is
         // made, with the repo as the folder. The person's own bench (no gate) skips it.
         if (gate is not null)
         {
-            foreach (var handed in new[] { spec.Fetch, ShellLine.Join(spec.Command, OperatingSystem.IsWindows()) }.OfType<string>().Where(h => h.Length > 0))
+            foreach (var handed in lines)
             {
                 // The line as text, not the file it runs: a bench runs in worktrees at other commits, where a relative path is another file (#2128).
                 var outcome = await gate.ForJobAsync(handed, repo.Path, command.Who, owner?.Id, cancellationToken, readFiles: false);

@@ -422,6 +422,9 @@ public sealed class DesignerTests : IDisposable
     [InlineData("Bash", "\"/opt/pilot dir/../pilot dir/pilot\" design check DSN-1")]
     // In double quotes bash reads a backslash before a quote, a backslash or $ as an escape.
     [InlineData("Bash", "cat \"a\\\\\" draft/x")]
+    // A Monitor runs its line in the shell that Bash does.
+    [InlineData("Monitor", "tail -f draft/x | tee ../design.json")]
+    [InlineData("Monitor", "git commit -am x")]
     public void ADesignersShellWriteIsDenied(string tool, string command)
     {
         var id = New("words");
@@ -593,11 +596,68 @@ public sealed class DesignerTests : IDisposable
     [InlineData("Bash", "ls 'draft\\sub'")]
     [InlineData("PowerShell", "Get-Content draft\\NOTES.md")]
     [InlineData("PowerShell", "Select-String -Pattern \"a|b\" draft/NOTES.md")]
+    [InlineData("Monitor", "tail -f draft/NOTES.md")]
     public void ADesignersDesignVerbAndReadOnlyCommandAreLetThrough(string tool, string command)
     {
         var id = New("words");
         ListedAs("job00001", "de1-dsn1-designer");
         Decide(ShellHook("job00001-0000-4000-8000-000000000000", tool, _store.FolderOf(id), command)).ShouldBeNull();
+    }
+
+    private string? DecideTool(string tool, string input)
+    {
+        var id = New("words");
+        ListedAs("job00001", "de1-dsn1-designer");
+        return Decide($$"""{ "hook_event_name": "PreToolUse", "session_id": "job00001-0000-4000-8000-000000000000", "tool_name": "{{tool}}", "cwd": {{JsonSerializer.Serialize(_store.FolderOf(id))}}, "tool_input": {{input}} }""");
+    }
+
+    /// <summary>What a designer hands the node to run through pilot's own tools is held as its shell line is: a program it may not run it may not have run.</summary>
+    [Theory]
+    [InlineData("mcp__pilot__run", """{ "command": ["git", "commit", "-am", "x"] }""")]
+    [InlineData("mcp__pilot__run", """{ "command": ["cat draft/x > ../BRIEF.md"] }""")]
+    [InlineData("mcp__pilot__run", """{ "command": "draft/cat x" }""")]
+    [InlineData("mcp__pilot__run", """{ "command": ["ls"], "keep": true, "restart-if": "python made.py" }""")]
+    [InlineData("mcp__pilot__run", """{ "command": [["ls"]] }""")]
+    [InlineData("mcp__pilot__run", """{ "command": [] }""")]
+    [InlineData("mcp__pilot__bench", """{ "repo": "pilot", "ref": "main", "command": ["dotnet", "run", "-c", "Release"] }""")]
+    [InlineData("mcp__pilot__bench", """{ "repo": "pilot", "ref": "main", "fetch": "sh fetch.sh", "command": ["ls"] }""")]
+    [InlineData("mcp__pilot__leg_plan", """{ "name": "x", "goal": "y", "check": "dotnet test" }""")]
+    public void WhatADesignerHasTheNodeRunIsHeldAsItsShellIs(string tool, string input)
+    {
+        using var answer = JsonDocument.Parse(DecideTool(tool, input).ShouldNotBeNull());
+        var output = answer.RootElement.GetProperty("hookSpecificOutput");
+        output.GetProperty("permissionDecision").GetString().ShouldBe("deny");
+        output.GetProperty("permissionDecisionReason").GetString().ShouldNotBeNull().ShouldContain("designer runs only `pilot design draft|check|render|publish|show|chat` and read-only commands");
+    }
+
+    [Theory]
+    [InlineData("mcp__pilot__run", """{ "command": ["ls", "draft"] }""")]
+    [InlineData("mcp__pilot__run", """{ "command": ["grep", "a > b", "draft/NOTES.md"] }""")]
+    [InlineData("mcp__pilot__run", """{ "command": "pilot design check DSN-1" }""")]
+    [InlineData("mcp__pilot__leg_plan", """{ "name": "x", "goal": "y" }""")]
+    [InlineData("mcp__pilot__design_check", """{ "id": "DSN-1" }""")]
+    // On a socket a Monitor has no line and runs nothing.
+    [InlineData("Monitor", """{ "ws": { "url": "wss://x" }, "description": "d", "timeout_ms": 1000 }""")]
+    public void ADesignersCallThatRunsNothingElseIsLetThrough(string tool, string input) => DecideTool(tool, input).ShouldBeNull();
+
+    /// <summary>The hook a designer is started with is called for every tool its guard holds, and those of pilot's are named, with their inputs, as the MCP server names them.</summary>
+    [Fact]
+    public void TheMatcherNamesEveryToolTheGuardHoldsAndPilotsAsTheyAreServed()
+    {
+        var matched = DesignerGuard.Matcher.Split('|');
+        matched.ShouldBe(["Edit", "Write", "MultiEdit", "NotebookEdit", "Bash", "PowerShell", "Monitor", .. DesignerGuard.PilotTools.Keys]);
+        // Claude Code takes a matcher of letters, digits, _ and | for a list of names, and any other for a pattern.
+        DesignerGuard.Matcher.ShouldAllBe(c => char.IsAsciiLetterOrDigit(c) || c == '_' || c == '|');
+
+        var served = Pilot.Commands.McpServer.Tools(Pilot.Commands.PilotCommand.Build(".", TextWriter.Null, TextWriter.Null, "mcp", agent: true));
+        foreach (var (tool, inputs) in DesignerGuard.PilotTools)
+        {
+            var name = tool["mcp__pilot__".Length..];
+            var schema = Pilot.Commands.McpServer.Describe(name, served[name].Path, served[name].Chain).InputSchema;
+            inputs.ShouldAllBe(input => schema.Properties.ContainsKey(input), tool);
+        }
+        served.Where(t => Pilot.Commands.McpServer.Describe(t.Key, t.Value.Path, t.Value.Chain).InputSchema.Properties.ContainsKey("command")).Select(t => "mcp__pilot__" + t.Key)
+            .ShouldBeSubsetOf(DesignerGuard.PilotTools.Keys);
     }
 
     /// <summary>A hooks port the node could not bind (another program holds it) gives the designer the command entry, so the fence still holds and no token goes to a foreign listener.</summary>

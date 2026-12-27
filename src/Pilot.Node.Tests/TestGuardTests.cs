@@ -112,6 +112,13 @@ public sealed class TestGuardTests : IDisposable
     [InlineData("<# build it #> dotnet test")]
     public void PowerShellSpellingsAreReadToo(string command) => Marked(command, "PowerShell").ShouldNotBeNull();
 
+    [Fact]
+    public void AMonitorRunsItsLineInTheSameShellAsBashSoItIsReadToo()
+    {
+        Marked("cd src && dotnet test Pilot.Node.Tests | grep --line-buffered Failed", "Monitor").ShouldNotBeNull().ShouldContain("pilot test <TestClass>");
+        Marked("tail -f test.log", "Monitor").ShouldBeNull();
+    }
+
     [Theory]
     [InlineData("dotnet test")]
     [InlineData("dotnet build Pilot.slnx -c Release")]
