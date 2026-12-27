@@ -138,6 +138,7 @@ internal sealed class TooltipLayer<TSurface>(Renderer<TSurface> renderer) : Pilo
     internal static IEnumerable<string> Lines(string text, Func<string, float> width)
     {
         var lines = new List<string>();
+        var unspaced = UnspacedText.In(text);
         foreach (var paragraph in text.ReplaceLineEndings("\n").Split('\n'))
         {
             if (paragraph.Trim().Length == 0)
@@ -149,7 +150,7 @@ internal sealed class TooltipLayer<TSurface>(Renderer<TSurface> renderer) : Pilo
                 continue;
             }
             var line = "";
-            foreach (var (piece, joined) in paragraph.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).SelectMany(w => Pieces(w, width).Select((c, i) => (c, i > 0))))
+            foreach (var (piece, joined) in paragraph.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).SelectMany(w => Pieces(w, width, unspaced).Select((c, i) => (c, i > 0))))
             {
                 var next = line.Length == 0 ? piece : joined ? line + piece : $"{line} {piece}";
                 if (line.Length > 0 && width(next) > MaxWidth)
@@ -170,46 +171,45 @@ internal sealed class TooltipLayer<TSurface>(Renderer<TSurface> renderer) : Pilo
 
     // A word in pieces that each fit a line: Chinese and Japanese where their lines may break, any other cut by Chunks, and a piece of wide glyphs still
     // too wide halved until it fits.
-    private static IEnumerable<string> Pieces(string word, Func<string, float> width) =>
-        (UnspacedText.In(word) ? UnspacedText.Pieces(word) : [word]).SelectMany(Chunks).SelectMany(chunk => Halve(chunk, width));
+    private static IEnumerable<string> Pieces(string word, Func<string, float> width, bool unspaced) =>
+        (UnspacedText.In(word) ? UnspacedText.Pieces(word) : [word]).SelectMany(piece => Chunks(piece, unspaced)).SelectMany(chunk => Halve(chunk, width, unspaced));
 
     // A piece that fits whole, else its two halves each measured and halved in turn; a single glyph is never cut, and
-    // a cut never falls inside a surrogate pair (it moves off the low surrogate), so no piece holds half of one.
-    private static IEnumerable<string> Halve(string piece, Func<string, float> width)
+    // a cut never falls inside a surrogate pair or before a closing mark (WrappedProse.CutAt), so no piece holds half of one.
+    private static IEnumerable<string> Halve(string piece, Func<string, float> width, bool unspaced)
     {
         if (piece.Length <= 1 || width(piece) <= MaxWidth)
         {
             yield return piece;
             yield break;
         }
-        var half = piece.Length / 2;
-        if (char.IsLowSurrogate(piece[half]))
-        {
-            half = half > 1 ? half - 1 : half + 1;
-        }
+        var half = WrappedProse.CutAt(piece, piece.Length / 2, unspaced);
         if (half >= piece.Length)
         {
             // Only a lone pair is left: one glyph, as wide as it is.
             yield return piece;
             yield break;
         }
-        foreach (var part in Halve(piece[..half], width).Concat(Halve(piece[half..], width)))
+        foreach (var part in Halve(piece[..half], width, unspaced).Concat(Halve(piece[half..], width, unspaced)))
         {
             yield return part;
         }
     }
 
-    // A word in pieces no longer than LongWord, each cut after a / or \ where one falls in reach, else at the length.
-    private static IEnumerable<string> Chunks(string word)
+    // A word in pieces no longer than LongWord, each cut after a / or \ where one falls in reach and no closing mark follows it, else at the length.
+    private static IEnumerable<string> Chunks(string word, bool unspaced)
     {
         var at = 0;
         while (word.Length - at > LongWord)
         {
-            var cut = word.LastIndexOfAny(['/', '\\'], at + LongWord - 1, LongWord - 1);
-            var end = cut > at ? cut + 1 : at + LongWord;
-            if (char.IsLowSurrogate(word[end]))
+            var end = at + LongWord;
+            while (end > at + 1 && !(word[end - 1] is '/' or '\\' && WrappedProse.MayPart(word.AsSpan(at, end - at), word.AsSpan(end), unspaced)))
             {
                 end--;
+            }
+            if (end == at + 1)
+            {
+                end = at + WrappedProse.CutAt(word.AsSpan(at), LongWord, unspaced);
             }
             yield return word[at..end];
             at = end;

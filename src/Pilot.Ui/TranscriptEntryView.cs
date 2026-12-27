@@ -949,7 +949,7 @@ internal sealed class TranscriptEntryView
         // Parsed once per entry, folded or opened: the tree is rebuilt every frame, and a node is immutable.
         var key = (entry.Index, open, Palette.GenerationOf(Palette.Current));
         var source = open || all.Length <= lines ? entry.Text : string.Join("\n", all.Take(lines));
-        // A long word of it (a path, a check's name) is cut after its separators: Markdown wraps at white space only (PIL380); the walk for leg tips comes before that cut.
+        // A long word of it (a path, a check's name) is cut after its separators: Markdown cuts no such word (PIL380); the walk for leg tips comes before that cut.
         var document = Shown(_markdown.GetValueOrDefault(key), source, words => Layout.Builder.Markdown(LinkedWords(words, entry.Kind == TranscriptKind.Assistant), style with { OnLink = OnLink }), out var doc);
         _markdown[key] = doc;
         yield return document;

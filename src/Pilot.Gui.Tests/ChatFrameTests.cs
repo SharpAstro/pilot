@@ -247,6 +247,39 @@ public sealed partial class ChatFrameTests
         ms.ShouldBeLessThan(FrameBudgetMs);
     }
 
+    // PIL2209: Chinese has no space to wrap at, so how its lines are cut decides how many words a frame measures and draws.
+    [Fact]
+    public async Task AFrameOfAPageFullOfChineseIsWithinTheBudget()
+    {
+        var reply = "三个失败的拉取请求都是**同一个原因**：测试在 Windows 上比 Linux 慢十一倍，合并队列等不到结果就超时了。修复在 `src/Pilot.Ui/WindowFonts.cs`，分支 `chinese-glyphs`。\n\n"
+            + "- 第一步：先把字体的回退顺序改好，让中文、日文和韩文都能显示出来（以前是空白的）。\n- 第二步：输入法的候选窗口跟着光标走，不再停在左上角。\n\n"
+            + "然后我把每一条结果都写在这里：构建是绿色的，测试全部通过，没有任何东西留在工作目录里，也没有需要你手动处理的事情。";
+        var feed = new List<TranscriptEntry>();
+        for (var i = 0; i < 200; i++)
+        {
+            feed.Add(new TranscriptEntry { Index = feed.Count, Kind = TranscriptKind.User, At = At, SendId = $"sent-{i}", Text = $"第{i}次：{ChatOtherScriptsTests.Question}" });
+            feed.Add(new TranscriptEntry { Index = feed.Count, Kind = TranscriptKind.Assistant, At = At, Text = reply });
+        }
+        using var renderer = new RgbaImageRenderer(1600, 900);
+        using var held = new Held(renderer, feed);
+        await held.OpenAsync();
+
+        var ms = BestFrameMs(held.Chat);
+        var leaves = 0;
+        held.Chat.Arranged = nodes => leaves = nodes.Count(a => a.Node is Layout.Node.Leaf { Content: Layout.Content.Text });
+        held.Chat.Render(Bounds);
+        var line = $"chat frame at 1600x900: {feed.Count} entries of Chinese {ms:F1} ms, {leaves} text leaves";
+        TestContext.Current.SendDiagnosticMessage(line);
+        if (Environment.GetEnvironmentVariable("PILOT_FRAME_TIMES") is { Length: > 0 } file)
+        {
+            File.AppendAllLines(file, [line]);
+        }
+        // Beside the captures of Chinese, so the time a picture's page took is kept with it.
+        File.AppendAllLines(Path.Combine(ChatOtherScriptsTests.ArtifactDir(), "chat-frame-chinese.txt"), [line]);
+        leaves.ShouldBeGreaterThan(0);
+        ms.ShouldBeLessThan(FrameBudgetMs);
+    }
+
     /// <summary>PIL1857: a long permission prompt, forty always-allow rules with their panel open and the last eight answers in a long feed.</summary>
     [Fact]
     public async Task AFrameWithALongPromptManyRulesAndTheLastAnswersIsWithinTheBudget()
