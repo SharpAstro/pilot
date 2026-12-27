@@ -19,8 +19,10 @@ namespace Pilot.Node.Flights;
 /// <param name="said">Told once per change: the title and the detail of the line; the node raises a Handled card from it.</param>
 /// <param name="log">Told one line when a peer goes away, and again when a later failure's error differs from the last one logged (node.log);
 /// never on every probe. In memory only: nothing here is stored.</param>
-public sealed class PeerPresence(TimeProvider time, Func<TimeSpan> bound, Action<string, string, string>? said = null, Action<string>? log = null)
+public sealed class PeerPresence(TimeProvider time, Func<TimeSpan> bound, Action<string, string, string>? said = null, Action<string>? log = null, PeerPresenceFile? file = null)
 {
+    private readonly PeerPresenceFile? _file = file;
+
     private sealed class Entry
     {
         public DateTimeOffset? FailingSince;
