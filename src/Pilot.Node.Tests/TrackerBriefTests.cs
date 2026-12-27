@@ -63,13 +63,15 @@ public class TrackerBriefTests
     }
 
     [Fact]
-    public void AGitHubFlightsPlannerReadsTheIssueWithGhAsItAlwaysDid()
+    public void AGitHubFlightsPlannerReadsTheIssueAndItsCommentsAsJsonWithWhoWroteEach()
     {
         var plan = Briefs.Plan(Row(TrackerKind.GitHub, [new FoldedIssue { Number = 7, From = "BUL7" }]), [], "pilot");
 
-        plan.ShouldContain("Read the issue\n(`gh issue view 101645 --comments`), the repo's CLAUDE.md".ReplaceLineEndings());
-        plan.ShouldContain("- #7, from flight BUL7: read it (`gh issue view 7 --comments`) and plan its points");
-        plan.ShouldContain("read its issue (`gh issue view <number> -R <repo>`) and its legs' goals");
+        plan.ShouldContain($"Read the issue\n({RepoVoices.ReadIssue(101645)}), the repo's CLAUDE.md".ReplaceLineEndings());
+        plan.ShouldContain($"- #7, from flight BUL7: read it ({RepoVoices.ReadIssue(7)}) and plan its points");
+        plan.ShouldContain("read its issue (`gh api repos/<owner>/<repo>/issues/<number>` and its `/comments`) and its legs' goals");
+        RepoVoices.ReadIssue(7).ShouldBe("`gh api repos/{owner}/{repo}/issues/7 --jq '{by: .user.login, association: .author_association, title, labels: [.labels[].name], body}'`, and its comments with "
+            + "`gh api repos/{owner}/{repo}/issues/7/comments --paginate --jq '.[] | {by: .user.login, association: .author_association, body}'`");
         plan.ShouldNotContain("stories-get-by-id");
     }
 

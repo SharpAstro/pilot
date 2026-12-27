@@ -10,7 +10,14 @@ namespace Pilot.Node.Flights;
 /// (worktree folder name) it enters, if any, its brief, and how it runs; with Remote Control on, for the watchtower.
 /// </summary>
 public sealed record WorkerStart(string Name, string RepoPath, string? Plane, string Brief, string? Model, string? Effort, bool RemoteControl = false, string[]? DisallowedTools = null,
-    string? Reason = null, int? Pr = null, string? McpConfig = null, string? Settings = null, string[]? AllowedTools = null);
+    string? Reason = null, int? Pr = null, string? McpConfig = null, string? Settings = null, string[]? AllowedTools = null)
+{
+    /// <summary>
+    /// For a session that judges the branch it starts in (a reviewer, a validator): only the person's own settings are loaded, so no hook, permission or plugin of the branch's, nor of its plane's local
+    /// file, has a part in the verdict.
+    /// </summary>
+    public bool Judges => Reason is SessionStartReasons.FlightReview or SessionStartReasons.PrReview or SessionStartReasons.LegValidator;
+}
 
 /// <summary>Starting and stopping a leg's background worker, so a test decides what Claude Code does.</summary>
 public interface IWorkerLauncher
@@ -118,6 +125,10 @@ public sealed partial class ClaudeWorkerLauncher(
             args.AddRange(["--mcp-config", mcp]);
         }
         args.AddRange(["--autocompact", "auto"]);
+        if (start.Judges)
+        {
+            args.AddRange(["--setting-sources", "user"]);
+        }
         if (start.Model is { Length: > 0 } model)
         {
             args.AddRange(["--model", model]);

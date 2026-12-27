@@ -93,6 +93,24 @@ public sealed class FollowUpCountTests : ReviewTestsBase
         _state.Cards().Where(c => c.Kind == FollowUpSweep.RingKind).ShouldHaveSingleItem().Subject.ShouldBe($"follow-up:{Repo_}#{titled}");
     }
 
+    // A title is anybody's to give. An issue that is only titled as a follow-up counts and rings when somebody with a say in the repo opened it; a label takes such a say itself.
+    [Fact]
+    public async Task AnIssueOfSomebodyWithNoSayThatIsOnlyTitledSoIsNoFollowUp()
+    {
+        var titled = FollowUp(TimeSpan.FromHours(30), labelled: false);
+        var labelled = FollowUp(TimeSpan.FromHours(30));
+        _github.IssueWriters[titled] = "NONE";
+        _github.IssueWriters[labelled] = "NONE";
+        FlightOn(900, "SWP1");
+        var sweep = new FollowUpSweep(_state, _github, _time) { IssuesOff = new(_time) };
+
+        (await sweep.SweepAsync(Ct)).ShouldNotBeNull().Repos.ShouldHaveSingleItem().NoFlight.ShouldBe([labelled]);
+        await sweep.SweepAsync(Ct);
+
+        _state.Cards().Where(c => c.Kind == FollowUpSweep.RingKind).ShouldHaveSingleItem().Subject.ShouldBe($"follow-up:{Repo_}#{labelled}");
+        _github.IssueWritersAsked.ShouldBe(1, "asked once an hour for an issue, and never for a labelled one");
+    }
+
     // A watch read as old as the sweep's interval, or none of the repo, is not stood in for: the sweep lists the repo itself, as before.
     [Fact]
     public async Task AStaleOrMissingRepoWatchReadIsListedAsBefore()

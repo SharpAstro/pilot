@@ -22,7 +22,7 @@ public static partial class Briefs
         text.AppendLine();
         text.AppendLine($"Work in this folder ({review.Worktree}), a worktree pinned at the PR's head {CommitRefs.Short(review.Head)}");
         text.AppendLine($"(detached), against `origin/{review.Base}`. Read the PR's description and its discussion first");
-        text.AppendLine($"(`gh pr view {review.Number} -R {review.Repo} --comments`), then the whole diff (`git diff origin/{review.Base}...HEAD`).");
+        text.AppendLine($"({RepoVoices.ReadPr(review.Repo, review.Number)}), then the whole diff (`git diff origin/{review.Base}...HEAD`).");
         text.AppendLine($"Of the PR's discussion and its issue: {RepoVoices.Rule}");
         text.AppendLine("Check each claim, the description's and the code's, against the tree as it stands here, not against the diff");
         text.AppendLine("alone: open the files around a change, follow its callers, and run what proves or disproves it where you can.");
@@ -34,6 +34,7 @@ public static partial class Briefs
         text.Append(CommandShapeRule);
         text.Append(NamingRule(machine, $"review-{review.Number}"));
         text.Append(LfsRule(review.Worktree, "worktree"));
+        text.Append(BaseRulesRule($"origin/{review.Base}"));
         // As for a flight's review (20 Oct): one session's reading, very light on subagents; its depth follows #74 later.
         text.AppendLine("Do the review yourself, in this session: no subagents, or one at most for a single narrow question. Fanning");
         text.AppendLine("out reviewers costs many times the tokens and is not what this review is for.");
@@ -119,7 +120,7 @@ public static partial class Briefs
         text.AppendLine("## This is a second read: settle the open design question");
         text.AppendLine("An earlier review of this PR asked the question(s) of design below and found no single option that reaches the criteria, so it did not decide them.");
         text.AppendLine("Your job is to settle each one so the owner need not be rung. For each question:");
-        text.AppendLine($"- Check each option's misses against {DesignQuestion.Criteria}: the PR's issue (`gh issue view`), the PR's description, the repo's docs, CLAUDE.md and PILOT.md.");
+        text.AppendLine($"- Check each option's misses against {DesignQuestion.Criteria}: the PR's issue (read the way the PR is, above), the PR's description, the repo's docs, CLAUDE.md and PILOT.md.");
         text.AppendLine("- Look for a documented rule, or an answer in the PR's conversation (comments and reviews) by somebody with a say in the repo, that settles it, and offer a better option than those listed if there is one.");
         text.AppendLine("- Settled: write the design finding again, with exactly one option and `misses: none`. The node then takes it, records and posts the decision and starts the fixer.");
         text.AppendLine("- No longer a question (the criteria or the code already answer it, or it was never one): leave it out, and say why in the summary line.");

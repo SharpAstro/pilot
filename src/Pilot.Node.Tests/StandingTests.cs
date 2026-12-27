@@ -42,6 +42,25 @@ public sealed class StandingTests
     private static async Task<string?> Error(NodeHarness node, CommandRequest command) =>
         (await node.Client.SendAsync(command, Ct)).Response.ShouldNotBeNull().Error;
 
+    // The verdict on a flight's work is its reviewer's; a pass over the changes it asked for is the person's, or their assistant's with a reason. A worker's word on its own work is none.
+    [Theory]
+    [InlineData(ReviewState.Changes)]
+    [InlineData(ReviewState.Reviewing)]
+    public async Task AFlightsWorkerGivesNoVerdictOnItsOwnFlight(ReviewState state)
+    {
+        await using var node = await NodeHarness.StartAsync(Ct);
+        Fly(node, "TIA1", "du1-tia1-parser", new ReviewRow { State = state, Reviewer = "du1-tia1-review", Report = "## Blocking\n- x", StartedAt = DateTimeOffset.UtcNow });
+
+        var refused = await Error(node, Command(Verbs.Review, "flight/TIA1", "du1-tia1-parser", true, "pass", "ready anyway") with { Why = "it is fine, see j962" });
+
+        refused.ShouldNotBeNull().ShouldContain("a review's verdict is its reviewer's");
+        node.State.Flights().Single().Review.ShouldNotBeNull().State.ShouldBe(state);
+        if (state == ReviewState.Reviewing)
+        {
+            (await Error(node, Command(Verbs.Review, "flight/TIA1", "du1-tia1-review", true, "pass", "checked it"))).ShouldBeNull();
+        }
+    }
+
     [Fact]
     public async Task AGuiClickAndAHumanRunCliMayMergeAsBefore()
     {

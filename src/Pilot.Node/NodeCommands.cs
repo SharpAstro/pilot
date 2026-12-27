@@ -345,6 +345,23 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
             return state.Complete(command,
                 $"{command.Verb} {command.Target} overrides a gate, and the black box keeps why: give --why in your own words, naming the evidence (a job id such as j962, a commit, a card id). A card's canned words do not count");
         }
+        // What waits on the person's card (Allow runs it as them): an override from a caller that the node saw no session above, which may be any program, a worker's own among them; and a
+        // session's flight on an issue that somebody with no say in the repo opened.
+        if (standing.Kind == StandingKind.Assistant)
+        {
+            try
+            {
+                if (command.Unseen && DecisionSources.IsOverride(command, ReviewerOfTarget(command))
+                    || command.Verb == Verbs.CreateFlight && await Get<FlightCommander>().IsOnAnOutsidersIssueAsync(command, cancellationToken))
+                {
+                    return Get<Autopilot>().Ask(command);
+                }
+            }
+            catch (FlightException ex)
+            {
+                return state.Complete(command, ex.Message);
+            }
+        }
         // What the watchtower is told starts its next turn: the person's words make it theirs, the node's cards and nudges do not.
         // A say finds its session as the messenger does, by row id or by name, so a say to the watchtower by name is noted too.
         if (command.Verb == Verbs.Tell || command.Verb == Verbs.Say && watchtower.Current() is { } row

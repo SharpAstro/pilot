@@ -14,9 +14,10 @@ public static class IdeaImagePrompt
                 .OfType<string>()
                 .Distinct(StringComparer.OrdinalIgnoreCase)];
 
-    /// <summary>The <c>claude -p</c> arguments, with the ideas folder to read when there are copies to read there.</summary>
-    public static string[] Args(string model, IReadOnlyList<string> copies, Attachments? attachments) =>
-        copies.Count > 0 && attachments is not null ? ["-p", "--model", model, "--add-dir", attachments.IdeaFolder] : ["-p", "--model", model];
+    /// <summary>The one-shot's arguments (<see cref="OneShotCall"/>), with the ideas folder to read when there are copies to read there.</summary>
+    /// <param name="tools">The tools the call has without images.</param>
+    public static string[] Args(string model, IReadOnlyList<string> copies, Attachments? attachments, string tools = "") =>
+        copies.Count > 0 && attachments is not null ? OneShotCall.Args(model, tools.Length > 0 ? tools : "Read", attachments.IdeaFolder) : OneShotCall.Args(model, tools);
 
     private static string Count(int n) => n == 1 ? "1 image" : $"{n} images";
 

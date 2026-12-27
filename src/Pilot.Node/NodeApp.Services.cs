@@ -462,7 +462,6 @@ public static partial class NodeApp
         {
             Sessions = () => services.GetRequiredService<SessionTracker>().LivePids().Join(services.GetRequiredService<NodeState>().Sessions(), p => p.Id, s => s.Id, (p, s) => (p.Pid, s.Name)),
             Jobs = () => services.GetRequiredService<NodeState>().LocalJobs(),
-            Watchtower = () => services.GetRequiredService<Watchtower>().Name,
         });
         builder.Services.AddSingleton<NodeLan>().AddSingleton<SealedLan>().AddHostedService<GrantsAtStart>();
         builder.Services.AddSingleton<IWorkOfMachines>(services => new WorkOfMachines(services.GetRequiredService<JobRunner>, services.GetRequiredService<StandingJobs>));

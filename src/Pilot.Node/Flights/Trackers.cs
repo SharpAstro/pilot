@@ -135,11 +135,11 @@ public sealed class GitHubReading : ITrackerReading
 {
     public string Noun => "issue";
 
-    public string Read(int id) => $"`gh issue view {id} --comments`";
+    public string Read(int id) => RepoVoices.ReadIssue(id);
 
     public string? Voices => RepoVoices.Rule;
 
-    public string ReadOther => "`gh issue view <number> -R <repo>`";
+    public string ReadOther => "`gh api repos/<owner>/<repo>/issues/<number>` and its `/comments`";
 
     public string? Reminder(WorkItem item) => null;
 }

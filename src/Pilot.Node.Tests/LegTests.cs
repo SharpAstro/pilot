@@ -2125,6 +2125,18 @@ internal sealed partial class FakeGitHub : IGitHub
 
     public Task<string?> LoginAsync(CancellationToken cancellationToken) => Task.FromResult(Login);
 
+    /// <summary>What the writer of an issue is to its repo, by its number; the owner for any other.</summary>
+    public ConcurrentDictionary<int, string?> IssueWriters { get; } = [];
+
+    /// <summary>How often an issue's writer was asked for.</summary>
+    public int IssueWritersAsked;
+
+    public Task<string?> IssueAssociationAsync(string repoPath, int number, CancellationToken cancellationToken)
+    {
+        Interlocked.Increment(ref IssueWritersAsked);
+        return Task.FromResult(IssueWriters.TryGetValue(number, out var association) ? association : "OWNER");
+    }
+
     /// <summary>The repos (<c>owner/name</c>) that the person may not push to; every other they may.</summary>
     public ConcurrentBag<string> OthersRepos { get; } = [];
 

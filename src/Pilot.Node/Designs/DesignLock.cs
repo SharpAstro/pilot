@@ -313,7 +313,8 @@ public sealed class DesignLock(DesignStore store, RepoCatalog repos, IGitHub git
             return;
         }
         var sha = DesignIssueReader.Sha256Of(block);
-        if (sha == design.GitHubBlockSha256)
+        // What is typed there is taken as the owner's where nobody else may edit it: whoever opened the issue may.
+        if (sha == design.GitHubBlockSha256 || !await RepoVoices.OpenedAsync(github, info.Path, issue, token).ConfigureAwait(false))
         {
             return;
         }

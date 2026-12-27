@@ -225,13 +225,13 @@ public sealed class FailureInvestigations(NodeState state, IGitHub github, Failu
     }
 
     /// <summary>
-    /// An open issue the finish (#752) filed for <paramref name="test"/>, its title made by <see cref="UnrelatedFailures.IssueTitle"/>:
-    /// the failure is already filed there, so it becomes the investigation instead of a second issue. Null when there is none.
+    /// The open issues titled as the finish (#752) files one for <paramref name="test"/> (<see cref="UnrelatedFailures.IssueTitle"/>): the failure is already
+    /// filed in such a one, so it becomes the investigation instead of a second issue, when it is the node's own (<see cref="RepoVoices"/>).
     /// </summary>
-    internal static IssueInfo? FiledByFinish(IEnumerable<IssueInfo> open, string test)
+    internal static IEnumerable<IssueInfo> TitledAsFiled(IEnumerable<IssueInfo> open, string test)
     {
         var name = FailureSignature.NameOf(test);
-        return open.FirstOrDefault(i => i.Title.IndexOf(UnrelatedFailures.TitleMark, StringComparison.Ordinal) is > 0 and var at
+        return open.Where(i => i.Title.IndexOf(UnrelatedFailures.TitleMark, StringComparison.Ordinal) is > 0 and var at
             && i.Title[..at].Trim() is var named && named.Length > 0 && (named == name || name.EndsWith("." + named, StringComparison.Ordinal)));
     }
 
@@ -540,7 +540,15 @@ public sealed class FailureInvestigations(NodeState state, IGitHub github, Failu
             // An issue the finish (#752) filed for the test before: the failure is filed already, so that issue is the investigation.
             if (open is null && issues is not null && failure.Test.Length > 0)
             {
-                open = FiledByFinish(issues, failure.Test);
+                try
+                {
+                    // Anybody may give an issue that title. The finish's own was opened by somebody with a say in the repo; any other is left alone and one is filed beside it.
+                    open = await RepoVoices.FirstOpenedAsync(github, site.RepoPath, TitledAsFiled(issues, failure.Test), cancellationToken);
+                }
+                catch (FlightException ex)
+                {
+                    await Error.WriteLineAsync($"failures: {site.Name}: who opened the issue about {failure.Test} could not be read, so another is filed: {ex.Message}");
+                }
             }
         }
         var body = again.Length > 0 ? $"{Body(site, run, group)}\n\n{again}" : Body(site, run, group);

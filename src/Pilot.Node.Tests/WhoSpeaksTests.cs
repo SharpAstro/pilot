@@ -48,7 +48,7 @@ public sealed class WhoSpeaksTests
             var rig = new Rig { Session = session };
             rig._node = await NodeHarness.StartAsync(Ct, lanPort: lanPort, machine: "DU1", services: services => services.AddSingleton(new CallerChain(rig.Table)
             {
-                PeerOf = _ => rig._caller, CanLook = true, Sessions = () => [(202, rig.Session)], Jobs = () => [rig.Job], Watchtower = () => "du1-watchtower",
+                PeerOf = _ => rig._caller, CanLook = true, Sessions = () => [(202, rig.Session)], Jobs = () => [rig.Job],
             }));
             return rig;
         }
@@ -211,13 +211,16 @@ public sealed class WhoSpeaksTests
         await using var rig = await Rig.StartAsync();
 
         (await rig.RefusalAsync(From.Session, Command(Verbs.Orders, Verbs.NodeTarget))).ShouldBeNull();
-        (await rig.RefusalAsync(From.Session, Command(Verbs.Dismiss, "card/none") with { Agent = true, Who = "du1-other" })).ShouldNotBeNull();
-        rig.Table.EntryReads.ShouldBe(0, "a read is answered alike to everybody, and what says that an assistant sends it is taken at its word");
+        rig.Table.EntryReads.ShouldBe(0, "a read is answered alike to everybody");
 
         // A note is refused to nobody, and is still its writer's.
         (await rig.RefusalAsync(From.Session, Command(Verbs.Note, Verbs.NodeTarget, "n"))).ShouldBeNull();
         rig.Node.State.Snapshot().Notes.ShouldHaveSingleItem().Who.ShouldBe("du1-helper");
         (rig.Table.EntryReads, rig.Table.Snapshots).ShouldBe((3, 0), "the caller, its shell and the session above it, and nothing of the rest");
+
+        // Also what says itself that an assistant sends it, and gives another's name.
+        (await rig.RefusalAsync(From.Session, Command(Verbs.Note, Verbs.NodeTarget, "m") with { Agent = true, Who = "du1-other" })).ShouldBeNull();
+        rig.Node.State.Snapshot().Notes.ShouldAllBe(n => n.Who == "du1-helper");
     }
 
     /// <summary>

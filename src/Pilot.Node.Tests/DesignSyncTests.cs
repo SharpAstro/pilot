@@ -222,6 +222,40 @@ public sealed class DesignSyncTests : IDisposable
         _github.Created.Count.ShouldBe(1);
     }
 
+    // Whoever opened an issue may edit its text for good, and what is typed there is read back as the owner's: a design is kept in an issue of the repo's own.
+    [Fact]
+    public async Task ADesignIsNotLinkedToAnIssueOfSomebodyWithNoSay()
+    {
+        var de1 = NodeOf("DE1");
+        var design = Made(de1);
+        var issue = _github.AddIssue(_repo, "Disk alerts", null, body: "What somebody wrote.");
+        _github.IssueWriters[issue.Number] = "NONE";
+
+        (await Should.ThrowAsync<DesignException>(() => de1.Sync.LinkAsync(design.Id, "SharpAstro/pilot", issue.Number, Ct))).Message.ShouldContain("no say in the repo");
+
+        de1.Store.Find(design.Id).ShouldNotBeNull().IssueNumber.ShouldBeNull();
+        _github.IssueLabels.TryGetValue(issue.Number, out var labels);
+        (labels?.ContainsKey("pilot: design") ?? false).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task AnotherNodesDesignIsReadFromAnIssueOfTheReposOwnAlone()
+    {
+        var de1 = NodeOf("DE1");
+        var design = Made(de1);
+        Published(de1.Store, design.Id, 1, "first");
+        await de1.Sync.SyncAsync(design.Id, Ct);
+        var issue = de1.Store.Find(design.Id).ShouldNotBeNull().IssueNumber.ShouldNotBeNull();
+        var (se1, le1) = (NodeOf("SE1"), NodeOf("LE1"));
+
+        await se1.Sync.MirrorAsync(Ct);
+        _github.IssueWriters[issue] = "CONTRIBUTOR";
+        await le1.Sync.MirrorAsync(Ct);
+
+        se1.Store.List().ShouldHaveSingleItem();
+        le1.Store.List().ShouldBeEmpty();
+    }
+
     [Fact]
     public async Task LinkingAnIssueThatKeepsAnotherDesignIsRefusedAndItsBodyIsLeftAlone()
     {

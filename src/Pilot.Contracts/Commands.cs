@@ -97,6 +97,13 @@ public sealed record CommandRequest
     /// </summary>
     [JsonIgnore]
     public string? Seen { get; init; }
+
+    /// <summary>
+    /// Whether the node saw no session of this machine above who sent it, though it is an assistant's: by its own word, or because nobody else was seen either. Never on the wire: the node sets it as it
+    /// looks (CallerChain).
+    /// </summary>
+    [JsonIgnore]
+    public bool Unseen { get; init; }
 }
 
 /// <summary>What became of a command: the response to its post, and a <see cref="CommandResultEvent"/> on the stream.</summary>

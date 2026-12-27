@@ -161,6 +161,23 @@ public sealed partial class FlightCommander
     }
 
     /// <summary>
+    /// Whether <paramref name="command"/>, a create-flight, is on a GitHub issue that somebody with no say in its repo opened (<see cref="RepoVoices"/>). A session is then not
+    /// the one to say that it is flown. False for what names no such issue here: the create says itself what is wrong with it.
+    /// </summary>
+    /// <exception cref="FlightException">GitHub could not be asked.</exception>
+    public async Task<bool> IsOnAnOutsidersIssueAsync(CommandRequest command, CancellationToken cancellationToken)
+    {
+        if (github is null || !command.Target.StartsWith(Verbs.RepoTargetPrefix, StringComparison.Ordinal)
+            || (command.Args ?? []).FirstOrDefault(a => !a.StartsWith("--", StringComparison.Ordinal)) is not { } given
+            || await planes.MainCheckoutAsync(RepoByName.PathOf(command.Target[Verbs.RepoTargetPrefix.Length..], Repos), cancellationToken) is not { } checkout)
+        {
+            return false;
+        }
+        var (item, _) = WorkItem.Parse(given, Models.TrackerOf(Path.GetFileName(checkout.TrimEnd('/', '\\'))));
+        return item is { Tracker: TrackerKind.GitHub } issue && !await RepoVoices.OpenedAsync(github, checkout, issue.Id, cancellationToken);
+    }
+
+    /// <summary>
     /// Makes the flight; returns its code, which the result carries as what it made, where it went when it was made
     /// on another node (<see cref="CommandResult.Way"/>), else null, and what it could not read of the flight's needs (<see cref="SayUnread"/>), else null.
     /// </summary>

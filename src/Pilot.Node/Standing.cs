@@ -355,6 +355,9 @@ public sealed record Standing(StandingKind Kind, string? Flight = null, string? 
                 return Flight is { } code
                     ? $"{command.Target} is not {code}'s: a flight's session acts on its own flight only"
                     : $"{command.Target} is not the PR this review is of ({Pr}): a review acts on its own PR only";
+            // The reviewer gives its flight's verdict and nobody else of the flight: a worker's word on its own work is none, also once the review asked for changes.
+            case StandingKind.FlightSession when command.Verb == Verbs.Review && state.Flights().FirstOrDefault(f => string.Equals(f.Code, Flight, StringComparison.OrdinalIgnoreCase))?.Review?.IsReviewer(command.Who) != true:
+                return "a review's verdict is its reviewer's, and a pass over the changes it asks for is the person's: a flight's other sessions give neither";
             case StandingKind.FlightSession when command.Verb is Verbs.Stop or Verbs.EndSession or Verbs.Compact && !OwnsSession(command, state):
                 return $"{command.Target} is not {OwnerName()} session: a flight's session stops and compacts its own flight's only";
             case StandingKind.FlightSession when command.Verb is Verbs.CancelJob or Verbs.PauseJob or Verbs.ResumeJob or Verbs.StopJob && !OwnsJob(command, state):

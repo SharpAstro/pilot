@@ -770,7 +770,7 @@ carries them (`Reviewed lightly, usage at 88%: <the reviewer's words>`).
 - A flight whose legs are all done and whose PR merged on GitHub lands on the next look even with no merge card open
   (dismissed after a rebase by hand moved its head), as one merged through its card does.
 - Only the reviewer gives the verdict; the controller may pass one that asked for changes ("ready anyway"); the
-  watchtower may do neither. A merge needs a passed review. A reviewer that stops without its verdict, or never shows
+  watchtower and the flight's other sessions may do neither. A merge needs a passed review. A reviewer that stops without its verdict, or never shows
   up, rings with **Review again** (`pilot flight review <code>`). No leg may be named `review`.
 
 ### Any PR's review
@@ -862,6 +862,11 @@ A PR pilot did not make, in a repo it may not fly, is reviewed from its link (#1
   repo wrote: its owner, a member of its org or a collaborator, as GitHub's `authorAssociation` has it (`RepoVoices`), or the login gh runs as. That holds for the comment
   that answers a design question (the PR's author's where they have a say), a reply on a finding's thread that a fixer is told of, and the hold comment that says who holds a
   flight and why. A planner and a reviewer read the issue and the PR's discussion themselves: their brief says whose words decide, and that anybody else's are a report to check.
+  An issue counts by who opened it: one that somebody else did is a report and nothing more. It does not say that a failure is known, becomes no investigation, is no follow-up
+  by its title alone, keeps no design, and a session's flight on it waits on the person's card (`assistant-ask`). A one-shot call that words or sorts issues runs nothing: it is
+  given what it needs, and at most reads files (`OneShotCall`).
+- **What a reviewer goes by.** The repo's rules are the base's (`CLAUDE.md`, `PILOT.md`): the branch's own changes to them, to a skill, an agent, a hook or a setting are part of what
+  is judged. The sessions that judge a branch (a flight's reviewer, a PR's, a leg's validator) load the person's settings alone (`--setting-sources user`).
 - **While GitHub refuses GraphQL (#1464).** GraphQL and REST are separate buckets, and the node holds every gh call that spends GraphQL points
   once GitHub's limit (or the node's own hold, #1403) says "rate limit". The merge path's PR and checks reads (`PullRequestAsync`,
   `PullRequestOfAsync`, `ChecksSummaryAsync`, `FailedChecksAsync` and the two reads of a rerun or a failed run) then answer over REST
@@ -3583,12 +3588,13 @@ flight's session is kept to its own. A new verb is looked at until it is put on 
 about a millisecond. The first of these that holds decides:
 
 1. **Above it is a session, a running job or any Claude Code process:** an assistant's, whatever the command says. It goes out under that
-   session's name, or that of the job's owner, so a flight's worker stays its flight's.
+   session's name, or that of the job's owner, whatever name it came with, so a flight's worker stays its flight's.
 2. **Somebody can be seen there:** the person's. That is one of pilot's own windows, or above it a shell that was given nothing to run, a
    terminal, an editor with one in it or the desktop.
 3. **Neither:** it counts as an assistant's. The program that started it has ended, or a timer started it. Whoever types a command has a
    shell that waits for it, or that stays, so this is not how a person's looks, and a yes that is theirs is not taken on a guess. Little is
-   lost where the guess is wrong: most of what is asked runs all the same, with a Handled line.
+   lost where the guess is wrong: most of what is asked runs all the same, with a Handled line. The name of a session that runs here is not
+   taken from it, and a gate's override (`DecisionSources.IsOverride`) waits on the person's card.
 
 A refusal that rests on this says what the node went by, and so do the Handled line and `node.log`. A window or a terminal that a session
 opened is the session's as long as that one stands above it, so open your own for a yes that is yours. On Windows an id is handed out
@@ -3613,7 +3619,8 @@ What an assistant (a Claude session the person talks to) sends of the your-only 
 - The command runs at once. The command's result and its black-box line carry the message (`Why`) beside `Who`, which is the
   session; and a Handled card (`autopilot-ran`, the stored kind kept for old stores) says `The node did for <session>: merged #63 (TIA1)`
   with that message, or `No message given`. A command the flight then refuses leaves no Handled card, only the black box.
-- A step that truly needs the person (a merge on a no-auto-merge repo) keeps its For-you card (kind `assistant-ask`, about the flight or
+- A step that truly needs the person (a merge on a no-auto-merge repo, a flight on an issue that somebody with no say in the repo opened, a gate's
+  override from a caller that no session was seen above) keeps its For-you card (kind `assistant-ask`, about the flight or
   target), `<session> asks to merge #63 (TIA1)`, with two choices: **Allow**, run as whoever presses it, and **Deny**, which closes
   the ask. The asking session is told the outcome through `say` and the card closes with who answered.
 - Answering or dismissing an `assistant-ask` card is itself your-only, refused to an assistant or the lookout; a flight's session is
