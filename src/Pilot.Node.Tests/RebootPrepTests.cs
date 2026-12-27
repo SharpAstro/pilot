@@ -377,18 +377,23 @@ public sealed class RebootPrepTests
     }
 
     [Fact]
-    public void AListThatCannotBeReadIsNotWrittenAnewWithoutWhatItHolds()
+    public async Task AListThatCannotBeReadIsNotWrittenAnewWithoutWhatItHolds()
     {
         Directory.CreateDirectory(_folder);
         var first = TakenIn("flight-PIL895-reboot-20261109-1912.md", "first");
         var list = Path.Combine(_folder, "taken.sha256");
-        // Held against readers, and not against a file that takes its place.
-        using (new FileStream(list, FileMode.Open, FileAccess.Read, OperatingSystem.IsWindows() ? FileShare.Delete : FileShare.None))
+        Task taking;
+        using (new FileStream(list, FileMode.Open, FileAccess.Read, FileShare.None))
         {
             RebootFiles.Text(first).ShouldBeNull();
-            TakenIn("flight-PIL896-reboot-20261109-1912.md", "second");
-            RebootFiles.Forget(Path.Combine(_folder, "flight-PIL897-reboot-20261109-1912.md"));
+            taking = Task.Run(() => TakenIn("flight-PIL896-reboot-20261109-1912.md", "second"), Ct);
+            // Held until the read is over: it gave up, or a new list stands beside the one it could not read, to take its place once that is let go.
+            while (!taking.IsCompleted && !File.Exists(list + ".tmp"))
+            {
+                await Task.Delay(TimeSpan.FromMilliseconds(5), Ct);
+            }
         }
+        await taking;
 
         RebootFiles.Text(first).ShouldBe("first");
     }
