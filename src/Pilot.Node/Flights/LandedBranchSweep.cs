@@ -7,13 +7,16 @@ namespace Pilot.Node.Flights;
 /// and the archived flights whose branch is not yet recorded as deleted, finds each one's merged head (the row's own, else its merged
 /// merge entry's, else GitHub's list of merged PRs, read once per repo per sweep), and has <see cref="LandedBranches"/> judge them a few at
 /// a time per repo, with a pause between batches and the state's lock never held. A refused push is recorded on the row and raised as one For-you card per repo; no later sweep pushes for it until a person answers. One
-/// Handled line counts the outcome by reason, repeated only when it changes. Off while the delete-landed-branches setting is; the first
+/// Handled line counts the outcome by reason, repeated only when it changes, a restart included (#2211): the newest such card is what was last
+/// said. Once forget-ended-after (3 days) has dropped that card, a restart may say the line once more. Off while the delete-landed-branches setting is; the first
 /// sweep waits <see cref="StartDelay"/>, so starting never competes with it.
 /// </summary>
 public sealed class LandedBranchSweep(NodeState state, LandedBranches branches, IGitHub? github, TimeProvider time) : BackgroundService
 {
     /// <summary>What the one summary Handled line of a sweep is.</summary>
     public const string SummaryKind = "branch-sweep";
+
+    private const string Subject = "branches";
 
     /// <summary>How many merged PRs one read of GitHub asks for.</summary>
     public const int MergedPrLimit = 1000;
@@ -32,7 +35,26 @@ public sealed class LandedBranchSweep(NodeState state, LandedBranches branches, 
 
     public TextWriter Error { get; set; } = TextWriter.Null;
 
+    // The words of the summary line that IsQuietLine reads back from a stored title; the line is written with the same ones.
+    private const string LineStart = "branches: ";
+    private const string PushFailedWords = "push-failed";
+    private const string ErrorGroup = "an error";
+
+    private static string DeletedPart(int deleted) => $"deleted {deleted}";
+
+    /// <summary>
+    /// Whether a summary line's <paramref name="title"/> says that the sweep deleted nothing and nothing failed (no refused push, no repo that
+    /// could not be swept), which is no news to a digest (#2211). Kept and tried-again counts may say anything.
+    /// </summary>
+    public static bool IsQuietLine(string title) =>
+        title.StartsWith($"{LineStart}{DeletedPart(0)}, ", StringComparison.Ordinal)
+        && !title.Contains(PushFailedWords, StringComparison.Ordinal)
+        && !title.Contains($" {ErrorGroup}", StringComparison.Ordinal);
+
     private string? _lastSummary;
+
+    private string? NewestSummary() => state.CardsOf(SummaryKind, Subject)
+        .OrderByDescending(c => c.At).ThenByDescending(c => c.Id, Comparer<string>.Create(CardIds.CompareWithinShape)).FirstOrDefault()?.Title;
 
     protected override async Task ExecuteAsync(CancellationToken stopping)
     {
@@ -102,7 +124,7 @@ public sealed class LandedBranchSweep(NodeState state, LandedBranches branches, 
             {
                 // One repo that cannot be judged (a vanished folder, a git that will not start) never stops the ones after it.
                 await Error.WriteLineAsync($"landed branch sweep: {repo.Key} not swept: {ex.Message}");
-                kept["an error"] = kept.GetValueOrDefault("an error") + repo.Count();
+                kept[ErrorGroup] = kept.GetValueOrDefault(ErrorGroup) + repo.Count();
             }
             if (refused.Count > 0)
             {
@@ -114,7 +136,7 @@ public sealed class LandedBranchSweep(NodeState state, LandedBranches branches, 
         var retryTotal = retry.Values.Sum();
         if (deleted + retryTotal + keptTotal + failed > 0)
         {
-            var parts = new List<string> { $"deleted {deleted}" };
+            var parts = new List<string> { DeletedPart(deleted) };
             static string Groups(Dictionary<string, int> counts) =>
                 string.Join(", ", counts.OrderByDescending(g => g.Value).ThenBy(g => g.Key, StringComparer.Ordinal).Select(g => $"{g.Value} {g.Key}"));
             if (retryTotal > 0)
@@ -123,13 +145,14 @@ public sealed class LandedBranchSweep(NodeState state, LandedBranches branches, 
             }
             if (failed > 0)
             {
-                parts.Add($"{failed} push-failed, left until answered");
+                parts.Add($"{failed} {PushFailedWords}, left until answered");
             }
             var groups = Groups(kept);
-            var title = $"branches: {string.Join(", ", parts)}, kept {keptTotal}{(keptTotal > 0 ? ": " + groups : "")}";
+            var title = $"{LineStart}{string.Join(", ", parts)}, kept {keptTotal}{(keptTotal > 0 ? ": " + groups : "")}";
+            _lastSummary ??= NewestSummary();
             if (deleted > 0 || _lastSummary != title)
             {
-                state.RaiseCard(CardBin.Handled, SummaryKind, "branches", title);
+                state.RaiseCard(CardBin.Handled, SummaryKind, Subject, title);
             }
             _lastSummary = title;
         }
