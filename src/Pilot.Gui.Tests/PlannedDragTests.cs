@@ -423,6 +423,26 @@ public sealed class PlannedDragTests
         page.Sent.ShouldBeEmpty();
     }
 
+    [Theory]
+    [InlineData(760, false)]
+    [InlineData(760, true)]
+    [InlineData(1280, false)]
+    [InlineData(2000, false)]
+    public void ALongRefusalDrawsWholeWithNoTextOverTextAndIsCaptured(int width, bool night)
+    {
+        const string words = "Drop: refused, DOT390 goes at High because DOT392 waits for it; a move here would set its priority";
+        using var page = PlannedOrderTests.Open(PlannedOrderTests.Screen(PlannedOrderTests.Pulled()), width: width, night: night);
+        var capture = Lift(page, "DOT390");
+        capture.Move(At(ListX, Upper(RowOf(page, 1))));
+        page.Draw();
+        TextOverlap.Faults(page.Arranged()).Select(f => f.Line).ShouldBeEmpty($"at {width} wide");
+        page.View.Drop.ShouldNotBeNull().Words.ShouldBe(words);
+
+        var path = Path.Combine(Folder("planned-drag"), $"planned-drag-refused-{width}-{(night ? "dark" : "light")}.png");
+        File.WriteAllBytes(path, PngWriter.Encode(page.Renderer.Surface.Pixels, width, 900));
+        TestContext.Current.SendDiagnosticMessage("capture: " + path);
+    }
+
     [Fact]
     public void ADropBeforeAFlightThatAnotherHoldsAheadIsRefused()
     {
