@@ -90,8 +90,8 @@ public sealed class FontFallbackTests
         InkOf(new FontFaces(ui, null, null), texts).ShouldAllBe(ink => ink == 0, "in the UI face alone they are blank");
     }
 
-    // A tab in code or in a tool's output, beside a character past ASCII (the ellipsis that ends a cut line is one): no face has it, so looking for it would read
-    // every face of the machine, tens of megabytes. A face that was read is kept, so with its file gone it would still answer for ∮.
+    // A tab in code or in a tool's output, beside a character past ASCII (the ellipsis that ends a cut line is one): no face has it, so looking for it would open
+    // every face of the machine. A face that was opened is kept, so with its file gone it would still answer for ∮.
     [Fact]
     public void ATabOrAnEscapeReadsNoFaceOfTheMachine()
     {
