@@ -115,6 +115,7 @@ public sealed partial class NodeState
         {
             _machine = stored with { Strays = [] };
         }
+        MarkStoredPlaces();
         // A check a finish was rerunning died with the node that ran it (a bare process of that node, not a job): no leg comes
         // back from a restart still rechecking. Turned here, in memory, into an outcome saying so, which the leg watch tells the
         // worker (it was left waiting on the answer), so what the journal holds is never read as running.

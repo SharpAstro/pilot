@@ -14,6 +14,36 @@ public sealed partial class NodeState
         }
     }
 
+    /// <summary>
+    /// A place stored with no <see cref="QueuePlace.Given"/> (#2188) was made by a node that renumbered a whole level, so most were never named by
+    /// the person. It counts as given only when the flight's newest priority decision is a direct <c>flight-order</c> call at the place's level,
+    /// which the node has kept one per call since the verb shipped. The ranks stay, saying what stood ahead of the given ones. In memory only:
+    /// the flight's next change writes it, and the next start marks it again. For the constructor, after the replay.
+    /// </summary>
+    private void MarkStoredPlaces()
+    {
+        var unmarked = _flights.Values.Where(f => f.QueuePlace is { Given: null }).ToList();
+        if (unmarked.Count == 0)
+        {
+            return;
+        }
+        var newestFirst = _journal.Decisions()
+            .Where(d => string.Equals(d.Kind, DecisionKinds.Priority, StringComparison.OrdinalIgnoreCase))
+            .OrderByDescending(d => d.At).ThenByDescending(d => d.Seq)
+            .ToList();
+        foreach (var flight in unmarked)
+        {
+            if (flight.QueuePlace is not { } place)
+            {
+                continue;
+            }
+            var newest = newestFirst.FirstOrDefault(d => string.Equals(d.Subject, flight.Code, StringComparison.OrdinalIgnoreCase)
+                || string.Equals(d.Subject, Verbs.FlightTarget(flight.Code), StringComparison.OrdinalIgnoreCase));
+            var given = newest is not null && DecisionSources.TryOrderLevel(newest.Choice, out var level) && level == place.Level;
+            _flights[flight.Code] = flight with { QueuePlace = place with { Given = given } };
+        }
+    }
+
     /// <summary>The number of the PR that the flight on <paramref name="branch"/> of the repo at <paramref name="repoPath"/> opened; null when none that is not landed did.</summary>
     internal int? PullRequestOf(string repoPath, string branch)
     {
