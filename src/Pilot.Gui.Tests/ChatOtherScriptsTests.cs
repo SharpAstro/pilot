@@ -24,7 +24,7 @@ public sealed class ChatOtherScriptsTests
         + "- 第一步：先把字体的回退顺序改好，让中文、日文和韩文都能显示出来（以前是空白的）。\n- 第二步：输入法的候选窗口跟着光标走。\n\n"
         + "日本語もテストしました。한국어도 확인했습니다. A symbol a tool prints: ⎿";
 
-    private static string ArtifactDir()
+    internal static string ArtifactDir()
     {
         var dir = Environment.GetEnvironmentVariable("PILOT_JOB_ARTIFACTS") is { Length: > 0 } given ? given : Path.Combine(AppContext.BaseDirectory, "captures");
         Directory.CreateDirectory(dir);
