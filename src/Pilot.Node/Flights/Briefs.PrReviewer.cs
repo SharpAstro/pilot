@@ -22,7 +22,7 @@ public static partial class Briefs
         text.AppendLine();
         text.AppendLine($"Work in this folder ({review.Worktree}), a worktree pinned at the PR's head {CommitRefs.Short(review.Head)}");
         text.AppendLine($"(detached), against `origin/{review.Base}`. Read the PR's description and its discussion first");
-        text.AppendLine($"({RepoVoices.ReadPr(review.Repo, review.Number)}), then the whole diff (`git diff origin/{review.Base}...HEAD`).");
+        text.AppendLine($"({RepoVoices.ReadPr(review.Repo, review.Number)}), then the whole diff (`git diff {plane.Against($"origin/{review.Base}")}...HEAD`).");
         text.AppendLine($"Of the PR's discussion and its issue: {RepoVoices.Rule}");
         text.AppendLine("Check each claim, the description's and the code's, against the tree as it stands here, not against the diff");
         text.AppendLine("alone: open the files around a change, follow its callers, and run what proves or disproves it where you can.");
@@ -34,7 +34,7 @@ public static partial class Briefs
         text.Append(CommandShapeRule);
         text.Append(NamingRule(machine, $"review-{review.Number}"));
         text.Append(LfsRule(review.Worktree, "worktree"));
-        text.Append(BaseRulesRule($"origin/{review.Base}", review.ClonePath));
+        text.Append(BaseRulesRule(plane.Against($"origin/{review.Base}"), review.ClonePath));
         // As for a flight's review (20 Oct): one session's reading, very light on subagents; its depth follows #74 later.
         text.AppendLine("Do the review yourself, in this session: no subagents, or one at most for a single narrow question. Fanning");
         text.AppendLine("out reviewers costs many times the tokens and is not what this review is for.");

@@ -66,7 +66,12 @@ public sealed class MergeBatcher(IGit git, IGitHub github, string machine = "nod
             {
                 return Red(fetch);
             }
-            if (await Fail(["worktree", "add", "-B", branch, folder, $"origin/{baseBranch}"], repoPath, "making the batch worktree") is { } add)
+            // The batch goes to the base by itself, so it starts from what GitHub has there and from nothing else.
+            if (await BaseTip.AskAsync(git, github, repoPath, baseBranch, cancellationToken) is not { } tip)
+            {
+                return Red($"GitHub did not say where {baseBranch} is");
+            }
+            if (await Fail(["worktree", "add", "-B", branch, folder, tip], repoPath, "making the batch worktree") is { } add)
             {
                 return Red(add);
             }

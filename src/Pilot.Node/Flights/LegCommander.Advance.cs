@@ -138,11 +138,11 @@ public sealed partial class LegCommander
 
     /// <summary>
     /// The text of the repo's PILOT.md at the flight's base for a brief, or null when there is none or it is over the limit; an
-    /// over-long file raises one card per flight and line count (not on every brief), and is not quoted.
+    /// over-long file raises one card per flight and line count (not on every brief), and is not quoted. With <paramref name="at"/>, a commit of the base, it is read there.
     /// </summary>
-    public async Task<string?> PilotMdOfAsync(FlightRow flight)
+    public async Task<string?> PilotMdOfAsync(FlightRow flight, string? at = null)
     {
-        var read = await PilotMd.ReadAsync(git, flight, CancellationToken.None);
+        var read = await PilotMd.ReadAsync(git, at is null ? flight : flight with { Base = at }, CancellationToken.None);
         if (read.TooLongBy is { } lines && _pilotMdRung.TryAdd($"{flight.Code}:{lines}", true))
         {
             state.RaiseCard(CardBin.Ring, PilotMd.TooLongKind, Verbs.FlightTarget(flight.Code),
