@@ -272,7 +272,9 @@ internal sealed class BuddyHost : IBuddyWindow, IBuddySurface, IDisposable
             context = VulkanContext.CreateTransparentForSharedDevice(_app.DeviceFor(window), window, (uint)_pixelWidth, (uint)_pixelHeight);
             // One SDF atlas page of AtlasPageDim squared (the renderer's default is 2048, 4 MB of R8 and its upload ring): the cat draws a few dozen glyphs, and a
             // page appends when one fills, so a small first page costs nothing later.
-            renderer = new VkRenderer(context, (uint)_pixelWidth, (uint)_pixelHeight, sdfInitialAtlasDim: AtlasPageDim);
+            // A glyph the warm-up missed is made in the frame that meets it, not on another thread as a window has it by default: the policy asks for
+            // two more frames at most (MostAtlasRedraws) and the buddy then rests, so one that came later would stay a gap in the text.
+            renderer = new VkRenderer(context, (uint)_pixelWidth, (uint)_pixelHeight, sdfInitialAtlasDim: AtlasPageDim) { RasterizeGlyphsInBackground = false };
             _warmer = new BuddyGlyphWarmer(new RendererAtlas(renderer, _font));
             var stage = new BuddyStage(this, _model, _policy, () => _settings, () => BuddyTheme.PaletteFor(_theme), Displays, CatBox, () => _desk.CardFactory<RgbaImage>(),
                 geometry => _desk.Geometry = geometry, _font, _pixelWidth, _pixelHeight, _unitWidth, _unitHeight, _scale, _warmer, _textScale);
