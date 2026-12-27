@@ -485,6 +485,54 @@ public sealed class PlannedDragTests
         page.Sent.Single().Args.ShouldBe(["urgent"]);
     }
 
+    // SE1's URGENT1 (0) | SE1's P (1) | DE1's F (2), which waits for P. DE1 has no other flight, so a drop of F names none.
+    [Theory]
+    [InlineData("lower:0", "urgent")]
+    [InlineData("upper:1", "high")]
+    [InlineData("lower:1", "high")]
+    public void ADropInABandWithNoFlightOfItsNodeIsTakenWhenTheFlightItWaitsForIsAnotherNodes(string gap, string level)
+    {
+        using var page = PlannedOrderTests.Open(PlannedOrderTests.Screen(
+        [
+            PlannedOrderTests.Planned("URGENT1", IssuePriority.Urgent, 4, queues: false),
+            PlannedOrderTests.Planned("P", IssuePriority.High, 9, queues: false),
+            PlannedOrderTests.Planned("F", IssuePriority.Medium, 1, queues: false) with { PeerConnections = [new PeerConnection { Node = "SE1", Code = "P", Since = Live.At }] },
+        ], (l, _) => l with { Node = l.Code == "F" ? De1 : Se1 }));
+        page.View.Shown.Select(l => l.Code).ShouldBe(["URGENT1", "P", "F"]);
+        var row = RowOf(page, int.Parse(gap.Split(':')[1], System.Globalization.CultureInfo.InvariantCulture));
+        var y = gap.StartsWith("upper", StringComparison.Ordinal) ? Upper(row) : Lower(row);
+        var capture = Lift(page, "F");
+
+        capture.Move(At(ListX, y));
+        page.View.Drop.ShouldNotBeNull().Refused.ShouldBeNull();
+        capture.Release(At(ListX, y));
+
+        // DE1 holds nothing of P, which waits for none of its flights, so it takes the call (FlightOrderTests has the node's side).
+        var sent = page.Sent.Single();
+        sent.Node.ShouldBe(De1);
+        sent.Args.ShouldBe([level]);
+    }
+
+    [Fact]
+    public void ADropAheadOfAnotherNodesFlightThatItsNodeHoldsIsRefusedAsTheNodeRefusesIt()
+    {
+        // DE1's B (0, Low, brought forward by P) SE1's P (1) | DE1's F (2), which waits for P: P waits for DE1's B, so DE1 holds it.
+        using var page = PlannedOrderTests.Open(PlannedOrderTests.Screen(
+        [
+            PlannedOrderTests.Planned("P", IssuePriority.High, 9, queues: false) with { PeerConnections = [new PeerConnection { Node = "DE1", Code = "B", Since = Live.At }] },
+            PlannedOrderTests.Planned("F", IssuePriority.Medium, 1, queues: false) with { PeerConnections = [new PeerConnection { Node = "SE1", Code = "P", Since = Live.At }] },
+            PlannedOrderTests.Planned("B", IssuePriority.Low, 5, queues: false),
+        ], (l, _) => l with { Node = l.Code == "P" ? Se1 : De1 }));
+        page.View.Shown.Select(l => l.Code).ShouldBe(["B", "P", "F"]);
+        var capture = Lift(page, "F");
+
+        capture.Move(At(ListX, Lower(RowOf(page, 1))));
+
+        page.View.Drop.ShouldNotBeNull().Words.ShouldBe("Drop: refused, F waits for B, directly or through others, so F cannot go first");
+        capture.Release(At(ListX, Lower(RowOf(page, 1))));
+        page.Sent.ShouldBeEmpty();
+    }
+
     // HIGHA (0) | MED1 (1) | DONE1 (2), landed and kept in Planned by a jump to its page.
     private static PlannedOrderTests.Page WithLandedKept(IssuePriority level)
     {

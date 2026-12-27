@@ -113,6 +113,32 @@ public sealed class FlightQueueOrderTests
         placement.Spots.Select(s => s.Code).ShouldBe(["Z", "X", "F", "Y"]);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void APlaceIsAskedOverWhatTheFlightsNodeHoldsWhateverListIsHandedOver(bool peerWaitsForOurs)
+    {
+        // DE1's F waits for SE1's P, which DE1 holds only where P waits for one of DE1's. Q and R of SE1 have nothing to do with DE1.
+        QueueItem[] items =
+        [
+            Item("F", age: 5, level: IssuePriority.Medium, waits: "SE1/P"), Item("B", age: 1, level: IssuePriority.Low),
+            Item("P", age: 0, node: "SE1", waits: peerWaitsForOurs ? "DE1/B" : "SE1/Q"), Item("Q", age: 2, node: "SE1"), Item("R", age: 3, node: "SE1", waits: "SE1/Q"),
+        ];
+        var held = QueueOrder.HeldBy(items, "de1");
+        held.Select(i => i.Code).ShouldBe(peerWaitsForOurs ? ["F", "B", "P"] : ["F", "B"]);
+
+        foreach (var level in new IssuePriority?[] { IssuePriority.Urgent, IssuePriority.High, IssuePriority.Medium, IssuePriority.Low })
+        {
+            var all = QueueOrder.Place(items, ("DE1", "F"), level, null, before: false);
+            var own = QueueOrder.Place(held, ("DE1", "F"), level, null, before: false);
+            all.Refused.ShouldBe(own.Refused);
+            all.Codes.ShouldBe(own.Codes);
+            all.Spots.ShouldBe(own.Spots);
+            // Held, P (and B, which it brings along) goes ahead of F at High and, as F brings them there, at Urgent; under High nothing at F's level does.
+            (all.Refused is not null).ShouldBe(peerWaitsForOurs && level is IssuePriority.High or IssuePriority.Urgent, $"{level}");
+        }
+    }
+
     [Fact]
     public void AGivenFlightGoesAfterTheFlightsNumberedAheadOfIt() =>
         Codes(Numbered(Item("A", age: 0), 0), Numbered(Item("B", age: 1), 1), Given(Item("G", age: 9), 2), Numbered(Item("C", age: 2), 3), Item("N", age: 3))

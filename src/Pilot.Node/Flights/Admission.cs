@@ -320,8 +320,11 @@ public static class Admission
 
     // Each live flight's spot in the one order of the fleet, by its key.
     private static Dictionary<string, QueueSpot> Spots(IEnumerable<FleetFlight> live) =>
-        QueueOrder.Of(live.Select(f => new QueueItem(f.Node, f.Code, f.Level, f.Place, f.Given, f.ReviewNext, f.Since, [.. f.Waits.Select(w => (w.Node, w.Code))])))
-            .ToDictionary(s => KeyOf(s.Node, s.Code), StringComparer.Ordinal);
+        QueueOrder.Of(live.Select(ItemOf)).ToDictionary(s => KeyOf(s.Node, s.Code), StringComparer.Ordinal);
+
+    /// <summary>A flight of the fleet as <see cref="QueueOrder.Of"/> takes it.</summary>
+    internal static QueueItem ItemOf(FleetFlight f) =>
+        new(f.Node, f.Code, f.Level, f.Place, f.Given, f.ReviewNext, f.Since, [.. f.Waits.Select(w => (w.Node, w.Code))]);
 
     private sealed record Edge(string From, string To, WaitKind? Kind);
 

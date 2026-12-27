@@ -102,8 +102,8 @@ internal sealed partial class FlightsView<TSurface>
         }
     }
 
-    // Why the node would refuse to put the flight at the level before (or after) its neighbour, or first with none, asked of the function flight-order asks, over the
-    // whole page's order: a wait can run through a peer's flight.
+    // Why the node would refuse to put the flight at the level before (or after) its neighbour, or first with none, asked of the function flight-order asks. The whole
+    // page is handed over, as a wait can run through a peer's flight; the function looks only at what the flight's node holds of it.
     private string? Refusal(FlightLine line, IssuePriority? level, string? neighbour, bool after) =>
         QueueOrder.Place(_screen.Queue, (PlayRule.NodeOf(line), line.Code), level, neighbour, before: !after).Refused;
 

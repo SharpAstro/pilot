@@ -40,7 +40,7 @@ public sealed record QueueSpot(string Node, string Code, int Position, int Liste
 
 /// <summary>What <see cref="QueueOrder.Place"/> says a <c>flight-order</c> call would do.</summary>
 /// <param name="Codes">The not-landed flights of the flight's node at the level as they would be numbered, the flight among them: rank 0 first.</param>
-/// <param name="Spots">The one order as it would be then.</param>
+/// <param name="Spots">The one order as it would be then, of what the flight's node holds (<see cref="QueueOrder.HeldBy"/>).</param>
 /// <param name="Refused">Why the order could not hold the place asked for; null when the call is taken.</param>
 public sealed record QueuePlacement(IReadOnlyList<string> Codes, IReadOnlyList<QueueSpot> Spots, string? Refused);
 
@@ -125,14 +125,15 @@ public static class QueueOrder
     /// <paramref name="items"/> (all of them, as <see cref="Of"/> takes them): the numbering of its node's flights of the level, the order then, and why
     /// not. Refused: behind a flight that waits for it or ahead of one it waits for (with no neighbour, one that would go at the level ahead of it), before
     /// a neighbour that another flight's wait would still bring ahead of it, and for a flight not among <paramref name="items"/> (a landed one) or a
-    /// neighbour not among its node's others at the level.
+    /// neighbour not among its node's others at the level. Only what the flight's node holds is looked at (<see cref="HeldBy"/>), so a window that asks
+    /// over the flights of every node it shows gets the answer the node gives over its own.
     /// </summary>
     public static QueuePlacement Place(IReadOnlyList<QueueItem> items, (string Node, string Code) flight, IssuePriority? level, string? neighbour, bool before)
     {
         var self = KeyOf(flight.Node, flight.Code);
         bool Own(string node) => node.Equals(flight.Node, StringComparison.OrdinalIgnoreCase);
         // The flight's old place counts for nothing: it is being given a new one.
-        QueueItem[] moved = [.. items.Select(i => KeyOf(i.Node, i.Code) == self ? i with { Level = level, Rank = null, Given = false } : i)];
+        QueueItem[] moved = [.. HeldBy(items, flight.Node).Select(i => KeyOf(i.Node, i.Code) == self ? i with { Level = level, Rank = null, Given = false } : i)];
         var ofLevel = moved.Where(i => Own(i.Node) && i.Level == level && KeyOf(i.Node, i.Code) != self)
             .Select(i => KeyOf(i.Node, i.Code)).ToHashSet(StringComparer.Ordinal);
         // The level as it is numbered: its own order, before the flights others wait for are brought forward (QueueSpot.Listed). Numbered by the
@@ -180,6 +181,27 @@ public static class QueueOrder
         return Spot(flight.Code).Position < theirs.Position ? null
             : theirs.ForCode is { } by ? $"{neighbour} goes earlier than its place, as {by} waits for it, so {cannot}"
             : cannot;
+    }
+
+    /// <summary>
+    /// What <paramref name="node"/> holds of <paramref name="items"/>, in their order: its own flights, and the other nodes' that wait for one of them,
+    /// directly or through others (what <see cref="AdmissionRow.PeerWaiters"/> lists). Another node's flight that one of its own only waits for is not
+    /// among them.
+    /// </summary>
+    public static IReadOnlyList<QueueItem> HeldBy(IReadOnlyList<QueueItem> items, string node)
+    {
+        var waiters = items.SelectMany(i => i.Waits.Select(w => (Waited: KeyOf(w.Node, w.Code), Waiter: KeyOf(i.Node, i.Code))))
+            .ToLookup(x => x.Waited, x => x.Waiter, StringComparer.Ordinal);
+        var held = items.Where(i => i.Node.Equals(node, StringComparison.OrdinalIgnoreCase)).Select(i => KeyOf(i.Node, i.Code)).ToHashSet(StringComparer.Ordinal);
+        var queue = new Queue<string>(held);
+        while (queue.TryDequeue(out var at))
+        {
+            foreach (var waiter in waiters[at].Where(held.Add))
+            {
+                queue.Enqueue(waiter);
+            }
+        }
+        return [.. items.Where(i => held.Contains(KeyOf(i.Node, i.Code)))];
     }
 
     /// <summary>Whether <paramref name="waiter"/> waits for <paramref name="waited"/>, directly or through other flights of <paramref name="items"/>.</summary>

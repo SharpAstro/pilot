@@ -381,6 +381,23 @@ public sealed class FlightOrderTests : LegCommanderTestsBase
         _state.Flights().ShouldAllBe(f => f.QueuePlace == null);
     }
 
+    [Theory]
+    [InlineData("high")]
+    [InlineData("urgent")]
+    public async Task FirstIsTakenForAFlightThatWaitsOnlyForAPeersFlightThatWaitsForNoneOfOurs(string level)
+    {
+        // SE1's DOT9 is not among this node's peer waiters, so nothing here holds TIA1 back. The window says the same of the drop (PlannedDragTests).
+        _github.HasPriorityField = true;
+        Put(1, IssuePriority.Medium, 0);
+        Put(2, IssuePriority.High, 1);
+        _state.UpdateFlight("TIA1", f => f with { PeerConnections = [new PeerConnection { Node = "SE1", Code = "DOT9", Since = T0 }] });
+
+        var result = await Order("TIA1", level);
+
+        result.Ok.ShouldBeTrue(result.Error);
+        Row(1).QueuePlace?.Given.ShouldBe(true);
+    }
+
     [Fact]
     public async Task FirstIsRefusedForAFlightThatWaitsForAnother()
     {
