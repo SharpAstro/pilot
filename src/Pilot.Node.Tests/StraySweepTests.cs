@@ -743,6 +743,36 @@ public sealed class StraySweepTests
     }
 
     [Fact]
+    public void TheConsoleOfAHelperThatSurvivesItsEndIsStillNotNamed()
+    {
+        Left(601, "VCTIP.EXE", VcTip);
+        Left(602, "conhost.exe", "conhost.exe 0x4", parent: 601);
+        _sweep.SweepOnce().ShouldBeEmpty();
+
+        _sweep.SweepOnce().Select(s => s.Pid).ShouldBe([601]);
+
+        _table.Killed.ShouldBe([601]);
+    }
+
+    [Fact]
+    public void AnOpenCardOfAHelperNowHeldForABuildClosesSayingSo()
+    {
+        OverLimitJob();
+        _table.Add(502, 500, "VBCSCompiler.exe", Began.AddMinutes(1), commandLine: Server);
+        _known["j7"] = [new ProcessIdentity(502, Began.AddMinutes(1))];
+        _sweep.SweepOnce().Select(s => s.Pid).ShouldContain(502);
+
+        Job("j7", 500, Began, TimeSpan.FromMinutes(10), ended: _time.GetUtcNow().AddMinutes(-10));
+        _table.Remove(500);
+        BuildAlive();
+        _sweep.SweepOnce();
+
+        _state.Cards().Single(c => c.Kind == StraySweep.Kind && c.Subject.StartsWith("process:502@", StringComparison.Ordinal))
+            .Outcome.ShouldBe(StraySweep.HeldOutcome);
+        _table.Killed.ShouldNotContain(502);
+    }
+
+    [Fact]
     public void ADifferentProcessAtTheSamePidIsNotTheOneTheCardNamed()
     {
         _table.Add(70, 1, "pwsh.exe", Began.AddHours(1));

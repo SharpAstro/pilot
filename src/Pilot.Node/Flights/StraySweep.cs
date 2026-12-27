@@ -15,7 +15,7 @@ namespace Pilot.Node.Flights;
 /// process descends from it or works in the landed plane's folder, and whose start was read; a node session's own claude process, found by
 /// its identity, that spins after its row has ended or while its session is idle (see <c>CanEnd</c>); and a known toolchain helper (pilot
 /// #2142, <see cref="ToolchainHelpers"/>) that an ended owner the node launched left behind, with no card for it or its own conhost. A shared
-/// helper is held, with no card and no row, while a build is alive. Everything else is named and left to a
+/// helper is held, with no card and no row, while a build is seen alive (<see cref="CompilerServer.BuildAlive"/>), from a landing's end too. Everything else is named and left to a
 /// person, who ends it on its card or with <c>pilot strays end</c>. Any process on the machine that computes without a break for
 /// <see cref="BusyFor"/> rings a <see cref="BusyKind"/> card, for the person to end (the shared compiler server only while no build is alive,
 /// see <c>FindBusy</c>). Waiting is a timer (<see cref="TimeProvider"/>), never a
@@ -150,28 +150,39 @@ public sealed class StraySweep(NodeState state, IProcessTable table, TimeProvide
         string? LineOf(int pid) => lines.TryGetValue(pid, out var line) ? line : lines[pid] = table.DetailsOf(pid)?.CommandLine;
         var buildAlive = new Lazy<bool>(() => CompilerServer.BuildAlive(table.Snapshot(), LineOf, table.StartOf));
 
-        // The toolchain helpers first, as one's conhost can have the lower pid: those ended now, and those held for a build.
-        var helpersEnded = new Dictionary<int, DateTimeOffset>();
+        // The toolchain helpers first, as one's conhost can have the lower pid: each the node may end, and those held for a build.
+        var helpers = new Dictionary<int, DateTimeOffset>();
         var held = new Dictionary<int, DateTimeOffset>();
         var handled = new HashSet<string>(StringComparer.Ordinal);
         foreach (var stray in reading.Strays.Where(s => !NeverEnded(s.Name)))
         {
-            // What NodeMayEnd asks before the node presses End on a card, and a start to tell the process by.
-            if (stray is not { NodeLaunched: true, OwnerEnded: true, ByFolder: false, BySession: false, Start: { } start }
-                || ToolchainHelpers.Of(stray.Name, () => stray.CommandLine) is not { } helper)
+            if (stray.Start is not { } start || ToolchainHelpers.Of(stray.Name, () => stray.CommandLine) is not { } helper)
+            {
+                continue;
+            }
+            // What NodeMayEnd asks before the node presses End on a card.
+            var asHelper = stray is { NodeLaunched: true, OwnerEnded: true, ByFolder: false, BySession: false };
+            if (!asHelper && !CanEnd(stray, landed))
             {
                 continue;
             }
             var key = KeyOf(stray);
-            if (_tried.Contains(key))
-            {
-                // It survived its end: named below.
-                continue;
-            }
-            if (helper.Shared && buildAlive.Value)
+            // A shared helper is held whichever rule would end it, a landed flight's included.
+            if (!_tried.Contains(key) && helper.Shared && buildAlive.Value)
             {
                 held[stray.Pid] = start;
                 handled.Add(key);
+                continue;
+            }
+            if (!asHelper)
+            {
+                // A landed flight's, tied by its folder or session id: CanEnd ends it below.
+                continue;
+            }
+            helpers[stray.Pid] = start;
+            if (_tried.Contains(key))
+            {
+                // It survived its end: named below.
                 continue;
             }
             _tried.Add(key);
@@ -180,22 +191,15 @@ public sealed class StraySweep(NodeState state, IProcessTable table, TimeProvide
             {
                 handled.Add(key);
             }
-            if (outcome is EndOutcome.Ended)
-            {
-                helpersEnded[stray.Pid] = start;
-            }
         }
 
-        // A helper's conhost goes with it. It did not start before its parent, or its parent id is a reused one.
-        static bool IsConsoleOf(Stray stray, Dictionary<int, DateTimeOffset> parents) =>
-            CompilerServer.Image(stray.Name, "conhost") && stray.ParentPid is { } parent && parents.TryGetValue(parent, out var began)
-            && stray.Start is { } start && start >= began;
+        // A helper's conhost goes with it, one that survived its end included.
         foreach (var console in reading.Strays.Where(s => IsConsoleOf(s, held)).ToList())
         {
             held[console.Pid] = console.Start ?? default;
             handled.Add(KeyOf(console));
         }
-        foreach (var console in reading.Strays.Where(s => IsConsoleOf(s, helpersEnded)))
+        foreach (var console in reading.Strays.Where(s => IsConsoleOf(s, helpers)))
         {
             handled.Add(KeyOf(console));
         }
@@ -264,10 +268,15 @@ public sealed class StraySweep(NodeState state, IProcessTable table, TimeProvide
         return named;
     }
 
+    // A conhost did not start before its parent, or its parent id is a reused one.
+    private static bool IsConsoleOf(Stray stray, Dictionary<int, DateTimeOffset> parents) =>
+        CompilerServer.Image(stray.Name, "conhost") && stray.ParentPid is { } parent && parents.TryGetValue(parent, out var began)
+        && stray.Start is { } start && start >= began;
+
     /// <summary>
     /// A landing's own look (pilot #1270): reads the table once and ends the strays of <paramref name="flight"/>'s sessions and of its plane
     /// folder at once, with no <see cref="StrayFinder.EndedGrace"/> (the landing is about to stop those sessions, which may still be running, or they had ended already), before the plane is removed so
-    /// a process holding the folder no longer keeps it. Each ended stray's card closes. Returns the rows it ended; never throws.
+    /// a process holding the folder no longer keeps it. A shared toolchain helper is left running while a build is seen alive, for a later sweep to end. Each ended stray's card closes. Returns the rows it ended; never throws.
     /// </summary>
     public IReadOnlyList<MachineStray> EndOfLanded(FlightRow flight)
     {
@@ -278,7 +287,17 @@ public sealed class StraySweep(NodeState state, IProcessTable table, TimeProvide
                 var now = time.GetUtcNow();
                 var reading = Finder.Find(GatherJobs(now), GatherSessions(now), _history with { OwnerBusy = BusyOwners(now) }, new HashSet<string>([flight.Code], StringComparer.Ordinal));
                 var ended = new List<MachineStray>();
+                // A shared helper is held at a landing as in a sweep, and its conhost with it.
+                var buildAlive = new Lazy<bool>(() => CompilerServer.BuildAlive(table.Snapshot(), pid => table.DetailsOf(pid)?.CommandLine, table.StartOf));
+                var held = new Dictionary<int, DateTimeOffset>();
                 foreach (var stray in reading.Strays)
+                {
+                    if (stray.Start is { } start && ToolchainHelpers.Of(stray.Name, () => stray.CommandLine) is { Shared: true } && buildAlive.Value)
+                    {
+                        held[stray.Pid] = start;
+                    }
+                }
+                foreach (var stray in reading.Strays.Where(s => !held.ContainsKey(s.Pid) && !IsConsoleOf(s, held)))
                 {
                     var ofFlight = string.Equals(stray.OwnerFlight, flight.Code, StringComparison.Ordinal)
                         || (stray.OwnerFolder is { Length: > 0 } folder && InFolder(folder, flight.Worktree));

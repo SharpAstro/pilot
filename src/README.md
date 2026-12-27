@@ -3837,15 +3837,15 @@ itself, through `IProcessTable.Kill`, only in the cases below, and only when the
 Handled `stray-killed` card and in node.log, and a process that survives is named on a card at the next sweep. One case is a toolchain
 helper (#2142, `ToolchainHelpers`, a short list of exact names: `vctip.exe`, the C# compiler server, an MSBuild `/nodemode` node) left by
 an owner the node started that has ended, where the process is tied neither by folder nor by session id. It gets no card, and neither does
-its own `conhost.exe`. The compiler server and an MSBuild node are shared, so while a build is alive anywhere on the machine (#2164, also a
-live `csc` or `vbc`) they are held: left running with no card and no row, looked at again at the next sweep, and still seen by the busy
+its own `conhost.exe`, not even when the helper survives its end and is named. The compiler server and an MSBuild node are shared, so while
+the node sees a build alive anywhere on the machine (#2164, also a live `csc` or `vbc`; which builds it sees is said below) they are held: left running with no card and no row, looked at again at the next sweep, and still seen by the busy
 look below. Every other leftover of an ended job, a `testhost` included, is only named. A node session's own `claude` is also found by identity, wherever it hangs (#1354): a process whose command line starts
 one of the session's ids (`--session-id`, else `--resume`) under its name (`-n`), started by the row's end plus the 2 minute grace, belongs to
 that session, so a session whose row reads ended while its process runs on below Claude Code's own launcher is still seen
 (se1-fix-tianwen-2480 span a core for 33 h that way). The node ends such a process itself only while it spins (0.5 cores or more since
 the last sweep): once its row has ended, or while its live session is idle; a quiet one is only named, as the row may have ended while
 the session still works (#1355). The watchtower's own process is never ended for spinning while its row is live, only named. The node's own press on a stray card
-(`NodePress`) never ends a process found by session id either: a quiet one is the person's to end. Anything else is only named. A landed flight is the exception (#1270): when it lands, the node ends the strays of its sessions at once, with no 2 minute grace, those descended from a session and those only working in its plane folder, before the plane is removed, and again on every later sweep; the landing's Handled line names what it ended. Separately, the sweep looks at every process on the machine, the node's or not:
+(`NodePress`) never ends a process found by session id either: a quiet one is the person's to end. Anything else is only named. A landed flight is the exception (#1270): when it lands, the node ends the strays of its sessions at once, with no 2 minute grace, those descended from a session and those only working in its plane folder, before the plane is removed, and again on every later sweep; the landing's Handled line names what it ended. The hold of a shared helper stands here too: while a build is seen, a landed flight's compiler server or MSBuild node is left running, even one working in its plane, and a later sweep ends it. Separately, the sweep looks at every process on the machine, the node's or not:
 one that used 0.8 of a core or more in every interval between sweeps for 30 minutes, and is no running job's (a job's time limit bounds
 those), rings a `busy-process` card with its pid, command line, owner (a node session, found by pid or by its session id and name, or none)
 and kill command, and an End press for the person (`end-stray`); with the investigator on, its action or issue outcome on the card holds that process's card for a day as a person's dismissal does (PIL1709); that settling or a person's dismissal also holds, for the same day, the next busy process of the same chain (PIL1884): the same image name, and a shared ancestor that names the work (a script runner such as `pwsh -File chain.ps1`) still running with the same start, found by walking up from the process and stopping at a terminal, an interactive shell, a Claude session or the node (`ProcessChain`; the card stores it as `CardRow.Process`, optional, so `NodeWire.Version` stays). No card or investigator run starts for it, it stays in `pilot strays` and can be ended there, and the hold survives a restart; the node never presses it, and offers no End for itself or the shell's,
@@ -3854,8 +3854,10 @@ computing or is gone. One process is left out while it has work: the shared C# c
 VBCSCompiler.dll) computes for whichever build connects, so its half hour restarts at every sweep that finds a building dotnet or MSBuild
 alive, in a job's tree or outside any job (#2164). A dotnet run or dotnet test with a child other than a build tool is past its build, and
 an idle MSBuild `/nodemode` worker is none. An open card of the server then closes saying a build is running that it may be compiling for,
-and its next card is no repeat. Known limits: builds are seen at each 5 minute sweep, not between two, and a build Visual Studio runs in
-itself is not seen. The strays also ride on the machine row (`MachineRow.Strays`, optional, so `NodeWire.Version`
+and its next card is no repeat. Known limits, for this and for the hold of a shared helper: builds are seen at each 5 minute sweep, not between two; a build Visual Studio
+runs (in `devenv` and MSBuild `/nodemode` workers) is not seen; and a solution-wide `dotnet test` stops counting once a test host is its
+direct child, though other projects may still compile. A shared helper can so be ended under such a build. The node's own jobs are no
+clients of one (`BuildEnvironment` turns node reuse and shared compilation off). The strays also ride on the machine row (`MachineRow.Strays`, optional, so `NodeWire.Version`
 stays), which `pilot strays` lists with each one's why, command line and kill command, and the Machine part of `pilot status` shows
 as a `strays` line with one line under it for each. The sweep remembers a session's last process (pid and start, the first start seen for
 that pid) in memory only, so that a leftover of a session that ended can be tied to it by the lost parent's pid; a pid whose start

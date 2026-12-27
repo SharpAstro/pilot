@@ -17,7 +17,8 @@ internal static class CompilerServer
     /// Whether some process of the table is a building dotnet or MSBuild (MSBuild's <c>/nodemode</c> workers, which outlive a build, are not),
     /// or a live C# or VB compiler, a client in its own right. A dotnet run (also written <c>dotnet file.cs</c>) or dotnet test past its build is none: it stays as the parent of its program, for days for a server (DE1, 2026-12-26),
     /// so it counts only while it has no child but the build's own tools. Command lines are asked for only of processes named dotnet or MSBuild,
-    /// and an unreadable one is no evidence of a build.
+    /// and an unreadable one is no evidence of a build. Not every build is seen (src/README.md, the stray sweep): a Visual Studio build, and
+    /// the projects a dotnet test still compiles once a test host is its child.
     /// </summary>
     public static bool BuildAlive(IReadOnlyList<ProcessEntry> entries, Func<int, string?> commandLineOf, Func<int, DateTimeOffset?> startOf) =>
         entries.Any(e => IsCompiler(e, commandLineOf)
