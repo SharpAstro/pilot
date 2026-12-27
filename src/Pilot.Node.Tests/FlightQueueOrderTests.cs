@@ -39,10 +39,79 @@ public sealed class FlightQueueOrderTests
         Codes(Numbered(Item("A", age: 5), 0), Numbered(Item("B", age: 1), 1)).ShouldBe(["B", "A"]);
 
     [Fact]
-    public void AFlightNumberedBehindAGivenOneThatNowSortsFirstDoesNotGetAheadOfIt() =>
+    public void AFlightNumberedBehindThatNowSortsFirstDoesNotGetAheadOfAGivenOneWithNoOtherNumberedBehind() =>
         // B was numbered ahead of the given G and A behind it; A now sorts before B, and G does not fall behind A to stay behind B.
         Codes(Numbered(Item("A", age: 0), 3), Numbered(Item("B", age: 1), 0), Given(Item("G", age: 9), 1), Item("N", age: 2))
             .ShouldBe(["G", "A", "B", "N"]);
+
+    [Fact]
+    public void AFlightNumberedBehindThatNowSortsBeforeOneNumberedAheadGoesAheadOfTheGivenOneWithIt() =>
+        // As above with C numbered behind too: G stays behind B, which it was put after, and A, sorting before B, is ahead of both.
+        Codes(Numbered(Item("A", age: 0), 3), Numbered(Item("B", age: 1), 0), Given(Item("G", age: 9), 1), Numbered(Item("C", age: 2), 4))
+            .ShouldBe(["A", "B", "G", "C"]);
+
+    [Theory]
+    [InlineData("review-next")]
+    [InlineData("dependent")]
+    [InlineData("older")]
+    [InlineData("peer")]
+    public void AFlightNeverNumberedDoesNotGetAheadOfAGivenOneThatHasOneNumberedBehindIt(string why)
+    {
+        // G was given first and A numbered behind it; N came after that call, and the rules put it before A.
+        var n = Item("N", age: why == "older" ? 0 : 7, node: why == "peer" ? "SE1" : "DE1") with { ReviewNext = why is "review-next" or "peer" };
+        QueueItem[] items = [Given(Item("G", age: 9), 0), Numbered(Item("A", age: 1), 1), n];
+        if (why == "dependent")
+        {
+            items = [.. items, Item("W", age: 8, waits: "N")];
+        }
+
+        Codes(items).Take(3).ShouldBe(["G", "N", "A"]);
+        // A later call numbers the level by that order, so N stays behind G.
+        if (why != "peer")
+        {
+            QueueOrder.Place([.. items, Item("H", age: 10)], ("DE1", "H"), IssuePriority.High, "A", before: false).Codes.Take(4).ShouldBe(["G", "N", "A", "H"]);
+        }
+    }
+
+    [Theory]
+    [InlineData("GONE", null)]
+    [InlineData("A", "GONE")]
+    [InlineData("A", "M")]
+    [InlineData("A", "A")]
+    public void PlaceRefusesAFlightOrANeighbourTheLevelDoesNotHold(string code, string? neighbour)
+    {
+        QueueItem[] items = [Item("A"), Item("B", age: 1), Item("M", level: IssuePriority.Medium)];
+
+        foreach (var before in new[] { true, false })
+        {
+            QueueOrder.Place(items, ("DE1", code), IssuePriority.High, neighbour, before).Refused.ShouldNotBeNull().ShouldContain(neighbour ?? code);
+        }
+    }
+
+    [Theory]
+    [InlineData(IssuePriority.Urgent, false)]
+    [InlineData(IssuePriority.High, true)]
+    [InlineData(IssuePriority.Low, true)]
+    public void FirstIsRefusedOnlyForAWaitThatGoesAheadOfItAtTheLevel(IssuePriority waitedLevel, bool refused)
+    {
+        QueueItem[] items = [Item("F", age: 5, waits: "X"), Item("X", level: waitedLevel, age: 3), Item("Y")];
+
+        var placement = QueueOrder.Place(items, ("DE1", "F"), IssuePriority.High, null, before: false);
+
+        (placement.Refused is not null).ShouldBe(refused);
+        placement.Spots.Select(s => s.Code).ShouldBe(["X", "F", "Y"]);
+    }
+
+    [Fact]
+    public void FirstIsTakenWhenWhatItWaitsForIsBroughtToAMoreUrgentLevel()
+    {
+        // F waits for Urgent X, which waits for High Z: both go at Urgent, so F is first at High.
+        var placement = QueueOrder.Place([Item("F", age: 5, waits: "X"), Item("X", level: IssuePriority.Urgent, waits: "Z"), Item("Z", age: 3), Item("Y")],
+            ("DE1", "F"), IssuePriority.High, null, before: false);
+
+        placement.Refused.ShouldBeNull();
+        placement.Spots.Select(s => s.Code).ShouldBe(["Z", "X", "F", "Y"]);
+    }
 
     [Fact]
     public void AGivenFlightGoesAfterTheFlightsNumberedAheadOfIt() =>

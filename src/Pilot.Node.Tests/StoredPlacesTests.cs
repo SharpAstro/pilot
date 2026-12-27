@@ -126,5 +126,7 @@ public sealed class StoredPlacesTests
         at.ShouldBeLessThan(order.IndexOf("DOT392"));
         ordered.ShouldAllBe(code => at < order.IndexOf(code));
         order.Where(ordered.Contains).ShouldBe(ordered);
+        // DOT470, made since the last order call and never numbered, does not get ahead of the ordered flights either.
+        order.IndexOf("DOT470").ShouldBeGreaterThan(order.IndexOf(ordered[^1]));
     }
 }

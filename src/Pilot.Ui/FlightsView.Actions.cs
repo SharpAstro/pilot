@@ -66,16 +66,20 @@ internal sealed partial class FlightsView<TSurface>
     /// <summary>
     /// The Move up and Move down entries of <paramref name="line"/> at <paramref name="index"/> of the banded list: each names the nearest flight on the
     /// flight's own node in its band whose own level is the band's (the node refuses any other), and is dead with the reason for a flight pulled into
-    /// another level's band, at the band's end, past a flight that waits for it or that it waits for, for a stale row or while one is pending.
+    /// another level's band, at the band's end, past a flight that waits for it or that it waits for, for a stale row or while one is pending. A flight that is done (one a jump keeps in the list) has neither entry and is no neighbour.
     /// </summary>
     private IEnumerable<DropdownItem<string>> MoveItems(FlightLine line, int index)
     {
+        if (PlayRule.IsDone(line))
+        {
+            yield break;
+        }
         var lines = _screen.Lines;
         string? Neighbour(int step)
         {
             for (var i = index + step; i >= 0 && i < lines.Count && lines[i].Band == line.Band; i += step)
             {
-                if ((lines[i].Node?.Key ?? "") == (line.Node?.Key ?? "") && lines[i].Level == line.Band)
+                if (!PlayRule.IsDone(lines[i]) && (lines[i].Node?.Key ?? "") == (line.Node?.Key ?? "") && lines[i].Level == line.Band)
                 {
                     return lines[i].Code;
                 }
@@ -98,9 +102,9 @@ internal sealed partial class FlightsView<TSurface>
         }
     }
 
-    // Why the node would refuse to put the flight at the level before (or after) its neighbour, asked of the function flight-order asks, over the
+    // Why the node would refuse to put the flight at the level before (or after) its neighbour, or first with none, asked of the function flight-order asks, over the
     // whole page's order: a wait can run through a peer's flight.
-    private string? Refusal(FlightLine line, IssuePriority? level, string neighbour, bool after) =>
+    private string? Refusal(FlightLine line, IssuePriority? level, string? neighbour, bool after) =>
         QueueOrder.Place(_screen.Queue, (PlayRule.NodeOf(line), line.Code), level, neighbour, before: !after).Refused;
 
     // Why a pulled-forward flight takes no move inside the band it stands in: flight-order would write that band's level to its issue.

@@ -459,4 +459,83 @@ public sealed class PlannedDragTests
 
         page.View.Drop.ShouldNotBeNull().Words.ShouldBe("Drop: refused, N goes earlier than its place, as W waits for it, so A cannot go before N");
     }
+
+    [Fact]
+    public void ADropInABandWithNoFlightOfItsNodeIsRefusedWhenAFlightItWaitsForWouldGoAheadOfItThere()
+    {
+        // DE1's URGENT1 (0) | SE1's Z (1) F (2, waits for Z)
+        using var page = PlannedOrderTests.Open(PlannedOrderTests.Screen(
+        [
+            PlannedOrderTests.Planned("URGENT1", IssuePriority.Urgent, 4, queues: false),
+            PlannedOrderTests.Planned("Z", IssuePriority.High, 9, queues: false),
+            PlannedOrderTests.Planned("F", IssuePriority.High, 1, queues: false) with { Connections = ["Z"] },
+        ], (l, _) => l with { Node = l.Code == "URGENT1" ? De1 : Se1 }));
+        var capture = Lift(page, "F");
+        var y = Lower(RowOf(page, 0));
+
+        capture.Move(At(ListX, y));
+        page.View.Drop.ShouldNotBeNull().Words.ShouldBe("Drop: refused, F waits for Z, directly or through others, so F cannot go first");
+        capture.Release(At(ListX, y));
+        page.Sent.ShouldBeEmpty();
+
+        // Z waits for nothing: it is taken, at the level alone.
+        capture = Lift(page, "Z");
+        capture.Move(At(ListX, y));
+        capture.Release(At(ListX, y));
+        page.Sent.Single().Args.ShouldBe(["urgent"]);
+    }
+
+    // HIGHA (0) | MED1 (1) | DONE1 (2), landed and kept in Planned by a jump to its page.
+    private static PlannedOrderTests.Page WithLandedKept(IssuePriority level)
+    {
+        var page = PlannedOrderTests.Open(PlannedOrderTests.Screen(
+        [
+            PlannedOrderTests.Planned("HIGHA", IssuePriority.High, 9, queues: false),
+            PlannedOrderTests.Planned("MED1", IssuePriority.Medium, 5, queues: false),
+            PlannedOrderTests.Planned("DONE1", level, 7, queues: false) with { State = FlightState.Landed, LandedAt = Live.At },
+        ]));
+        page.View.OpenDetail("DONE1");
+        page.View.CloseDetail();
+        page.Draw();
+        page.View.Shown.Select(l => l.Code).ShouldBe(["HIGHA", "MED1", "DONE1"]);
+        return page;
+    }
+
+    [Theory]
+    [InlineData(IssuePriority.High)]
+    [InlineData(IssuePriority.Medium)]
+    public void ALandedRowKeptByAJumpHasNoGripAndNoMoveAndIsNoNeighbourInAMenu(IssuePriority level)
+    {
+        using var page = WithLandedKept(level);
+        GripOf(page, "DONE1").ShouldBeNull();
+        GripOf(page, "MED1").ShouldNotBeNull();
+
+        DropdownItem<string>[] Moves(int index)
+        {
+            page.View.OpenMenu(page.View.Shown[index], index, new PointerPress(100f, 100f, MouseButton.Right, InputModifier.None, 1));
+            return [.. page.View.MenuItems.Where(i => i.Label is FlightAction.MoveUp or FlightAction.MoveDown)];
+        }
+        Moves(2).ShouldBeEmpty();
+        // MED1 is alone among the waiting flights of its band, whatever the landed row under it says.
+        var moves = Moves(1);
+        moves.Length.ShouldBe(2);
+        moves.ShouldAllBe(i => !i.IsEnabled && i.Tooltip != null && i.Tooltip.Contains("of its node's flights at Medium"));
+    }
+
+    [Theory]
+    [InlineData(IssuePriority.High, "MED1", "high", "HIGHA")]
+    [InlineData(IssuePriority.Medium, "HIGHA", "medium", "MED1")]
+    public void ADropBesideALandedRowKeptByAJumpNamesAWaitingFlight(IssuePriority landedAt, string dragged, string level, string neighbour)
+    {
+        using var page = WithLandedKept(landedAt);
+        foreach (var lower in new[] { false, true })
+        {
+            page.Sent.Clear();
+            var capture = Lift(page, dragged);
+            var y = lower ? Lower(RowOf(page, 2)) : Upper(RowOf(page, 2));
+            capture.Move(At(ListX, y));
+            capture.Release(At(ListX, y));
+            page.Sent.Single().Args.ShouldBe([level, "after", neighbour]);
+        }
+    }
 }

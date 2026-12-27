@@ -55,8 +55,8 @@ internal sealed partial class FlightsView<TSurface>
     /// <summary>Whether the grips show at all: the banded list, in a window that can command and has a node to send to.</summary>
     private bool GripsShown => Banded && CanCommand && OnAction is not null;
 
-    /// <summary>Whether <paramref name="line"/> can be dragged: grips shown, not stale, and its node is one this window commands.</summary>
-    private bool DragOffered(FlightLine line) => GripsShown && line.Stale is null && WatchOnly(line) is null;
+    /// <summary>Whether <paramref name="line"/> can be dragged: grips shown, not stale, and its node is one this window commands. A flight that is done (one a jump keeps in the list) has no place to be dragged to.</summary>
+    private bool DragOffered(FlightLine line) => GripsShown && !PlayRule.IsDone(line) && line.Stale is null && WatchOnly(line) is null;
 
     private Layout.Node? Grip(FlightLine line) =>
         DragOffered(line)
@@ -138,8 +138,8 @@ internal sealed partial class FlightsView<TSurface>
         var nearest = int.MaxValue;
         for (var j = 0; j < lines.Count; j++)
         {
-            // Only a flight whose own level is the band's: the node refuses any other (#2188).
-            if (j == own || lines[j].Band != level || lines[j].Level != level || (lines[j].Node?.Key ?? "") != node)
+            // Only a waiting flight whose own level is the band's: the node refuses any other (#2188).
+            if (j == own || PlayRule.IsDone(lines[j]) || lines[j].Band != level || lines[j].Level != level || (lines[j].Node?.Key ?? "") != node)
             {
                 continue;
             }
@@ -153,7 +153,8 @@ internal sealed partial class FlightsView<TSurface>
                 after = upper;
             }
         }
-        return new DropPlace(before, above, level, neighbour, after, Stays: false) { Refused = level == lines[own].Band && PulledRefusal(lines[own]) is { } pulled ? pulled : neighbour is null ? null : Refusal(lines[own], level, neighbour, after) };
+        var pulled = level == lines[own].Band ? PulledRefusal(lines[own]) : null;
+        return new DropPlace(before, above, level, neighbour, after, Stays: false) { Refused = pulled ?? Refusal(lines[own], level, neighbour, after) };
     }
 
     // The gap under a pointer, from what was painted: the index of the row it goes before (0 to the row count), and whether it is the gap above a band's

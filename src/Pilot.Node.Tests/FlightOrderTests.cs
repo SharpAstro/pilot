@@ -395,6 +395,20 @@ public sealed class FlightOrderTests : LegCommanderTestsBase
     }
 
     [Fact]
+    public async Task FirstIsTakenForAFlightThatWaitsOnlyForAMoreUrgentOne()
+    {
+        Put(1, IssuePriority.High, 0);
+        Put(2, IssuePriority.High, 1);
+        Put(3, IssuePriority.Urgent, 2);
+        Waits(2, 3);
+
+        var result = await Order("TIA2", "high");
+
+        result.Made.ShouldBe("TIA2 now first at High, before TIA1");
+        Queue().ShouldBe(["TIA3", "TIA2", "TIA1"]);
+    }
+
+    [Fact]
     public async Task BeforeAFlightThatAMoreUrgentOneWaitsForIsRefused()
     {
         _github.HasPriorityField = true;
