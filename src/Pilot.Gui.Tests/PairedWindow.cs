@@ -29,6 +29,35 @@ public sealed class PairedWindow : IAsyncLifetime
     public NodeClient Connect(string endpoint, string? pairing, string name) => NodeClient.Remote(endpoint, pairing, name, Keys);
 }
 
+/// <summary>An <see cref="HttpListener"/> on a loopback port that nobody else has. It cannot be given just any free port, so one is picked, and another where somebody took that meanwhile.</summary>
+internal static class LoopbackHttp
+{
+    private const int Tries = 20;
+
+    public static HttpListener Start(out int port)
+    {
+        for (var tried = 1; ; tried++)
+        {
+            using (var probe = new TcpListener(IPAddress.Loopback, 0))
+            {
+                probe.Start();
+                port = ((IPEndPoint)probe.LocalEndpoint).Port;
+            }
+            var listener = new HttpListener();
+            listener.Prefixes.Add($"http://127.0.0.1:{port}/");
+            try
+            {
+                listener.Start();
+                return listener;
+            }
+            catch (HttpListenerException) when (tried < Tries)
+            {
+                listener.Close();
+            }
+        }
+    }
+}
+
 /// <summary>Makes a listener of a test's own a node that this machine was paired with: it stands in front of it, proves a key of its own on every connection, and hands on what is said over it.</summary>
 internal sealed class PairedFront : IDisposable
 {
