@@ -12,9 +12,10 @@ namespace Pilot.Node.Designs;
 /// other session and tool, gets no answer (the call goes on as it would).
 /// </summary>
 /// <remarks>
-/// A designer's <c>Bash</c> or <c>PowerShell</c> line is held too, by an allow-list rather than a guess at every way a shell can write: it runs
+/// A designer's shell line is held too, by an allow-list rather than a guess at every way a shell can write: it runs
 /// only a <c>pilot design</c> verb or one read-only program, alone, with no operator outside quotes, named bare or (pilot only) by the node's
-/// own CLI path (<see cref="ShellAllowed"/>). A designer is the session whose row says so, or, before the tracker has listed it, one whose name is a designer's (the hook carries only
+/// own CLI path (<see cref="ShellAllowed"/>). That is the line of a <c>Bash</c>, <c>PowerShell</c> or <c>Monitor</c> call, and one it hands the node to run through
+/// pilot's own MCP tools (<see cref="PilotTools"/>). A designer is the session whose row says so, or, before the tracker has listed it, one whose name is a designer's (the hook carries only
 /// the folder it works in, which is the design's folder, so the design is read from that).
 /// </remarks>
 public sealed partial class DesignerGuard(NodeState state, DesignStore store)
@@ -23,7 +24,15 @@ public sealed partial class DesignerGuard(NodeState state, DesignStore store)
     public string Cli { get; init; } = Briefs.PilotCli();
 
     private static readonly string[] WriteTools = ["Edit", "Write", "MultiEdit", "NotebookEdit"];
-    private static readonly string[] ShellTools = ["Bash", "PowerShell"];
+    private static readonly string[] ShellTools = ["Bash", "PowerShell", "Monitor"];
+
+    /// <summary>The tools of pilot's MCP server that have the node run a command, each with its inputs that hold one.</summary>
+    internal static readonly IReadOnlyDictionary<string, string[]> PilotTools = new Dictionary<string, string[]>(StringComparer.Ordinal)
+    {
+        ["mcp__pilot__run"] = ["command", "restart-if"],
+        ["mcp__pilot__bench"] = ["command", "fetch"],
+        ["mcp__pilot__leg_plan"] = ["check"],
+    };
 
     /// <summary>The <c>pilot design</c> verbs a designer may run from the shell.</summary>
     internal static readonly string[] DesignVerbs = ["draft", "check", "render", "publish", "show", "chat"];
@@ -31,8 +40,8 @@ public sealed partial class DesignerGuard(NodeState state, DesignStore store)
     /// <summary>The read-only programs a designer may run from the shell, alone (no pipe, redirect or chain).</summary>
     internal static readonly string[] ReadOnly = ["ls", "dir", "cat", "type", "pwd", "head", "tail", "wc", "grep", "findstr", "get-content", "get-childitem", "get-location", "select-string"];
 
-    /// <summary>The matcher of the synchronous PreToolUse hook a designer is started with: the file tools and the shell.</summary>
-    public const string Matcher = "Edit|Write|MultiEdit|NotebookEdit|Bash|PowerShell";
+    /// <summary>The matcher of the synchronous PreToolUse hook a designer is started with: the file tools, the shell and pilot's own tools that run a command.</summary>
+    public const string Matcher = "Edit|Write|MultiEdit|NotebookEdit|Bash|PowerShell|Monitor|mcp__pilot__run|mcp__pilot__bench|mcp__pilot__leg_plan";
 
     [System.Text.RegularExpressions.GeneratedRegex(@"-dsn(\d+)-designer$", System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant)]
     private static partial System.Text.RegularExpressions.Regex DesignerNamePattern();
@@ -42,7 +51,7 @@ public sealed partial class DesignerGuard(NodeState state, DesignStore store)
     {
         if (hook.ValueKind != JsonValueKind.Object
             || ClaudeAgentsJson.Text(hook, "hook_event_name") != "PreToolUse"
-            || ClaudeAgentsJson.Text(hook, "tool_name") is not { Length: > 0 } tool || !(WriteTools.Contains(tool) || ShellTools.Contains(tool))
+            || ClaudeAgentsJson.Text(hook, "tool_name") is not { Length: > 0 } tool || !(WriteTools.Contains(tool) || ShellTools.Contains(tool) || PilotTools.ContainsKey(tool))
             || ClaudeAgentsJson.Text(hook, "session_id") is not { Length: > 0 } session
             || ClaudeAgentsJson.Text(hook, "cwd") is not { Length: > 0 } cwd
             || !hook.TryGetProperty("tool_input", out var input) || input.ValueKind != JsonValueKind.Object)
@@ -55,10 +64,9 @@ public sealed partial class DesignerGuard(NodeState state, DesignStore store)
             {
                 return null;
             }
-            if (ShellTools.Contains(tool))
+            if (!WriteTools.Contains(tool))
             {
-                var command = ClaudeAgentsJson.Text(input, "command");
-                return command is { Length: > 0 } && ShellAllowed(command, tool == "PowerShell", Cli)
+                return Runs(tool, input)
                     ? null
                     : Answer($"{id}'s designer runs only `pilot design draft|check|render|publish|show|chat` and read-only commands (ls, cat, type, grep, Get-Content, Get-ChildItem), each alone: "
                         + "no pipe, redirect, chain or substitution, and in bash no backslash outside quotes (use / in a path). "
@@ -78,6 +86,29 @@ public sealed partial class DesignerGuard(NodeState state, DesignStore store)
             return null;
         }
     }
+
+    /// <summary>
+    /// Whether every line that a call of <paramref name="tool"/> runs is one a designer may run. A line for the node is read as either shell reads it, since the node it is for may be another machine's. A
+    /// <c>Monitor</c> on a socket has no line and runs nothing.
+    /// </summary>
+    private bool Runs(string tool, JsonElement input)
+    {
+        if (!PilotTools.TryGetValue(tool, out var holds))
+        {
+            return tool == "Monitor" && !input.TryGetProperty("command", out _)
+                || ClaudeAgentsJson.Text(input, "command") is { Length: > 0 } command && ShellAllowed(command, tool == "PowerShell", Cli);
+        }
+        return holds.All(name => !input.TryGetProperty(name, out var value) || value.ValueKind == JsonValueKind.Null
+            || LineOf(value) is { } line && ShellAllowed(line, powershell: false, Cli) && ShellAllowed(line, powershell: true, Cli));
+    }
+
+    // A line as the node makes it from what the tool was given: one text, or words that it joins.
+    private static string? LineOf(JsonElement value) => value.ValueKind switch
+    {
+        JsonValueKind.String => value.GetString(),
+        JsonValueKind.Array when value.EnumerateArray().All(word => word.ValueKind == JsonValueKind.String) => ShellLine.JoinForJob([.. value.EnumerateArray().Select(word => word.GetString() ?? "")]),
+        _ => null,
+    };
 
     /// <summary>
     /// Whether a designer's shell line may run: one simple command, with no <c>$</c>, backtick, redirect, pipe, chain or grouping outside quotes,

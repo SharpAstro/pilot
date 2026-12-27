@@ -39,8 +39,7 @@ public sealed class CrashDumpsSetupTests : IDisposable
             CrashDumpSetting = () => fake.Registry,
             RunElevated = (_, arguments) =>
             {
-                var file = arguments[(arguments.IndexOf("-File \"", StringComparison.Ordinal) + 7)..].TrimEnd('"');
-                var text = File.ReadAllText(file);
+                var text = ElevatedScriptTests.TextOf(arguments);
                 fake.Scripts.Add(text);
                 return fake.OnRun(text);
             },

@@ -203,8 +203,8 @@ public static partial class DefenderExclusions
         live.Readable || record is null ? live : live with { Readable = true, Paths = record.Paths, Processes = record.Processes };
 
     /// <summary>
-    /// The elevated script: one <c>Add-MpPreference</c> line for each folder and each process, each in single quotes, which
-    /// pwsh takes literally, with a quote in a name doubled. Adding one that is there changes nothing. With
+    /// The elevated script: one <c>Add-MpPreference</c> line for each folder and each process, each as a string that
+    /// pwsh takes literally (<see cref="ElevatedScript.Quoted"/>). Adding one that is there changes nothing. With
     /// <paramref name="recordPath"/> it ends by writing Get-MpPreference's exclusions there as JSON (<see cref="Record"/>), when it
     /// can read them, for the node, which cannot.
     /// </summary>
@@ -229,7 +229,7 @@ public static partial class DefenderExclusions
         return script.ToString().TrimEnd('\n');
     }
 
-    private static string Quote(string value) => $"'{value.Replace("'", "''")}'";
+    private static string Quote(string value) => ElevatedScript.Quoted(value);
 
     /// <summary>The dotnet root (the folder that holds <c>sdk</c>) from <c>dotnet --list-sdks</c>: <c>10.0.100 [C:\Program Files\dotnet\sdk]</c>; null when it lists none.</summary>
     public static string? SdkRoot(string listSdks)

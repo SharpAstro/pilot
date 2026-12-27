@@ -125,6 +125,27 @@ public sealed class GuardRouteTests : IDisposable
         (await GuardAsync(Request(input, session: ""))).Status.ShouldBe(StatusCodes.Status204NoContent);
     }
 
+    /// <summary>A node session that has moved to another folder is still one: the header its hook sends says so, or the roster.</summary>
+    [Fact]
+    public async Task AMergeIsRefusedToANodeSessionInAnyFolderByTheHeaderOrTheRoster()
+    {
+        var input = Input("gh pr merge 1", cwd: "/work/repo");
+        (await GuardAsync(Request(input, session: "worker"))).Body.ShouldContain("pilot flight merge");
+        (await GuardAsync(Request(input, session: ""))).Status.ShouldBe(StatusCodes.Status204NoContent);
+
+        SessionRoster.Mark(SessionRoster.FileIn(_options.DataFolder), Session);
+
+        (await GuardAsync(Request(input))).Body.ShouldContain("pilot flight merge");
+    }
+
+    [Fact]
+    public async Task AMonitorsLineIsReadForBothRules()
+    {
+        (await GuardAsync(Request(Input("while true; do gh pr merge 1; sleep 30; done", tool: "Monitor")))).Body.ShouldContain("pilot flight merge");
+        (await GuardAsync(Request(Input("dotnet test src/X.Tests", tool: "Monitor"), session: "worker"))).Body.ShouldContain("pilot test");
+        (await GuardAsync(Request(Input("tail -f build.log", tool: "Monitor"), session: "worker"))).Status.ShouldBe(StatusCodes.Status204NoContent);
+    }
+
     [Fact]
     public async Task APersonsSessionInItsOwnFolderGets204()
     {

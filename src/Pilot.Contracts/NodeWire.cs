@@ -145,7 +145,7 @@ public static class NodeWire
     /// <summary><c>POST</c>: one Claude Code hook's stdin, as <c>pilot-node hook</c> forwards it. This machine only.</summary>
     public const string HooksRoute = "/api/v1/hooks";
 
-    /// <summary>The merge and test guard for a Bash or PowerShell PreToolUse: the deny <c>pilot-node merge-guard</c> prints, or 204 (#1811).</summary>
+    /// <summary>The merge and test guard for a shell call's PreToolUse (Bash, PowerShell, Monitor): the deny <c>pilot-node merge-guard</c> prints, or 204 (#1811).</summary>
     public const string HooksGuardRoute = "/api/v1/hooks/guard";
 
     /// <summary>

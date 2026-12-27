@@ -163,7 +163,7 @@ public sealed class DefenderTests : IDisposable
         string? elevated = null;
         var setup = Setup(() => Json(paths: [Hidden], processes: [Hidden]), elevated: (_, args) =>
         {
-            elevated = File.ReadAllText(args.Split("-File \"")[1].TrimEnd('"'));
+            elevated = ElevatedScriptTests.TextOf(args);
             WriteRecord([Repos, Packages, Data], at: "2026-10-27T09:00:00.0000000+01:00");
             return true;
         });
@@ -248,7 +248,7 @@ public sealed class DefenderTests : IDisposable
         var setup = Setup(() => Json(paths: [.. excluded], processes: [.. excludedProcesses]), elevated: (_, args) =>
         {
             prompts++;
-            elevated = File.ReadAllText(args.Split("-File \"")[1].TrimEnd('"'));
+            elevated = ElevatedScriptTests.TextOf(args);
             excluded.AddRange([Repos, Data]);
             excludedProcesses.AddRange(DefenderExclusions.Processes);
             return true;
@@ -290,7 +290,7 @@ public sealed class DefenderTests : IDisposable
         var setup = Setup(() => Json(paths: [Repos, Packages, Data], processes: [.. excludedProcesses]),
             elevated: (_, args) =>
             {
-                elevated = File.ReadAllText(args.Split("-File \"")[1].TrimEnd('"'));
+                elevated = ElevatedScriptTests.TextOf(args);
                 excludedProcesses.AddRange(DefenderExclusions.Processes);
                 return true;
             },

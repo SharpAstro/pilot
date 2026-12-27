@@ -545,7 +545,7 @@ public sealed class MergeHookTests : IDisposable
     [InlineData("gh pr merge 1", "Read")]
     [InlineData("gh pr merge 1", "Edit")]
     [InlineData("gh pr merge 1", "bash")]
-    public void OnlyABashOrPowerShellCallIsRead(string command, string tool)
+    public void OnlyAShellToolsCallIsRead(string command, string tool)
     {
         MergeGuard.Decide(Input(command, tool), Git("main")).ShouldBeNull();
     }
@@ -560,7 +560,8 @@ public sealed class MergeHookTests : IDisposable
     [Theory]
     [InlineData("Bash")]
     [InlineData("PowerShell")]
-    public void BothShellToolsAreRefused(string tool)
+    [InlineData("Monitor")]
+    public void EveryShellToolIsRefused(string tool)
     {
         MergeGuard.Decide(Input("gh pr merge 1", tool), Git("flight/x")).ShouldNotBeNull().ShouldContain("pilot flight merge");
     }
@@ -641,7 +642,7 @@ public sealed class MergeHookTests : IDisposable
         var pre = root["hooks"].ShouldNotBeNull()["PreToolUse"].ShouldNotBeNull().AsArray();
         pre.Count.ShouldBe(2);
         pre[0].ShouldNotBeNull()["matcher"].ShouldNotBeNull().GetValue<string>().ShouldBe("Edit");
-        pre[1].ShouldNotBeNull()["matcher"].ShouldNotBeNull().GetValue<string>().ShouldBe("Bash|PowerShell");
+        pre[1].ShouldNotBeNull()["matcher"].ShouldNotBeNull().GetValue<string>().ShouldBe("Bash|PowerShell|Monitor");
         var handler = pre[1].ShouldNotBeNull()["hooks"].ShouldNotBeNull()[0].ShouldNotBeNull();
         (handler["command"].ShouldNotBeNull().GetValue<string>(), handler["args"].ShouldNotBeNull()[0].ShouldNotBeNull().GetValue<string>(), handler["async"]).ShouldBe(("/opt/pilot/pilot-node", "merge-guard", null));
         MergeGuard.Installed(once, "/opt/pilot/pilot-node").ShouldBeTrue();
@@ -751,15 +752,16 @@ public sealed class MergeHookTests : IDisposable
         Handlers(File.ReadAllText(settings), "PreToolUse").Count(h => h["args"]?[0]?.GetValue<string>() == "merge-guard").ShouldBe(1);
     }
 
-    private const string BashOnly = """
-        { "hooks": { "PreToolUse": [ { "matcher": "Bash", "hooks": [ { "type": "command", "command": "/n/pilot-node", "args": ["merge-guard"], "timeout": 10 } ] } ] } }
-        """;
-
-    [Fact]
-    public async Task AnOlderGuardOnBashAloneIsStaleUntilTheFixWidensItToPowerShellWithNoSecondEntry()
+    [Theory]
+    [InlineData("Bash")]
+    [InlineData("Bash|PowerShell")]
+    public async Task AnOlderGuardOnFewerToolsIsStaleUntilTheFixWidensItWithNoSecondEntry(string matcher)
     {
-        MergeGuard.Installed(BashOnly, "/n/pilot-node").ShouldBeFalse();
-        var (setup, settings) = Setup(BashOnly);
+        var older = $$"""
+            { "hooks": { "PreToolUse": [ { "matcher": "{{matcher}}", "hooks": [ { "type": "command", "command": "/n/pilot-node", "args": ["merge-guard"], "timeout": 10 } ] } ] } }
+            """;
+        MergeGuard.Installed(older, "/n/pilot-node").ShouldBeFalse();
+        var (setup, settings) = Setup(older);
         var stale = GuardCheck(setup);
         (stale.Ok, stale.Fix).ShouldBe((false, "Install merge guard"));
 
@@ -768,7 +770,7 @@ public sealed class MergeHookTests : IDisposable
         GuardCheck(setup).Ok.ShouldBeTrue();
         var pre = JsonNode.Parse(File.ReadAllText(settings)).ShouldNotBeNull()["hooks"].ShouldNotBeNull()["PreToolUse"].ShouldNotBeNull().AsArray();
         pre.Count.ShouldBe(1);
-        pre[0].ShouldNotBeNull()["matcher"].ShouldNotBeNull().GetValue<string>().ShouldBe("Bash|PowerShell");
+        pre[0].ShouldNotBeNull()["matcher"].ShouldNotBeNull().GetValue<string>().ShouldBe("Bash|PowerShell|Monitor");
     }
 
     [Fact]
