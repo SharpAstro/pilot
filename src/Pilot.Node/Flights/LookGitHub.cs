@@ -276,6 +276,7 @@ internal sealed class LookGitHub(IGitHub inner, PrPollSchedule? schedule = null,
     public Task<bool> AutoMergeAllowedAsync(string repoPath, CancellationToken cancellationToken) => inner.AutoMergeAllowedAsync(repoPath, cancellationToken);
     public Task<AllowedMergeMethods?> AllowedMergeMethodsAsync(string repoPath, CancellationToken cancellationToken) => inner.AllowedMergeMethodsAsync(repoPath, cancellationToken);
     public Task<bool> BranchUnprotectedAsync(string repoPath, string branch, CancellationToken cancellationToken) => inner.BranchUnprotectedAsync(repoPath, branch, cancellationToken);
+    public Task<string?> BranchTipAsync(string repoPath, string branch, CancellationToken cancellationToken) => inner.BranchTipAsync(repoPath, branch, cancellationToken);
     public Task<string?> MergeQueueMethodAsync(string repoPath, string branch, CancellationToken cancellationToken) => inner.MergeQueueMethodAsync(repoPath, branch, cancellationToken);
     public Task<FailedRun?> FailedRunAsync(string repoPath, int number, bool mergeGroup, CancellationToken cancellationToken) => inner.FailedRunAsync(repoPath, number, mergeGroup, cancellationToken);
     public Task<FailedCheck[]> FailedChecksAsync(string repoPath, int number, CancellationToken cancellationToken) => inner.FailedChecksAsync(repoPath, number, cancellationToken);

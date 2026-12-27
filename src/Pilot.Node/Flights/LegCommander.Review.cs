@@ -127,9 +127,11 @@ public sealed partial class LegCommander
             async entering =>
             {
                 await planes.EnsureAsync(flight.RepoPath, flight.Worktree, flight.Branch, CancellationToken.None);
-                var commits = await git.RunAsync(["log", "--oneline", $"{flight.Base}..HEAD"], flight.Worktree, CancellationToken.None);
-                var stat = await git.RunAsync(["diff", "--stat", $"{flight.Base}...HEAD"], flight.Worktree, CancellationToken.None);
-                var numstat = await git.RunAsync(["diff", "--numstat", $"{flight.Base}...HEAD"], flight.Worktree, CancellationToken.None);
+                var tip = await BaseTip.AskAsync(git, github, flight.Worktree, flight.Base, CancellationToken.None);
+                var against = tip ?? flight.Base;
+                var commits = await git.RunAsync(["log", "--oneline", $"{against}..HEAD"], flight.Worktree, CancellationToken.None);
+                var stat = await git.RunAsync(["diff", "--stat", $"{against}...HEAD"], flight.Worktree, CancellationToken.None);
+                var numstat = await git.RunAsync(["diff", "--numstat", $"{against}...HEAD"], flight.Worktree, CancellationToken.None);
                 plan = ReviewPlan.Choose(state.Usage(), Models.IsPriority(flight.Repo), numstat.Ok ? ReviewPlan.ParseNumstat(numstat.Output) : null, time.GetUtcNow());
                 var again = await ReReviewOfAsync(flight, CancellationToken.None);
                 // A re-review reads only the range since the last reviewed head, so the whole PR's size must not buy it a deep fan-out.
@@ -137,7 +139,7 @@ public sealed partial class LegCommander
                 {
                     plan = new ReviewPlan(ReviewDepth.Standard, "a re-review reads only what changed since the last round");
                 }
-                var brief = Briefs.Review(flight, legs, new Briefs.PlaneState(commits.Ok ? commits.Output : "", stat.Ok ? stat.Output : ""), Briefs.Run(Cli, Socket), plan, options.Machine, again, await PilotMdOfAsync(flight), DesignRefOf(flight), BriefedAs(RebootFileOfRole(flight, "reviewer")));
+                var brief = Briefs.Review(flight, legs, new Briefs.PlaneState(commits.Ok ? commits.Output : "", stat.Ok ? stat.Output : "") { Base = tip }, Briefs.Run(Cli, Socket), plan, options.Machine, again, await PilotMdOfAsync(flight, tip), DesignRefOf(flight), BriefedAs(RebootFileOfRole(flight, "reviewer")));
                 // The head the reviewer reads, from the plane it reads: the pilot/review status goes on it, whatever the branch moves to.
                 // GitHub can still report the head before a push for a moment, so it is only the fallback.
                 var planeHead = await git.RunAsync(["rev-parse", "HEAD"], flight.Worktree, CancellationToken.None);
@@ -229,7 +231,8 @@ public sealed partial class LegCommander
         {
             return false;
         }
-        if (!await HeadWords.OnlyTheBaseCameInAsync(git, flight.Worktree, flight.Base, old, head, cancellationToken))
+        if (await BaseTip.AskAsync(git, github, flight.Worktree, flight.Base, cancellationToken) is not { } tip
+            || !await HeadWords.OnlyTheBaseCameInAsync(git, flight.Worktree, tip, old, head, cancellationToken))
         {
             return false;
         }

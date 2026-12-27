@@ -17,10 +17,10 @@ public sealed partial class GhCli
         }
         // The branch's tip when it is there. The commit goes on from it only when asked (its PR is open); else it starts again from the default branch's tip, so a
         // branch whose PR merged or closed never carries that PR's commits into the next one.
-        var tip = await TipAsync(repoPath, branch, cancellationToken);
+        var tip = await BranchTipAsync(repoPath, branch, cancellationToken);
         var parent = continueBranch && tip is not null
             ? tip
-            : await TipAsync(repoPath, defaultBranch, cancellationToken) ?? throw new FlightException($"GitHub has no branch {defaultBranch}, which it names the default");
+            : await BranchTipAsync(repoPath, defaultBranch, cancellationToken) ?? throw new FlightException($"GitHub has no branch {defaultBranch}, which it names the default");
         var (treeExit, treeOutput, treeError) = await RunAsync(["api", $"repos/{{owner}}/{{repo}}/git/commits/{parent}", "--jq", ".tree.sha"], repoPath, cancellationToken);
         if (treeExit != 0 || treeOutput.Trim().Length == 0)
         {
@@ -87,8 +87,7 @@ public sealed partial class GhCli
         return new FolderCommit(commit, defaultBranch);
     }
 
-    /// <summary>The sha <paramref name="branch"/> points at; null when the repo has no such branch.</summary>
-    private async Task<string?> TipAsync(string repoPath, string branch, CancellationToken cancellationToken)
+    public async Task<string?> BranchTipAsync(string repoPath, string branch, CancellationToken cancellationToken)
     {
         var (exit, output, error) = await RunAsync(["api", $"repos/{{owner}}/{{repo}}/git/ref/heads/{branch}", "--jq", ".object.sha"], repoPath, cancellationToken);
         var found = ParseFound(exit, error) ?? throw new FlightException($"gh could not ask GitHub for the branch {branch}: {error.Trim()}");

@@ -726,13 +726,17 @@ public sealed partial class LegCommander(
                 await TakeRemoteAsync(flight, cancellationToken);
                 // A base that is no branch on the remote is the remote's default first, as when its PR opened.
                 var repaired = await RepairBaseAsync(flight, cancellationToken);
+                // What is merged in is the base as GitHub has it. Where it does not say, what was fetched is, and no pass goes along.
+                var tip = await BaseTip.AskAsync(git, github, flight.Worktree, repaired.Base, cancellationToken);
+                var brings = tip ?? repaired.Base;
                 // The passed review is kept when the plane is the head it read and only a clean base merge moves it (nothing taken from the remote).
-                var reviewed = flight.Review is { State: ReviewState.Passed, ReviewedHead: { Length: > 0 } read } && string.Equals(read, plane, StringComparison.OrdinalIgnoreCase)
+                var reviewed = tip is not null && flight.Review is { State: ReviewState.Passed, ReviewedHead: { Length: > 0 } read } && string.Equals(read, plane, StringComparison.OrdinalIgnoreCase)
                     && string.Equals((await git.RunAsync(["rev-parse", "HEAD"], flight.Worktree, cancellationToken)).Output.Trim(), plane, StringComparison.OrdinalIgnoreCase);
                 // A branch that holds its base already (merged in, as a squashing merge queue allows) has nothing to update.
-                if (!(await git.RunAsync(["merge-base", "--is-ancestor", repaired.Base, "HEAD"], flight.Worktree, cancellationToken)).Ok)
+                if (!(await git.RunAsync(["merge-base", "--is-ancestor", brings, "HEAD"], flight.Worktree, cancellationToken)).Ok)
                 {
-                    var merge = await PlaneSubmodules.AfterMoveAsync(git, flight.Worktree, await git.RunAsync(["merge", "--no-edit", repaired.Base], flight.Worktree, cancellationToken), cancellationToken);
+                    string[] merges = ["merge", "--no-edit", "-m", $"Merge remote-tracking branch '{repaired.Base}' into {flight.Branch}", brings];
+                    var merge = await PlaneSubmodules.AfterMoveAsync(git, flight.Worktree, await git.RunAsync(merges, flight.Worktree, cancellationToken), cancellationToken);
                     if (!merge.Ok)
                     {
                         await git.RunAsync(["merge", "--abort"], flight.Worktree, cancellationToken);
@@ -740,7 +744,7 @@ public sealed partial class LegCommander(
                     }
                 }
                 await PushAsync(repaired, cancellationToken, brought: true);
-                return (repaired, null, reviewed ? (await git.RunAsync(["rev-parse", "HEAD"], flight.Worktree, cancellationToken)).Output.Trim() : null);
+                return (repaired, null, reviewed && tip is not null ? await HeadOfOnlyAsync(flight, plane, tip, cancellationToken) : null);
             });
             if (notUpdated is not null)
             {

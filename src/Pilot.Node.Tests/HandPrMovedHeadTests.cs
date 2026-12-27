@@ -81,6 +81,25 @@ public sealed class HandPrMovedHeadTests : PrReviewTestsBase
         Started().ShouldBe(started);
     }
 
+    /// <summary>The clone says that main moved on and came in, and GitHub that main is where it was: what came in is nobody's base, and is read.</summary>
+    [Fact]
+    public async Task AHeadThatTookInWhatGitHubDoesNotCallItsBaseIsReviewedAgain()
+    {
+        _reviews.Models = NodeModels();
+        await ReviewedWidget("approve", checks: ChoiceStatus.Pending);
+        var started = Started();
+        var main = PrOrigins.Git(WidgetClone, "rev-parse", "refs/remotes/origin/main");
+        _github.TipOf = _ => main;
+        var moved = BaseMergedIn();
+        HeadIs(moved);
+
+        await _reviews.SweepAsync(Ct);
+
+        Started().ShouldBe(started + 1);
+        _state.Cards().ShouldNotContain(c => c.Kind == PrReviews.HeadCarriedKind);
+        _github.Merged.ShouldBeEmpty();
+    }
+
     [Fact]
     public async Task ACarriedPassClosesTheOldHeadsCardsAndLetsTheSixHourCardRingForTheNewHead()
     {

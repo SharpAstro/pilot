@@ -17,13 +17,13 @@ public sealed partial class LegCommander
     public const string LaidKind = "laid-on-base";
 
     /// <summary>
-    /// Lays the plane's branch on <c>origin/&lt;base&gt;</c> as one commit with the tree of the clean merge of the two, keeps the old head
+    /// Lays the plane's branch on <paramref name="onto"/>, its base, as one commit with the tree of the clean merge of the two, keeps the old head
     /// as <c>refs/pilot/laid/&lt;code&gt;</c>, moves the plane's branch to the commit and pushes it. <b>This is the one push of the node
     /// that replaces a pushed branch</b> (<c>--force-with-lease=&lt;branch&gt;:&lt;old head&gt;</c>, naming the head read, so a branch
     /// pushed from elsewhere meanwhile is never overwritten); <see cref="PushAsync"/> keeps its plain-push rule. The plane must be clean.
     /// Asks git only, so it runs with the lock let go. Returns the new head and the old one.
     /// </summary>
-    private async Task<(string Laid, string Old)> LayOnBaseAsync(FlightRow flight, CancellationToken cancellationToken)
+    private async Task<(string Laid, string Old)> LayOnBaseAsync(FlightRow flight, string onto, CancellationToken cancellationToken)
     {
         var plane = flight.Worktree;
         var baseRef = $"origin/{BaseBranch(flight)}";
@@ -33,14 +33,14 @@ public sealed partial class LegCommander
             throw new FlightException("its plane holds changes not committed");
         }
         var old = (await git.RunAsync(["rev-parse", "HEAD"], plane, cancellationToken)).Output.Trim();
-        var merged = await git.RunAsync(["merge-tree", "--write-tree", baseRef, "HEAD"], plane, cancellationToken);
+        var merged = await git.RunAsync(["merge-tree", "--write-tree", onto, "HEAD"], plane, cancellationToken);
         if (!merged.Ok)
         {
             throw new FlightException($"its merge with {baseRef} is not clean ({merged.Why})");
         }
         var tree = merged.Output.Trim().Split('\n')[0].Trim();
         var message = $"{PrTitle(flight, "")}\n\nLaid on {baseRef} as one commit ({flight.Code}): the branch merges cleanly but does not rebase.";
-        var made = await git.RunAsync(["commit-tree", tree, "-p", baseRef, "-m", message], plane, cancellationToken);
+        var made = await git.RunAsync(["commit-tree", tree, "-p", onto, "-m", message], plane, cancellationToken);
         if (!made.Ok || made.Output.Trim() is not { Length: > 0 } laid)
         {
             throw new FlightException($"the commit could not be made ({made.Why})");

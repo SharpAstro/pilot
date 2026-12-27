@@ -674,7 +674,8 @@ carries them (`Reviewed lightly, usage at 88%: <the reviewer's words>`).
   asks admission first (`AdmissionGate.Look`, no claim, lease or card) and so reads no GitHub; the merge is taken back first, as before, when the
   node knows it stands (`MergeWhenGreen`, a merge row, or an armed or queued PR row).
 - A PR that conflicts with its base is the **node's own work, said to no one**: no card of any kind, no ring, no summary line. The node's
-  update is `git fetch` + `git merge --no-edit origin/<base>` in the plane, aborted with `git merge --abort` when it conflicts, and then
+  update is `git fetch` + `git merge --no-edit` of the commit that GitHub says the base is at (`BaseTip`; of `origin/<base>` as it was fetched where GitHub does not say, and then no pass goes along)
+  in the plane, aborted with `git merge --abort` when it conflicts, and then
   `LegCommander.ResolveConflictAsync` (one entry point for the PR sweep, a queue drop, the merge card, a PR recheck, the merge command and a
   PR open) puts it to a worker, once for each head of the base. A leg flying on the plane with a live worker is **told** to merge the base in
   and nothing else starts; with none flying, the last leg is **sent round** by the node. Either way the worker gets the conflict brief
@@ -744,8 +745,8 @@ carries them (`Reviewed lightly, usage at 88%: <the reviewer's words>`).
   **A batch forms only from merge commands that overlap:** one holds the repo's turn while at least two more wait behind it,
   as Merges pressed while another merge of the repo is under way do. The node's own asks (armed at green, by the node) come one at a
   time and are skipped while the turn is held, so they never batch. With two or more ready, `MergeBatcher` builds
-  `pilot/batch/<repo>-<machine>-<start>-<n>` from `origin/<base>` (the flight's `Base` is `origin/main`; the batcher is given the
-  branch, `main`, as a PR is) in a throwaway worktree; the machine code and a part random to the node's start keep two nodes of a
+  `pilot/batch/<repo>-<machine>-<start>-<n>` from the commit that GitHub says the base is at (`BaseTip`; the flight's `Base` is `origin/main`, the batcher is given the
+  branch, `main`, as a PR is, and a batch whose base GitHub does not say is red) in a throwaway worktree; the machine code and a part random to the node's start keep two nodes of a
   fleet, and one node across a restart, off each other's batch branch, and a batch deletes only the branch it made. It merges
   each PR head in with `git merge --no-edit` and pushes the branch plainly. A pushed branch starts no CI in these repos (`dotnet.yml`
   runs on a push to `main`, a `pull_request` to `main` and a merge group), so the batcher opens a **draft PR** from the batch branch
@@ -790,7 +791,7 @@ A PR pilot did not make, in a repo it may not fly, is reviewed from its link (#1
   the clone, `-w` into the worktree, on the reviewer's model), a job of the node: the leg watch rings when it stalls or
   never shows up, with **Review again**, and a session idle on a job of its own is compacted (see Compaction). Its
   brief is the flight reviewer's with no Done-when: read the PR's description and discussion and the whole diff against
-  `origin/<base>`, check each claim against the tree rather than the diff, never assert a defect it cannot prove (a
+  the base's commit (`BaseTip`), check each claim against the tree rather than the diff, never assert a defect it cannot prove (a
   doubt is a finding that starts `question:`; it goes to the author in its thread and starts no fixer on a passing
   review, pilot #1971; a `design:` finding is the controller's), name each finding's file and line, change and post nothing, and keep to one session.
   Claude Code starts no background session in a folder never trusted, so the clone cache needs `claude` run in
@@ -845,7 +846,9 @@ A PR pilot did not make, in a repo it may not fly, is reviewed from its link (#1
   git itself makes of the read head and the base in it (`git merge-tree`, compared by the objects in the two trees: `TreeDiff.PastTheBaseAsync`), so no file name, attribute, mode, link,
   submodule or blank reads as no change, and what a merge commit adds by hand is seen. A file of the branch's own that the base changed too is read again as well, though git merges the two by
   itself (`HeadWords`), on a hand PR and on a flight's head that a worker merged the base into or that was pushed from outside its plane. Only where the node itself merges the base into the
-  very head that was read, or lays that on it, does the pass go along with git's own work. Markdown a session follows (`CLAUDE.md`, `AGENTS.md`, `PILOT.md`, skills,
+  very head that was read, or lays that on it, does the pass go along with git's own work. The base is the commit that GitHub says its branch is at (`BaseTip`), whatever a clone has under that name;
+  where GitHub does not say, no pass goes along. The node's git reads `origin/<branch>` as `refs/remotes/origin/<branch>` (`RemoteNames`), never as a tag or a local branch. It reads every object as it is
+  (`GIT_NO_REPLACE_OBJECTS`), and so does the git of the sessions that the node starts. Markdown a session follows (`CLAUDE.md`, `AGENTS.md`, `PILOT.md`, skills,
   agents, commands, dot folders) is code, not documentation. A PR pointed at another base is reviewed again unless it brings the very same files there. A session merges a hand PR only at the
   head that a review passed; the person may go past what a review asked for. Never while a fixer is on the PR or waits for a slot (`TendFixerAsync` reviews its push), and
   a review with a `design:` finding is never carried. A review whose note is final at its head (checks fail, a refusal, the old *newer than the review*

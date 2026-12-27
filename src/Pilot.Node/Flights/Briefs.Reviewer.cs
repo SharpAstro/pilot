@@ -17,7 +17,7 @@ public static partial class Briefs
         text.AppendLine($"Work in this folder, the flight's plane ({flight.Worktree}), on its branch `{flight.Branch}`, against `{flight.Base}`.");
         if (again is null)
         {
-            text.AppendLine("Read the whole diff (`git diff " + flight.Base + "...HEAD`), and rerun what proves each leg's Done-when. Do not edit,");
+            text.AppendLine($"Read the whole diff (`git diff {plane.Against(flight.Base)}...HEAD`), and rerun what proves each leg's Done-when. Do not edit,");
         }
         else
         {
@@ -32,7 +32,7 @@ public static partial class Briefs
         text.Append(CommandShapeRule);
         text.Append(NamingRule(machine, flight.Code.ToLowerInvariant()));
         text.Append(LfsRule(flight.Worktree));
-        text.Append(BaseRulesRule(flight.Base, flight.RepoPath));
+        text.Append(BaseRulesRule(plane.Against(flight.Base), flight.RepoPath));
         text.Append(PilotMdSection(pilotMd));
         text.Append(DesignVersion(flight, DesignRole.Reviewer, design));
         var reading = Trackers.Reading(flight.Tracker);
