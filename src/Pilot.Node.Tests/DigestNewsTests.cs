@@ -220,6 +220,7 @@ public sealed class DigestNewsTests
     [InlineData("branches: deleted 10, kept 0")]
     [InlineData("branches: deleted 0, 1 push-failed, left until answered, kept 0")]
     [InlineData("branches: deleted 0, kept 4: 4 an error")]
+    [InlineData("branches: deleted 0, 1 tried again next sweep: 1 local-delete-failed, kept 0")]
     public void ABranchesLineThatDeletedOrFailedSomethingIsAnItem(string title)
     {
         _state.RaiseCard(CardBin.Handled, LandedBranchSweep.SummaryKind, "branches", title);

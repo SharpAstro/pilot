@@ -47,7 +47,20 @@ public sealed class HeldTokenFleetTests : IDisposable
         var fleet = new HeldTokenFleet(HeldFile, () => []);
 
         fleet.Peers().ShouldBeEmpty();
-        fleet.Names().ShouldBe(["SE7"]);
+        fleet.Names().ShouldNotBeNull().ShouldBe(["SE7"]);
+    }
+
+    // #2211: a file that cannot be opened says nothing of who is in the fleet, so nothing kept of a silent peer is dropped on it.
+    [Fact]
+    public void AGrantFileThatCannotBeOpenedNamesNobodyKnownRatherThanNobody()
+    {
+        Hold("SE7", "", PairedTestMachine.PairingWithSomebody());
+        var fleet = new HeldTokenFleet(HeldFile, () => []);
+
+        using (new FileStream(HeldFile, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        {
+            fleet.Names().ShouldBeNull();
+        }
     }
 
     [Fact]

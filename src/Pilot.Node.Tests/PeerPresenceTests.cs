@@ -148,6 +148,14 @@ public sealed class PeerPresenceTests : IDisposable
         return (peer, fleet, presence, new FleetAdmission("AA1", _clock) { Fleet = fleet });
     }
 
+    // A fleet whose grant file cannot be read, or that names a peer it has nowhere to look for.
+    private sealed class NamedFleet(IReadOnlyCollection<string>? names) : IFleet
+    {
+        public IReadOnlyList<IFleetPeer> Peers() => [];
+
+        public IReadOnlyCollection<string>? Names() => names;
+    }
+
     private sealed class ManyFleet(params IFleetPeer[] peers) : IFleet
     {
         public IReadOnlyList<IFleetPeer> Peers() => peers;
@@ -607,6 +615,35 @@ public sealed class PeerPresenceTests : IDisposable
             await _clock.WhenWaiting(1).WaitAsync(TimeSpan.FromSeconds(3), Ct);
             KeptFile.Read().ShouldHaveSingleItem().Name.ShouldBe("LE1");
             presence.FailureOf("GONE1").ShouldBeNull();
+            presence.FailureOf("LE1").ShouldNotBeNull();
+        }
+        finally
+        {
+            await probe.StopAsync(Ct);
+        }
+    }
+
+    [Fact]
+    public void The_presence_fleet_names_the_peers_the_fleet_underneath_names()
+    {
+        var presence = new PeerPresence(_clock, () => Bound);
+
+        new PresenceFleet(new NamedFleet(["SE7"]), presence).Names().ShouldNotBeNull().ShouldBe(["SE7"]);
+        new PresenceFleet(new NamedFleet(null), presence).Names().ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task Names_that_cannot_be_read_at_the_start_forget_no_kept_peer()
+    {
+        KeptFile.Save([new KeptPeer("LE1", Noon, Noon, null, true)]);
+        var presence = new PeerPresence(_clock, () => Bound, null, null, KeptFile);
+        var probe = new PeerProbe(new PresenceFleet(new NamedFleet(null), presence), _clock);
+
+        await probe.StartAsync(Ct);
+        try
+        {
+            await _clock.WhenWaiting(1).WaitAsync(TimeSpan.FromSeconds(3), Ct);
+            KeptFile.Read().ShouldHaveSingleItem().Name.ShouldBe("LE1");
             presence.FailureOf("LE1").ShouldNotBeNull();
         }
         finally

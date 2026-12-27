@@ -293,6 +293,8 @@ public sealed class PresenceFleet(IFleet inner, PeerPresence presence) : IFleet
     /// </summary>
     public IReadOnlyList<IFleetPeer> PeersAsking() => [.. inner.Peers().Select(p => (IFleetPeer)new Watched(p, presence, guarded: false))];
 
+    public IReadOnlyCollection<string>? Names() => inner.Names();
+
     // Asked for now and then, and no peer of the ledger's.
     public IFleetPeer? At(HeldGrant was) => inner.At(was);
 
@@ -509,7 +511,11 @@ public sealed class PeerProbe(PresenceFleet fleet, TimeProvider time, IWakeSigna
         {
             if (fleet.Presence.HasKept)
             {
-                fleet.Presence.ForgetKept(fleet.Inner.Names());
+                // Names that cannot be read now forget nobody.
+                if (fleet.Names() is { } names)
+                {
+                    fleet.Presence.ForgetKept(names);
+                }
                 await ProbeAsync(stopping).ConfigureAwait(false);
             }
             while (!stopping.IsCancellationRequested)

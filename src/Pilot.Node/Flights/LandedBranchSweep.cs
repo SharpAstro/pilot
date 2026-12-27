@@ -43,12 +43,13 @@ public sealed class LandedBranchSweep(NodeState state, LandedBranches branches, 
     private static string DeletedPart(int deleted) => $"deleted {deleted}";
 
     /// <summary>
-    /// Whether a summary line's <paramref name="title"/> says that the sweep deleted nothing and nothing failed (no refused push, no repo that
-    /// could not be swept), which is no news to a digest (#2211). Kept and tried-again counts may say anything.
+    /// Whether a summary line's <paramref name="title"/> says that the sweep deleted nothing and nothing failed (no refused push, no failed local
+    /// delete, no repo that could not be swept), which is no news to a digest (#2211). Kept counts and the other tried-again ones may say anything.
     /// </summary>
     public static bool IsQuietLine(string title) =>
         title.StartsWith($"{LineStart}{DeletedPart(0)}, ", StringComparison.Ordinal)
         && !title.Contains(PushFailedWords, StringComparison.Ordinal)
+        && !title.Contains(LandedBranchGroups.LocalDeleteFailed, StringComparison.Ordinal)
         && !title.Contains($" {ErrorGroup}", StringComparison.Ordinal);
 
     private string? _lastSummary;
