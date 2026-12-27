@@ -1150,7 +1150,8 @@ internal sealed class JobsView<TSurface>(Renderer<TSurface> renderer) : PilotWid
         {
             foreach (var text in log.Lines)
             {
-                lines.Add(Layout.Builder.Text(text, 11f, Body).Selectable().RowH(LogLineHeight));
+                // A command's output keeps its tabs and escapes.
+                lines.Add(Layout.Builder.Text(DrawnText.Plain(text), 11f, Body).Selectable().RowH(LogLineHeight));
             }
         }
         return Layout.Builder.VStack(

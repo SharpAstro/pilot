@@ -518,10 +518,11 @@ public sealed class SummaryCardTests
         {
             body.Max(a => a.Bounds.X + a.Bounds.Width).ShouldBeGreaterThan(title.Bounds.X + SummaryCard.ProseWidth * 0.75f);
         }
-        body.Count.ShouldBeLessThan(160);
+        // Lines, not leaves: a long hyphenated word is a leaf per piece.
+        body.Select(a => MathF.Round(a.Bounds.Y)).Distinct().Count().ShouldBeLessThan(40);
         // The card is as tall as its text: the last word sits inside it, above the line the page goes on with (a stack measured the
         // paragraph at the card's whole width and left the text running out of the card).
-        var last = arranged.Where(a => a.Node is Layout.Node.Leaf { Content: Layout.Content.Text t } && t.Value.Contains("what-it-did", StringComparison.Ordinal)).Last();
+        var last = arranged.Where(a => a.Node is Layout.Node.Leaf { Content: Layout.Content.Text t } && t.Value.StartsWith("did", StringComparison.Ordinal)).Last();
         (last.Bounds.Y + last.Bounds.Height).ShouldBeLessThanOrEqualTo(below - 14f + 0.5f);
         // Nothing is wider than the window, and nothing is zero-sized.
         foreach (var a in arranged.Where(a => a.Node is Layout.Node.Leaf { Content: Layout.Content.Text }))

@@ -276,6 +276,8 @@ var appVersion = typeof(GuiOptions).Assembly
     .GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), false)
     .OfType<System.Reflection.AssemblyInformationalVersionAttribute>()
     .FirstOrDefault()?.InformationalVersion;
+// The faces for Chinese, other scripts and symbols are looked for while the window is made, so the chrome below has them without waiting.
+_ = Task.Run(WindowFonts.Find);
 using var window = SdlVulkanWindow.Create(Title, 1280, 800,
     appMetadata: new SdlAppMetadata(Name: "pilot", Version: appVersion, Identifier: "com.sharpastro.pilot"));
 // The window's icon (the exe's is the ApplicationIcon): a missing file or one the decoder rejects leaves the platform's
@@ -303,6 +305,7 @@ var logger = loggerFactory.CreateLogger("Pilot.Gui");
 SdlVulkanLog.Logger = loggerFactory.CreateLogger("SdlVulkan.Renderer");
 var tracker = new BackgroundTaskTracker();
 LogLine($"pilot-gui: start, version {NodeFeed.ClientVersion}, args [{string.Join(' ', args)}], node {nodeWhere}");
+LogLine($"pilot-gui: {WindowFonts.Find()}");
 // The desktop accent is read once (SystemAccent's static initialiser); say here why there is none.
 SystemAccent.LogOnce(LogLine);
 // The Standard palette is built from it before the first frame (null keeps the built-in blue), and again whenever the desktop's
