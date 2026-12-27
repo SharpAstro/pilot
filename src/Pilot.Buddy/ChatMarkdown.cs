@@ -39,6 +39,10 @@ public static class ChatMarkdown
         public bool ArrowAfter { get; set; } = arrowAfter;
 
         public float Width { get; set; }
+
+        /// <summary>This token cut before its character <paramref name="at"/>, the rest glued so no space appears inside it.</summary>
+        public (Token Head, Token Tail) Cut(int at) =>
+            (new Token(Text[..at], Tone, Link, Glued, false, CardId), new Token(Text[at..], Tone, Link, true, ArrowAfter, CardId));
     }
 
     // One paragraph, list item's first block or heading to wrap: its tokens, the x its lines start at and the marker its first line carries.
@@ -161,18 +165,17 @@ public static class ChatMarkdown
         const string Separators = " /\\-_.,:;=|";
         while (rest.Length > 0)
         {
-            var fit = Fitting(measure, rest, room);
+            var fit = TextWrap.Fitting(measure, rest, room);
             if (fit == rest.Length)
             {
                 result.Add(rest);
                 break;
             }
             // At least one character a piece, so a room narrower than one still moves on.
-            var cut = Math.Max(fit, 1);
-            var at = cut;
-            for (var i = cut - 1; i > 0; i--)
+            var at = TextWrap.CutAt(rest, fit);
+            for (var i = Math.Max(fit, 1) - 1; i > 0; i--)
             {
-                if (Separators.Contains(rest[i - 1]))
+                if (Separators.Contains(rest[i - 1]) && TextWrap.MayCut(rest, i))
                 {
                     at = i;
                     break;
@@ -186,34 +189,6 @@ public static class ChatMarkdown
             result.Add(string.Empty);
         }
         return result;
-    }
-
-    // The length of the longest start of `text` no wider than `room`: doubled until it is too wide, then halved down to the edge. The card lays the answer out
-    // on every draw, so a very long code line (minified JSON) is measured only about as far as the room reaches, never whole once a piece.
-    private static int Fitting(Func<string, float> measure, string text, float room)
-    {
-        var fits = 0;
-        var probe = 1;
-        while (probe <= text.Length && measure(text[..probe]) <= room)
-        {
-            fits = probe;
-            probe *= 2;
-        }
-        // `fits` is known to fit and `over` not to (a length past the end counts as not fitting).
-        var over = Math.Min(probe, text.Length + 1);
-        while (over - fits > 1)
-        {
-            var mid = fits + (over - fits) / 2;
-            if (measure(text[..mid]) <= room)
-            {
-                fits = mid;
-            }
-            else
-            {
-                over = mid;
-            }
-        }
-        return fits;
     }
 
     private static void Blocks<TSurface>(Pen<TSurface> pen, IReadOnlyList<MdBlock> blocks, float indent, float size, List<string> links, List<Flow> flows, string? marker = null, float markerX = 0, float firstGap = ParagraphGap)
@@ -442,71 +417,119 @@ public static class ChatMarkdown
         var lines = new List<List<Token>>();
         var line = new List<Token>();
         var x = 0f;
-        foreach (var token in tokens)
+        // What is still to place, the next one on top: a cut word puts its rest back.
+        var pending = new Stack<Token>(Enumerable.Reverse(tokens));
+        while (pending.TryPop(out var token))
         {
             if (token.Text == "\n")
             {
-                lines.Add(line);
-                line = [];
-                x = 0;
+                Next([]);
                 continue;
             }
-            foreach (var piece in Pieces(pen, token, room, size))
+            var gap = line.Count == 0 ? 0 : Gap(token, space);
+            var w = Measure(pen, token, size);
+            if (x + gap + w <= room)
             {
-                var w = Measure(pen, piece, size);
-                var gap = line.Count == 0 ? 0 : Gap(piece, space);
-                if (line.Count > 0 && x + gap + w > room)
-                {
-                    // What may not begin a line takes the words before it along, unless that leaves none behind or they do not fit beside it.
-                    var stays = line.Count;
-                    while (stays > 0 && StaysWith(line[stays - 1], stays < line.Count ? line[stays] : piece))
-                    {
-                        stays--;
-                    }
-                    var along = line[stays..];
-                    if (stays == 0 || LineWidth(pen, along, size, space) + Gap(piece, space) + w > room)
-                    {
-                        along = [];
-                    }
-                    lines.Add(line[..(line.Count - along.Count)]);
-                    line = along;
-                    x = LineWidth(pen, line, size, space);
-                    gap = line.Count == 0 ? 0 : Gap(piece, space);
-                }
-                line.Add(piece);
+                line.Add(token);
                 x += gap + w;
+                continue;
             }
+            if (line.Count == 0)
+            {
+                // A path or a name with no space, wider than the room: break it where it fits.
+                var at = TextWrap.CutAt(token.Text, Fitting(token.Text, room));
+                if (at == token.Text.Length)
+                {
+                    line.Add(token);
+                    x = w;
+                    continue;
+                }
+                var (head, rest) = token.Cut(at);
+                line.Add(head);
+                Next([]);
+                pending.Push(rest);
+                continue;
+            }
+
+            // What may not begin a line takes the words before it along, unless that leaves none behind or they do not fit beside it.
+            var stays = line.Count;
+            while (stays > 0 && StaysWith(line[stays - 1], stays < line.Count ? line[stays] : token))
+            {
+                stays--;
+            }
+            var along = line[stays..];
+            var beside = room - LineWidth(pen, along, size, space) - Gap(token, space);
+            if (along.Count > 0 && stays > 0 && w <= beside)
+            {
+                line.RemoveRange(stays, along.Count);
+                Next(along);
+            }
+            else if (along.Count > 0 && !TextWrap.MayPart(line[^1].Text, token.Text))
+            {
+                if (TakeEnd(stays, room - Gap(token, space) - w) is { } end)
+                {
+                    // A closing mark after a name that fills the line: the name's end goes with it.
+                    Next(end);
+                }
+                else if (TextWrap.CutBack(token.Text, Fitting(token.Text, beside)) is > 0 and var at)
+                {
+                    // An opening mark before a name too long to stand beside it: the name begins on the mark's line.
+                    var (head, rest) = token.Cut(at);
+                    line.RemoveRange(stays, along.Count);
+                    Next([.. along, head]);
+                    Next([]);
+                    token = rest;
+                }
+                else
+                {
+                    Next([]);
+                }
+            }
+            else
+            {
+                Next([]);
+            }
+            pending.Push(token);
         }
-        if (line.Count > 0)
-        {
-            lines.Add(line);
-        }
+        Next([]);
         // A break with nothing before it is no empty line: drop blanks at the ends, keep a blank in the middle out too (a paragraph gap is the card's way).
         lines.RemoveAll(l => l.Count == 0);
         return lines;
-    }
 
-    private static IEnumerable<Token> Pieces<TSurface>(Pen<TSurface> pen, Token token, float room, float size)
-    {
-        if (Measure(pen, token, size) <= room)
+        int Fitting(string text, float width) => TextWrap.Fitting(t => pen.Measure(t, size).Width, text, width);
+
+        // Ends the line and begins the next one with `start`.
+        void Next(List<Token> start)
         {
-            yield return token;
-            yield break;
+            lines.Add(line);
+            line = start;
+            x = LineWidth(pen, line, size, space);
         }
-        // A path or a name with no space: break it where it fits, the continuation glued so no space appears inside it.
-        var text = token.Text;
-        var glued = token.Glued;
-        while (text.Length > 0)
+
+        // Cuts the shortest end off the line that may begin the next one and is no wider than `width`, from within its words `from` on; null, and the line as it was, for none.
+        List<Token>? TakeEnd(int from, float width)
         {
-            var take = text.Length;
-            while (take > 1 && pen.Measure(text[..take], size).Width > room)
+            for (var i = line.Count - 1; i >= from; i--)
             {
-                take--;
+                for (var at = line[i].Text.Length - 1; at > 0; at--)
+                {
+                    var word = line[i];
+                    if (char.IsLowSurrogate(word.Text[at]) || !TextWrap.MayPart(word.Text.AsSpan(0, at), word.Text.AsSpan(at)))
+                    {
+                        continue;
+                    }
+                    var (head, rest) = word.Cut(at);
+                    List<Token> end = [rest, .. line[(i + 1)..]];
+                    if (LineWidth(pen, end, size, space) > width)
+                    {
+                        return null;
+                    }
+                    line.RemoveRange(i, line.Count - i);
+                    line.Add(head);
+                    return end;
+                }
             }
-            var rest = text[take..];
-            yield return new Token(text[..take], token.Tone, token.Link, glued, rest.Length == 0 && token.ArrowAfter, token.CardId);
-            text = rest;
-            glued = true;
+            return null;
         }
     }
 

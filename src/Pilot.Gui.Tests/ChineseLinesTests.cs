@@ -169,6 +169,40 @@ public sealed class ChineseLinesTests
         wrapped.Lines[0].Length.ShouldBeGreaterThan(15, "the sentence begins on the line of the word before it");
     }
 
+    // Each of these holds a name or path wider than the narrow lines here, so it is cut by width, right before the mark after it at some of them.
+    [Theory]
+    [InlineData("修复在src/Pilot.Ui/WindowFonts.cs，分支已经推送，然后告诉我结果。")]
+    [InlineData("修复在src/Pilot.Ui/WindowFonts.cs。")]
+    [InlineData("修复在 `src/Pilot.Ui/WindowFonts.cs`，分支 `chinese-glyphs`。")]
+    [InlineData("他说“src/Pilot.Ui/WindowFonts.cs”。然后")]
+    [InlineData("**修复在src/Pilot.Ui/WindowFonts.cs**）。然后")]
+    [InlineData("**aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa**，然后（`docs/aaaaaaaaaaaaaaaaaaaaaaaa`）。")]
+    [InlineData("看[src/Pilot.Ui/WindowFonts.cs](https://example.com/a)，然后")]
+    [InlineData("```\nvar path = aaaaaaaaaaaaaaaaaaaaaaaaaaaa，然后。\n```")]
+    public void NoLineOfTheBuddysBeginsWithAClosingMarkAfterALongName(string markdown)
+    {
+        var text = markdown.Replace("```\n", "").Replace("\n```", "").Replace("`", "").Replace("*", "").Replace("[", "").Replace("](https://example.com/a)", "");
+        for (var width = 60; width <= 730; width++)
+        {
+            var chat = BuddyLines(markdown, width);
+            string.Concat(chat).Replace(" ", "").ShouldBe(text.Replace(" ", ""), $"chat at {width}");
+            chat.ShouldAllBe(l => MayStandAlone(l) && !l.StartsWith('”') && l.Length * 13f <= width, $"chat at {width}");
+
+            var bubble = TextWrap.Lines(Wide, text, width, 100).Lines;
+            string.Concat(bubble).Replace(" ", "").ShouldBe(text.Replace(" ", ""), $"bubble at {width}");
+            bubble.ShouldAllBe(l => MayStandAlone(l) && !l.StartsWith('”') && Wide(l) <= width, $"bubble at {width}");
+        }
+    }
+
+    [Fact]
+    public void TheEndOfANameThatFillsTheLineGoesWithTheMarkAfterIt()
+    {
+        BuddyLines("分支 `chinese-glyphs`。", 184).ShouldBe(["分支", "chinese-glyph", "s。"]);
+        TextWrap.Lines(Wide, "分支chinese-glyphs。", 168, 9).Lines.ShouldBe(["分支", "chinese-glyph", "s。"]);
+        // Text without these scripts is cut at the last character that fits, as before.
+        TextWrap.Lines(Wide, "chinese-glyphs.", 168, 9).Lines.ShouldBe(["chinese-glyphs", "."]);
+    }
+
     // The tooltip cuts at its own length, 40 characters; each narrow enough here that nothing is halved.
     [Theory]
     [InlineData("docs/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/，看看")]

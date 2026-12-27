@@ -264,11 +264,7 @@ public static class TextWrap
                     continue;
                 }
                 // A word wider than the line: the longest prefix that fits goes on this line, the rest on the next.
-                var take = 1;
-                while (take < word.Length && measure(word[..(take + 1)]) <= width)
-                {
-                    take++;
-                }
+                var take = CutAt(word, Fitting(measure, word, width));
                 lines.Add((word[..take], gap));
                 word = word[take..];
                 gap = string.Empty;
@@ -289,6 +285,70 @@ public static class TextWrap
         var kept = lines.Take(maxLines).Select(l => l.Text).ToList();
         kept[^1] = WithEllipsis(measure, kept[^1] + string.Concat(lines.Skip(maxLines).Select(l => l.Joiner + l.Text)), width);
         return new Result(kept, true);
+    }
+
+    /// <summary>
+    /// Where a word too wide for its line is cut when its first <paramref name="fits"/> characters fit: there, or further back where the rest would begin
+    /// with a mark no line begins with (<c>，</c>, <c>。</c>), so the character before the mark goes with it. At least one character stays on the line.
+    /// </summary>
+    internal static int CutAt(string word, int fits)
+    {
+        fits = Math.Clamp(fits, 1, word.Length);
+        if (fits == word.Length || CutBack(word, fits) is not (> 0 and var cut))
+        {
+            // Nowhere better: what fits, a surrogate pair kept whole.
+            return fits < word.Length && char.IsLowSurrogate(word[fits]) ? (fits > 1 ? fits - 1 : 2) : fits;
+        }
+        return cut;
+    }
+
+    /// <summary>The last place at or before <paramref name="fits"/> where <paramref name="word"/> may be cut, or 0 for none.</summary>
+    internal static int CutBack(string word, int fits)
+    {
+        var cut = Math.Min(fits, word.Length - 1);
+        while (cut > 0 && !MayCut(word, cut))
+        {
+            cut--;
+        }
+        return Math.Max(cut, 0);
+    }
+
+    /// <summary>Whether <paramref name="word"/> may be cut before its character <paramref name="at"/>: anywhere but inside a surrogate pair, and with Chinese or Japanese in it as <see cref="MayPart"/> says.</summary>
+    internal static bool MayCut(string word, int at) =>
+        !char.IsLowSurrogate(word[at]) && (!UnspacedText.In(word) || MayPart(word.AsSpan(0, at), word.AsSpan(at)));
+
+    /// <summary>
+    /// Whether a line may end with <paramref name="before"/> and the next begin with <paramref name="after"/>, going by the marks alone, whatever script is
+    /// beside them: <see cref="UnspacedText.MayBreak"/> says no between two Latin letters, where a name too long for its line has to be cut. So each side is asked about beside a Chinese character.
+    /// </summary>
+    internal static bool MayPart(ReadOnlySpan<char> before, ReadOnlySpan<char> after) => UnspacedText.MayBreak(before, "中") && UnspacedText.MayBreak("中", after);
+
+    // The length of the longest start of `text` no wider than `room`: doubled until it is too wide, then halved down to the edge. The card lays the answer out
+    // on every draw, so a very long code line (minified JSON) is measured only about as far as the room reaches, never whole once a piece.
+    internal static int Fitting(Func<string, float> measure, string text, float room)
+    {
+        var fits = 0;
+        var probe = 1;
+        while (probe <= text.Length && measure(text[..probe]) <= room)
+        {
+            fits = probe;
+            probe *= 2;
+        }
+        // `fits` is known to fit and `over` not to (a length past the end counts as not fitting).
+        var over = Math.Min(probe, text.Length + 1);
+        while (over - fits > 1)
+        {
+            var mid = fits + (over - fits) / 2;
+            if (measure(text[..mid]) <= room)
+            {
+                fits = mid;
+            }
+            else
+            {
+                over = mid;
+            }
+        }
+        return fits;
     }
 
     private static string WithEllipsis(Func<string, float> measure, string line, float width)
