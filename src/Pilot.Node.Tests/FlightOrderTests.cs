@@ -352,12 +352,12 @@ public sealed class FlightOrderTests : LegCommanderTestsBase
         Put(1, IssuePriority.High, 0);
         Put(2, IssuePriority.High, 1);
         Put(3, IssuePriority.Urgent, 9);
-        _state.UpdateFlight("TIA2", f => f with { QueuePlace = new QueuePlace(IssuePriority.High, 0) });
+        _state.UpdateFlight("TIA2", f => f with { QueuePlace = new QueuePlace(IssuePriority.High, 0) { Given = true } });
 
         QueuedFlight.Of(_state.Flights(), [], null).Select(q => q.Code).ShouldBe(["TIA3", "TIA2", "TIA1"]);
 
         // A place made at another level counts for nothing.
-        _state.UpdateFlight("TIA2", f => f with { QueuePlace = new QueuePlace(IssuePriority.Low, 0) });
+        _state.UpdateFlight("TIA2", f => f with { QueuePlace = new QueuePlace(IssuePriority.Low, 0) { Given = true } });
         QueuedFlight.Of(_state.Flights(), [], null).Select(q => q.Code).ShouldBe(["TIA3", "TIA1", "TIA2"]);
     }
 }

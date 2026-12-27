@@ -239,18 +239,16 @@ internal sealed partial class FlightsView<TSurface>
     private Layout.Node? DoingNode(FlightLine line, float size) =>
         line.Doing is { } text ? Layout.Builder.Text(text, size, Body).WithTooltip(line.DoingTip ?? text) : null;
 
-    // Why the row stands where it does (#2188), on its second line, whole on hover when cut.
-    private Layout.Node? PulledNode(FlightLine line) =>
-        line.PulledWords is { } words ? Whole(Layout.Builder.Text(words, 11f, Body), words, 0) : null;
+    /// <summary>The height of the line a pulled-forward row gains, saying why it stands there.</summary>
+    internal const float PulledLineHeight = 18f;
 
-    // The second line under a title: why it stands there, then what it is doing; null with neither.
-    private Layout.Node? SecondLine(FlightLine line) => (PulledNode(line), DoingNode(line, 11f)) switch
-    {
-        ({ } pulled, { } doing) => Layout.Builder.HStack(pulled.WStar(), doing.WStar()).WithGap(6f),
-        ({ } pulled, null) => pulled,
-        (null, { } doing) => doing,
-        _ => null,
-    };
+    private const float PulledRowHeight = RowHeight + PulledLineHeight;
+
+    // Why the row stands where it does (#2188), on a line of its own across the columns: a narrow window drops the What column, not this.
+    private Layout.Node? PulledLine(FlightLine line) =>
+        line.PulledWords is { } words
+            ? Layout.Builder.HStack(Layout.Builder.Spacer().WFixed(GripsShown ? GripWidth : 0f).HStar(), Whole(Layout.Builder.Text(words, 11f, Body), words, 0).WStar()).RowH(PulledLineHeight)
+            : null;
 
     /// <summary>The colour of a flight's state: dim for a stale row, which no longer says what the flight is doing.</summary>
     private RGBAColor32 StateColor(FlightLine line) =>
@@ -315,15 +313,14 @@ internal sealed partial class FlightsView<TSurface>
                     [Layout.Builder.VStack(
                         Whole(Layout.Builder.Text(line.Title, 14f, landed ? Dim : Body).RowH(22f), line.Title, 0),
                         Layout.Builder.HStack(
-                            [.. PulledNode(line) is { } pulledFirst ? new[] { pulledFirst.WStar() } : [],
-                             Whole(Layout.Builder.Text(staleSummary, 11f, Held), $"{staleSummary}{(line.StaleRaise is { } raise ? $" ({raise})" : "")}", 0).WStar(),
+                            [Whole(Layout.Builder.Text(staleSummary, 11f, Held), $"{staleSummary}{(line.StaleRaise is { } raise ? $" ({raise})" : "")}", 0).WStar(),
                              .. (DoingNode(line, 11f) is { } doingAfter ? new[] { doingAfter.WStar() } : [])]).WithGap(6f).RowH(20f)).WStar(),
                      .. (AskButton(line) is { } ask ? new[] { ask } : [])]).WithGap(6f).CrossCenter()
-                : SecondLine(line) is { } second
+                : DoingNode(line, 11f) is { } doing
                     // The line under the title, on the 20 high second line the stale summary uses.
                     ? Layout.Builder.VStack(
                         Whole(Layout.Builder.Text(line.Title, 14f, landed ? Dim : Body).RowH(22f), line.Title, TitleFits),
-                        second.RowH(20f))
+                        doing.RowH(20f))
                     : ListTable.Top(Whole(Layout.Builder.Text(line.Title, 14f, landed ? Dim : Body), line.Title, TitleFits)),
             ListTable.Top(Layout.Builder.Text(line.Where, 13f, dim)),
             Layout.Builder.VStack(
@@ -354,8 +351,9 @@ internal sealed partial class FlightsView<TSurface>
         {
             cells.Insert(0, ListTable.Top(Layout.Builder.Text(line.Node?.Name ?? "", 13f, landed ? Dim : Body).Whole(line.Node?.Name)));
         }
-        var row = Table.Row(columns, Layout.Builder.Spacer().Bg(StripeColor(line)), cells)
-            .RowH(RowHeight)
+        var why = PulledLine(line);
+        var row = Table.Row(columns, Layout.Builder.Spacer().Bg(StripeColor(line)), cells, under: why)
+            .RowH(why is null ? RowHeight : PulledRowHeight)
             .BgHover(RowHoverBg)
             .BgFocus(failed ? P.FailedFocusBg : RowFocusBg)
             .BgFocusHover(failed ? P.FailedFocusHoverBg : RowFocusHoverBg)

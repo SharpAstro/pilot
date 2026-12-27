@@ -86,9 +86,9 @@ public sealed class OneQueueOrderTests
         var listed = Listed(await PublishAsync());
 
         listed.ShouldBe(Admitted());
-        // The peer's Urgent flight pulls TIA6 to the front, and the chain SEA3, SEA2 pulls TIA7 into High; TIA1 is where the person put it, first of High.
-        listed[0].ShouldBe("TIA6");
-        listed.ShouldBe(["TIA6", "TIA1", "TIA7", "TIA3", "TIA5", "TIA2", "TIA4", "TIA8"]);
+        // The peer's Urgent flight pulls TIA6 to the front; TIA1 is where the person put it, first of High; the chain SEA3, SEA2 pulls TIA7 from Low
+        // into High, where SEA3 is the youngest of the flights nothing waits for.
+        listed.ShouldBe(["TIA6", "TIA1", "TIA3", "TIA5", "TIA2", "TIA7", "TIA4", "TIA8"]);
     }
 
     [Fact]
