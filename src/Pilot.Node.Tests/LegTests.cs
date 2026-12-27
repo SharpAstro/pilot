@@ -1337,15 +1337,25 @@ internal sealed partial class FakeGitHub : IGitHub
     /// <summary>How many run logs were asked for.</summary>
     public int RunLogReads { get; private set; }
 
-    public Task<string?> RunFailedLogAsync(string repoPath, long runId, CancellationToken cancellationToken)
+    /// <summary>
+    /// Awaited as RunFailedLogAsync begins, with the run id: a gh that takes as long as the test says (pilot #2215). A hook of its own, not
+    /// <see cref="OnCall"/>, so a test that sets that one sees no new call. Null answers at once.
+    /// </summary>
+    public Func<long, Task>? OnRunFailedLog { get; set; }
+
+    public async Task<string?> RunFailedLogAsync(string repoPath, long runId, CancellationToken cancellationToken)
     {
+        if (OnRunFailedLog is { } hook)
+        {
+            await hook(runId);
+        }
         RunLogReads++;
         if (RunLogFails)
         {
             throw new FlightException("gh could not reach GitHub");
         }
         // gh refuses the failed log of a run that is still in progress ("logs will be available when it is complete") and exits 1.
-        return Task.FromResult(!ServeLogOfRunsStillGoing && RunStates.TryGetValue(runId, out var state) && !state.Completed ? null : RunLogs.GetValueOrDefault(runId));
+        return !ServeLogOfRunsStillGoing && RunStates.TryGetValue(runId, out var state) && !state.Completed ? null : RunLogs.GetValueOrDefault(runId);
     }
 
     public Task<FailedRun?> FailedRunAsync(string repoPath, int number, bool mergeGroup, CancellationToken cancellationToken) =>
@@ -1381,10 +1391,17 @@ internal sealed partial class FakeGitHub : IGitHub
     /// <summary>When set, reading the CI runs fails with it, as a gh that could not reach GitHub.</summary>
     public string? CiRunsFail { get; set; }
 
-    public Task<CiRun[]> CiRunsAsync(string repoPath, string branch, CancellationToken cancellationToken)
+    /// <summary>Awaited as CiRunsAsync begins: what happens while GitHub lists the runs (pilot #2215). Null answers at once.</summary>
+    public Func<Task>? OnCiRuns { get; set; }
+
+    public async Task<CiRun[]> CiRunsAsync(string repoPath, string branch, CancellationToken cancellationToken)
     {
         Interlocked.Increment(ref CiReads);
-        return CiRunsFail is { } why ? Task.FromException<CiRun[]>(new FlightException(why)) : Task.FromResult(CiRuns.TryGetValue(branch, out var runs) ? runs : []);
+        if (OnCiRuns is { } hook)
+        {
+            await hook();
+        }
+        return CiRunsFail is { } why ? throw new FlightException(why) : CiRuns.TryGetValue(branch, out var runs) ? runs : [];
     }
 
     /// <summary>What MergeStateAsync answers for any PR; null to derive it from <see cref="Summary"/>/<see cref="Checks"/> and <see cref="Queue"/> as GitHub would say it, none with no checks.</summary>

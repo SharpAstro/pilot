@@ -401,11 +401,8 @@ public sealed partial class PrChecks(NodeState state, IGitHub gitHub, TimeProvid
                 : state.Flights().FirstOrDefault(f => f.Code == flight.Code)?.MergeWhenGreen is not null
                     ? queue is not null ? $"merges once its checks pass: the merge queue builds it on the latest {baseBranch}" : "merges once its checks pass"
                     : null;
-            if (state.Flights().FirstOrDefault(f => f.Code == flight.Code) is { State: FlightState.Flying } now && now.MergeQueue != said)
-            {
-                // Only a flying flight takes the note: one that landed while the question was out must not get a stale note back.
-                state.PutFlight(now with { MergeQueue = said });
-            }
+            // Only a flying flight takes the note: one that landed while the question was out must not get a stale note back.
+            state.UpdateFlight(flight.Code, f => f.State == FlightState.Flying && f.MergeQueue != said ? f with { MergeQueue = said } : null);
             if (queue is { State: "CLOSED" })
             {
                 legs?.EndLeftQueue(flight.Code, $"#{number} was closed unmerged");
@@ -798,6 +795,12 @@ public sealed partial class PrChecks(NodeState state, IGitHub gitHub, TimeProvid
     /// <summary>The card of a flight whose merge waited for its checks and was dropped: why, and Merge to ask again. Raised only when no card was showing the armed merge.</summary>
     public const string MergeDropped = "merge-dropped";
 
+    // Drops the arm this look read, on the row as it is now (#2215): one set meanwhile, as on a newly laid head, stays.
+    private void Disarm(FlightRow read) =>
+        state.UpdateFlight(read.Code, f => f.MergeWhenGreen is { } armed && read.MergeWhenGreen is { } seen && armed.SequenceEqual(seen)
+            ? f with { MergeWhenGreen = null }
+            : null);
+
     /// <summary>
     /// Each merge pressed while its PR's checks ran (<see cref="FlightRow.MergeWhenGreen"/>), the card that armed it kept up to
     /// date with how many checks are done: merged, or queued, once they pass on the head reviewed, as the person asked; when
@@ -829,7 +832,7 @@ public sealed partial class PrChecks(NodeState state, IGitHub gitHub, TimeProvid
             {
                 // Merged, by GitHub's auto-merge or from outside: the card below closes as merged and the flight lands. Nothing
                 // here merges it a second time.
-                state.PutFlight(flight with { MergeWhenGreen = null });
+                Disarm(flight);
                 continue;
             }
             var moved = pr is { State: "OPEN" } && pr.Number == number && !string.Equals(pr.Head, head, StringComparison.OrdinalIgnoreCase);
@@ -943,7 +946,7 @@ public sealed partial class PrChecks(NodeState state, IGitHub gitHub, TimeProvid
             {
                 // The node armed this merge itself, so no person is waiting on a card for it: its failed checks send the leg
                 // round, as a failing PR is sent back from its PR-ready card, not onto a For-you card the leg never reads.
-                state.PutFlight(flight with { MergeWhenGreen = null });
+                Disarm(flight);
                 legs.DropMerge(flight.Code, $"#{number}'s checks failed on {CommitRefs.Short(head)}");
                 if (_failed.Add($"{flight.Code} {head}") && await ChecksFailedOnceAsync(flight.Code, head, cancellationToken) is { } why)
                 {
@@ -987,7 +990,7 @@ public sealed partial class PrChecks(NodeState state, IGitHub gitHub, TimeProvid
                         continue;
                     }
                     _mergeTries.Remove(armedKey);
-                    state.PutFlight(flight with { MergeWhenGreen = null });
+                    Disarm(flight);
                     legs.DropMerge(flight.Code, $"#{number}'s merge was refused {tries.Count} times: {LegCommander.OneLine(result.Error ?? "no reason given")}");
                     RaiseMergeRefused(flight, new CardChoice { Label = "Merge the PR", Verb = Verbs.Merge, Target = subject, Args = [head, method] }, result, refusal, tries, armedKey, "armed");
                     continue;
@@ -1020,10 +1023,7 @@ public sealed partial class PrChecks(NodeState state, IGitHub gitHub, TimeProvid
                     continue;
                 }
             }
-            if (state.Flights().FirstOrDefault(f => f.Code == flight.Code) is { MergeWhenGreen: not null } now)
-            {
-                state.PutFlight(now with { MergeWhenGreen = null });
-            }
+            Disarm(flight);
             if (dropped is null)
             {
                 continue;
@@ -1082,10 +1082,7 @@ public sealed partial class PrChecks(NodeState state, IGitHub gitHub, TimeProvid
                 return true;
             }
         }
-        if (state.Flights().FirstOrDefault(f => f.Code == flight.Code) is { MergeWhenGreen: not null } now)
-        {
-            state.PutFlight(now with { MergeWhenGreen = null });
-        }
+        Disarm(flight);
         var subject = Verbs.FlightTarget(flight.Code);
         // The arm is gone, so its entry leaves the queue too: a conflicting or behind PR is brought up to date by the card loop and
         // offered again, never merged from this entry.
@@ -1697,7 +1694,9 @@ public sealed partial class PrChecks(NodeState state, IGitHub gitHub, TimeProvid
     /// <c>continue</c> lifts it and the streak counts afresh from then, and a cause that is gone lifts it by itself. PIL1023: the red
     /// bound does not run while the flight waits on a person and restarts when that wait ends (<see cref="CiBudgets.WaitOnPerson"/>); PIL1321: a wait
     /// for admission in the queue counts the same (<see cref="CiBudgets.WaitInQueue"/>); a cap
-    /// already set stays until answered, only a new red cap is held back.
+    /// already set stays until answered, only a new red cap is held back. The count writes only the flight's CI, on the row as it is by then:
+    /// a review started while GitHub was read stays, a flight that landed or let its PR go is left alone, and an answer the owner gave
+    /// is kept, with only the numbers moved and no card raised or closed.
     /// </summary>
     internal async Task LookAtCiAsync(CancellationToken cancellationToken)
     {
@@ -1729,7 +1728,9 @@ public sealed partial class PrChecks(NodeState state, IGitHub gitHub, TimeProvid
                 continue;
             }
             _ciCounted[flight.Code] = now;
-            if (state.Flights().FirstOrDefault(f => f.Code == flight.Code) is not { State: FlightState.Flying } current)
+            // A PR let go (or swapped) while its runs were read: they are not the flight's any more.
+            if (state.Flights().FirstOrDefault(f => f.Code == flight.Code) is not { State: FlightState.Flying } current
+                || current.PullRequest != flight.PullRequest)
             {
                 continue;
             }
@@ -1755,7 +1756,11 @@ public sealed partial class PrChecks(NodeState state, IGitHub gitHub, TimeProvid
             if (why is not null && counted.CappedWhy is null)
             {
                 counted = counted with { CappedWhy = why, CappedAt = now, Answer = null, TriggersStopped = triggers };
-                state.PutFlight(current with { Ci = counted });
+                // No card for a cap that was not stored.
+                if (!WriteCount(counted))
+                {
+                    continue;
+                }
                 state.CloseCardsAbout(subject, "the CI cap was set again", CiBudgets.CapKind);
                 state.RaiseCard(CardBin.ForYou, CiBudgets.CapKind, subject, $"{flight.Code}: CI stopped, {CiBudgets.Numbers(counted)}",
                     $"{flight.Code}: {why}. Nothing more is pushed for this flight until you answer: allow it to continue, or have the controller merge only its passing legs, or break it into smaller flights. {CiBudgets.DismissKeepsStop(flight.Code)}",
@@ -1767,21 +1772,45 @@ public sealed partial class PrChecks(NodeState state, IGitHub gitHub, TimeProvid
                     summary: $"The CI of {flight.Code} (PR {flight.PullRequestUrl}) is stopped: {why}. Pushes are stopped for it; you choose between letting it go on, landing only the passing legs, or breaking the flight up.");
                 continue;
             }
-            if (why is null && counted.CappedWhy is not null)
+            var lifted = why is null && counted.CappedWhy is not null;
+            if (lifted)
             {
                 // The cause is gone (a stop a previous version set for runner-hours alone, or a streak that moved on): the stop and its card go.
                 counted = counted with { CappedWhy = null, CappedAt = null, Answer = null, TriggersStopped = null };
-                state.CloseCardsAbout(subject, "the flight's CI is no longer stopped", CiBudgets.CapKind);
             }
             else if (why is not null)
             {
                 // Capped already: the numbers move on, the stop and its card stay as they were raised.
                 counted = counted with { CappedWhy = why, TriggersStopped = triggers };
             }
-            // Written only when a number moved, so a look that finds the same spend does not stir every client's snapshot.
-            if (current.Ci is not { } before || counted with { CountedAt = before.CountedAt } != before)
+            if (WriteCount(counted) && lifted)
             {
-                state.PutFlight(current with { Ci = counted });
+                state.CloseCardsAbout(subject, "the flight's CI is no longer stopped", CiBudgets.CapKind);
+            }
+
+            // Puts the count on the row as it is by now, since GitHub was read off the command lock (#2215). True when this look's
+            // judgement of the stop is what was stored, so its card may follow.
+            bool WriteCount(FlightCi judged)
+            {
+                var stored = false;
+                state.UpdateFlight(flight.Code, f =>
+                {
+                    if (f.State != FlightState.Flying || f.PullRequest != current.PullRequest)
+                    {
+                        return null;
+                    }
+                    // Another Ci than the one read holds the owner's answer: it stays, only the numbers move, and the next count judges the stop.
+                    var asRead = f.Ci == current.Ci;
+                    var next = asRead ? judged : CiBudgets.Count(runs, f.Ci, now, noModel);
+                    // Written only when a number moved, so a look that finds the same spend does not stir every client's snapshot.
+                    if (f.Ci is { } before && next with { CountedAt = before.CountedAt } == before)
+                    {
+                        return null;
+                    }
+                    stored = asRead;
+                    return f with { Ci = next };
+                });
+                return stored;
             }
         }
     }
