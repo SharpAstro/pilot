@@ -14,9 +14,11 @@ public sealed class PrChecksWritesTests
     [Fact]
     public void PrChecksStoresNoWholeFlightRow()
     {
-        var source = File.ReadAllText(Path.Combine(CardKindTests.Src.Value, "Pilot.Node", "Flights", "PrChecks.cs"));
+        var holding = Directory.GetFiles(Path.Combine(CardKindTests.Src.Value, "Pilot.Node", "Flights"), "PrChecks*.cs")
+            .Where(file => File.ReadAllText(file).Contains("PutFlight(", StringComparison.Ordinal))
+            .Select(Path.GetFileName);
 
-        source.Contains("PutFlight(", StringComparison.Ordinal).ShouldBeFalse(
-            "PrChecks.cs must write a flight with state.UpdateFlight, changing only its own part: the file waits on GitHub off the command lock, and a whole row read before an await undoes other writers (#2215)");
+        holding.ShouldBeEmpty(
+            "PrChecks must write a flight with state.UpdateFlight, changing only its own part: the file waits on GitHub off the command lock, and a whole row read before an await undoes other writers (#2215)");
     }
 }

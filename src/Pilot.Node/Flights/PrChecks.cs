@@ -795,6 +795,12 @@ public sealed partial class PrChecks(NodeState state, IGitHub gitHub, TimeProvid
     /// <summary>The card of a flight whose merge waited for its checks and was dropped: why, and Merge to ask again. Raised only when no card was showing the armed merge.</summary>
     public const string MergeDropped = "merge-dropped";
 
+    // Drops the arm this look read, on the row as it is now (#2215): one set meanwhile, as on a newly laid head, stays.
+    private void Disarm(FlightRow read) =>
+        state.UpdateFlight(read.Code, f => f.MergeWhenGreen is { } armed && read.MergeWhenGreen is { } seen && armed.SequenceEqual(seen)
+            ? f with { MergeWhenGreen = null }
+            : null);
+
     /// <summary>
     /// Each merge pressed while its PR's checks ran (<see cref="FlightRow.MergeWhenGreen"/>), the card that armed it kept up to
     /// date with how many checks are done: merged, or queued, once they pass on the head reviewed, as the person asked; when
@@ -826,7 +832,7 @@ public sealed partial class PrChecks(NodeState state, IGitHub gitHub, TimeProvid
             {
                 // Merged, by GitHub's auto-merge or from outside: the card below closes as merged and the flight lands. Nothing
                 // here merges it a second time.
-                state.UpdateFlight(flight.Code, f => f with { MergeWhenGreen = null });
+                Disarm(flight);
                 continue;
             }
             var moved = pr is { State: "OPEN" } && pr.Number == number && !string.Equals(pr.Head, head, StringComparison.OrdinalIgnoreCase);
@@ -940,7 +946,7 @@ public sealed partial class PrChecks(NodeState state, IGitHub gitHub, TimeProvid
             {
                 // The node armed this merge itself, so no person is waiting on a card for it: its failed checks send the leg
                 // round, as a failing PR is sent back from its PR-ready card, not onto a For-you card the leg never reads.
-                state.UpdateFlight(flight.Code, f => f with { MergeWhenGreen = null });
+                Disarm(flight);
                 legs.DropMerge(flight.Code, $"#{number}'s checks failed on {CommitRefs.Short(head)}");
                 if (_failed.Add($"{flight.Code} {head}") && await ChecksFailedOnceAsync(flight.Code, head, cancellationToken) is { } why)
                 {
@@ -984,7 +990,7 @@ public sealed partial class PrChecks(NodeState state, IGitHub gitHub, TimeProvid
                         continue;
                     }
                     _mergeTries.Remove(armedKey);
-                    state.UpdateFlight(flight.Code, f => f with { MergeWhenGreen = null });
+                    Disarm(flight);
                     legs.DropMerge(flight.Code, $"#{number}'s merge was refused {tries.Count} times: {LegCommander.OneLine(result.Error ?? "no reason given")}");
                     RaiseMergeRefused(flight, new CardChoice { Label = "Merge the PR", Verb = Verbs.Merge, Target = subject, Args = [head, method] }, result, refusal, tries, armedKey, "armed");
                     continue;
@@ -1017,7 +1023,7 @@ public sealed partial class PrChecks(NodeState state, IGitHub gitHub, TimeProvid
                     continue;
                 }
             }
-            state.UpdateFlight(flight.Code, f => f with { MergeWhenGreen = null });
+            Disarm(flight);
             if (dropped is null)
             {
                 continue;
@@ -1076,7 +1082,7 @@ public sealed partial class PrChecks(NodeState state, IGitHub gitHub, TimeProvid
                 return true;
             }
         }
-        state.UpdateFlight(flight.Code, f => f with { MergeWhenGreen = null });
+        Disarm(flight);
         var subject = Verbs.FlightTarget(flight.Code);
         // The arm is gone, so its entry leaves the queue too: a conflicting or behind PR is brought up to date by the card loop and
         // offered again, never merged from this entry.
@@ -1722,7 +1728,9 @@ public sealed partial class PrChecks(NodeState state, IGitHub gitHub, TimeProvid
                 continue;
             }
             _ciCounted[flight.Code] = now;
-            if (state.Flights().FirstOrDefault(f => f.Code == flight.Code) is not { State: FlightState.Flying } current)
+            // A PR let go (or swapped) while its runs were read: they are not the flight's any more.
+            if (state.Flights().FirstOrDefault(f => f.Code == flight.Code) is not { State: FlightState.Flying } current
+                || current.PullRequest != flight.PullRequest)
             {
                 continue;
             }

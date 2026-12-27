@@ -1391,10 +1391,17 @@ internal sealed partial class FakeGitHub : IGitHub
     /// <summary>When set, reading the CI runs fails with it, as a gh that could not reach GitHub.</summary>
     public string? CiRunsFail { get; set; }
 
-    public Task<CiRun[]> CiRunsAsync(string repoPath, string branch, CancellationToken cancellationToken)
+    /// <summary>Awaited as CiRunsAsync begins: what happens while GitHub lists the runs (pilot #2215). Null answers at once.</summary>
+    public Func<Task>? OnCiRuns { get; set; }
+
+    public async Task<CiRun[]> CiRunsAsync(string repoPath, string branch, CancellationToken cancellationToken)
     {
         Interlocked.Increment(ref CiReads);
-        return CiRunsFail is { } why ? Task.FromException<CiRun[]>(new FlightException(why)) : Task.FromResult(CiRuns.TryGetValue(branch, out var runs) ? runs : []);
+        if (OnCiRuns is { } hook)
+        {
+            await hook();
+        }
+        return CiRunsFail is { } why ? throw new FlightException(why) : CiRuns.TryGetValue(branch, out var runs) ? runs : [];
     }
 
     /// <summary>What MergeStateAsync answers for any PR; null to derive it from <see cref="Summary"/>/<see cref="Checks"/> and <see cref="Queue"/> as GitHub would say it, none with no checks.</summary>

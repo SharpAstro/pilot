@@ -818,4 +818,22 @@ public sealed class CiBudgetTests : ReviewTestsBase
         now.Ci.ShouldBe(flight.Ci);
         CapCards().ShouldBeEmpty();
     }
+
+    [Fact]
+    [Trait("Category", "Slow")]
+    public async Task APrLetGoWhileItsRunsAreListedGetsNoCountAndNoCapCard()
+    {
+        var flight = await Flying("87");
+        SameFailure(flight);
+        _github.OnCiRuns = () =>
+        {
+            _state.UpdateFlight(flight.Code, f => f with { PullRequest = null });
+            return Task.CompletedTask;
+        };
+
+        await Checks().LookAtCiAsync(Ct);
+
+        F(flight.Code).Ci.ShouldBe(flight.Ci);
+        CapCards().ShouldBeEmpty();
+    }
 }

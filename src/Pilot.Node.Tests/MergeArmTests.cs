@@ -865,4 +865,29 @@ public sealed class MergeArmTests
         flight.MergeWhenGreen.ShouldBeNull();
         flight.Title.ShouldBe("renamed meanwhile");
     }
+
+    [Fact]
+    public async Task AnArmSetOnAnotherHeadWhileTheFailedChecksAreReadIsNotCleared()
+    {
+        await using var node = await NodeHarness.StartOnModelAsync(Ct);
+        Ready(node);
+        node.App.Services.GetRequiredService<PrChecks>().RerunFirst = false;
+        node.State.PutFlight(node.State.Flights().Single() with { MergeWhenGreen = [PrHead, "squash", "", LegCommander.ArmedByRules] });
+        node.GitHub.Summary = GhAnswers.ChecksWithStatus(("fail", "build (linux)"));
+        var written = false;
+        node.GitHub.OnCall = _ =>
+        {
+            if (!written)
+            {
+                written = true;
+                node.State.UpdateFlight("TIA1", f => f with { MergeWhenGreen = ["laid", "squash"] });
+            }
+            return Task.CompletedTask;
+        };
+
+        await Look(node);
+
+        written.ShouldBeTrue();
+        node.State.Flights().Single().MergeWhenGreen.ShouldBe(["laid", "squash"]);
+    }
 }
