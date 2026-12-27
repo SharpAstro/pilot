@@ -573,6 +573,175 @@ public sealed class StraySweepTests
         ClosedOutcomes().ShouldHaveSingleItem().ShouldBe("the process is gone");
     }
 
+    private const string VcTip = @"C:\VS\VC\Tools\MSVC\14.52.37025\bin\HostX64\x64\VCTIP.EXE";
+    private const string Server = "VBCSCompiler.exe -pipename:qd8bAHHkPqoN";
+    private const string Worker = "MSBuild.exe /nologo /nodemode:8";
+    private const string DotnetWorker = @"dotnet.exe ""C:\dotnet\sdk\10.0.302\MSBuild.dll"" /nodemode:1 /nodeReuse:false";
+
+    // Job j9, ended ten minutes ago, and what it started while it ran: each process's parent is its long gone wrapper (pid 600) unless given.
+    private void Left(int pid, string name, string commandLine, int parent = 600, TimeSpan? cpu = null)
+    {
+        Job("j9", 600, Began, TimeSpan.FromHours(2), ended: Began.AddHours(3).AddMinutes(-10));
+        _table.Add(pid, parent, name, Began.AddMinutes(1), cpu: cpu, commandLine: commandLine);
+        _known.TryAdd("j9", []);
+        _known["j9"].Add(new ProcessIdentity(pid, Began.AddMinutes(1)));
+    }
+
+    // A build that someone else runs, outside every job and session.
+    private void BuildAlive() => _table.Add(900, 1, "dotnet.exe", Began.AddHours(2), commandLine: "dotnet build");
+
+    private CardRow[] Ended() => [.. _state.Cards().Where(c => c.Kind == StraySweep.KilledKind)];
+
+    [Fact]
+    public void AVcTipOfAnEndedJobIsEndedWithAHandledLineAndNoCardEvenWhileABuildIsAlive()
+    {
+        Left(601, "VCTIP.EXE", VcTip);
+        BuildAlive();
+
+        _sweep.SweepOnce().ShouldBeEmpty();
+
+        _table.Killed.ShouldBe([601]);
+        Ended().ShouldHaveSingleItem().Detail.ShouldNotBeNull().ShouldContain("toolchain helper");
+        Open(StraySweep.Kind).ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData("VBCSCompiler.exe", Server)]
+    [InlineData("MSBuild.exe", Worker)]
+    [InlineData("dotnet.exe", DotnetWorker)]
+    public void ASharedHelperIsEndedWhenNoBuildIsAliveAndHeldWithNoCardOrRowWhileOneIs(string name, string commandLine)
+    {
+        _state.PutMachine(new MachineRow { SampledAt = Began, CpuPercent = 5, Cores = 8, MemoryUsed = 1, MemoryTotal = 100 });
+        Left(601, name, commandLine);
+        BuildAlive();
+
+        _sweep.SweepOnce().ShouldBeEmpty();
+
+        _table.Killed.ShouldBeEmpty();
+        _state.Cards().ShouldBeEmpty();
+        _state.Machine().ShouldNotBeNull().Strays.ShouldBeEmpty();
+
+        _table.Remove(900);
+        _sweep.SweepOnce().ShouldBeEmpty();
+
+        _table.Killed.ShouldBe([601]);
+        Ended().ShouldHaveSingleItem();
+        Open(StraySweep.Kind).ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData("VCTIP.EXE", VcTip, false)]
+    [InlineData("VBCSCompiler.exe", Server, true)]
+    public void TheConsoleOfAHelperGetsNoCardWhetherTheHelperIsEndedOrHeld(string name, string commandLine, bool building)
+    {
+        // The conhost has the lower pid, so it comes first.
+        Left(602, name, commandLine);
+        Left(601, "conhost.exe", @"\??\C:\WINDOWS\system32\conhost.exe 0x4", parent: 602);
+        if (building)
+        {
+            BuildAlive();
+        }
+
+        _sweep.SweepOnce().ShouldBeEmpty();
+
+        _table.Killed.ShouldBe(building ? [] : [602]);
+        Open(StraySweep.Kind).ShouldBeEmpty();
+
+        // With its parent gone a conhost that is still there is named as any other leftover.
+        _table.Remove(602);
+        _sweep.SweepOnce().Select(s => s.Pid).ShouldBe([601]);
+    }
+
+    [Fact]
+    public void TheConsoleOfAProcessThatIsNoHelperIsStillNamed()
+    {
+        Left(601, "testhost.exe", "testhost.exe");
+        Left(602, "conhost.exe", "conhost.exe 0x4", parent: 601);
+
+        _sweep.SweepOnce().Select(s => s.Pid).ShouldBe([601, 602]);
+    }
+
+    [Fact]
+    public void AHeldHelperThatComputesWithoutABreakStillRingsAsBusy()
+    {
+        Left(601, "MSBuild.exe", Worker, cpu: TimeSpan.Zero);
+        BuildAlive();
+
+        for (var sweep = 0; sweep < 9; sweep++)
+        {
+            _sweep.SweepOnce();
+            _time.Advance(TimeSpan.FromMinutes(5));
+            _table.Cpu[601] += TimeSpan.FromMinutes(5);
+        }
+
+        Open(StraySweep.BusyKind).ShouldHaveSingleItem().Subject.ShouldStartWith("process:601@");
+        Open(StraySweep.Kind).ShouldBeEmpty();
+        _table.Killed.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void ATestHostOfTheSameEndedJobIsStillNamedAndNotEnded()
+    {
+        Left(601, "VCTIP.EXE", VcTip);
+        Left(602, "testhost.exe", "testhost.exe");
+
+        _sweep.SweepOnce().Select(s => s.Pid).ShouldBe([602]);
+
+        _table.Killed.ShouldBe([601]);
+    }
+
+    [Fact]
+    public void AHelperOfARunningJobIsNamedAndNotEnded()
+    {
+        OverLimitJob();
+        _table.Add(502, 500, "VCTIP.EXE", Began.AddMinutes(1), commandLine: VcTip);
+
+        _sweep.SweepOnce().Select(s => s.Pid).ShouldContain(502);
+
+        _table.Killed.ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AHelperTiedByItsFolderOnlyIsNamedAndNotEndedWithOrWithoutAStart(bool start)
+    {
+        Session("w1", "se1-pil909-old", SessionState.Ended, SessionStartReasons.LegLaunch, ended: _time.GetUtcNow().AddMinutes(-10));
+        _table.Add(710, 1, "VCTIP.EXE", Began.AddHours(1), commandLine: VcTip, folder: Plane);
+        if (!start)
+        {
+            _table.Starts.Remove(710);
+        }
+
+        _sweep.SweepOnce().Select(s => s.Pid).ShouldBe([710]);
+
+        _table.Killed.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void AHelperOfASessionTheNodeDidNotStartIsNeitherNamedNorEnded()
+    {
+        Session("p1", "se1-sebastian", SessionState.Ended, startReason: null, ended: _time.GetUtcNow().AddMinutes(-10), cwd: Plane);
+        _table.Add(810, 1, "VCTIP.EXE", Began.AddHours(1), commandLine: VcTip, folder: Plane);
+
+        _sweep.SweepOnce().ShouldBeEmpty();
+
+        _table.Killed.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void AHelperThatSurvivesItsEndIsNamedOnACardAtTheNextSweep()
+    {
+        Left(601, "VCTIP.EXE", VcTip);
+        _sweep.SweepOnce().ShouldBeEmpty();
+
+        // The fake table's kill leaves the process there, as one that would not die does.
+        _sweep.SweepOnce().Select(s => s.Pid).ShouldBe([601]);
+
+        _table.Killed.ShouldBe([601]);
+        Open(StraySweep.Kind).ShouldHaveSingleItem().Subject.ShouldStartWith("process:601@");
+    }
+
     [Fact]
     public void ADifferentProcessAtTheSamePidIsNotTheOneTheCardNamed()
     {

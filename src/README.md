@@ -3819,10 +3819,13 @@ session that has been idle for 10 minutes; a process under a session the node di
 gets one For you card (`stray-process`, subject `process:<pid>@<start>`) naming the process (pid, name, command line, start, age, CPU
 time), its owner, why, and the exact kill command for the OS (`Stop-Process -Id <pid> -Force`, `kill -9 <pid>`). A dismissal holds for a day for the same
 pid and start (not for a later process that reuses the pid), and the card closes by itself once the process is gone, or, with its own outcome, once the sweep no longer finds it a stray. The node ends a stray
-itself, through `IProcessTable.Kill`, only when it started the owner, the owner has ended, the process descends from the owner (a process
-that only works in the owner's plane or names it on its command line may be a person's editor, so it is named and left), and the start still
-matches; it tries once, says so on a Handled `stray-killed` card, and a process that survives is named again with "tried to end it and it is
-still here". A node session's own `claude` is also found by identity, wherever it hangs (#1354): a process whose command line starts
+itself, through `IProcessTable.Kill`, only in the cases below, and only when the start still matches; it tries once, says so on a
+Handled `stray-killed` card and in node.log, and a process that survives is named on a card at the next sweep. One case is a toolchain
+helper (#2142, `ToolchainHelpers`, a short list of exact names: `vctip.exe`, the C# compiler server, an MSBuild `/nodemode` node) left by
+an owner the node started that has ended, where the process is tied neither by folder nor by session id. It gets no card, and neither does
+its own `conhost.exe`. The compiler server and an MSBuild node are shared, so while a build is alive anywhere on the machine (#2164, also a
+live `csc` or `vbc`) they are held: left running with no card and no row, looked at again at the next sweep, and still seen by the busy
+look below. Every other leftover of an ended job, a `testhost` included, is only named. A node session's own `claude` is also found by identity, wherever it hangs (#1354): a process whose command line starts
 one of the session's ids (`--session-id`, else `--resume`) under its name (`-n`), started by the row's end plus the 2 minute grace, belongs to
 that session, so a session whose row reads ended while its process runs on below Claude Code's own launcher is still seen
 (se1-fix-tianwen-2480 span a core for 33 h that way). The node ends such a process itself only while it spins (0.5 cores or more since
