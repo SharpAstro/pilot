@@ -53,32 +53,23 @@ public sealed partial class LegCommander
     private async Task StartReviewAsync(FlightRow flight, CancellationToken cancellationToken, bool quiet = false, string? who = null)
     {
         string? reviewedHead = null;
-        var legs = state.Legs(flight.Code);
-        if (VerbPreconditions.StartReview(flight, legs) is { } refused)
+        if (Startable(flight) is not { } asked || await KeepPassAsync(asked, cancellationToken) || Startable(FlightOf(Verbs.FlightTarget(flight.Code))) is not { } now)
         {
-            throw new FlightException(refused.Why);
+            return;
         }
-        // A review loop held starts no reviewer for the node or the watchtower: that round is the watchtower's word or the person's.
-        var loopHeld = ReviewLoopHeld(flight);
-        if (loopHeld && !IsPerson(flight, who))
+        // Keeping a pass lets the lock go while GitHub is asked, so the rest goes by the flight as it is now. A review that is another one by then is newer than this ask, and
+        // stands: a head it did not read is the sweep's to start on.
+        if ((now.Review?.State, now.Review?.ReviewerJob, now.Review?.ReviewedHead) != (asked.Review?.State, asked.Review?.ReviewerJob, asked.Review?.ReviewedHead))
         {
             if (quiet)
             {
                 return;
             }
-            throw new FlightException(RoundRefusal(flight));
+            throw now.Review is { State: ReviewState.Reviewing } ? (FlightException)new InProgressException($"{now.Code} is being reviewed")
+                : new FlightMovedException($"{now.Code}'s review changed while GitHub and git were being asked: no reviewer was started, look again and ask again");
         }
-        RefuseIfStarting(ReviewKey(flight.Code), $"{flight.Code}'s reviewer", coalesce: true);
-        // The person's word at a held loop allows the round, recorded once the refusals above have passed.
-        if (loopHeld)
-        {
-            AllowedByPerson(flight);
-            flight = FlightOf(Verbs.FlightTarget(flight.Code));
-        }
-        if (await KeepPassAsync(flight, cancellationToken))
-        {
-            return;
-        }
+        flight = now;
+        var legs = state.Legs(flight.Code);
         // A spent 5-hour window holds the reviewer. The review is let go meanwhile, as a fresh one replaces it either way and an
         // old pass must not let the merge by a head nobody read: with its PR open and no review kept, the sweep starts it afresh.
         var heldBy = Gate.HoldBecause($"{Verbs.StartReview} {Verbs.FlightTarget(flight.Code)}", Models.StartLimitFor(flight.Repo), Models.WeekLimit, NextStepKind, Verbs.FlightTarget(flight.Code), $"{flight.Code} waits to start its reviewer", Models.WeekPaceFor(flight.Repo), ReviewModelAhead(flight));
@@ -199,6 +190,29 @@ public sealed partial class LegCommander
             },
             quietFailure: quiet ? why => { if (raced) { return Task.CompletedTask; } ReviewNotStarted(flight.Code, $"the reviewer did not start: {why}"); return Task.CompletedTask; } : null,
             model: reviewModel);
+
+        // The flight when a reviewer may start on it; null where it may not and the caller is none to tell. Any other refusal is thrown.
+        FlightRow? Startable(FlightRow row)
+        {
+            if (VerbPreconditions.StartReview(row, state.Legs(row.Code)) is { } refused)
+            {
+                throw new FlightException(refused.Why);
+            }
+            // A review loop held starts no reviewer for the node or the watchtower: that round is the watchtower's word or the person's.
+            var loopHeld = ReviewLoopHeld(row);
+            if (loopHeld && !IsPerson(row, who))
+            {
+                return quiet ? null : throw new FlightException(RoundRefusal(row));
+            }
+            RefuseIfStarting(ReviewKey(row.Code), $"{row.Code}'s reviewer", coalesce: true);
+            if (!loopHeld)
+            {
+                return row;
+            }
+            // The person's word at a held loop allows the round, recorded once the refusals above have passed.
+            AllowedByPerson(row);
+            return FlightOf(Verbs.FlightTarget(row.Code));
+        }
     }
 
     /// <summary>The last round and what changed since its head, when that head is still in the plane; null reads the whole diff.</summary>

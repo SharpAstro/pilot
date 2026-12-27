@@ -8,7 +8,7 @@ public partial interface IGitHub
 
 /// <summary>
 /// The commit that a branch of the remote is at, as GitHub says it. A clone says that from its last fetch, and by a name that may stand for something else there. So GitHub is asked where it decides: before a pass goes along
-/// to a new head, before the node itself brings the base into a branch or pushes to the base, and for what a reviewer compares with. It is a call, so never under a lock.
+/// to a new head, before the node itself brings the base into a branch or pushes to the base, and for what a reviewer compares with. It is a call, so never under the commander's lock.
 /// </summary>
 internal static class BaseTip
 {

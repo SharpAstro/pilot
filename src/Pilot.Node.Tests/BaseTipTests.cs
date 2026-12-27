@@ -52,12 +52,14 @@ public sealed class BaseTipTests : ReviewTestsBase
     {
         var flight = await NewFlight("6", "parser");
         await Fly(flight, "parser");
+        var fetched = Git(Repo, "rev-parse", "refs/remotes/origin/main");
         File.WriteAllText(Path.Combine(Repo, "later.txt"), "later\n");
         Git(Repo, "add", ".");
         Git(Repo, "commit", "-q", "-m", "later on main");
         Git(Repo, "push", "-q", "origin", "main");
         var main = Git(Repo, "rev-parse", "main");
-        // The clone's own name for the base stays where it was, as after a fetch that failed.
+        // The clone's own name for the base is where the last fetch left it, as when another clone pushed (a push from this one moves it), and the next fetch fails.
+        Git(Repo, "update-ref", "refs/remotes/origin/main", fetched);
         _testGit.Intercept = (args, _) => args is ["fetch", "--quiet", "origin"] ? new GitRun(1, "", "could not resolve host") : null;
 
         (await Run(Verbs.OpenPr, Verbs.FlightTarget("TIA6"), "controller")).Error.ShouldBeNull();
