@@ -10,7 +10,7 @@ internal static class SelectableTree
     /// <paramref name="node"/> with every text leaf in it marked selectable, and the rest of it as it was: DIR.Lib's Markdown builds
     /// its paragraphs, list items and code blocks from plain text leaves and has no switch for it, so the page marks them after.
     /// <paramref name="breakLongWords"/> also cuts a long word of a paragraph (a path, a check's name, a code span) after its
-    /// separators, as <see cref="WrappedProse"/> does: Markdown wraps at white space only, so such a word would run past the box.
+    /// separators, as <see cref="WrappedProse"/> does: Markdown wraps at white space, and in Chinese and Japanese, so such a word would run past the box.
     /// <paramref name="selectable"/> false leaves the text as it was marked, for a page whose selection is its own and wants only the cut.
     /// </summary>
     /// <paramref name="longWord"/> is how long a word is before it is cut (<see cref="WrappedProse.LongWord"/>, a line of the page's): a card's

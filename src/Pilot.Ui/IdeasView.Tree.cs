@@ -451,7 +451,7 @@ internal sealed partial class IdeasView<TSurface>
     // A word this long may not fit a narrow line and Markdown does not break one (a bare URL, a path): it is broken after its
     // separators (and a piece with none at its humps) with a space, as WrappedProse breaks the other pages' long words. Code (fenced or in backticks) and links are left whole,
     // and no space goes beside a ~, so a struck-through run (~~word~~) keeps its markup; a table row's cells still break after their |.
-    // Chinese and Japanese are left whole too, since a space would show in them: the tree's own cut breaks those, and what else is left whole here.
+    // Chinese and Japanese are left whole too, since a space would show in them: Markdown breaks those itself, and the tree's own cut what else is left whole here.
     private const int LongWord = 24;
 
     internal static string Soften(string markdown)

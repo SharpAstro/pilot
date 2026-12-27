@@ -293,7 +293,7 @@ internal sealed class SummaryCard
         return shown;
     }
 
-    // Markdown wraps at white space only: a sentence in Chinese or Japanese, or a long path, is cut as in the other Markdown views, or it runs off the card.
+    // Markdown breaks Chinese and Japanese but no long path: that is cut as in the other Markdown views, or it runs off the card.
     private static Layout.Node Cut(Layout.Node tree) => SelectableTree.Of(tree, breakLongWords: true, selectable: false);
 
     private static Layout.Node Button(SummaryBoard board, SummaryAsk ask, SummaryRow? row, bool running, Palette p)
