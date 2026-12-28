@@ -135,12 +135,14 @@ public sealed class HookHttp(NodeOptions options, HookBook hooks, StopGate stopG
     // Keeping a line must neither refuse the call nor hold it up.
     private void Hear(string? json, Action<string> hear)
     {
-        if (json is null)
-        {
-            return;
-        }
         try
         {
+            // The body was never read: a line may have run that nothing here can name a session for.
+            if (json is null)
+            {
+                shellLines.MissedUnread();
+                return;
+            }
             hear(json);
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)

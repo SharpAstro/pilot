@@ -3636,7 +3636,7 @@ and the command has to stand in what the session wrote for its shell, where that
 shell that Claude Code started beforehand does not show what the session wrote, so the node reads it from the lines that the session's guard hook
 posted (`ShellLines`, in memory only): the command is its own where one of them has all of its words, and a script's where every line since the
 shell started is held, one at least was heard after that, and none has them. Where that cannot be said (no hook over HTTP, a node younger than the
-shell, lines given up since), the command is taken, with a line in `node.log`. The
+shell, lines given up since, a guard post cut off since), the command is taken, with a line in `node.log`. The
 rest of what its programs send is done as the session's. A job is started for a session by that session, the person or the node.
 
 **Over MCP** it is the session whose process holds the connection to the node's port (`McpCallers`), whatever the client calls itself and whichever

@@ -32,13 +32,15 @@ public sealed class GuardRouteTests : IDisposable
     private readonly HookBook _book = new();
     private readonly NodeOptions _options;
     private readonly HookHttp _http;
-    private readonly ShellLines _lines = new(TimeProvider.System);
+    private readonly ManualTime _time = new(new DateTimeOffset(2026, 12, 28, 9, 0, 0, TimeSpan.Zero));
+    private readonly ShellLines _lines;
 
     public GuardRouteTests()
     {
         var data = Path.Combine(_root, "data");
         Directory.CreateDirectory(data);
         _options = new NodeOptions(Path.Combine(_root, "node.sock"), data, MachinePrefix: "DE1", HooksPort: Port);
+        _lines = new ShellLines(_time);
         var tracker = new SessionTracker(_state, new FakeClaudeAgents(), _profile.Options(), () => false, TimeProvider.System, NullLogger<SessionTracker>.Instance);
         _http = new HookHttp(_options, _book, new StopGate(_state, new Planes(new FakeRepoGit(_root)), TimeProvider.System), new PermissionGate(_state),
             new DesignerGuard(_state, new DesignStore(Path.Combine(data, "designs"))), tracker, TimeProvider.System, _lines, NullLogger<HookHttp>.Instance, Git("main"));
@@ -182,6 +184,66 @@ public sealed class GuardRouteTests : IDisposable
         (await GuardAsync(Request("not json"))).Status.ShouldBe(StatusCodes.Status204NoContent);
 
         _lines.Of(Session).Lines.Select(l => l.Text).ShouldBe(["git status", "tail -f build.log"]);
+    }
+
+    /// <summary>The body: its bytes, then what <paramref name="atEnd"/> does, as a client that gives up or a connection that breaks.</summary>
+    private sealed class CutStream(string body, Action atEnd) : MemoryStream(Encoding.UTF8.GetBytes(body))
+    {
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            var read = Read(buffer.Span);
+            if (read == 0)
+            {
+                atEnd();
+            }
+            return ValueTask.FromResult(read);
+        }
+    }
+
+    [Fact]
+    public async Task APostThatIsCutOffBeforeItsBodyIsReadLeavesNoSessionsLinesCountedAsAll()
+    {
+        await GuardAsync(Request(Input("git status")));
+        _time.Advance(TimeSpan.FromMinutes(1));
+        var context = Request("");
+        context.Request.Body = new CutStream(Input("gh pr view 1"), () => throw new IOException("the connection was reset"));
+
+        (await GuardAsync(context)).Status.ShouldBe(StatusCodes.Status204NoContent);
+
+        var held = _lines.Of(Session);
+        held.AllSince.ShouldBe(_time.GetUtcNow());
+        held.Lines.Select(l => l.Text).ShouldBe(["git status"]);
+        _lines.Of("another").AllSince.ShouldBe(_time.GetUtcNow());
+    }
+
+    [Fact]
+    public async Task APostThatIsGivenUpBeforeItsBodyIsReadDoesTheSameAndStaysCancelled()
+    {
+        await GuardAsync(Request(Input("git status")));
+        _time.Advance(TimeSpan.FromMinutes(1));
+        using var given = new CancellationTokenSource();
+        var context = Request("");
+        context.Request.Body = new CutStream("", () => throw new OperationCanceledException(given.Token));
+
+        await Should.ThrowAsync<OperationCanceledException>(() => _http.GuardAsync(context, given.Token));
+
+        _lines.Of(Session).AllSince.ShouldBe(_time.GetUtcNow());
+    }
+
+    [Fact]
+    public async Task APostThatIsGivenUpOnceItsBodyIsReadGivesUpItsSessionsLinesOnly()
+    {
+        await GuardAsync(Request(Input("git status")));
+        _lines.Add("another", "git log");
+        _time.Advance(TimeSpan.FromMinutes(1));
+        using var given = new CancellationTokenSource();
+        var context = Request("");
+        context.Request.Body = new CutStream(Input("gh pr view 1"), given.Cancel);
+
+        await Should.ThrowAsync<OperationCanceledException>(() => _http.GuardAsync(context, given.Token));
+
+        _lines.Of(Session).ShouldSatisfyAllConditions(h => h.Lines.ShouldBeEmpty(), h => h.AllSince.ShouldBe(_time.GetUtcNow()));
+        _lines.Of("another").Lines.Count.ShouldBe(1);
     }
 
     [Fact]

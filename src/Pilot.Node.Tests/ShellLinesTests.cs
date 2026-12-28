@@ -1,7 +1,10 @@
+using System.Net;
 using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Pilot.Contracts;
+using Pilot.Node.Sessions;
 using Pilot.Node.Tests.Sessions;
 using Shouldly;
 using Xunit;
@@ -10,7 +13,7 @@ namespace Pilot.Node.Tests;
 
 /// <summary>
 /// The lines heard from sessions' guard hooks (<see cref="ShellLines"/>), and what <see cref="CallerChain"/> makes of them for a shell that Claude Code started beforehand, which hides what was written for it. A made-up
-/// process table and a clock that the test moves; no shell is started.
+/// process table and a clock that the test moves; no shell is started. One test starts a node in the test host, for its own wiring.
 /// </summary>
 public sealed class ShellLinesTests
 {
@@ -170,6 +173,27 @@ public sealed class ShellLinesTests
         Sent(shellStarted: TimeSpan.FromSeconds(150)).ShouldBe((null, true));
     }
 
+    [Fact]
+    public void AfterAPostWasCutOffAShellFromBeforeIsTakenAndALineHeardStillCounts()
+    {
+        Heard("./build.ps1", 2 * Minute);
+        _time.Advance(Minute);
+        _lines.MissedUnread();
+        Heard("./build.ps1", 4 * Minute);
+
+        Sent(shellStarted: Minute).ShouldBe((null, true));
+        // Lines given up after it do not move back from when all is held.
+        for (var i = 0; i < ShellLines.MaxLines - 1; i++)
+        {
+            Heard("./build.ps1", (5 * Minute) + TimeSpan.FromSeconds(i));
+        }
+        // One line given up, from before the post: the floor stays where the post put it.
+        _lines.Of(Id).AllSince.ShouldBe(T0 + (3 * Minute));
+
+        Heard(Verdict, 10 * Minute);
+        Sent(shellStarted: Minute).ShouldBe((null, false));
+    }
+
     /// <summary>A shell whose text can be seen is judged by that, whatever was heard.</summary>
     [Fact]
     public void AShellWhoseTextIsSeenDoesNotAskWhatWasHeard()
@@ -179,6 +203,25 @@ public sealed class ShellLinesTests
 
         Heard("./build.ps1", 3 * Minute);
         Sent(Minute, "bash.exe -c \"true && eval 'pilot flight review TIA1 pass'\"").ShouldBe((null, false));
+    }
+
+    /// <summary>A node of the test's own: what its guard route is posted is what its caller check reads, under the id by which that check knows the session.</summary>
+    [Fact]
+    public async Task TheNodesCallerCheckReadsWhatItsGuardRouteHeardUnderTheListedSessionsId()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var node = await NodeHarness.StartAsync(ct, sessionPorts: OwnUserOnlyTests.FreePorts());
+        node.Agents.Json = AgentRows.List(AgentRows.Background(Id, Name, "working", pid: 9001, status: "busy"));
+        await node.App.Services.GetRequiredService<SessionTracker>().PollAsync(ct);
+        var line = new JsonObject { ["hook_event_name"] = "PreToolUse", ["session_id"] = Id, ["tool_name"] = "Bash", ["tool_input"] = new JsonObject { ["command"] = "git status" }, ["cwd"] = "/work" };
+
+        var status = await OwnUserOnlyTests.PostAsync(node.Options.HooksPort, NodeWire.HooksGuardRoute, node.App.Services.GetRequiredService<HookHttp>().Token, line.ToJsonString());
+
+        status.ShouldBe(HttpStatusCode.NoContent);
+        var chain = node.App.Services.GetRequiredService<CallerChain>();
+        var listed = chain.Sessions().ShouldHaveSingleItem();
+        listed.SessionId.ShouldBe(Id);
+        chain.Heard.ShouldNotBeNull().Of(listed.SessionId).Lines.ShouldHaveSingleItem().Text.ShouldBe("git status");
     }
 
     [Fact]

@@ -8,7 +8,7 @@ namespace Pilot.Node;
 public sealed record HeardLine(string Text, DateTimeOffset At);
 
 /// <summary>The lines a session's guard hook posted that are still held, oldest first.</summary>
-/// <param name="AllSince">From when on every line of that session is among them: the node's start, or the last line that was not kept.</param>
+/// <param name="AllSince">From when on every line of that session is among them: the node's start, the last line that was not kept, or the last post that was cut off.</param>
 public sealed record HeardLines(ImmutableList<HeardLine> Lines, DateTimeOffset AllSince);
 
 /// <summary>
@@ -51,6 +51,19 @@ public sealed class ShellLines(TimeProvider time)
         }
     }
 
+    /// <summary>A post was cut off before its body was read, so whose line ran unheard is not known: no session's held lines are all there was up to now. They are kept, as one that has a command's words still says it is the session's.</summary>
+    public void MissedUnread()
+    {
+        lock (_writes)
+        {
+            _allSince = time.GetUtcNow();
+            foreach (var (session, heard) in _sessions)
+            {
+                _sessions[session] = heard with { AllSince = _allSince };
+            }
+        }
+    }
+
     public void Add(string session, string line)
     {
         lock (_writes)
@@ -60,7 +73,8 @@ public sealed class ShellLines(TimeProvider time)
             var characters = lines.Sum(l => (long)l.Text.Length);
             while (lines.Count > MaxLines || characters > MaxCharacters)
             {
-                (characters, allSince) = (characters - lines[0].Text.Length, lines[0].At);
+                // A line from before the last cut-off post does not move the floor back.
+                (characters, allSince) = (characters - lines[0].Text.Length, lines[0].At > allSince ? lines[0].At : allSince);
                 lines = lines.RemoveAt(0);
             }
             if (!_sessions.ContainsKey(session) && _sessions.Count >= MaxSessions)
