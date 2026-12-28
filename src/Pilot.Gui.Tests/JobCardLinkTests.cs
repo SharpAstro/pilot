@@ -29,9 +29,9 @@ public sealed class JobCardLinkTests : IAsyncDisposable
         }
     }
 
-    private NodeFeed Feed(FakeNode node, string prefix = "SE1")
+    private NodeFeed Feed(FakeNode node, string prefix = "SE1", TimeSpan retry = default)
     {
-        var feed = new NodeFeed(node.Open, "node.sock", TimeSpan.Zero, nodeInfo: _ => Task.FromResult(new NodeInfo
+        var feed = new NodeFeed(node.Open, "node.sock", retry, nodeInfo: _ => Task.FromResult(new NodeInfo
         {
             WireVersion = NodeWire.Version, Version = "2.0.9", MachineName = "DESKTOP-7", MachinePrefix = prefix, ProcessId = 1, StartedAt = Live.At,
             DataFolder = "/d", SocketPath = "/s", Stream = "s-1",
@@ -313,6 +313,97 @@ public sealed class JobCardLinkTests : IAsyncDisposable
         window.PressTitle("c1");
 
         window.Toasts.ShouldHaveSingleItem().ShouldContain("j-gone");
+    }
+
+    [Theory]
+    [InlineData(false, 1)]
+    [InlineData(true, 0)]
+    public async Task AJumpAsksForAtMostOneMoreFrameEvenWhenItsJobGoesBeforeTheScroll(bool removed, int asks)
+    {
+        await using var fleet = NoOtherNode();
+        var here = await Connected();
+        await _node.SendApplied(Snapshot([Job("j7", JobState.Running)], Card("c1", "j7")));
+        using var window = new Window(here, fleet);
+        window.Draw();
+        var asked = 0;
+        window.Chrome.Jobs.Changed = () => asked++;
+
+        window.PressTitle("c1");
+        asked = 0;
+        if (removed)
+        {
+            await _node.SendApplied(new JobsRemovedEvent { Seq = 2, At = Live.At, Ids = ["j7"] });
+        }
+        for (var i = 0; i < 10; i++)
+        {
+            window.Draw();
+        }
+
+        asked.ShouldBe(asks);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TheJobACardOpenedKeepsTheSelectionWhenAnotherStartsAbove(bool everything)
+    {
+        await using var fleet = NoOtherNode();
+        var here = await Connected();
+        await _node.SendApplied(Snapshot(Many(Job("j99", JobState.Succeeded)), Card("c1", "j99")));
+        using var window = new Window(here, fleet);
+        if (everything)
+        {
+            window.Chrome.Play.ShowEverything();
+        }
+        window.Draw();
+        window.PressTitle("c1");
+        window.Draw();
+        window.SelectedJob.ShouldBe("j99");
+
+        await _node.SendApplied(new JobAddedEvent { Seq = 2, At = Live.At, Job = Job("rnew", JobState.Running) with { StartedAt = Live.At } });
+        window.Draw();
+
+        window.Chrome.Jobs.Shown[0].ShouldBe("rnew");
+        window.SelectedJob.ShouldBe("j99");
+    }
+
+    [Fact]
+    public async Task AJobOfAPeerThatDroppedBeforeItsHistoryCameIsSaidUnreachableNotForgotten()
+    {
+        var peer = new FakeNode();
+        // An hour between tries: the dropped stream stays down for the rest of the test without a wait on the clock.
+        NodeFeed? peerFeed = null;
+        await using var fleet = new FleetWatch(_ => peerFeed = Feed(peer, "DE1", TimeSpan.FromHours(1)));
+        var here = await Connected();
+        fleet.Know([(Peer, "DE1")]);
+        await peer.Opened(1);
+        await _node.SendApplied(Snapshot([Job("j7", JobState.Running)]));
+        await peer.SendApplied(Live.Snapshot(1, "s-2", Live.Row("b", "beta", SessionState.Working)) with { Jobs = [], Cards = [Card("c2", "j-old")] });
+        using var window = new Window(here, fleet);
+        window.Draw();
+        window.PressTitle("c2");
+        await peer.Asked(1);
+        // This node's history is asked too: it comes, and the peer's does not.
+        await _node.Asked(1);
+        await _node.SendApplied(new SnapshotHistoryEvent { Seq = 2, At = Live.At, Page = 0, Last = true, Jobs = [] });
+
+        var down = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var feed = peerFeed.ShouldNotBeNull();
+        feed.Changed += () =>
+        {
+            if (!feed.Reach.Connected)
+            {
+                down.TrySetResult();
+            }
+        };
+        peer.Refuse = new HttpRequestException("no route to host");
+        peer.Close();
+        await down.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+        window.Draw();
+
+        var said = window.Chrome.Notifications.History.Single(n => n.Title.Contains("j-old", StringComparison.Ordinal)).Text;
+        said.ShouldContain("DE1 cannot be reached");
+        said.ShouldNotContain("no longer lists");
     }
 
     [Theory]

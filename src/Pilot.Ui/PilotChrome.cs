@@ -1145,7 +1145,10 @@ internal sealed class PilotChrome<TSurface>
 
     private void SayJobMissed(string id, NodeMark? node) =>
         LinkMissed(Verbs.JobTarget(id), $"Job {id} is not listed",
-            $"{(node is null or { Here: true } ? "The node" : node.Name)} no longer lists job {id}: ended jobs leave its list after a while (the node's setting forget-ended-after).");
+            // A node that cannot be reached was never asked, so nothing is said of what it keeps.
+            node is { Here: false } && Nodes.Down.ContainsKey(node.Key)
+                ? $"{node.Name} cannot be reached, so job {id} could not be looked up there."
+                : $"{(node is null or { Here: true } ? "The node" : node.Name)} no longer lists job {id}: ended jobs leave its list after a while (the node's setting forget-ended-after).");
 
     /// <summary>
     /// Opens what <paramref name="card"/> is about: a card about an open PR (<see cref="PullRequestLinks"/>)

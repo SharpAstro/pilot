@@ -489,22 +489,23 @@ internal sealed class JobsView<TSurface>(Renderer<TSurface> renderer) : PilotWid
     internal RectF32 ListViewport => _scroll.Viewport;
 
     // The rows are all one height (RowHeight), so the list's extent says where each one stands, in pixels or in cells. The frame that
-    // applied a jump has not been laid out yet, so the scroll waits for the next one.
+    // applied a jump has not been laid out yet, so the scroll asks for one more frame, once: a list that is still not laid out then, or
+    // that no longer holds the row, ends the jump, since a frame that asks for the next one without end is a busy redraw.
     private void Reveal(JobsScreen screen)
     {
         if (_reveal is not { } want)
         {
             return;
         }
-        if (!_revealLaidOut || _scroll.TotalAtoms <= 0 || _laidOutRows <= 0)
+        var index = screen.Lines.ToList().FindIndex(l => l.Key == want);
+        if (index >= 0 && !_revealLaidOut)
         {
             _revealLaidOut = true;
             Changed?.Invoke();
             return;
         }
         _reveal = null;
-        var index = screen.Lines.ToList().FindIndex(l => l.Key == want);
-        if (index >= 0)
+        if (index >= 0 && _scroll.TotalAtoms > 0 && _laidOutRows > 0)
         {
             var row = (float)_scroll.TotalAtoms / _laidOutRows;
             _scroll.RevealExtent(index * row, (index + 1) * row);
@@ -552,8 +553,9 @@ internal sealed class JobsView<TSurface>(Renderer<TSurface> renderer) : PilotWid
         {
             screen = screen.For(play.Choice, _pinned);
         }
-        // The job selected before a sort, found again by its key in the sorted rows: it keeps the selection wherever the sort puts it.
-        var kept = Table.Sort is not null && Selected >= 0 && Selected < _shown.Count ? _shown[Selected] : null;
+        // The job selected before, found again by its key: it keeps the selection wherever a sort puts it, and a job a jump opened keeps it
+        // when another starts above, so what is read and cancelled stays the job that was asked for.
+        var kept = (Table.Sort is not null || _pinned is not null) && Selected >= 0 && Selected < _shown.Count ? _shown[Selected] : null;
         screen = screen with { Lines = Table.Order(screen.Lines, l => l.Node?.Name ?? "", SortKeys) };
         if (kept is not null && screen.Lines.Count > 0 && screen.Lines.ToList().FindIndex(l => l.Key == kept) is >= 0 and var moved)
         {
