@@ -1093,7 +1093,7 @@ take `--settled-by`:
 card (`card/<id>`) are refused, naming the forms. A fact that holds already raises no card, and the answer says which fact it is. Otherwise the
 card's detail ends in one line saying what closes it.
 
-`CardSettler` looks at the open cards when something changes, from what the node holds (flights, landings, the merge queue and the PR watch), and once a
+`CardSettler` looks at the open cards when something changes, from what the node holds (flights, landings, review verdicts and the merge queue), and once a
 minute, when GitHub and the peers are asked too: at most every 5 minutes for a card, and not while the GitHub budget or an outage holds. What cannot
 be read (GitHub silent, rate limited, a peer that does not answer) is never a yes, and the card stays open. It runs the checks of `StaleCards` for a
 flight's and a PR's cards too, not only after a summary (the person's decisions are never closed so), including a gone hand PR's lost, waiting and

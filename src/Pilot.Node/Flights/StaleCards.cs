@@ -215,9 +215,9 @@ public sealed class StaleCards(NodeState state, IGitHub github)
             return (null, "its flight has no PR the node could read");
         }
 
-        if (HeldState(flight, pull) is { } held)
+        if (HeldMerged(flight, pull))
         {
-            return (new Found(flight.Code, $"#{pull} {noun}", $"#{pull} {held} on GitHub", flight.PullRequestUrl), "");
+            return (new Found(flight.Code, $"#{pull} {noun}", $"#{pull} merged on GitHub", flight.PullRequestUrl), "");
         }
         if (!askGitHub)
         {
@@ -283,15 +283,9 @@ public sealed class StaleCards(NodeState state, IGitHub github)
         return (new Found(flight.Code, what, $"its checks pass{newer}", pr.Url), "");
     }
 
-    // What the merge queue's tracker and the PR watch already hold of a PR: merged or closed, or null when they do not say.
-    private string? HeldState(FlightRow flight, int number)
-    {
-        if (state.Merges().Any(m => m.Flight == flight.Code && m.Pr == number && m.State == MergeEntryState.Merged))
-        {
-            return ClosedPullRequest.Merged;
-        }
-        return state.PullRequests()?.Closed.FirstOrDefault(p => p.Number == number && string.Equals(p.Url, flight.PullRequestUrl, StringComparison.OrdinalIgnoreCase))?.State;
-    }
+    // What the merge queue's tracker already holds of the flight's PR. Not the Pull requests list: it may be another node's read.
+    private bool HeldMerged(FlightRow flight, int number) =>
+        state.Merges().Any(m => m.Flight == flight.Code && m.Pr == number && m.State == MergeEntryState.Merged);
 
     private async Task<(Found? Found, string Note)> CheckGonePrAsync(CardRow card, bool askGitHub, CancellationToken cancellationToken)
     {
@@ -299,24 +293,23 @@ public sealed class StaleCards(NodeState state, IGitHub github)
         {
             return (null, "its subject names no PR");
         }
-        var held = state.PullRequests()?.Closed.FirstOrDefault(p => p.Number == pr.Number && string.Equals(p.Repo, pr.Repo, StringComparison.OrdinalIgnoreCase));
-        var (said, url) = (held?.State, held?.Url);
-        if (said is null && askGitHub)
+        if (!askGitHub)
         {
-            try
-            {
-                var read = await github.PullRequestOfAsync(pr.Repo, pr.Number, cancellationToken);
-                said = read.State.ToLowerInvariant();
-                url = read.Url;
-            }
-            catch (FlightException ex)
-            {
-                return (null, $"GitHub could not be read: {ex.Message}");
-            }
+            return (null, "GitHub was not asked");
         }
+        PullRequest read;
+        try
+        {
+            read = await github.PullRequestOfAsync(pr.Repo, pr.Number, cancellationToken);
+        }
+        catch (FlightException ex)
+        {
+            return (null, $"GitHub could not be read: {ex.Message}");
+        }
+        var said = read.State.ToLowerInvariant();
         return said is ClosedPullRequest.Merged or ClosedPullRequest.Closed
-            ? (new Found("", $"{pr} {Noun(card.Kind)}", $"{pr} {(said == ClosedPullRequest.Merged ? "merged" : "closed without a merge")} on GitHub", url), "")
-            : (null, said is null ? "GitHub was not asked" : $"{pr} is still {said}");
+            ? (new Found("", $"{pr} {Noun(card.Kind)}", $"{pr} {(said == ClosedPullRequest.Merged ? "merged" : "closed without a merge")} on GitHub", read.Url), "")
+            : (null, $"{pr} is still {said}");
     }
 
     private static (Found? Found, string Note) CheckFlightReview(CardRow card, FlightRow flight, string what)

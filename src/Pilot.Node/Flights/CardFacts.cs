@@ -139,11 +139,10 @@ public sealed partial class CardFacts(NodeState state, IGitHub github, Func<Repo
             ? $"{name}#{Text(number)} merged on GitHub" : null;
     }
 
-    // What the merge queue's tracker and the PR watch already hold.
+    // What the merge queue's tracker already holds. Not the Pull requests list: it may be another node's read.
     private bool HeldMerged(string gitHub, string? folder, int number) =>
         state.Merges().Any(m => m.Pr == number && m.State == MergeEntryState.Merged
-            && (string.Equals(m.Repo, gitHub, StringComparison.OrdinalIgnoreCase) || string.Equals(m.Repo, folder, StringComparison.OrdinalIgnoreCase)))
-        || (state.PullRequests()?.Closed.Any(p => p.Number == number && p.State == ClosedPullRequest.Merged && string.Equals(p.Repo, gitHub, StringComparison.OrdinalIgnoreCase)) ?? false);
+            && (string.Equals(m.Repo, gitHub, StringComparison.OrdinalIgnoreCase) || string.Equals(m.Repo, folder, StringComparison.OrdinalIgnoreCase)));
 
     private static string Text(int? number) => number?.ToString(CultureInfo.InvariantCulture) ?? "?";
 }

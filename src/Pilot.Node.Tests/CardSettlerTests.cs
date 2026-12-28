@@ -56,7 +56,7 @@ public sealed class CardSettlerTests
         var closed = _state.FindCard(card.Id).ShouldNotBeNull();
         closed.State.ShouldBe(CardState.Closed);
         closed.Outcome.ShouldNotBeNull().ShouldContain(fact);
-        var line = _state.Cards().Where(c => c.Kind == StaleCards.HandledKind && c.Detail!.Contains(card.Id, StringComparison.Ordinal)).ShouldHaveSingleItem();
+        var line = _state.Cards().Where(c => c.Kind == StaleCards.HandledKind && (c.Detail ?? "").Contains(card.Id, StringComparison.Ordinal)).ShouldHaveSingleItem();
         line.Title.ShouldContain(fact);
         line.Detail.ShouldNotBeNull().ShouldContain("the node saw the fact");
     }
