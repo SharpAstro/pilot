@@ -225,6 +225,34 @@ public sealed class JobCardLinkTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task TheJobAStrayCardOfAPeerNamesOpensThatPeersRow()
+    {
+        var peer = new FakeNode();
+        await using var fleet = new FleetWatch(_ => Feed(peer, "DE1"));
+        var here = await Connected();
+        fleet.Know([(Peer, "DE1")]);
+        await peer.Opened(1);
+        await _node.SendApplied(Snapshot([Job("j7", JobState.Running)]));
+        var stray = new CardRow
+        {
+            Id = "c4", Bin = CardBin.ForYou, Kind = "stray-process", Subject = "process:18244@1", State = CardState.Open, At = Live.At,
+            Title = "Stray dotnet 18244 of job j7 is still running",
+        };
+        await peer.SendApplied(Live.Snapshot(1, "s-2", Live.Row("b", "beta", SessionState.Working)) with { Jobs = [Job("j7", JobState.Succeeded)], Cards = [stray] });
+        using var window = new Window(here, fleet);
+        window.Draw();
+        var mark = window.Chrome.Nodes.Choices.Single(c => !c.Here);
+
+        var regions = new List<ClickableRegion>();
+        window.Chrome.Cards.CollectPaintedRegions(regions);
+        regions.First(r => r.Result == new HitResult.ButtonHit("card:c4:job")).OnClick.ShouldNotBeNull().Invoke(InputModifier.None);
+        window.Draw();
+
+        window.Chrome.Page.ShouldBe(PilotPage.Jobs);
+        window.SelectedJob.ShouldBe($"{mark.Key}/j7");
+    }
+
+    [Fact]
     public async Task AnEndedJobIsSelectedWhenTheHistoryBringsIt()
     {
         await using var fleet = NoOtherNode();

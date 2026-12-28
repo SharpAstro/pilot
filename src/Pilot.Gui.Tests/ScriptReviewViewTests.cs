@@ -307,6 +307,73 @@ public sealed class ScriptReviewViewTests
         Texts(Arrange(jobs, renderer, without, 1280f)).ShouldNotContain("read");
     }
 
+    private static Rect<T> Leaf<T>(System.Collections.Immutable.ImmutableArray<Layout.ArrangedNode<T>> arranged, Func<string, bool> text) where T : struct, System.Numerics.INumber<T> =>
+        arranged.First(a => a.Node is Layout.Node.Leaf { Content: Layout.Content.Text t } && text(t.Value.Trim())).Bounds;
+
+    [Theory]
+    [InlineData(420f)]
+    [InlineData(1280f)]
+    public void TheReadFileStandsBesideItsLabelAsTheOtherFactsDo(float width)
+    {
+        using var renderer = new RgbaImageRenderer(1, 1);
+        var (_, jobs) = Chrome(renderer);
+        var screen = Screen(Job("j5", Refused with { Files = [new ScriptReviewFile { Path = "tools/check.ps1", Sha256 = "AB" }] }));
+        jobs.Select(screen, screen.Lines[0]);
+
+        var arranged = Arrange(jobs, renderer, screen, width);
+
+        var (label, other) = (Leaf(arranged, t => t == "read"), Leaf(arranged, t => t == "timeout"));
+        var (value, otherValue) = (Leaf(arranged, t => t == "tools/check.ps1"), Leaf(arranged, t => t == "1h" || t == "60m" || t == "1h 0m"));
+        label.X.ShouldBe(other.X);
+        label.Width.ShouldBe(other.Width);
+        value.X.ShouldBe(otherValue.X);
+        value.Y.ShouldBe(label.Y);
+        label.Height.ShouldBe(other.Height);
+        // One short file is one row: the next fact starts a Fact row's height below.
+        (Leaf(arranged, t => t == "line").Y - label.Y).ShouldBe(20f, 0.5f);
+        TextOverlap.Faults(arranged).Select(f => f.Line).Where(l => l.Contains("check.ps1", StringComparison.Ordinal)).ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData(420f)]
+    [InlineData(1280f)]
+    public void ALongPathAndSeveralFilesWrapInsideTheirColumn(float width)
+    {
+        using var renderer = new RgbaImageRenderer(1, 1);
+        var (_, jobs) = Chrome(renderer);
+        var screen = Screen(Job("j5", Refused with { Files = [new ScriptReviewFile { Path = FilePath, Sha256 = "AB" }, new ScriptReviewFile { Path = "tools/check.ps1", Sha256 = "CD" }] }));
+        jobs.Select(screen, screen.Lines[0]);
+
+        var arranged = Arrange(jobs, renderer, screen, width);
+
+        var label = Leaf(arranged, t => t == "read");
+        var next = Leaf(arranged, t => t == "line");
+        var words = arranged.Where(a => a.Bounds.Y >= label.Y && a.Bounds.Y < next.Y && a.Node is Layout.Node.Leaf { Content: Layout.Content.Text t } && t.Value.Trim() != "read").ToList();
+        words.ShouldNotBeEmpty();
+        words.ShouldAllBe(a => a.Bounds.X >= label.X + label.Width - 0.5f && a.Bounds.X + a.Bounds.Width <= width + 0.5f);
+        words.Min(a => a.Bounds.Y).ShouldBe(label.Y);
+        TextOverlap.Faults(System.Collections.Immutable.ImmutableArray.ToImmutableArray(arranged.Where(a => a.Bounds.Y >= label.Y && a.Bounds.Y < next.Y))).Select(f => f.Line).ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData(100)]
+    [InlineData(160)]
+    public void InCellsTheReadFileStandsBesideItsLabelToo(int columns)
+    {
+        using var renderer = new RgbaImageRenderer(1, 1);
+        var (_, jobs) = Chrome(renderer);
+        var screen = Screen(Job("j5", Refused with { Files = [new ScriptReviewFile { Path = "tools/check.ps1", Sha256 = "AB" }] }));
+        jobs.Select(screen, screen.Lines[0]);
+
+        var arranged = Layout.Engine.Arrange(jobs.Tree(screen), new Rect<int>(0, 0, columns, 60), CellMeasureContext.PixelAuthored);
+
+        var (label, other) = (Leaf(arranged, t => t == "read"), Leaf(arranged, t => t == "timeout"));
+        var value = Leaf(arranged, t => t == "tools/check.ps1");
+        label.X.ShouldBe(other.X);
+        value.Y.ShouldBe(label.Y);
+        value.X.ShouldBe(label.X + label.Width);
+    }
+
     [Theory]
     [InlineData(420f, true)]
     [InlineData(1280f, true)]

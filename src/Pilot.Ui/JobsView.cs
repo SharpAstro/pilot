@@ -937,7 +937,12 @@ internal sealed class JobsView<TSurface>(Renderer<TSurface> renderer) : PilotWid
         if (ScriptReviewWords.ReadFiles(review).ToArray() is { Length: > 0 } read)
         {
             // The script file the review read (#2128), wrapped so a long path is all there.
-            yield return Layout.Builder.VStack(Label("read").Selectable().RowH(20f), WrappedProse.Lines(read, 12f, Body).HAuto()).HAuto();
+            // Beside its label, as the other facts are: a grid, so the paths are measured at the width their column has (as PullRequestLink.Wrapped).
+            yield return Layout.Builder.Grid(2, Label("read").Selectable(), WrappedProse.Lines(read, 12f, Body).HAuto())
+                .WithColumns(Layout.Sizing.Fixed(FactLabel), Layout.Sizing.Star())
+                .WithAutoRows()
+                .WStar()
+                .HAuto().HClamp(FactRowHeight);
         }
         if (review.Line is { } line)
         {

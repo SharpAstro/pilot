@@ -1577,7 +1577,11 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
             }
             foreach (var card in folds && !HandledOpen ? Enumerable.Empty<CardRow>() : screen.Handled)
             {
-                var line = Layout.Builder.Text(screen.NodeOf(card) is { } node ? $"{node.Name} · {Titled(card)}" : Titled(card), 12f, Dim).Selectable().RowH(20f);
+                var said = screen.NodeOf(card) is { } node ? $"{node.Name} · {Titled(card)}" : Titled(card);
+                // A stray the node ended is a Handled line: the job it names is a link there too, the line wrapped so the id is never cut off it.
+                var line = NamedJob(card) is { } job && said.Split(' ').Any(word => JobLinks.Is(word, job))
+                    ? WrappedProse.Of(said, 12f, Dim, link: word => JobLinks.Is(word, job) ? JobLink(card, job, word + " ", 12f, CardBg).WAuto() : null).HAuto()
+                    : Layout.Builder.Text(said, 12f, Dim).Selectable().RowH(20f);
                 blocks.Add(line);
                 if (CommitLinkRow(card, $"handled:{card.Id}") is { } handledCommits)
                 {
@@ -1669,8 +1673,27 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
             .BgHover(CardHover)
             .Follows(new HitResult.ButtonHit($"card:{card.Id}:leg"), _ => OnLeg?.Invoke(leg.Code, leg.Leg)), null, Legs.Tip(leg.Code, leg.Leg), Layout.DockSide.Left);
 
-    /// <summary>What a card's words are built with: the legs its text names with their tips, and the link the first mention of its own leg becomes.</summary>
-    private sealed record CardLinks(LegText Legs, Func<float, Func<string, LegNamed, Layout.Node?>> Link);
+    /// <summary>
+    /// What a card's words are built with: the legs its text names with their tips, the link the first mention of its own leg becomes, and the
+    /// link the first mention of the job a stray card names becomes (null where the card names none).
+    /// </summary>
+    private sealed record CardLinks(LegText Legs, Func<float, Func<string, LegNamed, Layout.Node?>> Link, Func<float, Func<string, Layout.Node?>?> Job);
+
+    /// <summary>The job id a stray card names (<see cref="JobLinks.Named"/>), as a link to it: a place of the app, so with no ↗.</summary>
+    private Layout.Node JobLink(CardRow card, string job, string text, float size, RGBAColor32 fill) =>
+        Layout.Builder.Text(text, size, LinkInk(fill))
+            .BgHover(CardHover)
+            .Follows(new HitResult.ButtonHit($"card:{card.Id}:job"), _ => OnJob?.Invoke(card, job));
+
+    // A link ink that reads on fill and lit too; Night is red-only (#406), so it lightens toward pure red there.
+    private static RGBAColor32 LinkInk(RGBAColor32 fill)
+    {
+        var reach = ReferenceEquals(Palette.Current, Palette.Night) ? Palette.NightPureRed : Bright;
+        return Contrast.Readable(Contrast.Readable(Link, fill, reach), CardHover, reach);
+    }
+
+    // The job a stray card names, where the host has a page to open it on.
+    private string? NamedJob(CardRow card) => OnJob is null ? null : JobLinks.Named(card);
 
     /// <summary>The card's title as shown: a landed flight's starts with 🛬. The node's title is left as it raised it.</summary>
     internal static string Titled(CardRow card) => card.Kind == "landed" ? $"🛬 {card.Title}" : card.Title;
@@ -1715,6 +1738,9 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
         var leg = CardLeg.Of(card);
         // The first place the leg's name is in the title or the summary is the link; a later one is plain, so one card has one link to its leg.
         var linked = false;
+        // The job a stray card names, linked the same way: once, where it is first named in the title or the summary.
+        var named = NamedJob(card);
+        var jobLinked = false;
         var legs = new LegText(Legs, leg?.Code, Layout.DockSide.Left, leg is { } own ? new CardLegLookup(Legs, own) : null);
         var linker = new CardLinks(legs, size => (word, hit) =>
         {
@@ -1728,6 +1754,14 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
             var bare = LegWords.Bare(shown);
             var at = shown.IndexOf(bare, StringComparison.Ordinal);
             return LegLink(card, about, shown[..at] + about + shown[(at + bare.Length)..] + " ", size).WAuto();
+        }, size => named is not { } job ? null : word =>
+        {
+            if (jobLinked || !JobLinks.Is(word, job))
+            {
+                return null;
+            }
+            jobLinked = true;
+            return JobLink(card, job, word + " ", size, Lit(card) ?? fill).WAuto();
         });
         // The page's row is the toast's frame (NotificationToast): its own text sizes, the node and time at its right, and no kind line.
         var titleSize = !full ? 14f : closed ? NotificationToast.ClosedTitleSize : NotificationToast.OpenTitleSize;
@@ -1738,7 +1772,7 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
         var meta = string.Join(" · ", new[] { nodeLabel, whenText, StaleMark(card), repeats > 1 ? $"×{repeats}" : null }.Where(s => !string.IsNullOrEmpty(s)));
         if (full && closed && !merged)
         {
-            return ClosedRow(card, node, severity, fill, closedInk, linker, titleSize, summarySize, meta, tokens, grid ? GridMeta(null, nodeLabel, whenText, repeats, closedMark: true) : null);
+            return ClosedRow(card, node, severity, fill, closedInk, linker, titleSize, summarySize, meta, tokens, grid ? GridMeta(null, nodeLabel, whenText, repeats, closedMark: true) : null, () => jobLinked);
         }
         var head = Layout.Builder.Text($"{(merged ? "merged" : kindWord ?? (card.Bin == CardBin.Ring ? "RING" : "for you"))}{(nodeLabel is null ? "" : $" · {nodeLabel}")}{(when is null ? "" : $" · {when}")}{(closed && !merged ? " · closed" : "")}", 10f, accent).Selectable();
         // lines[0] is the page row's empty head (a zero-height spacer); the narrow branch skips it and the grid branch reads lines[1] and on, so insert nothing before it.
@@ -1767,12 +1801,17 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
             // A pairing's is whole on the toast too, and no dimmer than on the panel: it says what a person has to know of the machine that asks.
             lines.Add(toast
                 ? card.Pairing is null ? WrappedProse.Of(summary, 12f, Dim, ToastSummaryLines, selectable: false, legs: linker.Legs) : WrappedProse.Of(summary, 12f, Contrast.Readable(Body, fill, Bright), selectable: false)
-                : Whole(WrappedProse.Lines(CardSummaryLines.Of(WrappedProse.Bound(summary, SummaryChars)), summarySize, closed && !merged ? closedInk : Body, legs: linker.Legs, legLink: linker.Link(summarySize)), summary, summary.Length > SummaryChars));
+                : Whole(WrappedProse.Lines(CardSummaryLines.Of(WrappedProse.Bound(summary, SummaryChars)), summarySize, closed && !merged ? closedInk : Body, link: linker.Job(summarySize), legs: linker.Legs, legLink: linker.Link(summarySize)), summary, summary.Length > SummaryChars));
         }
         // The leg's name was not in the words above: a small link row of its own, so the leg is one click away all the same.
         if (leg is { } ofLeg && !linked)
         {
             lines.Add(LegLink(card, ofLeg, ofLeg.ToString(), 12f).RowH(20f));
+        }
+        // The same for a job that only the detail names.
+        if (named is { } unsaid && !jobLinked)
+        {
+            lines.Add(Layout.Builder.HStack(JobLink(card, unsaid, $"job {unsaid}", 12f, Lit(card) ?? fill).WAuto()).RowH(20f));
         }
         // The page draws no detail line the summary already says (the stray card's Reason line repeated its summary): a detail of nothing else has no fold.
         Layout.Node? detailLink = null;
@@ -2165,14 +2204,18 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
 
     /// <summary>The Notifications page's closed row: one quiet line in the toast's frame toned toward the plain ground (icon, title, the summary in the middle, node and time at the right), with no buttons and no Close.</summary>
     private Layout.Node ClosedRow(CardRow card, NodeMark? node, NotificationSeverity severity, RGBAColor32 fill, RGBAColor32 ink, CardLinks linker,
-        float titleSize, float summarySize, string meta, NotificationsColors tokens, string? gridMeta = null)
+        float titleSize, float summarySize, string meta, NotificationsColors tokens, string? gridMeta, Func<bool> jobLinked)
     {
         // A card about a job keeps its title as the link to it once closed, in a link ink that reads on the row's toned fill, lit too.
-        var reach = ReferenceEquals(Palette.Current, Palette.Night) ? Palette.NightPureRed : Bright;
-        var title = JobTitle(card, titleSize, Contrast.Readable(Contrast.Readable(Link, fill, reach), CardHover, reach), 0)
-            ?? WrappedProse.Of(Titled(card), titleSize, ink, 0, legs: linker.Legs, legLink: linker.Link(titleSize));
+        var title = JobTitle(card, titleSize, LinkInk(fill), 0)
+            ?? WrappedProse.Of(Titled(card), titleSize, ink, 0, link: linker.Job(titleSize), legs: linker.Legs, legLink: linker.Link(titleSize));
         var said = string.Join(' ', CardSummaryLines.Of(WrappedProse.Bound(card.Summary ?? "", SummaryChars)));
-        Layout.Node summary = said.Length > 0 ? WrappedProse.Of(said, summarySize, ink, legs: linker.Legs, legLink: linker.Link(summarySize)) : Layout.Builder.Spacer();
+        Layout.Node summary = said.Length > 0 ? WrappedProse.Of(said, summarySize, ink, link: linker.Job(summarySize), legs: linker.Legs, legLink: linker.Link(summarySize)) : Layout.Builder.Spacer();
+        // A job that neither the title nor the summary names has its link under them.
+        if (NamedJob(card) is { } unsaid && !jobLinked())
+        {
+            summary = Layout.Builder.VStack(summary, Layout.Builder.HStack(JobLink(card, unsaid, $"job {unsaid}", summarySize, fill).WAuto()).RowH(20f)).WStar();
+        }
         // The one image the node keeps for a card (an overlap's screenshot) stays reachable once the card is closed: its thumbnail under the summary.
         if (card.Attachment is { Length: > 0 } image && card.AttachmentExt is { Length: > 0 } imageExt)
         {
@@ -2272,12 +2315,12 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
         }
         if (!cut)
         {
-            return WrappedProse.Of(Titled(card), size, ink, TitleLines, legs: linker.Legs, legLink: linker.Link(size), lineChars: LineChars);
+            return WrappedProse.Of(Titled(card), size, ink, TitleLines, link: linker.Job(size), legs: linker.Legs, legLink: linker.Link(size), lineChars: LineChars);
         }
         // A cut plain title is read whole in place by a click (the TUI has no hover), and folds again by a second; bounded in characters.
         return TextOpenOn(card.Id, "title")
-            ? Unfoldable(WrappedProse.Of(WrappedProse.Bound(Titled(card), SummaryChars), size, ink, 0, legs: linker.Legs, legLink: linker.Link(size)), card.Id, "title")
-            : Folded(Whole(WrappedProse.Of(Titled(card), size, ink, TitleLines, legs: linker.Legs, legLink: linker.Link(size), lineChars: LineChars), card.Title, cut), card.Id, "title");
+            ? Unfoldable(WrappedProse.Of(WrappedProse.Bound(Titled(card), SummaryChars), size, ink, 0, link: linker.Job(size), legs: linker.Legs, legLink: linker.Link(size)), card.Id, "title")
+            : Folded(Whole(WrappedProse.Of(Titled(card), size, ink, TitleLines, link: linker.Job(size), legs: linker.Legs, legLink: linker.Link(size), lineChars: LineChars), card.Title, cut), card.Id, "title");
     }
 
     /// <summary>
