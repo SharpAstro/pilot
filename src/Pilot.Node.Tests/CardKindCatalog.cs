@@ -292,7 +292,7 @@ internal static class CardKindCatalog
         new("open-pr-review-failed", "ForYou", [OpenReviews], "OpenPrReviewTests.ARefusedStartRaisesOneCardForTheHeadNotOnePerLook"),
         new("open-pr-review-waits", "Handled", [OpenReviews], "OpenPrReviewTests.AStartTheGateHoldsWaitsAndStartsInTurn"),
         new("pr-recheck-conflicts", "ForYou", [Recheck], "PrRecheckTests.AReviewedPrThatConflictsGetsAForYouCardAndTheConflictsLabel"),
-        new("card-resolved", "Handled", ["Flights/StaleCards.cs"], "StaleCardTests.ASummaryRunLeavesACardItsCheckContradicts"),
+        new("card-resolved", "Handled", ["Flights/StaleCards.cs", "NodeState.CardRetries.cs"], "StaleCardTests.ASummaryRunLeavesACardItsCheckContradicts"),
 
         // The node itself, the watchtower and the person's own asks.
         new("watchtower-down", "Ring", [Tower, TowerStream], "WatchtowerTests.AnUntrustedFolderRingsWithTheFixAndIsTriedAgainLater", "the watchtower's folder is untrusted or its session did not start, read from its row", [nameof(Verbs.RestartWatchtower), nameof(Verbs.Setup)]),

@@ -1102,19 +1102,24 @@ just before it would be shown.
 
 #### A card held while the same thing is tried again
 
-A card of the node's own about a fixer or a review that failed is not shown while something still tries it. It is raised held (`CardRow.Held.By` is
-`retry`): open in Handled, so no client counts, shows or notifies it, and the digest, the summary and the watchtower do not say it as open. `CardRetries`
-answers from the node's rows what still tries, or nothing:
+A card of the node's own about something that failed (a fixer, a review, a push, a merge queue, a refused script) is not shown while something
+still tries it. It is raised held (`CardRow.Held.By` is `retry`): open in Handled, so no client counts, shows or notifies it, and the digest, the
+summary and the watchtower do not say it as open. `CardRetries` answers from the node's rows what still tries, or nothing:
 
-| Cards | Held while |
-| --- | --- |
-| `pr-fix-failed`, `pr-fix-ended`, `pr-fix-head-moved`, `pr-fix-pushed-unreviewed` | A fixer of the PR works, is saved for a restart or waits for a slot; a review runs or waits for one; or the node is about to press the card and has not looked at it. |
-| `pr-review-lost`, `pr-review-waiting`, `review-stalled` (a hand PR's) | A review of the PR runs or waits for a slot, or a fixer works on it. The review a stall card is about does not hold it; a newer one does. |
+| Cards | Held while | Shown when |
+| --- | --- | --- |
+| `pr-fix-failed`, `pr-fix-ended`, `pr-fix-head-moved`, `pr-fix-pushed-unreviewed`, `pr-fixer-work-held` | A fixer of the PR works, is saved for a restart or waits for a slot; a review runs or waits for one; its commits are being pushed; or the node is about to press the card and has not looked at it. A `pr-fix-ended` or `pr-fixer-work-held` card that names commits not on origin also waits for the next minute sweep to read its fix worktree again. | Nothing of that is left. |
+| `pr-review-lost`, `pr-review-waiting`, `review-stalled` (a hand PR's) | A review of the PR runs or waits for a slot, or a fixer works on it. The review a stall card is about does not hold it; a newer one does. | Nothing of that is left. |
+| `stopped-unpushed`, `unpushed-head` | A minute sweep has not yet read git again after the raise; then a leg flies (its finish pushes), a push is under way, the node opens the PR, or it starts the review of the new head, which pushes. | A sweep found the commits still not on origin and nothing pushes them. `push-diverged` and `push-blocked` need a hand and are shown at once. |
+| `queue-dropped`, `merge-dropped` | The PR is queued or armed again, a leg is sent round for it, or a review of a newer head runs. A shown card is held again when one of these starts. A removal whose failed checks are being run again raises no card until their result is in. | Nothing of that is left. A second drop is a card of its own. |
+| `pr-review-queue-dropped`, `pr-review-queue-refused` | The PR is queued again, a fixer works, or a review runs or waits. A shown card is held again when one of these starts. | Nothing of that is left. A second drop is a card of its own. |
+| `script-refused`, `script-unreviewed` of a job a session handed over | The session is live and at work. The card of a leg's check that could not be reviewed is not held. | The session stops, waits or ends with no script of that folder accepted since. |
 
-The settler looks at a held card as at any other. A review verdict given since the card closes it with one Handled line, as does its own fact. When
-nothing tries any more it is shown, and after 6 hours (`PrReviews.WaitEscalateAfter`) it is shown with what it still waits for. A card bound for the
-ring then goes the way of any ring: the investigator holds it, else the ring judge is asked. A held card survives a node restart and is judged again
-on the first look. A press the node's rules turn down or that is refused ends that wait. `RepeatDetector` counts a held card by the bin it was raised for.
+The settler looks at a held card as at any other. A review verdict given since the card closes it with one Handled line, as does its own fact, and so
+does a try that went through (the commits pushed, the PR queued again, the script accepted). After 6 hours (`PrReviews.WaitEscalateAfter`) a held card
+is shown with what it still waits for. A card bound for the ring then goes the way of any ring: the investigator holds it, else the ring judge is asked.
+A held card survives a node restart and is judged again on the first look; one that waits for a read of git waits for the restarted node's sweep. A press
+the node's rules turn down or that is refused ends that wait. `RepeatDetector` counts a held card by the bin it was raised for.
 
 A fixer that is not needed (one works on the PR already, or the PR is merged or closed) is no failure: no card, one line in node.log.
 A fixer that started lets a later failure of the same PR raise its card again.

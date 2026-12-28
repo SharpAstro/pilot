@@ -6,8 +6,8 @@ using Xunit;
 namespace Pilot.Node.Tests;
 
 /// <summary>
-/// Pilot #2220: a card about a fixer or a review that failed is held while the same thing is tried again, and shown when that has failed too or
-/// nothing tries any more. Rows and sessions are put in the store, the node's clock and git are the base's fakes: no process.
+/// Pilot #2220: a card about something that failed (a fixer, a review, a push, a merge queue, a refused script) is held while the same thing is
+/// tried again, and shown when that has failed too or nothing tries any more. Rows and sessions are put in the store, the node's clock and git are the base's fakes: no process.
 /// </summary>
 public sealed class CardRetriesTests : PrFixTestsBase
 {
@@ -19,7 +19,8 @@ public sealed class CardRetriesTests : PrFixTestsBase
     public static TheoryData<string, string> FixerCases()
     {
         var cases = new TheoryData<string, string>();
-        foreach (var kind in new[] { PrReviews.FixFailedKind, PrReviews.FixEndedKind, PrReviews.FixHeadMovedKind, PrReviews.PushedUnreviewedKind })
+        foreach (var kind in new[] { PrReviews.FixFailedKind, PrReviews.FixEndedKind, PrReviews.FixHeadMovedKind, PrReviews.PushedUnreviewedKind,
+            PrReviews.FixerWorkHeldKind, PrReviews.QueueDroppedKind, PrReviews.QueueRefusedKind })
         {
             foreach (var reason in new[] { "fixer works", "saved for a restart", "review runs", "waits for a slot" })
             {
@@ -63,9 +64,9 @@ public sealed class CardRetriesTests : PrFixTestsBase
         await Over(reason);
         await Settler().LookAsync(slow: false, Ct);
 
-        // A queued review that is admitted closes its own "did not start" card and a stall card ("a fresh review started"), and the start failing
+        // A queued review that is admitted closes its own "did not start" card, a stall card and a refused queueing one ("a fresh review started"), and the start failing
         // raises the "did not start" card: one card either way.
-        var replaced = reason == "waits for a slot" && kind is PrReviews.WaitingKind or LegWatch.ReviewStalled;
+        var replaced = reason == "waits for a slot" && kind is PrReviews.WaitingKind or LegWatch.ReviewStalled or PrReviews.QueueRefusedKind;
         var shownKind = replaced ? PrReviews.WaitingKind : kind;
         var shown = _state.Cards(openOnly: true).Where(c => c.Kind == shownKind && c.Held is null && c.Bin != CardBin.Handled).ShouldHaveSingleItem();
         shown.Bin.ShouldBe(CardBin.ForYou);
@@ -257,6 +258,210 @@ public sealed class CardRetriesTests : PrFixTestsBase
         Row.Raised.ShouldNotContain(PrReviews.FixFailedKind);
         _state.Cards(openOnly: true).ShouldNotContain(c => c.Kind == PrReviews.FixFailedKind);
     }
+
+    public static TheoryData<string, string> FlightQueueCases()
+    {
+        var cases = new TheoryData<string, string>();
+        foreach (var kind in new[] { PrChecks.QueueDropped, PrChecks.MergeDropped })
+        {
+            foreach (var reason in new[] { "queued", "armed", "leg sent round", "review runs" })
+            {
+                cases.Add(kind, reason);
+            }
+        }
+        return cases;
+    }
+
+    [Theory]
+    [MemberData(nameof(FlightQueueCases))]
+    public async Task AFlightsQueueCardIsHeldWhileTheMergeIsTriedAndShownOnceItIsNot(string kind, string reason)
+    {
+        WireLegs();
+        PutFlight(reason);
+
+        var card = RaiseFlight(kind);
+
+        ShouldBeHeld(card);
+        await Settler().LookAsync(slow: false, Ct);
+        ShouldBeHeld(card);
+
+        PutFlight("nothing");
+        await Settler().LookAsync(slow: false, Ct);
+
+        var shown = _state.FindCard(card.Id).ShouldNotBeNull();
+        shown.Held.ShouldBeNull();
+        shown.Bin.ShouldBe(CardBin.ForYou);
+    }
+
+    [Theory]
+    [MemberData(nameof(FlightQueueCases))]
+    public async Task AShownQueueCardIsHeldAgainWhenAnotherTryStarts(string kind, string reason)
+    {
+        WireLegs();
+        PutFlight("nothing");
+        var card = RaiseFlight(kind);
+        card.Held.ShouldBeNull();
+
+        PutFlight(reason);
+        await Settler().LookAsync(slow: false, Ct);
+
+        ShouldBeHeld(card);
+    }
+
+    [Fact]
+    public void AHeldQueueCardOfAMergeThatIsQueuedAgainIsClosedWithOneHandledLine()
+    {
+        WireLegs();
+        PutFlight("leg sent round");
+        var card = RaiseFlight(PrChecks.QueueDropped);
+
+        _state.CloseCardsThatWentThrough("flight/TIA7", "queued again", PrChecks.QueueDropped);
+
+        _state.FindCard(card.Id).ShouldNotBeNull().State.ShouldBe(CardState.Closed);
+        _state.Cards().Where(c => c.Kind == StaleCards.HandledKind).ShouldHaveSingleItem().Title.ShouldContain("queued again");
+    }
+
+    [Theory]
+    [InlineData(PrReviews.QueueDroppedKind)]
+    [InlineData(PrReviews.QueueRefusedKind)]
+    public async Task AHeldQueueCardOfAHandPrStaysHeldWhileThePrIsQueuedAgain(string kind)
+    {
+        _clock.Freeze();
+        PutRow(PrReviewState.Reviewing);
+        var card = Raise(kind, CardBin.ForYou);
+        ShouldBeHeld(card);
+
+        _clock.Advance(TimeSpan.FromMinutes(5));
+        PutRow();
+        _state.PutPrReview(Row with { QueuedAt = _clock.GetUtcNow() });
+        await Settler().LookAsync(slow: false, Ct);
+
+        ShouldBeHeld(card);
+    }
+
+    [Theory]
+    [InlineData(StopGate.UnpushedKind, "leg flies")]
+    [InlineData(LegCommander.UnpushedHeadKind, "leg flies")]
+    [InlineData(StopGate.UnpushedKind, "node opens the PR")]
+    [InlineData(LegCommander.UnpushedHeadKind, "node opens the PR")]
+    [InlineData(StopGate.UnpushedKind, "review start due")]
+    [InlineData(LegCommander.UnpushedHeadKind, "review start due")]
+    public async Task APushCardIsHeldUntilGitIsReadAgainAndWhileAPushIsDue(string kind, string reason)
+    {
+        var legs = WireLegs();
+        legs.Models = new RoleModels(null);
+        PutFlight(reason);
+        var card = RaiseFlight(kind, kind == StopGate.UnpushedKind ? CardBin.Ring : CardBin.ForYou);
+        ShouldBeHeld(card);
+
+        // Not read again yet.
+        await Settler().LookAsync(slow: false, Ct);
+        ShouldBeHeld(card);
+
+        // Read again, and the push is still due.
+        _state.Retries.ShouldNotBeNull().Confirm(card.Id);
+        await Settler().LookAsync(slow: false, Ct);
+        ShouldBeHeld(card);
+
+        PutFlight("nothing");
+        await Settler().LookAsync(slow: false, Ct);
+
+        var shown = _state.FindCard(card.Id).ShouldNotBeNull();
+        shown.Held.ShouldBeNull();
+        shown.Bin.ShouldBe(kind == StopGate.UnpushedKind ? CardBin.Ring : CardBin.ForYou);
+    }
+
+    [Theory]
+    [InlineData(PrReviews.FixEndedKind)]
+    [InlineData(PrReviews.FixerWorkHeldKind)]
+    public async Task APrsCardThatNamesUnpushedCommitsWaitsForTheSweepToReadThemAgain(string kind)
+    {
+        PutRow();
+
+        var card = _state.RaiseCard(CardBin.ForYou, kind, Subject, $"{kind} on #7", "what happened", unpushed: true);
+
+        ShouldBeHeld(card);
+        await Settler().LookAsync(slow: false, Ct);
+        ShouldBeHeld(card);
+
+        // The row keeps no fix worktree to read, so the sweep lets the card be shown.
+        await _reviews.SweepAsync(Ct);
+        await Settler().LookAsync(slow: false, Ct);
+
+        _state.FindCard(card.Id).ShouldNotBeNull().Held.ShouldBeNull();
+    }
+
+    [Theory]
+    [InlineData(CardKinds.ScriptRefused, SessionState.Idle)]
+    [InlineData(CardKinds.ScriptRefused, SessionState.Waiting)]
+    [InlineData(CardKinds.ScriptRefused, SessionState.Ended)]
+    [InlineData(CardKinds.ScriptUnreviewed, SessionState.Idle)]
+    public async Task AScriptCardIsHeldWhileItsSessionWorksAndShownWhenItStops(string kind, SessionState then)
+    {
+        _state.PutSession(Session("du1-helper", SessionState.Working, "aaaa0001"));
+        var card = _state.RaiseCard(CardBin.ForYou, kind, "session/du1-helper/abcd1234", "a script was refused", "detail");
+        ShouldBeHeld(card);
+        await Settler().LookAsync(slow: false, Ct);
+        ShouldBeHeld(card);
+
+        _state.PutSession(Session("du1-helper", then, "aaaa0001"));
+        await Settler().LookAsync(slow: false, Ct);
+
+        _state.FindCard(card.Id).ShouldNotBeNull().Held.ShouldBeNull();
+    }
+
+    [Fact]
+    public void AScriptCardOfNoSessionRowIsShownAtOnce() =>
+        _state.RaiseCard(CardBin.ForYou, CardKinds.ScriptRefused, "session/watchtower/abcd1234", "a script was refused", "detail").Held.ShouldBeNull();
+
+    [Fact]
+    public async Task ARefusedScriptThatIsHandedOverAgainAndAcceptedClosesItsHeldCardWithOneLine()
+    {
+        _state.PutSession(Session("du1-helper", SessionState.Working, "aaaa0001"));
+        var reviewer = new FakeScriptReviewer { Decide = r => r.Script.Contains("evidence", StringComparison.Ordinal) ? FakeScriptReviewer.Run(r) : FakeScriptReviewer.Refuse(r, 1, "no evidence") };
+        var gate = new ScriptGate(_state, reviewer);
+
+        (await gate.ForJobAsync("git branch -D old", WidgetClone, "du1-helper", "du1-helper", Ct, ["x"], readFiles: false)).Runs.ShouldBeFalse();
+        var card = _state.Cards(openOnly: true).Where(c => c.Kind == CardKinds.ScriptRefused).ShouldHaveSingleItem();
+        ShouldBeHeld(card);
+        card.Choices[0].Verb.ShouldBe(Verbs.RunAnyway);
+
+        (await gate.ForJobAsync("git branch -D old # evidence: merged", WidgetClone, "du1-helper", "du1-helper", Ct, readFiles: false)).Runs.ShouldBeTrue();
+
+        _state.FindCard(card.Id).ShouldNotBeNull().State.ShouldBe(CardState.Closed);
+        _state.Cards().Where(c => c.Kind == StaleCards.HandledKind).ShouldHaveSingleItem().Detail.ShouldNotBeNull().ShouldContain(card.Id);
+    }
+
+    private LegCommander WireLegs()
+    {
+        var planes = new Planes(_git);
+        var legs = new LegCommander(_state, _workers, new FakeChecks(), _github, _git, planes, new FlightCommander(_state, planes, _clock, _workers, _github), _options, _clock);
+        _state.Retries = new CardRetries(_state, _reviews) { Legs = () => legs };
+        return legs;
+    }
+
+    // Flight TIA7 with its one leg, made so that the reason to hold is true, or not at all.
+    private void PutFlight(string reason)
+    {
+        var opensPr = reason == "node opens the PR";
+        _state.PutFlight(new FlightRow
+        {
+            Code = "TIA7", Repo = "widget", RepoPath = WidgetClone, Issue = 7, Title = "Something", Branch = "flight/tia7", Worktree = Path.Combine(WidgetClone, "plane"),
+            Base = "origin/main", State = FlightState.Flying, CreatedAt = _clock.GetUtcNow(), PullRequest = opensPr ? null : 7,
+            MergeQueue = reason == "queued" ? "in the merge queue, position 1" : null,
+            MergeWhenGreen = reason == "armed" ? [_github.Prs["acme/widget#7"].Head, "squash"] : null,
+            Review = reason switch
+            {
+                "review runs" => new ReviewRow { State = ReviewState.Reviewing, Reviewer = "du1-tia7-review", StartedAt = _clock.GetUtcNow() },
+                "review start due" => new ReviewRow { State = ReviewState.Passed, Reviewer = "du1-tia7-review", StartedAt = _clock.GetUtcNow(), ReviewedHead = "0123456789abcdef" },
+                _ => null,
+            },
+        });
+        var state = reason switch { "leg sent round" => LegState.Planned, "leg flies" => LegState.Flying, _ => LegState.Done };
+        _state.PutLeg(new LegRow { Flight = "TIA7", Name = "a", Order = 1, Goal = "g", DoneWhen = "d", State = state });
+    }
+
+    private CardRow RaiseFlight(string kind, CardBin bin = CardBin.ForYou) => _state.RaiseCard(bin, kind, "flight/TIA7", $"{kind} on TIA7", "what happened");
 
     private SessionRow Fixer(SessionState state) => Session("du1-fix-widget-7", state, FixerJob);
 
