@@ -787,7 +787,8 @@ public sealed class BenchSlotTests : JobTestsBase
         // The bench is queued on a busy CPU with nothing running, so what is queued after it waits behind it.
         var bench = HandBench(jobs, Echo("bench"));
         var one = Hand(jobs, Sleep(30));
-        var two = Hand(jobs, Sleep(30));
+        // Another command: the same one queued again would drop the first (PIL1396).
+        var two = Hand(jobs, Sleep(31));
 
         Pass(jobs, clock, TimeSpan.FromSeconds(45), Sample);
         Row(one).State.ShouldBe(JobState.Queued);
