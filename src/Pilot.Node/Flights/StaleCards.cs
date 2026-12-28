@@ -93,7 +93,7 @@ public sealed class StaleCards(NodeState state, IGitHub github)
     public const string ClosedBy = "node";
 
     // Cards of a hand PR that ask nothing once it is gone, which PrReviews.PrActingCardKinds misses.
-    private static readonly HashSet<string> GonePrCards = [PrReviews.LostKind, PrReviews.WaitingKind, PrReviews.QueueDroppedKind];
+    private static readonly HashSet<string> GonePrCards = [PrReviews.LostKind, PrReviews.WaitingKind, PrReviews.QueueDroppedKind, PrReviews.QueueRefusedKind];
 
     // Cards about a PR: closed once the PR has merged or closed, whatever else they said.
     private static readonly HashSet<string> PrCards = [LegCommander.PrReady, LegCommander.MergeFailed, PrChecks.QueueDropped, PrChecks.MergeDropped, ChecksFailedKind, LegCommander.HoldingTimeoutKind];

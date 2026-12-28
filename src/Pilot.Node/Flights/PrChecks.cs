@@ -345,6 +345,7 @@ public sealed partial class PrChecks(NodeState state, IGitHub gitHub, TimeProvid
         if (answered is { } earlier && earlier.StartsWith(head + "@", StringComparison.Ordinal))
         {
             state.UpdateFlight(flight.Code, f => f with { QueueTimeoutRequeued = mark });
+            state.CloseHeldCards(subject, QueueDropped);
             state.RaiseCard(CardBin.ForYou, QueueDropped, subject, $"{line} left the merge queue for its check timeout a second time",
                 $"GitHub took it out of the queue for the queue's check timeout again at {CommitRefs.Short(head)}: no check failed, its checks waited for a runner or ran past the queue's limit. The node queued it again after the first time and does not a second time. See whether the account's runners are saturated (runs queued with none in progress) or a check hangs, then queue it again.",
                 [new CardChoice { Label = "Queue the merge again", Verb = Verbs.Merge, Target = subject, Args = [head] }], link: flight.PullRequestUrl,
@@ -365,6 +366,7 @@ public sealed partial class PrChecks(NodeState state, IGitHub gitHub, TimeProvid
                 link: flight.PullRequestUrl);
             return;
         }
+        state.CloseHeldCards(subject, QueueDropped);
         state.RaiseCard(CardBin.ForYou, QueueDropped, subject, $"{line} left the merge queue for its check timeout",
             $"GitHub took it out of the queue for the queue's check timeout at {CommitRefs.Short(head)}, and queueing it again was refused: {outcome.Said ?? "no reason given"}.",
             [new CardChoice { Label = "Queue the merge again", Verb = Verbs.Merge, Target = subject, Args = [head] }], link: flight.PullRequestUrl,
@@ -417,7 +419,7 @@ public sealed partial class PrChecks(NodeState state, IGitHub gitHub, TimeProvid
             NoteQueueTime(flight.Code, queue.Queued ? queue.JoinedAt : null, timeout);
             if (queue.Queued)
             {
-                state.CloseCardsAbout(subject, "queued again", QueueDropped);
+                state.CloseCardsThatWentThrough(subject, "queued again", QueueDropped);
                 legs?.QueuedAgain(flight.Code);
                 continue;
             }
@@ -455,6 +457,11 @@ public sealed partial class PrChecks(NodeState state, IGitHub gitHub, TimeProvid
                 && queue.RemovedReason?.Contains("conflict", StringComparison.OrdinalIgnoreCase) != true)
             {
                 failure = await InvestigateAsync(flight, number, queue.Head, FailureWhere.Queue, mergeGroup: true, cancellationToken, queue.RemovedAt);
+            }
+            // Its failed checks are being run again: the card waits for their result, which is a removal of its own (#2220).
+            if (failure.Answer == FailureAnswer.Retrying)
+            {
+                continue;
             }
             // The tower is on alert for this failure and the flight is held for it: it is not queued again and no card asks for that.
             if (failure.Held)
@@ -499,6 +506,7 @@ public sealed partial class PrChecks(NodeState state, IGitHub gitHub, TimeProvid
                 continue;
             }
             var why = queue.RemovedReason is { Length: > 0 } reason ? reason : "no reason given";
+            state.CloseHeldCards(subject, QueueDropped);
             state.RaiseCard(CardBin.ForYou, QueueDropped, subject, $"{flight.Code}'s PR #{number} left the merge queue unmerged",
                 $"GitHub took it out of the queue ({why}) after the node queued it. The PR page says which check failed, or what the queue met.",
                 [new CardChoice { Label = "Queue the merge again", Verb = Verbs.Merge, Target = subject, Args = [queue.Head] }], link: flight.PullRequestUrl,
@@ -1037,6 +1045,7 @@ public sealed partial class PrChecks(NodeState state, IGitHub gitHub, TimeProvid
                     goAroundWhy: failed ? $"the PR's checks failed{(checks?.FailedName is { } n ? $" ({n})" : "")} on {CommitRefs.Short(head)}: read them (gh pr checks {number}, then gh run view <run> --log-failed; when gh pr checks meets GitHub's rate limit, over REST: gh api repos/{{owner}}/{{repo}}/commits/<head>/check-runs for each run's name, conclusion and html_url, then gh api repos/{{owner}}/{{repo}}/actions/jobs/<id>/logs for a failed job's log), make them pass on every runner, and push" : dropped,
                     because: failed ? (checks?.FailedName is { } failedCheck ? $"because check {failedCheck} failed" : "because the PR's checks failed") : $"({LegCommander.OneLine(dropped)})"))
             {
+                state.CloseHeldCards(subject, MergeDropped);
                 state.RaiseCard(CardBin.ForYou, MergeDropped, subject, $"{flight.Code}'s merge did not go through: {LegCommander.OneLine(dropped)}", dropped,
                     [new CardChoice { Label = $"Merge {flight.Code}'s PR again", Note = $"at {CommitRefs.Short(headNow)}", Verb = Verbs.Merge, Target = subject, Args = [headNow] }], link: flight.PullRequestUrl);
             }
@@ -1110,6 +1119,7 @@ public sealed partial class PrChecks(NodeState state, IGitHub gitHub, TimeProvid
                 MergeKinds.Blocked => $"GitHub blocks it: {merge.Reason}",
                 _ => $"GitHub shows it as {merge.Kind}",
             };
+            state.CloseHeldCards(subject, MergeDropped);
             state.RaiseCard(CardBin.ForYou, MergeDropped, subject, $"{flight.Code}'s merge did not go through: {LegCommander.OneLine(why)}", $"{why}. Merge again once that is dealt with.",
                 [new CardChoice { Label = $"Merge {flight.Code}'s PR again", Note = $"at {CommitRefs.Short(offered)}", Verb = Verbs.Merge, Target = subject, Args = [offered] }], link: flight.PullRequestUrl);
         }

@@ -69,9 +69,17 @@ public sealed class CardSettler(NodeState state, StaleCards stale, CardFacts fac
                 {
                     _asked[card.Id] = now;
                 }
-                if (!await SettleAsync(card, ask, cancellationToken).ConfigureAwait(false) && card.Held is not null)
+                if (await SettleAsync(card, ask, cancellationToken).ConfigureAwait(false))
+                {
+                    continue;
+                }
+                if (card.Held is not null)
                 {
                     LookAtRetry(card);
+                }
+                else
+                {
+                    HoldAgain(card);
                 }
             }
         }
@@ -99,6 +107,16 @@ public sealed class CardSettler(NodeState state, StaleCards stale, CardFacts fac
         else if (time.GetUtcNow() - card.At >= PrReviews.WaitEscalateAfter)
         {
             state.ReleaseRetry(card.Id, $"held {PrReviews.WaitEscalateAfter.TotalHours:0} hours, and still: {trying}");
+        }
+    }
+
+    // A shown card of a merge queue is held again once another try goes, such as a fix sent round or reviewed.
+    private void HoldAgain(CardRow card)
+    {
+        if (state.Retries is { } retries && CardRetries.HoldsAgain(card.Kind) && time.GetUtcNow() - card.At < PrReviews.WaitEscalateAfter
+            && retries.Trying(card.Kind, card.Subject, card.Detail, card.Choices, card) is { } trying)
+        {
+            state.HoldForRetry(card.Id, trying);
         }
     }
 

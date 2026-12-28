@@ -213,7 +213,7 @@ public sealed partial class PrReviews
         {
             // Nothing past the PR's head any more (pushed, cleaned or removed): the work-held card is settled before ForgetLeftWorktree drops its id,
             // so the same-hold path can never reopen it (pilot #1514). Closed by kind and subject, which also covers a card raised before FixHeldCard.
-            state.CloseCardsAbout(subject, "the fix worktree holds nothing past the PR's head (its work was pushed or removed)", FixerWorkHeldKind);
+            state.CloseCardsThatWentThrough(subject, "the fix worktree holds nothing past the PR's head (its work was pushed or removed)", FixerWorkHeldKind);
             ForgetLeftWorktree(review);
             return null;
         }
@@ -284,7 +284,7 @@ public sealed partial class PrReviews
                     : FixerMayStart(review) && WhySuperseded(Of(pr) ?? review) is null
                         ? [new CardChoice { Label = KeepPatchLabel, Verb = Verbs.KeepFixPatch, Target = subject }, new CardChoice { Label = HandOnLabel, Verb = Verbs.KeepFixPatch, Target = subject, Args = [HandOnArg] }]
                         : [new CardChoice { Label = KeepPatchLabel, Verb = Verbs.KeepFixPatch, Target = subject }],
-                link: review.Url,
+                link: review.Url, unpushed: !unreadable && found is { Commits: > 0 },
                 summary: unreadable ? $"See to the work in {worktree} by hand: {LegCommander.OneLine(cause)}." : $"Keep the work in {worktree} as a patch and clear it, or see to the folder by hand: {LegCommander.OneLine(cause)}.");
             if (Of(pr) is { } latest)
             {
@@ -304,7 +304,17 @@ public sealed partial class PrReviews
         var subject = Verbs.PrTarget(review.Repo, review.Number);
         try
         {
-            var push = await git.RunAsync(["push", "origin", $"HEAD:refs/heads/{read.HeadRef}"], worktree, cancellationToken);
+            // A card about this work waits while the push runs (#2220).
+            _pushing[subject] = 0;
+            GitRun push;
+            try
+            {
+                push = await git.RunAsync(["push", "origin", $"HEAD:refs/heads/{read.HeadRef}"], worktree, cancellationToken);
+            }
+            finally
+            {
+                _pushing.TryRemove(subject, out _);
+            }
             if (!push.Ok)
             {
                 return $"git could not push it: {push.Why}";

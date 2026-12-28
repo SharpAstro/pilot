@@ -106,7 +106,7 @@ public sealed class ScriptGate(NodeState state, IScriptReviewer reviewer, Script
         {
             case ScriptVerdict.Run:
                 // A reviewed run from this session in this folder settles its refusal card.
-                CloseOwn(CardKinds.ScriptRefused, subject, cwd, $"{handedBy}'s script in {cwd} was reviewed and may run");
+                CloseOwn(CardKinds.ScriptRefused, subject, cwd, $"{handedBy}'s script in {cwd} was reviewed and may run", wentThrough: true);
                 return new GateOutcome(row, null);
             case ScriptVerdict.Refuse:
                 CloseOwn(CardKinds.ScriptRefused, subject, cwd, "refused again");
@@ -256,11 +256,14 @@ public sealed class ScriptGate(NodeState state, IScriptReviewer reviewer, Script
     }
 
     /// <summary>Closes this session's open cards of <paramref name="kind"/> for the folder <paramref name="cwd"/>.</summary>
-    private void CloseOwn(string kind, string subject, string cwd, string outcome)
+    private void CloseOwn(string kind, string subject, string cwd, string outcome, bool wentThrough = false)
     {
         foreach (var card in state.CardsOf(kind, subject).Where(c => c.State == CardState.Open && c.Detail is { } d && d.Contains($"\nFolder: {cwd}\n", StringComparison.Ordinal)))
         {
-            state.CloseCard(card.Id, outcome, "node");
+            if (state.CloseCard(card.Id, outcome, "node") && wentThrough && card.Held is { By: CardHeld.Retry })
+            {
+                state.SayWentThrough(card, outcome);
+            }
         }
     }
 

@@ -53,8 +53,9 @@ public sealed partial class NodeState
     /// <param name="pairing">What the window of a pairing shows (<see cref="CardRow.Pairing"/>), for the card of one.</param>
     /// <param name="raisedBy">The session that raised it (<see cref="CardRow.RaisedBy"/>).</param>
     /// <param name="settledBy">What closes it (<see cref="CardRow.SettledBy"/>). An open card with another fact is not this one: what it says would close with that fact.</param>
+    /// <param name="unpushed">The card names commits not on origin: it waits for a later read of git (<see cref="Flights.CardRetries"/>).</param>
     /// <param name="heldBack">Given, the card is raised held (<see cref="CardRow.Held"/>): open in Handled, silent, until <see cref="ShowHeldCard"/>; <paramref name="bin"/> is then not read.</param>
-    public CardRow RaiseCard(CardBin bin, string kind, string subject, string title, string? detail = null, IReadOnlyList<CardChoice>? choices = null, string? link = null, string? askedBy = null, string? why = null, string? summary = null, string? attachment = null, string? attachmentExt = null, string? cause = null, string? aboutCard = null, CardProcess? process = null, CardQuestion[]? questions = null, string? questionsAction = null, bool thisMachineOnly = false, PairingRow? pairing = null, CardAuthor? raisedBy = null, CardHeld? heldBack = null, CardFact? settledBy = null)
+    public CardRow RaiseCard(CardBin bin, string kind, string subject, string title, string? detail = null, IReadOnlyList<CardChoice>? choices = null, string? link = null, string? askedBy = null, string? why = null, string? summary = null, string? attachment = null, string? attachmentExt = null, string? cause = null, string? aboutCard = null, CardProcess? process = null, CardQuestion[]? questions = null, string? questionsAction = null, bool thisMachineOnly = false, PairingRow? pairing = null, CardAuthor? raisedBy = null, CardHeld? heldBack = null, CardFact? settledBy = null, bool unpushed = false)
     {
         if (heldBack is not null)
         {
@@ -90,10 +91,10 @@ public sealed partial class NodeState
                 }
             }
         }
-        // A card about a fixer or review that failed is held while the same thing is tried again (#2220), before the investigator and the judge.
+        // A card about something that failed is held while the same thing is tried again (#2220), before the investigator and the judge.
         if (bin is CardBin.ForYou or CardBin.Ring && Retries is { } retries && CardRetries.Watches(kind, subject))
         {
-            var (open, trying) = RetryOf(retries, kind, subject, detail, choices, settledBy);
+            var (open, trying) = RetryOf(retries, kind, subject, detail, choices, settledBy, unpushed);
             if (open is not null)
             {
                 return open;
