@@ -42,5 +42,5 @@ public sealed class McpCallers(IProcessTable table, Func<IEnumerable<ListedSessi
         return Named(pid);
     }
 
-    private string? Named(int pid) => table.EntryOf(pid) is { } entry ? SessionProcesses.NameOf(table, entry, sessions()) : null;
+    private string? Named(int pid) => table.EntryOf(pid) is { } entry ? SessionProcesses.Of(table, entry, sessions())?.Name : null;
 }

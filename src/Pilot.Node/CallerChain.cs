@@ -45,6 +45,9 @@ public sealed class CallerChain(IProcessTable table, ILogger<CallerChain>? logge
     /// <summary>The node's own process. A call it makes over its own socket is an MCP session's, which says so.</summary>
     public int Self { get; init; } = Environment.ProcessId;
 
+    /// <summary>The shell lines that sessions posted, for a shell that hides what was written for it. Null heard none.</summary>
+    public ShellLines? Heard { get; init; }
+
     /// <summary>Has the node look again which sessions run, for a Claude Code that is none's yet. Null looks no further.</summary>
     public SessionLooks? Looks { get; init; }
 
@@ -117,9 +120,9 @@ public sealed class CallerChain(IProcessTable table, ILogger<CallerChain>? logge
             for (ProcessEntry? next = caller; next is { } entry && entry.Pid != Self && visited.Count < MaxHops && visited.Add(entry.Pid); next = ParentOf(entry))
             {
                 last = entry;
-                if (SessionProcesses.NameOf(table, entry, sessions) is { } name)
+                if (SessionProcesses.Of(table, entry, sessions) is { } session)
                 {
-                    return new SeenAssistant(name, $"it comes from the session {name}", Between(below, command));
+                    return new SeenAssistant(session.Name, $"it comes from the session {session.Name}", Between(below, command, session.SessionId));
                 }
                 if (jobs[entry.Pid].FirstOrDefault(j => ProcessIdentity.SameStart(table.StartOf(entry.Pid), j.ProcessStartedAt)) is { } job)
                 {
@@ -189,10 +192,10 @@ public sealed class CallerChain(IProcessTable table, ILogger<CallerChain>? logge
     /// <summary>
     /// What sent a session's command in the session's place, or null where the session gave it itself: pilot, started by a shell, with nothing between the session and pilot but shells and what hands a command on (<see cref="HandsOn"/>).
     /// A shell that speaks to the node without pilot does what a script says, so the caller itself is pilot.
-    /// A script runs in such a shell too. So where it can be seen what the session wrote for its shell (<see cref="Written"/>), the command has to stand there.
+    /// A script runs in such a shell too. So where it can be seen what the session wrote for its shell (<see cref="Written"/>), the command has to stand there; where it cannot, the lines that its guard posted say (<see cref="Unheard"/>).
     /// </summary>
     /// <param name="below">The programs under the session, the caller first.</param>
-    private string? Between(List<ProcessEntry> below, CommandRequest? command)
+    private string? Between(List<ProcessEntry> below, CommandRequest? command, string sessionId)
     {
         foreach (var (at, entry) in below.Index())
         {
@@ -207,16 +210,39 @@ public sealed class CallerChain(IProcessTable table, ILogger<CallerChain>? logge
         {
             return null;
         }
+        var words = WordsOf(below[0], command).ToList();
         if (Written(below[shell]) is { } text)
         {
-            return WordsOf(below[0], command).Any(word => !Says(text, word)) ? "a script that it ran" : null;
+            return words.Any(word => !Says(text, word)) ? "a script that it ran" : null;
+        }
+        if (Unheard(sessionId, below[shell], words) is { } says)
+        {
+            return says ? "a script that it ran" : null;
         }
         if (Standing.ByName.Contains(command.Verb))
         {
             // Taken all the same: Claude Code may hand its shell the work in a new way. It is said, as a script is not told from the session's own words then.
-            logger?.LogWarning("{Verb} {Target} from {Who}: what the session wrote is not to be seen at {Shell}", command.Verb, command.Target, command.Who, Named(below[shell]));
+            logger?.LogWarning("{Verb} {Target} from {Who}: what the session wrote is not to be seen at {Shell}, nor heard from its guard", command.Verb, command.Target, command.Who, Named(below[shell]));
         }
         return null;
+    }
+
+    /// <summary>
+    /// What the lines heard from a session say of a command in a shell that hides what was written for it: false where one line has all of its words, whenever it was heard; true, a script's, where every line since the
+    /// shell's start is held, at least one of them was heard after that, and none has them. Null says nothing, as a false refusal costs more than a command taken on doubt.
+    /// </summary>
+    private bool? Unheard(string sessionId, ProcessEntry shell, List<string> words)
+    {
+        if (Heard?.Of(sessionId) is not { Lines.Count: > 0 } heard)
+        {
+            return null;
+        }
+        if (heard.Lines.Any(line => words.All(word => Says(line.Text, word))))
+        {
+            return false;
+        }
+        // Linux tells a start only to about a second.
+        return table.StartOf(shell.Pid) is { } start && heard.AllSince + ProcessIdentity.Tolerance < start && heard.Lines[^1].At > start + ProcessIdentity.Tolerance ? true : null;
     }
 
     /// <summary>What a session wrote for the shell that Claude Code started for it; null where that is not to be seen: for a hook's shell, for one started beforehand (<see cref="HandoverVariable"/>), and for any that is handed its work in a way that is not known here.</summary>

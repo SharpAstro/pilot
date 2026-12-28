@@ -32,6 +32,7 @@ public sealed class GuardRouteTests : IDisposable
     private readonly HookBook _book = new();
     private readonly NodeOptions _options;
     private readonly HookHttp _http;
+    private readonly ShellLines _lines = new(TimeProvider.System);
 
     public GuardRouteTests()
     {
@@ -40,7 +41,7 @@ public sealed class GuardRouteTests : IDisposable
         _options = new NodeOptions(Path.Combine(_root, "node.sock"), data, MachinePrefix: "DE1", HooksPort: Port);
         var tracker = new SessionTracker(_state, new FakeClaudeAgents(), _profile.Options(), () => false, TimeProvider.System, NullLogger<SessionTracker>.Instance);
         _http = new HookHttp(_options, _book, new StopGate(_state, new Planes(new FakeRepoGit(_root)), TimeProvider.System), new PermissionGate(_state),
-            new DesignerGuard(_state, new DesignStore(Path.Combine(data, "designs"))), tracker, TimeProvider.System, NullLogger<HookHttp>.Instance, Git("main"));
+            new DesignerGuard(_state, new DesignStore(Path.Combine(data, "designs"))), tracker, TimeProvider.System, _lines, NullLogger<HookHttp>.Instance, Git("main"));
     }
 
     public void Dispose()
@@ -168,6 +169,19 @@ public sealed class GuardRouteTests : IDisposable
 
         var token = HookHttp.ReadOrCreateToken(_options.DataFolder);
         (await GuardAsync(Request(input, token, Port))).Body.ShouldContain("pilot flight merge");
+    }
+
+    [Fact]
+    public async Task ALineThatIsLetThroughIsKeptUnderItsSessionAndARefusedOneIsNot()
+    {
+        await GuardAsync(Request(Input("git status")));
+        await GuardAsync(Request(Input("gh pr merge 1")));
+        await GuardAsync(Request(Input("tail -f build.log", tool: "Monitor")));
+        // Another tool's call has no shell line, and what cannot be read is nobody's.
+        await GuardAsync(Request(Input("x", tool: "Read")));
+        (await GuardAsync(Request("not json"))).Status.ShouldBe(StatusCodes.Status204NoContent);
+
+        _lines.Of(Session).Lines.Select(l => l.Text).ShouldBe(["git status", "tail -f build.log"]);
     }
 
     [Fact]

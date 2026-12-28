@@ -6,12 +6,13 @@ namespace Pilot.Node;
 public static partial class NodeApp
 {
     /// <summary>
-    /// What the node keeps for a session alone, its transcript reader and its MCP server, goes when its row ends or is forgotten (#2038).
+    /// What the node keeps for a session alone, its transcript reader, its MCP server and the shell lines heard from it, goes when its row ends or is forgotten (#2038).
     /// One method for the node's wiring and SessionHoldersBoundTests, so dropping either call fails that test.
     /// </summary>
-    internal static Action<SessionRow> SessionGoneOf(Pilot.Node.Sessions.TranscriptBook book, McpHttp http) => row =>
+    internal static Action<SessionRow> SessionGoneOf(Pilot.Node.Sessions.TranscriptBook book, McpHttp http, ShellLines lines) => row =>
     {
         book.Forget(row.SessionId);
+        lines.Drop(row.SessionId);
         http.Sweep();
     };
 

@@ -456,7 +456,7 @@ public static partial class NodeApp
 
     /// <summary>The live sessions' processes, each with its session's name: how the node tells one that speaks to it.</summary>
     private static Func<IEnumerable<ListedSession>> LiveSessions(IServiceProvider services) => () =>
-        services.GetRequiredService<SessionTracker>().ListedPids().Join(services.GetRequiredService<NodeState>().Sessions(), p => p.Id, s => s.Id, (p, s) => new ListedSession(p.Pid, s.Name, p.ListedAt));
+        services.GetRequiredService<SessionTracker>().ListedPids().Join(services.GetRequiredService<NodeState>().Sessions(), p => p.Id, s => s.Id, (p, s) => new ListedSession(p.Pid, s.Name, p.ListedAt, s.SessionId));
 
     /// <summary>The commands the node takes, the assistant's commands it runs, and the LAN: the grants and, when announced, its discovery.</summary>
     private static void AddCommands(WebApplicationBuilder builder, NodeOptions options)
@@ -466,7 +466,7 @@ public static partial class NodeApp
         builder.Services.AddSingleton(services => new CallerChain(OsProcessTable.Instance, services.GetRequiredService<ILogger<CallerChain>>())
         {
             Sessions = LiveSessions(services), Looks = services.GetRequiredService<SessionLooks>(),
-            Jobs = () => services.GetRequiredService<NodeState>().LocalJobs(),
+            Jobs = () => services.GetRequiredService<NodeState>().LocalJobs(), Heard = services.GetRequiredService<ShellLines>(),
             IsSessions = name => Standing.IsASessions(name, services.GetRequiredService<NodeState>(), services.GetRequiredService<Watchtower>().Name),
         });
         builder.Services.AddSingleton<NodeLan>().AddSingleton<SealedLan>().AddHostedService<GrantsAtStart>();
@@ -807,7 +807,7 @@ public static partial class NodeApp
             DropJobs = (owners, why) => services.GetRequiredService<JobRunner>().DropQueuedOf(owners, why),
             IsBeingReplaced = id => services.GetRequiredService<LegCommander>().IsBeingReplaced(id),
             // What the node keeps for a session alone goes when its row ends or is forgotten (#2038).
-            SessionGone = SessionGoneOf(services.GetRequiredService<TranscriptBook>(), services.GetRequiredService<McpHttp>()),
+            SessionGone = SessionGoneOf(services.GetRequiredService<TranscriptBook>(), services.GetRequiredService<McpHttp>(), services.GetRequiredService<ShellLines>()),
         });
         builder.Services.AddHostedService(services => services.GetRequiredService<SessionTracker>());
         // The relay's throwaway session runs in a folder of the node's own, as v1's runs in its state folder.
