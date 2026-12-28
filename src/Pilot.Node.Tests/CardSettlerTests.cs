@@ -147,7 +147,7 @@ public sealed class CardSettlerTests
     public async Task AMergeOnGitHubClosesItOnTheSlowLookOnly(string state, bool closes)
     {
         var card = Raise($"merged:{Repo}#7");
-        _github.Prs[$"{Repo}#7"] = new PullRequest(7, state, "abc", "https://github.com/SharpAstro/pilot/pull/7");
+        _github.Prs[$"{Repo}#7"] = GhAnswers.PullRequestByNumber(number: 7, prState: state);
 
         await Settler().LookAsync(slow: false, Ct);
         _github.PrReads.ShouldBeEmpty();
@@ -194,7 +194,7 @@ public sealed class CardSettlerTests
         await Settler().LookAsync(slow: true, Ct);
         ShouldBeOpen(failing);
 
-        _github.Prs[$"{Repo}#8"] = new PullRequest(8, "MERGED", "abc", "url");
+        _github.Prs[$"{Repo}#8"] = GhAnswers.PullRequestByNumber(number: 8, prState: "MERGED");
         _held = true;
         var reads = _github.PrReads.Count;
         _time.Advance(CardSettler.AskEvery);
@@ -208,7 +208,7 @@ public sealed class CardSettlerTests
     public async Task ACardAsksOutsideAtMostEveryFiveMinutes()
     {
         Raise($"merged:{Repo}#9");
-        _github.Prs[$"{Repo}#9"] = new PullRequest(9, "OPEN", "abc", "url");
+        _github.Prs[$"{Repo}#9"] = GhAnswers.PullRequestByNumber(number: 9, prState: "OPEN");
         var settler = Settler();
 
         await settler.LookAsync(slow: true, Ct);
@@ -266,7 +266,7 @@ public sealed class CardSettlerTests
     public async Task AGonePrsCardsCloseOnceItIsReadAsClosed(string kind)
     {
         var card = _state.RaiseCard(CardBin.ForYou, kind, Verbs.PrTarget("SharpAstro/tianwen", 2983), "A card of a PR");
-        _github.Prs["SharpAstro/tianwen#2983"] = new PullRequest(2983, "CLOSED", "abc", "url");
+        _github.Prs["SharpAstro/tianwen#2983"] = GhAnswers.PullRequestByNumber(number: 2983, prState: "CLOSED");
 
         await Settler().LookAsync(slow: false, Ct);
         ShouldBeOpen(card);
