@@ -11,6 +11,9 @@ namespace Pilot.Node.Sessions;
 /// </summary>
 public interface IStreamProcess : IAsyncDisposable
 {
+    /// <summary>The id of the process the node started.</summary>
+    int Id { get; }
+
     /// <summary>Writes <paramref name="line"/> and a newline to its standard input, flushed.</summary>
     Task WriteLineAsync(string line, CancellationToken cancellationToken);
 
@@ -387,6 +390,9 @@ public sealed class StreamSession : IAsyncDisposable
 
     /// <summary>Raised, on the thread that saw it and never under a lock, for each change; a handler that throws is logged, not fatal.</summary>
     public event Action<StreamSessionChange>? Changed;
+
+    /// <summary>The id of the process behind it (<see cref="IStreamProcess.Id"/>).</summary>
+    public int ProcessId => _process.Id;
 
     /// <summary>The session id: the one asked for until claude's init line says (a resume may continue under another).</summary>
     public string SessionId => Read(() => _sessionId);
@@ -1394,10 +1400,14 @@ public sealed class ClaudeStreamProcessLauncher : IStreamProcessLauncher
         private readonly Queue<string> _errors = new();
         private readonly Task<int> _exited;
 
+        // Read once: Dispose closes the Process, and the id is asked for after.
+        public int Id { get; }
+
         public RealStreamProcess(global::Node.Lib.Processes.ContainedProcess contained)
         {
             _contained = contained;
             var process = _process = contained.Process;
+            Id = process.Id;
             _stdin = new StreamWriter(contained.StandardInput ?? throw new InvalidOperationException("the contained claude process has no redirected standard input"), new System.Text.UTF8Encoding(false));
             _stdout = new StreamReader(contained.StandardOutput ?? throw new InvalidOperationException("the contained claude process has no redirected standard output"), System.Text.Encoding.UTF8);
             _stderr = new StreamReader(contained.StandardError ?? throw new InvalidOperationException("the contained claude process has no redirected standard error"), System.Text.Encoding.UTF8);
