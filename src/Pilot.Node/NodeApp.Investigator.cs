@@ -18,6 +18,7 @@ public static partial class NodeApp
                 services.GetRequiredService<StartGate>(), services.GetRequiredService<FailureLedger>(), services.GetRequiredService<TimeProvider>())
             {
                 Machine = options.Machine,
+                Settler = services.GetRequiredService<CardSettler>(),
                 DefaultFolder = options.WatchtowerFolder,
                 Pilot = Briefs.Run(Briefs.PilotCli(), null),
                 RepoOf = code => state.Flights().FirstOrDefault(f => string.Equals(f.Code, code, StringComparison.OrdinalIgnoreCase))?.RepoPath,

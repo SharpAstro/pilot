@@ -27,6 +27,7 @@ public static partial class Briefs
         text.AppendLine("A short run: read the evidence, look at what it names (the jobs with `" + run + " job <id>`, the cards with `" + run + " cards`,");
         text.AppendLine($"the flight with `{run} status`, the code and git log in this folder), and decide. Change no file and commit nothing here,");
         text.AppendLine("do it yourself with no subagents, and keep to about forty tool calls. A card that waits on you stays quiet until you end.");
+        text.AppendLine("So does what you flag yourself: it becomes part of your line when you end with issue or action, so end with ring when the person has to do something.");
         text.AppendLine();
         text.AppendLine("## Evidence");
         foreach (var line in evidence)
@@ -60,6 +61,8 @@ public static partial class Briefs
         text.AppendLine();
         text.AppendLine($"Report once; the node records it as a Handled line and a decision, and ends this session itself. Do not stop it yourself.");
         text.AppendLine("You may raise Handled lines and For-you notes (`" + run + " handled`, `" + run + " flag`); a ring goes only through outcome 3.");
+        text.AppendLine("`" + run + " dismiss <card> <why>` takes back a card of your own that is out of date.");
+        text.AppendLine("Give `--settled-by` with a card that a fact would settle, and the node closes it itself: `flight:<repo>#<n>` (for \"issue n needs a flight\"), `merged:<owner/repo>#<n>`, `closed:<repo>#<n>` or `landed:<CODE>`. A fact that holds already raises no card.");
         text.AppendLine("Merging, landing, the node's settings, overrides and answering a session's question are the person's: never yours.");
         text.AppendLine("A card about a process, or about a worker's wait on a person (a session's wait included), or about a worker's stall (worker-idle), settled by outcome 1 or 2 is not raised again for that process or that same wait for a day (a new wait, or the worker working again, raises it; a stall holds until the worker takes a turn), so there is nothing to dismiss.");
         text.AppendLine("If nothing needs doing, that is outcome 2 with the evidence that it settles by itself.");

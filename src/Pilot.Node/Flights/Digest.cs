@@ -116,7 +116,7 @@ public sealed class Digest(NodeState state, TimeProvider time) : BackgroundServi
         var since = before ?? digest.At - TimeSpan.FromHours(12);
         var keys = new List<string>();
         // An investigator's own goal-verb run is raised as a NodeRan card asked by it: the Handled twin of its Did line, a decision already made.
-        foreach (var card in cards.Where(c => c.Bin == CardBin.Handled && c.At > since && c.At <= digest.At && !RoutineHandledKinds.Contains(c.Kind)
+        foreach (var card in cards.Where(c => c.Bin == CardBin.Handled && c.Held is null && c.At > since && c.At <= digest.At && !RoutineHandledKinds.Contains(c.Kind)
             && !(c.Kind == LandedBranchSweep.SummaryKind && LandedBranchSweep.IsQuietLine(c.Title))
             && !(c.Kind == CardKinds.NodeRan && Sessions.SessionRoles.IsInvestigatorName(c.AskedBy))).OrderBy(c => c.At))
         {
@@ -222,8 +222,8 @@ public sealed class Digest(NodeState state, TimeProvider time) : BackgroundServi
             .Concat(state.ArchivedFlightRows().SelectMany(a => a.LandedAt is { } at && at > since && at <= now ? new[] { (a.Code, Title: a.Title ?? $"issue #{a.Issue}", Url: a.PullRequestUrl, At: at) } : []))
             .OrderBy(f => f.At).ToList();
         var cards = state.CardsForAll();
-        var handled = cards.Where(c => c.Bin == CardBin.Handled && c.At > since && c.At <= now).OrderBy(c => c.At).ToList();
-        var open = cards.Where(c => c.State == CardState.Open && c.Kind != Kind).ToList();
+        var handled = cards.Where(c => c.Bin == CardBin.Handled && c.Held is null && c.At > since && c.At <= now).OrderBy(c => c.At).ToList();
+        var open = cards.Where(c => c.State == CardState.Open && c.Held is null && c.Kind != Kind).ToList();
         var onHold = flights.Where(f => f.State != FlightState.Landed && f.OnHold is not null).ToList();
         var held = flights.Where(f => f.State == FlightState.Held && f.OnHold is null).ToList();
         // A failed leg of a flight that landed or is gone is no work left, and one whose cards were all answered or dismissed is the person's

@@ -1060,7 +1060,10 @@ public sealed partial class Planes(IGit git, RemovalQueue? queue = null)
 /// A refusal whose card is raised already where it was made (the author-holds notice of PIL1341): a catch that would ring its own card for it
 /// raises none, so the person is told once.
 /// </summary>
-public sealed class AnnouncedFlightException(string message) : FlightException(message);
+public class AnnouncedFlightException(string message) : FlightException(message);
+
+/// <summary>A fixer not started because none is needed: one works on the PR, or the PR is merged or closed. No failure, so no card: node.log has the line.</summary>
+public sealed class NoFixerNeededException(string message) : AnnouncedFlightException(message);
 
 /// <summary>A flight command that could not be done, with why: the command's error.</summary>
 public class FlightException(string message) : Exception(message)

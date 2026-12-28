@@ -1182,7 +1182,15 @@ public sealed class SessionTracker : BackgroundService
             // The stop that did not take has taken after all: its card has nothing left to ask.
             _state.CloseCardsAbout(Verbs.SessionTarget(row.Id), "the session is seen ended", SessionMessenger.StopUnconfirmedKind);
             // Its script review cards (#224) have nothing left to ask of an ended session.
-            _state.CloseCardsAbout(Verbs.SessionTarget(row.Id), "the session is seen ended", CardKinds.ScriptRefused, CardKinds.ScriptUnreviewed);
+            // One still held, as the session was at work when it was refused, is the person's to see: it ended with no script accepted (#2220).
+            var scripts = Verbs.SessionTarget(row.Id);
+            foreach (var card in _state.Cards(openOnly: true).Where(c => c.Kind is CardKinds.ScriptRefused or CardKinds.ScriptUnreviewed && c.Subject.StartsWith(scripts + "/", StringComparison.Ordinal)).ToList())
+            {
+                if (!_state.ReleaseRetry(card.Id, "its session ended with no script of that folder accepted"))
+                {
+                    _state.CloseCard(card.Id, "the session is seen ended", "node");
+                }
+            }
         }
     }
 

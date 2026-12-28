@@ -147,7 +147,8 @@ internal sealed record CardsScreen(IReadOnlyList<CardRow> Open, IReadOnlyList<Ca
         return new CardsScreen(
             // An open card in Handled is a hold for an investigator (PIL1699): silent, so it is no For-you card, notification or count.
             [.. all.Where(c => c.State == CardState.Open && c.Bin != CardBin.Handled).OrderBy(c => c.Bin).ThenByDescending(c => c.RungAt)],
-            [.. all.Where(c => c.Bin == CardBin.Handled).OrderByDescending(c => c.At).Take(5)],
+            // A held card (#2220) is not said yet, or was closed unshown and has its own line: it is in no list.
+            [.. all.Where(c => c.Bin == CardBin.Handled && c.Held is null).OrderByDescending(c => c.At).Take(5)],
             watchtower)
         {
             Merged = [.. all.Where(c => IsLingering(c, at)).OrderByDescending(c => c.ClosedAt)],

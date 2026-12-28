@@ -11,7 +11,7 @@ public static partial class PilotCommand
     internal static string Cards(SnapshotEvent snapshot, bool all = false)
     {
         var cards = snapshot.Cards
-            .Where(c => all || c.State == CardState.Open)
+            .Where(c => (all || c.State == CardState.Open) && c.Held is null)
             .OrderBy(c => c.State)
             .ThenBy(c => c.Bin)
             .ThenByDescending(c => c.RungAt)
@@ -259,8 +259,15 @@ public static partial class PilotCommand
             var cardTitle = Arg("title", "The card in a line");
             var detail = new Option<string?>("--detail") { Description = "What else is needed to decide" };
             var attachment = new Option<string?>("--attachment") { Description = "An image for the card, shown as a thumbnail that opens full size: the <id>.<ext> of a copy the node holds, or the path of an image file (png, jpg, jpeg, gif, webp or bmp, at most 10 MB) that is uploaded first" };
-            Command Raise(string verbName, string bin, string description) =>
-                Action(new Command(verbName, description) { Arguments = { subject, cardTitle }, Options = { detail, attachment } },
+            var settledBy = new Option<string?>("--settled-by") { Description = "The fact that closes the card by itself: flight:<repo>#<n> (a flight on the issue), merged:<owner/repo>#<n>, closed:<repo>#<n> (the issue) or landed:<CODE>. A fact that holds already raises no card" };
+            Command Raise(string verbName, string bin, string description, bool settles = true)
+            {
+                var command = new Command(verbName, description) { Arguments = { subject, cardTitle }, Options = { detail, attachment } };
+                if (settles)
+                {
+                    command.Options.Add(settledBy);
+                }
+                return Action(command,
                     async (p, client, ct) =>
                     {
                         string? image = null;
@@ -274,11 +281,13 @@ public static partial class PilotCommand
                             }
                         }
                         return await Send(client, Verbs.Raise, p.GetRequiredValue(subject),
-                            p.GetValue(detail) is { } d ? [bin, p.GetRequiredValue(cardTitle), d] : [bin, p.GetRequiredValue(cardTitle)], who, ct, attachment: image);
+                            p.GetValue(detail) is { } d ? [bin, p.GetRequiredValue(cardTitle), d] : [bin, p.GetRequiredValue(cardTitle)], who, ct, attachment: image,
+                            settledBy: settles ? p.GetValue(settledBy) : null);
                     });
+            }
             var ring = Raise("ring", "ring", "Raise a card that needs the controller and pushes to them");
             var flag = Raise("flag", "for-you", "Raise a card for the controller, without a push");
-            var handled = Raise("handled", "handled", "Log a line on what was handled, born closed");
+            var handled = Raise("handled", "handled", "Log a line on what was handled, born closed", settles: false);
 
             // PIL1285: an investigator's one outcome. The node records it, rings once for ring, and ends the run.
             var investigatedSubject = Arg("subject", "What the run is about: the flight code, card id or digest its brief names");

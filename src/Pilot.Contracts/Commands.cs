@@ -67,6 +67,13 @@ public sealed record CommandRequest
     public string? Attachment { get; init; }
 
     /// <summary>
+    /// What settles the card a <see cref="Verbs.Raise"/> makes (pilot #2220), as typed: <c>flight:&lt;repo&gt;#&lt;n&gt;</c>, <c>merged:&lt;owner/repo&gt;#&lt;n&gt;</c>,
+    /// <c>closed:&lt;repo&gt;#&lt;n&gt;</c> or <c>landed:&lt;CODE&gt;</c> (<see cref="CardRow.SettledBy"/>). Optional: a raise without it is the form it always was.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? SettledBy { get; init; }
+
+    /// <summary>
     /// Names this one attempt at the command: the CLI fills it with a fresh id per invocation, or with the one the caller
     /// gives it (<c>PILOT_REQUEST_ID</c>) to retry a command that timed out. The node runs a command with an id it has
     /// seen once, and answers a repeat with the first's result (waiting for it if it is still running). The GUI gives

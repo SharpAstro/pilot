@@ -154,6 +154,11 @@ public static class StoreFixtureWriter
         state.CloseCard(gone.Id, "handled", "fixture");
         state.RemoveCards([gone.Id], DateTimeOffset.MaxValue);
 
+        // A card a session raised and one held back for an investigator (contract 21, #2220): raisedBy and held on a card row.
+        state.RaiseCard(CardBin.ForYou, "raised", "flight/PIL3", "a flag held back", "in the journal",
+            raisedBy: new CardAuthor { Name = "de1-investigate-pil3", SessionId = "fffffff1-0000-4000-8000-000000000000" },
+            heldBack: new CardHeld { Bin = CardBin.ForYou, By = CardHeld.Investigator, Why = "its run has not ended" });
+
         // Jobs, PR reviews and merges: added, changed, removed.
         state.PutJob(Job("j900", JobState.Running));
         state.PutJob(Job("j900", JobState.Succeeded) with { EndedAt = Start.AddHours(5), ExitCode = 0 });

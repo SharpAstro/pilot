@@ -204,9 +204,10 @@ public sealed class RetryAndHoldTests : IDisposable
         _state.Cards().ShouldNotContain(c => c.Kind == FailureAlerts.AlertKind);
         _alerts.HoldOf("TIA71").ShouldBeNull();
 
-        // The same removal is not queued again at the next look.
+        // The same removal is not queued again at the next look, and while its retry's result is out it is no card either (#2220).
         await _checks.LookAsync(Ct);
         _github.Merged.Count.ShouldBe(1);
+        _state.Cards().ShouldNotContain(c => c.Kind == PrChecks.QueueDropped);
     }
 
     // PIL1325's PR #1328: five tests of one class, all of code the PR changed, with main's latest run green (#1335).

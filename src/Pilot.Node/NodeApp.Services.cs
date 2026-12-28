@@ -449,6 +449,9 @@ public static partial class NodeApp
             reviews.DropJobs = (owners, why) => services.GetRequiredService<JobRunner>().DropQueuedOf(owners, why);
             reviews.TakeFlightVerdict = services.GetRequiredService<LegCommander>().TakePrVerdictAsync;
             reviews.SendFlightRound = services.GetRequiredService<LegCommander>().AnsweredDesignAsync;
+            // Cards about something that failed are held while it is tried again (#2220).
+            var state = services.GetRequiredService<NodeState>();
+            state.Retries = new CardRetries(state, reviews) { Legs = () => services.GetRequiredService<LegCommander>() };
             return reviews;
         });
         builder.Services.AddHostedService(services => services.GetRequiredService<PrReviews>());

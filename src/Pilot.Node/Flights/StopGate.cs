@@ -181,7 +181,7 @@ public sealed class StopGate(NodeState state, Planes planes, TimeProvider? time 
         }
         if (unpushed.Count == 0)
         {
-            state.CloseCardsAbout(subject, "pushed", UnpushedKind);
+            state.CloseCardsThatWentThrough(subject, "pushed", UnpushedKind);
             return null;
         }
         // The flying leg's own worker or ticker is neither nudged nor rung for: its finish pushes (#1834). An open card stays until a push closes it.

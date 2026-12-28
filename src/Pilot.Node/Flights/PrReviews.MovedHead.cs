@@ -122,7 +122,7 @@ public sealed partial class PrReviews
             Raised = [.. row.Raised.Where(k => k != WaitKind)],
         }) ?? review with { Head = read.Head, Base = read.Base.Length > 0 ? read.Base : review.Base, QueueNote = null, WaitingFor = null, WaitingSince = null };
         _waitLooks.TryRemove(subject, out _);
-        state.CloseCardsAbout(subject, $"the head moved to {now}; the pass of {was} was carried to it", MergeKind, QueueRefusedKind, WaitKind);
+        state.CloseCardsThatWentThrough(subject, $"the head moved to {now}; the pass of {was} was carried to it", MergeKind, QueueRefusedKind, WaitKind);
         var (status, _) = StatusOf(carried);
         var kind = carried.Verdict == "approve" ? "approved" : "commented";
         await SetStatusAsync(carried, status, Clip($"{kind} at {was}, carried to {now} ({words.Words})"), carried.Url, cancellationToken);

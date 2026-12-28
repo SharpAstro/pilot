@@ -1077,6 +1077,54 @@ GitHub, its labels included, and where the label is not on it nothing is done an
   for where the review stands (`passed`, `changes`, `reviewing`).
 - **A PR pilot never touched** starts a review, as `pilot review pr` does (above).
 
+### Cards that close by themselves (pilot #2220)
+
+A card closes by itself once the node reads the fact that settles it, with nobody asking. `pilot ring` and `pilot flag` (and the MCP tools)
+take `--settled-by`:
+
+| Form | Holds when |
+| --- | --- |
+| `flight:<repo>#<n>` | A flight on issue `n` that has not landed, or was made after the card, on this node; a reachable peer's flight counts too. |
+| `merged:<owner/repo>#<n>` | The PR merged. |
+| `closed:<repo>#<n>` | The issue is closed. |
+| `landed:<CODE>` | The flight landed (archived or not). A flight moved to another node or folded into another has not landed. |
+
+`<repo>` is a tracked repo's folder name or `owner/name`. Another form, a repo the node does not track, a `handled` line or words for an existing
+card (`card/<id>`) are refused, naming the forms. A fact that holds already raises no card, and the answer says which fact it is. Otherwise the
+card's detail ends in one line saying what closes it.
+
+`CardSettler` looks at the open cards when something changes, from what the node holds (flights, landings, review verdicts and the merge queue), and once a
+minute, when GitHub and the peers are asked too: at most every 5 minutes for a card, and not while the GitHub budget or an outage holds. What cannot
+be read (GitHub silent, rate limited, a peer that does not answer) is never a yes, and the card stays open. It runs the checks of `StaleCards` for a
+flight's and a PR's cards too, not only after a summary (the person's decisions are never closed so), including a gone hand PR's lost, waiting and
+queue-dropped cards. A `merge-failed` card whose checks pass is left to the merge look, which turns it back into the Merge offer. Each closed card leaves one Handled line naming the fact. A card held for an investigator is left alone, and its fact is checked
+just before it would be shown.
+
+#### A card held while the same thing is tried again
+
+A card of the node's own about something that failed (a fixer, a review, a push, a merge queue, a refused script) is not shown while something
+still tries it. It is raised held (`CardRow.Held.By` is `retry`): open in Handled, and no client counts, lists or notifies a held card, and the digest, the
+summary and the watchtower do not say it as open. `CardRetries` answers from the node's rows what still tries, or nothing:
+
+| Cards | Held while | Shown when |
+| --- | --- | --- |
+| `pr-fix-failed`, `pr-fix-ended`, `pr-fix-head-moved`, `pr-fix-pushed-unreviewed`, `pr-fixer-work-held` | A fixer of the PR works, is saved for a restart or waits for a slot; a review runs or waits for one; its commits are being pushed; or the node is about to press the card and has not looked at it. A `pr-fix-ended` or `pr-fixer-work-held` card that names commits not on origin also waits for the next minute sweep to read its fix worktree again. | Nothing of that is left. |
+| `pr-review-lost`, `pr-review-waiting`, `review-stalled` (a hand PR's) | A review of the PR runs or waits for a slot, or a fixer works on it. The review a stall card is about does not hold it; a newer one does. | Nothing of that is left. |
+| `stopped-unpushed`, `unpushed-head` | A minute sweep has not yet read git again after the raise; then a leg flies (its finish pushes), a push is under way, the node opens the PR, or it starts the review of the new head, which pushes. | A sweep found the commits still not on origin and nothing pushes them. `push-diverged` and `push-blocked` need a hand and are shown at once. |
+| `queue-dropped`, `merge-dropped` | The PR is queued or armed again, a leg is sent round for it, or a review of a newer head runs. A shown card is held again when one of these starts. A removal whose failed checks are being run again raises no card until their result is in. | Nothing of that is left. A second drop is a card of its own. |
+| `pr-review-queue-dropped`, `pr-review-queue-refused` | The PR is queued again, a fixer works, or a review runs or waits. A shown card is held again when one of these starts. | Nothing of that is left. A second drop is a card of its own. |
+| `script-refused`, `script-unreviewed` of a job a session handed over | The session is live and at work. The card of a leg's check that could not be reviewed is not held. | The session stops, waits or ends with no script of that folder accepted since. |
+
+The settler looks at a held card as at any other. A review verdict given since the card closes it with one Handled line (a `pr-fix-failed` or
+`pr-fix-ended` card only on `approve` or `comment`, which pass the PR, as `changes` starts a fixer), as does its own fact, and so does a try
+that went through (the commits pushed, the PR queued again, the script accepted). After 6 hours (`PrReviews.WaitEscalateAfter`) a held card
+is shown with what it still waits for. A card bound for the ring then goes the way of any ring: the investigator holds it, else the ring judge is asked.
+A held card survives a node restart and is judged again on the first look; one that waits for a read of git waits for the restarted node's sweep. A press
+the node's rules turn down or that is refused ends that wait. `RepeatDetector` counts a held card by the bin it was raised for.
+
+A fixer that is not needed (one works on the PR already, or the PR is merged or closed) is no failure: no card, one line in node.log.
+A fixer that started lets a later failure of the same PR raise its card again.
+
 ### Liveness: no flight derails silently
 
 The node watches every flying leg's worker (`LegWatch`, every 30 s) and never leaves a stalled one unnoticed:
@@ -3182,7 +3230,7 @@ thinks**: the `investigator` role (`investigator-range`, `opus..opus-high` unles
 session the node starts with the evidence in its brief, on a find-the-cause task, a flight past its stale bound, a card about to ring the
 person, and the digest (#1701): an open digest is taken only when it carries news, an item (a landed flight, a Handled line of a kind that is not routine, a Parked flight, failed leg, open card or follow-up, a stale item, each keyed by what it is about) that the digest an investigator last decided did not already list. Routine is the investigator's own Handled lines (start, join, outcome, gate, allowance), a peer going away and coming back, an idle-maintenance run, an archive-sweep summary, a successful self-update, a branches line that deleted and failed nothing and the whole part about what the node did and spent; a digest with none but those starts no run (the log says which digest it was compared with), so a run no longer feeds the next digest's run. A run released with no outcome decided nothing, and a restart reads the decided digest back from the store. A run ends with exactly one outcome: an issue plus a flight (`pilot investigated <subject> issue`), an action
 recorded with its reason (`action`; on a card about a process, an issue or action outcome also holds that process for a day as a person's dismissal does, PIL1709; likewise a worker's wait on a person, until the wait changes or the worker works again, PIL1768; a person's dismissal of such a card holds only that one wait, so a changed question or a later wait rings again; likewise a worker's stall (worker-idle), until the worker takes a turn, PIL1988), or one notification to the person that says what was tried (`ring`). A nothing-to-plan card whose report still stands (no wait for a PR) is not closed by `issue` or `action`: it moves to For you with the run's words, as only the person can withdraw the flight, and the watch raises such a card again, once per node run, when the node had closed it (#2167). An issue outcome naming a flight it made holds the stuck leg for it only when that flight is in the leg's own repo, the leg was started before the run and its worker is stuck (not working); a leg it started again during the run, a working worker or a flight of another repo holds nothing without `flight create --unblocks` (#1721, #1768, #1939). With autopilot on nothing rings
-the person unless a run decided it (a run live when the node restarts is taken up again by the next node from its start line and its live session, its outcome accepted and its time counted from its start; a session whose outcome was in already is ended; a card waiting with no live run still rings at the next node's first look, saying so; the day's
+the person unless a run decided it. What a run's own session flags (`raise <subject> for-you`) is raised held (`CardRow.Held`: open, in Handled, shown, counted and notified by no client) until the run ends: with `issue` or `action` its title and words are quoted in the run's one Handled line and the card is closed and taken out of the live state (`pilot card show` still finds it); with `ring`, a timeout, an ended or crashed session, the switch turned off or a node restart with no live run it is shown in For you, with one line saying why (pilot #2220; a restart that adopts the run gives it its flags back). So a run ends with `ring` when the person has to do something (a run live when the node restarts is taken up again by the next node from its start line and its live session, its outcome accepted and its time counted from its start; a session whose outcome was in already is ended; a card waiting with no live run still rings at the next node's first look, saying so; the day's
 count and the triggers taken are read back from the start lines the runs leave). An investigator runs `create-issue`, `create-flight`, `go-around` and
 `rerun-checks` on a `--why` naming evidence, never `ci-budget`. `autopilot-investigations` (8 unless set) bounds the runs per local day; past it one card says so. That card closes when the local day turns, and its button (`allow-investigations`) allows twice as many runs for the rest of that local day only: the allowance is kept in state across a restart, lapses at local midnight and leaves the setting as it is; `pilot settings set autopilot-investigations <n>` raises the bound for good.
 There is one autopilot per node: each node's own setting and its own watchtower, with no fleet-wide switch.
@@ -3735,7 +3783,9 @@ Cards already written keep their ids, and every verb that takes `card/<id>` answ
 
 Each choice is a command; `answer card/<id> <n or label>` runs it as the one answering, through the same route as any
 command, and closes the card (opening it again if the command is refused). `dismiss card/<id> [why]` closes it with
-nothing done. The GUI shows open cards down the right, with their buttons, when there are any; `pilot cards`,
+nothing done. A session may take back a card that it raised itself with `raise` (`CardRow.RaisedBy` says who did), an investigator, a flight's or PR's
+session and the watchtower too, a ring included, where they may dismiss no card of anybody else's; never an assistant's ask or a card the node raised. The card
+reads `taken back`, not `dismissed`, so the same title raised again is a new card (pilot #2220). The name is used again by a later session, so the session id decides where both are known. The GUI shows open cards down the right, with their buttons, when there are any; `pilot cards`,
 `pilot answer` and `pilot dismiss` do the same from a terminal.
 `pilot card open <id>` opens one card in the GUI: it launches `pilot://card/<id>` (with `?node=<name>` when `--node` names another node;
 `ToastLink.ForCard` makes the string for the CLI and the GUI's `PilotLink` alike), and says, launching nothing and exiting 1, when the card is closed or not on this node.

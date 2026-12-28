@@ -184,6 +184,7 @@ public sealed partial class PrReviews
             }
             var said = outcome.Said ?? "GitHub refused";
             state.UpdatePrReview(review, row => row with { QueueNote = $"GitHub refused to queue it: {said}" });
+            state.CloseHeldCards(subject, QueueRefusedKind);
             state.RaiseCard(CardBin.ForYou, QueueRefusedKind, subject, $"GitHub refused to queue {review.Repo}#{review.Number}: {LegCommander.OneLine(said)}", said,
                 [new CardChoice { Label = $"Try queueing {review.Repo}#{review.Number} again", Note = $"at {CommitRefs.Short(review.Head)}", Verb = Verbs.Merge, Target = subject, Args = [review.Head] }], link: review.Url);
             return null;

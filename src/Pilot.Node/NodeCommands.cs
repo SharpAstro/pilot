@@ -346,7 +346,8 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
             return state.Complete(command, NotSeenRefusal(command));
         }
         // What a session runs may be anybody's code: the tests of the PR that it reviews, a script of the branch. What the session decides it gives itself, by pilot's tools or by pilot in its own shell.
-        var decides = standing.Kind is StandingKind.Assistant or StandingKind.Lookout && (Standing.Decides(command, state) || DecisionSources.IsOverride(command, ReviewerOfTarget(command)));
+        var decides = standing.Kind is StandingKind.Assistant or StandingKind.Lookout && (Standing.Decides(command, state) || DecisionSources.IsOverride(command, ReviewerOfTarget(command)))
+            && !Standing.TakesBack(command, state);
         if (command.Through is { } through && (decides || Standing.ByName.Contains(command.Verb)))
         {
             return state.Complete(command, SentByRefusal(command, through));
@@ -734,7 +735,7 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
         }
         if (command.Verb == Verbs.Raise)
         {
-            return Raise(command);
+            return await RaiseAsync(command, cancellationToken);
         }
         if (command.Verb == Verbs.RunAnyway)
         {
@@ -1239,8 +1240,10 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
                 return state.Complete(command, $"card {card.Id} is being answered ({underway.Choice}, pressed by {underway.By} at {LocalTime(underway.At)}): wait for its answer, then dismiss");
             }
             var why = string.Join(' ', args).Trim();
-            state.CloseCard(card.Id, why.Length > 0 ? $"dismissed: {why}" : "dismissed", command.Who);
-            RecordCardDecision(command, card, DecisionKinds.Dismiss, "dismissed", why);
+            // A raiser closing its own card takes it back (#2220): not the person's dismissal, which would keep the same title from being raised again for a day.
+            var closedAs = Standing.TakesBack(command, state) ? "taken back" : "dismissed";
+            state.CloseCard(card.Id, why.Length > 0 ? $"{closedAs}: {why}" : closedAs, command.Who);
+            RecordCardDecision(command, card, DecisionKinds.Dismiss, closedAs, why);
             // A PR review's card closed: its worktree goes now, not at the next sweep.
             if (card.Kind == PrReviews.ReadyKind)
             {
@@ -1593,7 +1596,7 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
     private static partial System.Text.RegularExpressions.Regex CardIdWord();
 
     /// <summary><c>raise &lt;subject&gt; ring|for-you|handled &lt;title&gt; [detail…]</c>: a card from whoever raises it.</summary>
-    private CommandResult Raise(CommandRequest command)
+    private async Task<CommandResult> RaiseAsync(CommandRequest command, CancellationToken cancellationToken)
     {
         var args = command.Args ?? [];
         CardBin? bin = args.Length > 0 ? args[0] switch { "ring" => CardBin.Ring, "for-you" => CardBin.ForYou, "handled" => CardBin.Handled, _ => null } : null;
@@ -1604,6 +1607,31 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
         var detail = string.Join(' ', args.Skip(2)).Trim();
         var title = args[1].Trim();
         var from = string.Equals(command.Who, "cli", StringComparison.Ordinal) ? "" : $" (from {command.Who})";
+        // What settles the card (#2220): a fact that holds already needs no card, and the answer says which it is.
+        CardFact? settledBy = null;
+        if (command.SettledBy is { Length: > 0 } given)
+        {
+            var facts = Get<CardFacts>();
+            var (fact, refusal) = facts.Parse(given);
+            if (fact is null)
+            {
+                return state.Complete(command, refusal);
+            }
+            if (command.Target.StartsWith(Verbs.CardTargetPrefix, StringComparison.Ordinal))
+            {
+                return state.Complete(command, $"--settled-by cannot go with words for an existing card (card/<id>): give it with a card of its own. It takes {CardFacts.Forms}");
+            }
+            if (bin.Value == CardBin.Handled)
+            {
+                return state.Complete(command, $"--settled-by cannot go on a handled line, which is closed already. It takes {CardFacts.Forms}, with ring or flag");
+            }
+            var ask = NodeTraffic.Shared.GhBudget.HeldUntil() is null;
+            if (await facts.HoldsAsync(fact, Get<TimeProvider>().GetUtcNow(), ask, cancellationToken) is { } said)
+            {
+                return state.Complete(command, null, way: $"No card raised: {said}.");
+            }
+            settledBy = fact;
+        }
         string? attachment = null, attachmentExt = null;
         if (command.Attachment is { Length: > 0 } named && KeepCardImage(named, out attachment, out attachmentExt) is { } refused)
         {
@@ -1649,11 +1677,33 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
             var namedCards = CardIdWord().Matches($"{title} {detail}").Select(m => m.Value).Distinct().Where(state.IsCardOpen).ToList();
             aboutCard = namedCards.Count == 1 ? namedCards[0] : null;
         }
-        var raised = state.RaiseCard(bin.Value, Watchtower.RaisedKind, command.Target, title, (detail.Length > 0 ? detail : null) is { } d ? d + from : from.Length > 0 ? from.Trim() : null,
-            attachment: attachment, attachmentExt: attachmentExt, aboutCard: aboutCard);
+        // What a live investigator run flags waits until the run ends (#2220): it may make the card out of date itself.
+        var holder = bin == CardBin.ForYou && command.IsItsOwn
+            ? Get<Investigator>().Runs.FirstOrDefault(r => string.Equals(r.Name, command.Who, StringComparison.Ordinal))
+            : null;
+        var body = (detail.Length > 0 ? detail : null) is { } d ? d + from : from.Length > 0 ? from.Trim() : null;
+        if (settledBy is not null)
+        {
+            var closes = CardFacts.ClosedWhen(settledBy);
+            body = body is null ? closes : $"{body}\n\n{closes}";
+        }
+        var raised = state.RaiseCard(bin.Value, Watchtower.RaisedKind, command.Target, title, body,
+            attachment: attachment, attachmentExt: attachmentExt, aboutCard: aboutCard, raisedBy: AuthorOf(command), settledBy: settledBy,
+            heldBack: holder is null ? null : new CardHeld { Bin = CardBin.ForYou, By = CardHeld.Investigator, Why = $"{holder.Name} has not ended yet" });
+        if (holder is not null && raised is { State: CardState.Open, Held: not null })
+        {
+            Get<Investigator>().Flag(holder, raised.Id);
+        }
         // Somebody else's new ring needs no note: its kind is pushed as it opens, so the watchtower's next look says it, marked.
         return state.Complete(command, null, way: bin.Value == CardBin.Ring && FromTheWatchtower(command) ? PushAfterRing(command, raised.Id) : null);
     }
+
+    // The session a raise is from (CardRow.RaisedBy): the person's and the node's own are no session's. The id is the command's where it says one, else
+    // that of the live row of the name, so a later session of the same name is told apart.
+    private CardAuthor? AuthorOf(CommandRequest command) =>
+        !command.Agent || command.PersonsWord is not null || command.Who is "cli" || command.Who == LegWatch.Who
+            ? null
+            : new CardAuthor { Name = command.Who, SessionId = command.SessionId ?? SessionPick.ByName(state.Sessions().Where(SessionPick.IsLive), command.Who)?.SessionId };
 
     private bool FromTheWatchtower(CommandRequest command) => string.Equals(command.Who, Get<Watchtower>().Name, StringComparison.Ordinal);
 

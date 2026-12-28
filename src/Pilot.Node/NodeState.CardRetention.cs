@@ -76,37 +76,56 @@ public sealed partial class NodeState
         {
             var records = CardRecords ?? throw new InvalidOperationException("this node keeps no card records");
             var live = LiveFlightCodes();
-            var cards = ids.Select(id => _cards.GetValueOrDefault(id)).OfType<CardRow>().Where(c => Droppable(c, cutoff, live)).ToList();
-            if (cards.Count == 0)
-            {
-                return 0;
-            }
-            var now = _time.GetUtcNow();
-            records.Save(cards, now);
-            var perFlight = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-            var nodeWide = 0;
-            foreach (var card in cards)
-            {
-                if (!CardIds.TryParse(card.Id, out var of, out var number))
-                {
-                    continue;
-                }
-                if (of is null)
-                {
-                    nodeWide = Math.Max(nodeWide, number);
-                }
-                else
-                {
-                    perFlight[of] = Math.Max(perFlight.GetValueOrDefault(of), number);
-                }
-            }
-            Publish(new CardsRemovedEvent
-            {
-                Seq = _seq + 1, At = now, Ids = [.. cards.Select(c => c.Id)],
-                HighestNodeWide = nodeWide == 0 ? null : nodeWide, HighestPerFlight = perFlight.Count == 0 ? null : perFlight,
-            });
-            return cards.Count;
+            return Drop([.. ids.Select(id => _cards.GetValueOrDefault(id)).OfType<CardRow>().Where(c => Droppable(c, cutoff, live))], records);
         }
+    }
+
+    /// <summary>
+    /// Takes closed cards out of the live state whatever flight they are about, for cards whose words another card now holds (an investigator's
+    /// flags, quoted in its line, #2220): as <see cref="RemoveCards"/> does, with each kept on disk. A node that keeps no records leaves them closed.
+    /// </summary>
+    public int ForgetQuotedCards(IReadOnlyCollection<string> ids)
+    {
+        lock (_gate)
+        {
+            return CardRecords is { } records
+                ? Drop([.. ids.Select(id => _cards.GetValueOrDefault(id)).OfType<CardRow>().Where(c => c.State == CardState.Closed)], records)
+                : 0;
+        }
+    }
+
+    // Under the lock.
+    private int Drop(List<CardRow> cards, ICardRecords records)
+    {
+        if (cards.Count == 0)
+        {
+            return 0;
+        }
+        var now = _time.GetUtcNow();
+        records.Save(cards, now);
+        var perFlight = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        var nodeWide = 0;
+        foreach (var card in cards)
+        {
+            if (!CardIds.TryParse(card.Id, out var of, out var number))
+            {
+                continue;
+            }
+            if (of is null)
+            {
+                nodeWide = Math.Max(nodeWide, number);
+            }
+            else
+            {
+                perFlight[of] = Math.Max(perFlight.GetValueOrDefault(of), number);
+            }
+        }
+        Publish(new CardsRemovedEvent
+        {
+            Seq = _seq + 1, At = now, Ids = [.. cards.Select(c => c.Id)],
+            HighestNodeWide = nodeWide == 0 ? null : nodeWide, HighestPerFlight = perFlight.Count == 0 ? null : perFlight,
+        });
+        return cards.Count;
     }
 
     // As the event applies it, to the state and its indexes; the high-water marks only ever rise.
