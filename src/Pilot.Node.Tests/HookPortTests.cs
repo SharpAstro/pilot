@@ -49,7 +49,7 @@ public sealed class HookPortTests : IDisposable
         _options = new NodeOptions(Path.Combine(_root, "node.sock"), data, HooksPort: Port);
         var tracker = new SessionTracker(_state, new FakeClaudeAgents(), _profile.Options(), () => false, TimeProvider.System, NullLogger<SessionTracker>.Instance);
         _http = new HookHttp(_options, _book, new StopGate(_state, _repos.Planes(), TimeProvider.System), new PermissionGate(_state),
-            new DesignerGuard(_state, new DesignStore(Path.Combine(data, "designs"))), tracker, TimeProvider.System, NullLogger<HookHttp>.Instance);
+            new DesignerGuard(_state, new DesignStore(Path.Combine(data, "designs"))), tracker, TimeProvider.System, new ShellLines(TimeProvider.System), NullLogger<HookHttp>.Instance);
     }
 
     private string Repo => Path.Combine(_root, "tianwen");
@@ -125,7 +125,7 @@ public sealed class HookPortTests : IDisposable
         var options = _options with { DataFolder = data };
         var tracker = new SessionTracker(_state, new FakeClaudeAgents(), _profile.Options(), () => false, TimeProvider.System, NullLogger<SessionTracker>.Instance);
         var http = new HookHttp(options, _book, new StopGate(_state, _repos.Planes(), TimeProvider.System), new PermissionGate(_state),
-            new DesignerGuard(_state, new DesignStore(Path.Combine(data, "designs"))), tracker, TimeProvider.System, NullLogger<HookHttp>.Instance) { Serving = true };
+            new DesignerGuard(_state, new DesignStore(Path.Combine(data, "designs"))), tracker, TimeProvider.System, new ShellLines(TimeProvider.System), NullLogger<HookHttp>.Instance) { Serving = true };
 
         var token = http.Token;
         http.Token.ShouldBe(token);

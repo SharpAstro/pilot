@@ -335,20 +335,21 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
         }
         if (standing.Refusal(standing.Design is null ? command : command with { Target = DesignByItsKey(command.Target) }, state) is { } refused)
         {
-            return state.Complete(command, WithWhatWasSeen(refused, command));
+            // A goal verb that would be taken from its owner is not refused for whose verb it is: the cause is what sent it.
+            return state.Complete(command, (IsAGoalVerbOfItsOwn(standing, command, state) ? NotItsOwnRefusal(command) : null) ?? WithWhatWasSeen(refused, command));
         }
         // The limits of the name it came in hold for it (above); what that session gives by its name is not taken from it, and of the watchtower's nothing is. An assistant's override is no matter of
         // its name: it waits on the person's card, below.
         if (command.NameNotSeen && (standing.Kind == StandingKind.Lookout
             || Standing.ByName.Contains(command.Verb) && !(standing.Kind == StandingKind.Assistant && DecisionSources.IsOverride(command, ReviewerOfTarget(command)))))
         {
-            return state.Complete(command, $"{command.Verb} is {command.Who}'s own to give, and that session was not seen above this command: {command.Seen}. Send it from the session itself, not from a program that it left behind");
+            return state.Complete(command, NotSeenRefusal(command));
         }
         // What a session runs may be anybody's code: the tests of the PR that it reviews, a script of the branch. What the session decides it gives itself, by pilot's tools or by pilot in its own shell.
         var decides = standing.Kind is StandingKind.Assistant or StandingKind.Lookout && (Standing.Decides(command, state) || DecisionSources.IsOverride(command, ReviewerOfTarget(command)));
         if (command.Through is { } through && (decides || Standing.ByName.Contains(command.Verb)))
         {
-            return state.Complete(command, $"{command.Verb} is {command.Who}'s own to give, and this one was sent by {through}: give it yourself, by pilot's tool or by pilot in your own shell with its words written out, and not from a program, a script or a job");
+            return state.Complete(command, SentByRefusal(command, through));
         }
         if (AnothersJob(command) is { } anothers)
         {
@@ -453,6 +454,27 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
         }
         return result;
     }
+
+    // Whether this session would run the verb by its standing goal, or the watchtower by autopilot's, had it given the command itself: nothing but what sent it then stands in the way.
+    private bool IsAGoalVerbOfItsOwn(Standing standing, CommandRequest command, NodeState state) =>
+        (standing.Kind switch
+        {
+            StandingKind.Investigator => Standing.InvestigatorActs.Contains(command.Verb) && Get<Watchtower>().Models.Autopilot,
+            StandingKind.Lookout => Standing.LookoutOnAutopilot.Contains(command.Verb) || Standing.LookoutOnGoal.Contains(command.Verb) && Get<Watchtower>().Models.Autopilot,
+            _ => false,
+        })
+        // What an assistant is refused too keeps its own words.
+        && new Standing(StandingKind.Assistant).Refusal(command, state) is null;
+
+    private static string? NotItsOwnRefusal(CommandRequest command) =>
+        command.NameNotSeen ? NotSeenRefusal(command)
+        : command.Through is { } through ? SentByRefusal(command, through) : null;
+
+    private static string NotSeenRefusal(CommandRequest command) =>
+        $"{command.Verb} is {command.Who}'s own to give, and that session was not seen above this command: {command.Seen}. Send it from the session itself, not from a program that it left behind";
+
+    private static string SentByRefusal(CommandRequest command, string through) =>
+        $"{command.Verb} is {command.Who}'s own to give, and this one was sent by {through}: give it yourself, by pilot's tool or by pilot in your own shell with its words written out, and not from a program, a script or a job";
 
     // What is refused because an assistant asks says what the node went by, when the command itself had not said that one does: it may be the person who reads it, in a window or a shell that an assistant opened.
     private static string WithWhatWasSeen(string refused, CommandRequest command) =>

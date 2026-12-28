@@ -455,6 +455,65 @@ public sealed class SessionTrackerTests : IDisposable
         (row.Role, row.Name).ShouldBe((SessionRole.AdHoc, "someones-job"));
     }
 
+    /// <summary>pilot #2218: Windows hands an ended process's id out again, so a session that has no process must not keep one.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ASessionThatIsOverHasNoProcessAnyMore(bool stopped)
+    {
+        _agents.Json = AgentRows.List(AgentRows.Background(AgentRows.SessionA, "x", "working", pid: 4242, status: "busy"));
+        await PollAsync();
+        _tracker.LivePids().ShouldBe([("a1b2c3d4", 4242)]);
+
+        if (stopped)
+        {
+            _tracker.MarkStopped("a1b2c3d4", "stopped by the test");
+        }
+        else
+        {
+            _agents.Json = "[]";
+            await PollAsync();
+        }
+
+        _tracker.LivePids().ShouldBeEmpty();
+        _tracker.PidOf("a1b2c3d4").ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task ASessionThatIsHeldByAResumeKeepsItsProcess()
+    {
+        _agents.Json = AgentRows.List(AgentRows.Background(AgentRows.SessionA, "x", "working", pid: 4242, status: "busy"));
+        await PollAsync();
+
+        using (_tracker.BeginResume(_state.Sessions().Single()))
+        {
+            _tracker.MarkStopped("a1b2c3d4", "stopped to be resumed");
+            _agents.Json = "[]";
+            await PollAsync();
+
+            _tracker.LivePids().ShouldBe([("a1b2c3d4", 4242)]);
+        }
+    }
+
+    /// <summary>A look sees only that some process has the id, so it says nothing newer about whose it is.</summary>
+    [Fact]
+    public async Task ALookKeepsWhenTheSessionWasListedAndOneThatLeftTheListingIsListedAgain()
+    {
+        var tracker = new SessionTracker(_state, _agents, _profile.Options() with { IsAlive = _ => true }, () => false, _time, NullLogger<SessionTracker>.Instance);
+        _agents.Json = AgentRows.List(AgentRows.Background(AgentRows.SessionA, "x", "working", pid: 4242, status: "busy"));
+        _profile.WriteSessionRecord(4242, """{"status":"busy"}""");
+        await tracker.PollAsync(Ct);
+        _time.Advance(TimeSpan.FromMinutes(5));
+
+        (await tracker.LookAsync("a1b2c3d4", Ct)).ShouldBeTrue();
+        tracker.ListedPids().ShouldBe([("a1b2c3d4", 4242, Start)]);
+
+        _agents.Json = "[]";
+        await tracker.PollAsync(Ct);
+        (await tracker.LookAsync("a1b2c3d4", Ct)).ShouldBeFalse();
+        tracker.ListedPids().ShouldBeEmpty();
+    }
+
     private static string Escaped(string path) => path.Replace("\\", "\\\\", StringComparison.Ordinal);
 
     [Fact]

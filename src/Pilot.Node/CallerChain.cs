@@ -33,8 +33,8 @@ public sealed class CallerChain(IProcessTable table, ILogger<CallerChain>? logge
 {
     private const int MaxHops = 64;
 
-    /// <summary>The live sessions' processes, each with its session's name.</summary>
-    public Func<IEnumerable<(int Pid, string Name)>> Sessions { get; init; } = () => [];
+    /// <summary>The live sessions' processes, each with its session's name and when it was listed.</summary>
+    public Func<IEnumerable<ListedSession>> Sessions { get; init; } = () => [];
 
     /// <summary>The node's jobs; the ones that run count.</summary>
     public Func<IEnumerable<JobRow>> Jobs { get; init; } = () => [];
@@ -44,6 +44,9 @@ public sealed class CallerChain(IProcessTable table, ILogger<CallerChain>? logge
 
     /// <summary>The node's own process. A call it makes over its own socket is an MCP session's, which says so.</summary>
     public int Self { get; init; } = Environment.ProcessId;
+
+    /// <summary>The shell lines that sessions posted, for a shell that hides what was written for it. Null heard none.</summary>
+    public ShellLines? Heard { get; init; }
 
     /// <summary>Has the node look again which sessions run, for a Claude Code that is none's yet. Null looks no further.</summary>
     public SessionLooks? Looks { get; init; }
@@ -108,7 +111,7 @@ public sealed class CallerChain(IProcessTable table, ILogger<CallerChain>? logge
             {
                 return new SeenAssistant(null, "the program it came from has ended, or is another user's");
             }
-            var sessions = Sessions().GroupBy(s => s.Pid).ToDictionary(g => g.Key, g => g.First().Name);
+            var sessions = Sessions().ToList();
             var jobs = Jobs().Where(j => j is { EndedAt: null, Pid: not null }).ToLookup(j => j.Pid);
             var (somebody, overSsh) = (false, false);
             var visited = new HashSet<int>();
@@ -117,16 +120,16 @@ public sealed class CallerChain(IProcessTable table, ILogger<CallerChain>? logge
             for (ProcessEntry? next = caller; next is { } entry && entry.Pid != Self && visited.Count < MaxHops && visited.Add(entry.Pid); next = ParentOf(entry))
             {
                 last = entry;
-                if (sessions.TryGetValue(entry.Pid, out var name))
+                if (SessionProcesses.Of(table, entry, sessions) is { } session)
                 {
-                    return new SeenAssistant(name, $"it comes from the session {name}", Between(below, command));
+                    return new SeenAssistant(session.Name, $"it comes from the session {session.Name}", Between(below, command, session.SessionId));
                 }
                 if (jobs[entry.Pid].FirstOrDefault(j => ProcessIdentity.SameStart(table.StartOf(entry.Pid), j.ProcessStartedAt)) is { } job)
                 {
                     return new SeenAssistant(job.OwnerName ?? job.By, $"it comes from job {job.Id}", $"job {job.Id}");
                 }
                 var line = table.DetailsOf(entry.Pid)?.CommandLine;
-                if (IsClaudeCode(entry, line))
+                if (SessionProcesses.IsClaudeCode(entry, line))
                 {
                     return new SeenAssistant(null, $"it comes from Claude Code ({Named(entry)})", Unlisted: entry.Pid);
                 }
@@ -182,13 +185,17 @@ public sealed class CallerChain(IProcessTable table, ILogger<CallerChain>? logge
     // Claude Code hands its PowerShell what to run in this variable. Its Bash has it on its own line, behind an eval.
     private const string ScriptVariable = "CLAUDE_CODE_SHELL_LAUNCHER_SCRIPT";
 
+    // A shell that Claude Code started beforehand is handed its command later: what its line or variable holds then only fetches it. The first is the PowerShell's variable, the second stands on the Bash's line.
+    private const string HandoverVariable = "CLAUDE_CODE_SHELL_HANDOVER_PATH";
+    private const string HandoverOnBashsLine = "__CLAUDE_MARK_PATH";
+
     /// <summary>
     /// What sent a session's command in the session's place, or null where the session gave it itself: pilot, started by a shell, with nothing between the session and pilot but shells and what hands a command on (<see cref="HandsOn"/>).
     /// A shell that speaks to the node without pilot does what a script says, so the caller itself is pilot.
-    /// A script runs in such a shell too. So where it can be seen what the session wrote for its shell (<see cref="Written"/>), the command has to stand there.
+    /// A script runs in such a shell too. So where it can be seen what the session wrote for its shell (<see cref="Written"/>), the command has to stand there; where it cannot, the lines that its guard posted say (<see cref="Unheard"/>).
     /// </summary>
     /// <param name="below">The programs under the session, the caller first.</param>
-    private string? Between(List<ProcessEntry> below, CommandRequest? command)
+    private string? Between(List<ProcessEntry> below, CommandRequest? command, string sessionId)
     {
         foreach (var (at, entry) in below.Index())
         {
@@ -203,23 +210,56 @@ public sealed class CallerChain(IProcessTable table, ILogger<CallerChain>? logge
         {
             return null;
         }
+        var words = WordsOf(below[0], command).ToList();
         if (Written(below[shell]) is { } text)
         {
-            return WordsOf(below[0], command).Any(word => !Says(text, word)) ? "a script that it ran" : null;
+            return words.Any(word => !Says(text, word)) ? "a script that it ran" : null;
+        }
+        if (Unheard(sessionId, below[shell], words) is { } says)
+        {
+            return says ? "a script that it ran" : null;
         }
         if (Standing.ByName.Contains(command.Verb))
         {
             // Taken all the same: Claude Code may hand its shell the work in a new way. It is said, as a script is not told from the session's own words then.
-            logger?.LogWarning("{Verb} {Target} from {Who}: what the session wrote is not to be seen at {Shell}", command.Verb, command.Target, command.Who, Named(below[shell]));
+            logger?.LogWarning("{Verb} {Target} from {Who}: what the session wrote is not to be seen at {Shell}, nor heard from its guard", command.Verb, command.Target, command.Who, Named(below[shell]));
         }
         return null;
     }
 
-    /// <summary>What a session wrote for the shell that Claude Code started for it; null where that is not to be seen: for a hook's shell, and for any that is handed its work in a way that is not known here.</summary>
-    private string? Written(ProcessEntry shell) =>
-        table.LineOf(shell.Pid) is not { } line ? null
-        : line.Contains(ScriptVariable, StringComparison.Ordinal) ? table.VariableOf(shell.Pid, ScriptVariable)
-        : line.IndexOf(" eval ", StringComparison.Ordinal) is var at and >= 0 ? line[at..] : null;
+    /// <summary>
+    /// What the lines heard from a session say of a command in a shell that hides what was written for it: false where one line has all of its words, whenever it was heard; true, a script's, where every line since the
+    /// shell's start is held, at least one of them was heard after that, and none has them. Null says nothing, as a false refusal costs more than a command taken on doubt.
+    /// </summary>
+    private bool? Unheard(string sessionId, ProcessEntry shell, List<string> words)
+    {
+        if (Heard?.Of(sessionId) is not { Lines.Count: > 0 } heard)
+        {
+            return null;
+        }
+        if (heard.Lines.Any(line => words.All(word => Says(line.Text, word))))
+        {
+            return false;
+        }
+        // Linux tells a start only to about a second.
+        return table.StartOf(shell.Pid) is { } start && heard.AllSince + ProcessIdentity.Tolerance < start && heard.Lines[^1].At > start + ProcessIdentity.Tolerance ? true : null;
+    }
+
+    /// <summary>What a session wrote for the shell that Claude Code started for it; null where that is not to be seen: for a hook's shell, for one started beforehand (<see cref="HandoverVariable"/>), and for any that is handed its work in a way that is not known here.</summary>
+    private string? Written(ProcessEntry shell)
+    {
+        if (table.LineOf(shell.Pid) is not { } line)
+        {
+            return null;
+        }
+        if (line.Contains(ScriptVariable, StringComparison.Ordinal))
+        {
+            // The shell has the variable: what it runs clears it for itself only. A command that only names it is read as any other.
+            return table.VariableOf(shell.Pid, HandoverVariable) is null ? table.VariableOf(shell.Pid, ScriptVariable) : null;
+        }
+        // Only what stands before the eval is Claude Code's; behind it a session may name the same.
+        return line.IndexOf(" eval ", StringComparison.Ordinal) is var at and >= 0 && !line[..at].Contains(HandoverOnBashsLine, StringComparison.Ordinal) ? line[at..] : null;
+    }
 
     // The words that make the command, which a session writes as they are: pilot's own up to what is given with it, and of a verdict that too. What follows, and what an option is given, may come out of a variable or a file.
     private IEnumerable<string> WordsOf(ProcessEntry caller, CommandRequest command)
@@ -244,12 +284,6 @@ public sealed class CallerChain(IProcessTable table, ILogger<CallerChain>? logge
 
         static bool InWord(char c) => char.IsLetterOrDigit(c) || c is '_' or '-';
     }
-
-    // By its name, as everywhere here. On Linux its own installer names it after its version, and the one that npm installs runs as node, so what it runs counts too: the program and the script, never what follows, which can be a prompt.
-    private static bool IsClaudeCode(ProcessEntry entry, string? line) =>
-        entry.Name.StartsWith("claude", StringComparison.OrdinalIgnoreCase)
-        || line is { Length: > 0 } && StrayFinder.SplitArgs(line).Take(2).Select(a => a.Replace('\\', '/'))
-            .Any(a => a.Contains("/claude/versions/", StringComparison.Ordinal) || a.Contains("/@anthropic-ai/claude-code/", StringComparison.Ordinal));
 
     /// <summary>
     /// Whether the caller is one of pilot's own windows, where a person presses, however it came to be open: after an update a window starts itself again, and its parent is gone. It lies where pilot does, as a program of that name

@@ -22,7 +22,7 @@ public sealed class WhoSpeaksTests
     private static readonly DateTimeOffset T0 = new(2026, 12, 26, 9, 0, 0, TimeSpan.Zero);
 
     /// <summary>The callers a command can come from: a shell the person types in, a session the node knows, Claude Code that it does not know, a job of that session's, nobody, what came along with ssh, and a login over it.</summary>
-    private enum From { Terminal = 100, Session = 200, ClaudeCode = 300, Job = 400, Nobody = 500, Ssh = 600, Login = 700, Program = 800 }
+    private enum From { Terminal = 100, Session = 200, ClaudeCode = 300, Job = 400, Nobody = 500, Ssh = 600, Login = 700, Program = 800, Script = 900 }
 
     /// <summary>A node, and the process at the other end of its socket, which the test sets.</summary>
     private sealed class Rig : IAsyncDisposable
@@ -45,14 +45,16 @@ public sealed class WhoSpeaksTests
             .Add(500, 9, "pilot.exe", T0, "pilot")
             .Add(600, 601, "pilot.exe", T0, "pilot").Add(601, 602, "cmd.exe", T0.AddMinutes(-1), "cmd.exe /c x").Add(602, 9, "sshd-session.exe", T0.AddMinutes(-2))
             .Add(700, 701, "pilot.exe", T0, "pilot").Add(701, 602, "cmd.exe", T0.AddMinutes(-1), "cmd.exe")
-            .Add(800, 801, "pilot.exe", T0, "pilot").Add(801, 201, "testhost.exe", T0.AddSeconds(-1), "testhost.exe --port 1");
+            .Add(800, 801, "pilot.exe", T0, "pilot").Add(801, 201, "testhost.exe", T0.AddSeconds(-1), "testhost.exe --port 1")
+            .Add(900, 901, "pilot.exe", T0, "pilot flight create").Add(901, 902, "bash.exe", T0.AddSeconds(-1), "bash.exe build.sh")
+            .Add(902, 202, "bash.exe", T0.AddSeconds(-2), "bash.exe -c \"source x && eval './build.sh' < /dev/null\"");
 
         public static async Task<Rig> StartAsync(string session = "du1-helper", int? lanPort = null)
         {
             var rig = new Rig { Session = session };
             rig._node = await NodeHarness.StartAsync(Ct, lanPort: lanPort, machine: "DU1", jobLauncher: new FakeJobLauncher(TimeProvider.System), services: services => services.AddSingleton(new CallerChain(rig.Table)
             {
-                PeerOf = _ => rig._caller, CanLook = true, Sessions = () => [(202, rig.Session), .. rig.Others.Select(name => (999, name))], Jobs = () => [rig.Job],
+                PeerOf = _ => rig._caller, CanLook = true, Sessions = () => [new ListedSession(202, rig.Session, T0), .. rig.Others.Select(name => new ListedSession(999, name, T0))], Jobs = () => [rig.Job],
                 IsSessions = name => rig._node is { } node && Standing.IsASessions(name, node.State, node.App.Services.GetRequiredService<Watchtower>().Name),
             }));
             return rig;
@@ -193,6 +195,54 @@ public sealed class WhoSpeaksTests
         var line = rig.Node.State.Cards().Single(c => c.Kind == CardKinds.NodeRan);
         line.Detail.ShouldBe("No message given\nIt counts as an assistant's, as it comes from job j1.");
         (await rig.Node.Client.GetNodeAsync(Ct)).Maintenance.ShouldBeFalse();
+    }
+
+    /// <summary>
+    /// A goal verb of an investigator's or the watchtower's that something else sent in its place is refused for that, and not as a verb that is not theirs (PIL2218). With the switch off, and for a verb that never is theirs, the words are as before.
+    /// </summary>
+    [Theory]
+    [InlineData("du1-investigate-tia7")]
+    [InlineData("du1-watchtower")]
+    public async Task AGoalVerbThatIsNotItsOwnIsRefusedWithWhatSentIt(string session)
+    {
+        await using var rig = await Rig.StartAsync(session: session);
+        var investigator = session.Contains("investigate", StringComparison.Ordinal);
+        var whose = investigator ? "an investigator's" : "the watchtower's";
+        // What a job, a program and a script send, and what comes in the name with the session not seen.
+        var sent = new (From From, string Said)[]
+        {
+            (From.Job, "this one was sent by job j1:"), (From.Program, "this one was sent by testhost 801, a program that it ran:"), (From.Script, "this one was sent by a script that it ran:"),
+            (From.Nobody, "that session was not seen above this command: neither a window"),
+        };
+        CommandRequest Goal(string verb, From from) => Command(verb, Verbs.RepoTarget("tianwen"), "21", "Cause") with { Who = from == From.Nobody ? session : "gui", Agent = from == From.Nobody };
+        // The watchtower's create-flight and go-around were never refused by its standing; its create-issue and rerun were.
+        string[] verbs = investigator ? [Verbs.CreateFlight, Verbs.CreateIssue, Verbs.GoAround, Verbs.RerunChecks] : [Verbs.CreateIssue, Verbs.RerunChecks];
+
+        // With the switch off the standing's own words stay (the watchtower's rerun is not the switch's).
+        foreach (var verb in investigator ? verbs : [Verbs.CreateIssue])
+        {
+            (await rig.RefusalAsync(From.Job, Goal(verb, From.Job))).ShouldNotBeNull().ShouldContain($"not {whose}");
+        }
+        (await rig.RefusalAsync(From.Terminal, Command(Verbs.Set, Verbs.NodeTarget, NodeSettings.AutopilotKey, "on"))).ShouldBeNull();
+
+        foreach (var verb in verbs)
+        {
+            foreach (var (from, said) in sent)
+            {
+                var refused = (await rig.RefusalAsync(from, Goal(verb, from))).ShouldNotBeNull($"{verb} from {from}");
+                refused.ShouldStartWith($"{verb} is {session}'s own to give, and {said}", Case.Sensitive, $"{verb} from {from}");
+                refused.ShouldNotContain($"not {whose}");
+            }
+        }
+        // A verb that never is theirs is refused as before.
+        if (investigator)
+        {
+            (await rig.RefusalAsync(From.Job, Goal(Verbs.CiBudget, From.Job))).ShouldNotBeNull().ShouldStartWith("ci-budget is not an investigator's");
+        }
+        else
+        {
+            (await rig.RefusalAsync(From.Job, Goal(Verbs.PostReview, From.Job))).ShouldNotBeNull().ShouldStartWith("post-review is the controller's, not the watchtower's");
+        }
     }
 
     /// <summary>What a session runs, a test or a job, sends as that session's; what is the person's an assistant asks for itself.</summary>
@@ -368,7 +418,8 @@ public sealed class WhoSpeaksTests
 
         (await As("du1-tia1-parser", Verbs.Merge, "flight/TIA1", "cafe0000")).ShouldContain("merge is the controller's, not a flight session's");
         (await As("du1-tia1-parser", Verbs.Dismiss, "flight/TIA2")).ShouldContain("is not TIA1's");
-        (await As(tower.Name, Verbs.Merge, "flight/TIA1", "cafe0000")).ShouldContain("merge is the controller's, not the watchtower's");
+        // A merge is one that autopilot would take from the watchtower itself, so the refusal is about who was not seen.
+        (await As(tower.Name, Verbs.Merge, "flight/TIA1", "cafe0000")).ShouldContain($"merge is {tower.Name}'s own to give, and that session was not seen above this command");
         foreach (var refused in new[]
         {
             await As("du1-tia1-review", Verbs.Review, "flight/TIA1", "pass", "checked it"), await As("du1-tia1-parser", Verbs.FinishLeg, "flight/TIA1/parser", "accepted"),

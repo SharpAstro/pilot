@@ -51,7 +51,7 @@ public sealed class SessionLooksTests
             .Add(caller, 101, "pilot.exe", start, "pilot check 1")
             .Add(101, claude, "bash.exe", start, "bash -c \"source /c/x.sh && eval 'pilot check 1'\"")
             .Add(claude, 1, "claude.exe", start.AddMinutes(-1), "claude.exe --session-id x");
-        List<(int, string)> sessions = [];
+        List<ListedSession> sessions = [];
         var looks = 0;
         CallerChain On(Action look) => new(table)
         {
@@ -64,7 +64,7 @@ public sealed class SessionLooksTests
         var seen = await On(() => { }).AsSeenAsync(check, new DefaultHttpContext(), Ct);
         (seen.Unseen, seen.NameNotSeen, looks).ShouldBe((true, true, 1));
 
-        seen = await On(() => sessions.Add((claude, "se1-tia1-parser"))).AsSeenAsync(check, new DefaultHttpContext(), Ct);
+        seen = await On(() => sessions.Add(new ListedSession(claude, "se1-tia1-parser", _clock.GetUtcNow()))).AsSeenAsync(check, new DefaultHttpContext(), Ct);
         (seen.Who, seen.IsItsOwn, looks).ShouldBe(("se1-tia1-parser", true, 2));
 
         // A session that is listed, and a program that is no Claude Code, ask for no look.
@@ -72,5 +72,26 @@ public sealed class SessionLooksTests
         table.Remove(claude);
         (await On(() => { }).AsSeenAsync(check, new DefaultHttpContext(), Ct)).NameNotSeen.ShouldBeTrue();
         looks.ShouldBe(2);
+    }
+
+    /// <summary>Windows hands the id of a session that is over to the next Claude Code, which the listing from before knows nothing of.</summary>
+    [Fact]
+    public async Task AClaudeCodeThatHasTheIdOfAnEndedSessionIsLookedForAndSpeaksUnderItsOwnName()
+    {
+        const int caller = 100, claude = 102;
+        var start = _clock.GetUtcNow();
+        var table = new FakeProcessTable()
+            .Add(caller, claude, "pilot.exe", start, "pilot check 1")
+            .Add(claude, 1, "claude.exe", start, "claude.exe");
+        List<ListedSession> sessions = [new(claude, "se1-ended", start.AddMinutes(-5))];
+        var chain = new CallerChain(table)
+        {
+            PeerOf = _ => caller, Self = 1, CanLook = true, Sessions = () => sessions,
+            Looks = new SessionLooks(_ => { sessions.Add(new ListedSession(claude, "se1-new", _clock.GetUtcNow())); return Task.CompletedTask; }, time: _clock),
+        };
+
+        var seen = await chain.AsSeenAsync(new CommandRequest { Verb = Verbs.Check, Target = "flight/TIA1/parser", Args = ["1"], Who = "se1-new", Agent = true }, new DefaultHttpContext(), Ct);
+
+        (seen.Who, seen.IsItsOwn).ShouldBe(("se1-new", true));
     }
 }

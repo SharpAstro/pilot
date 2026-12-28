@@ -3632,7 +3632,11 @@ about a millisecond. The first of these that holds decides:
 **What a session decides it gives itself.** What it only runs may be anybody's code, as the tests of the PR that it reviews are. So its verdicts, its
 state and what decides something are taken from pilot's tools and from pilot in its own shell, and not from a job, nor from a program or a
 script that it ran (`CommandRequest.Through`). Between the session and pilot there may stand shells and what hands a command on (`env`, `timeout`),
-and the command has to stand in what the session wrote for its shell, where that is to be seen; a verdict by its word, `pass` or `changes`. The
+and the command has to stand in what the session wrote for its shell, where that is to be seen; a verdict by its word, `pass` or `changes`. A
+shell that Claude Code started beforehand does not show what the session wrote, so the node reads it from the lines that the session's guard hook
+posted (`ShellLines`, in memory only): the command is its own where one of them has all of its words, and a script's where every line since the
+shell started is held, one at least was heard after that, and none has them. Where that cannot be said (no hook over HTTP, a node younger than the
+shell, lines given up since, a guard post cut off since), the command is taken, with a line in `node.log`. The
 rest of what its programs send is done as the session's. A job is started for a session by that session, the person or the node.
 
 **Over MCP** it is the session whose process holds the connection to the node's port (`McpCallers`), whatever the client calls itself and whichever
@@ -3641,7 +3645,9 @@ session's token, and with the person's it counts as sent by nobody that was seen
 
 A refusal that rests on this says what the node went by, and so do the Handled line and `node.log`. A window or a terminal that a session
 opened is the session's as long as that one stands above it, so open your own for a yes that is yours. On Windows an id is handed out
-again, so a parent that started after its child is none; and where a parent has ended the console leads on, as Git Bash ends one between the
+again, so a parent that started after its child is none, and a process is a session's only where it still is the one that was listed: the
+session is listed still, and the process is Claude Code and had started when the listing named it (`SessionProcesses`). Where a parent has
+ended the console leads on, as Git Bash ends one between the
 shell and `env`, `nohup` or a script. On Linux the terminal says that somebody is there. macOS, which no release of pilot is for, is not
 asked, and there the mark is all there is. This is no sandbox: what runs as you has your rights. It is so that a yes of yours is one that you
 gave.

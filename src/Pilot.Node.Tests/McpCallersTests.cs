@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.Extensions.Logging.Abstractions;
 using Pilot.Contracts;
+using Pilot.Node.Flights;
 using Pilot.Node.Tests.Sessions;
 using Shouldly;
 using Xunit;
@@ -21,10 +22,15 @@ public sealed class McpCallersTests : IDisposable
     private const int Unknown = 4003;
 
     private readonly DirectoryInfo _folder = Directory.CreateTempSubdirectory("pilot-mcp-callers-");
-    private readonly List<(int Pid, string Name)> _live = [(Worker, "se1-tia1-parser")];
+    // Each a Claude Code that has run since before the clock's start.
+    private readonly FakeProcessTable _table = new FakeProcessTable()
+        .Add(Worker, 1, "claude.exe", Started, "claude.exe").Add(Reviewer, 1, "claude.exe", Started, "claude.exe").Add(Unknown, 1, "claude.exe", Started, "claude.exe");
+    private static readonly DateTimeOffset Now = new(2026, 12, 27, 8, 0, 0, TimeSpan.Zero);
+    private static readonly DateTimeOffset Started = Now.AddMinutes(-1);
+    private readonly List<ListedSession> _live = [new(Worker, "se1-tia1-parser", Now)];
     private readonly McpHttp _http;
     private int? _peer = Worker;
-    private readonly ManualTime _clock = new(new DateTimeOffset(2026, 12, 27, 8, 0, 0, TimeSpan.Zero));
+    private readonly ManualTime _clock = new(Now);
     private int _looks;
     private Action? _onLook;
 
@@ -33,7 +39,7 @@ public sealed class McpCallersTests : IDisposable
 
     public void Dispose() => _folder.Delete(recursive: true);
 
-    private McpCallers Callers() => new(() => _live, new SessionLooks(_ =>
+    private McpCallers Callers() => new(_table, () => _live, new SessionLooks(_ =>
     {
         _looks++;
         _onLook?.Invoke();
@@ -61,7 +67,7 @@ public sealed class McpCallersTests : IDisposable
     [Fact]
     public async Task TheSessionIsTheOneWhoseProcessItIsWhateverTokenItGives()
     {
-        _live.Add((Reviewer, "se1-tia1-review"));
+        _live.Add(new(Reviewer, "se1-tia1-review", Now));
 
         // A worker that sends the reviewer's token is still the worker.
         (await Callers().SessionAtAsync(Request("x", ""), "se1-tia1-review", Ct)).ShouldBe("se1-tia1-parser");
@@ -80,7 +86,7 @@ public sealed class McpCallersTests : IDisposable
             return await callers.SessionAtAsync(Request("x", ""), "se1-tia1-review", Ct);
         }
 
-        _onLook = () => _live.Add((Reviewer, "se1-tia1-review"));
+        _onLook = () => _live.Add(new(Reviewer, "se1-tia1-review", Now));
         (await At(Reviewer)).ShouldBe("se1-tia1-review");
         _looks.ShouldBe(1);
 
@@ -89,7 +95,7 @@ public sealed class McpCallersTests : IDisposable
         (await At(Unknown)).ShouldBeNull();
         (await At(Unknown)).ShouldBeNull();
         _looks.ShouldBe(2);
-        _onLook = () => _live.Add((Unknown, "se1-tia1-plan"));
+        _onLook = () => _live.Add(new(Unknown, "se1-tia1-plan", Now));
         _clock.Advance(SessionLooks.Holds);
         (await At(Unknown)).ShouldBe("se1-tia1-plan");
         _looks.ShouldBe(3);
@@ -99,11 +105,23 @@ public sealed class McpCallersTests : IDisposable
         _looks.ShouldBe(3);
     }
 
+    /// <summary>The id of a session that is over goes to whatever starts next: a shell, or a Claude Code that no listing has named.</summary>
+    [Theory]
+    [InlineData("bash.exe", -1)]
+    [InlineData("claude.exe", 1)]
+    public async Task AProcessThatHasTheIdOfAnEndedSessionIsNotThatSessionAndIsLookedFor(string name, int startedAfterListing)
+    {
+        _table.Remove(Worker).Add(Worker, 1, name, Now.AddMinutes(startedAfterListing), name);
+
+        (await Callers().SessionAtAsync(Request("x", ""), "se1-tia1-parser", Ct)).ShouldBeNull();
+        _looks.ShouldBe(1);
+    }
+
     [Fact]
     public async Task AToolIsCalledForTheSessionThatCallsAndForNobodyElse()
     {
         const string call = """{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"no_such_tool","arguments":{}}}""";
-        _live.Add((Reviewer, "se1-tia1-review"));
+        _live.Add(new(Reviewer, "se1-tia1-review", Now));
         var token = _http.TokenFor("se1-tia1-review");
         async Task<string> Answered(string body) => (await _http.AnswerAsync(Request(token, body), Ct)).ShouldBeOfType<ContentHttpResult>().ResponseContent.ShouldNotBeNull();
 
@@ -169,7 +187,7 @@ public sealed class McpCallersTests : IDisposable
             ContextTokens = 0, ContextWindow = 200_000, SpendWeighted = 0,
         });
         var http = new McpHttp(new NodeOptions(Path.Combine(_folder.FullName, "node.sock"), _folder.FullName, McpPort: NodeWire.DefaultMcpPort), state, NullLogger<McpHttp>.Instance) { Callers = Callers() };
-        _live.Add((Reviewer, "se1-watchtower"));
+        _live.Add(new(Reviewer, "se1-watchtower", Now));
         async Task<string> Answered(int peer)
         {
             _peer = peer;

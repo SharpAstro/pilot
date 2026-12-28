@@ -32,15 +32,15 @@ public sealed class CallerChainRealTests
     [Trait("Category", "Slow")] // it starts real shells and curl
     public async Task WhatStandsAboveARealProgramIsSeen()
     {
-        int? session = null;
-        await using var node = await NodeHarness.StartAsync(Ct, services: services => services.AddSingleton(new CallerChain(OsProcessTable.Instance) { Sessions = () => session is { } pid ? [(pid, "du1-helper")] : [] }));
+        ListedSession? session = null;
+        await using var node = await NodeHarness.StartAsync(Ct, services: services => services.AddSingleton(new CallerChain(OsProcessTable.Instance) { Sessions = () => session is { } listed ? [listed] : [] }));
         var line = await AllowLineAsync(node, Ask(node));
 
         // Runs a shell with these arguments, or these words typed at it, as the session du1-helper when it is one: why the node refused what came from it, or null.
         async Task<string?> RefusalAsync(bool ofSession, string shell, string[] args, string? typed = null)
         {
             var start = new ProcessStartInfo(shell) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true, RedirectStandardOutput = true, WorkingDirectory = node.Folder };
-            if (OperatingSystem.IsWindows() && shell == "cmd.exe")
+            if (OperatingSystem.IsWindows() && Path.GetFileName(shell) is "cmd.exe" or "claude.exe")
             {
                 // Its own rules for quotes: with /s it takes away the outermost ones and leaves the rest alone.
                 start.Arguments = string.Join(' ', args);
@@ -52,7 +52,7 @@ public sealed class CallerChainRealTests
             session = null;
             // Its input waits for its id to be known, as the command must not be sent before.
             using var process = Process.Start(start).ShouldNotBeNull();
-            session = ofSession ? process.Id : null;
+            session = ofSession ? new ListedSession(process.Id, "du1-helper", DateTimeOffset.UtcNow) : null;
             var said = process.StandardOutput.ReadToEndAsync(Ct);
             await process.StandardInput.WriteLineAsync(typed ?? "go");
             process.StandardInput.Close();
@@ -64,13 +64,21 @@ public sealed class CallerChainRealTests
         }
 
         // On Linux in a session of its own, as these would else have the terminal that somebody runs the tests from.
-        var (sh, args) = OperatingSystem.IsWindows() ? ("cmd.exe", new[] { "/s", "/c", $"\"set /p go= & {line}\"" }) : ("/usr/bin/setsid", ["/bin/sh", "-c", $"read go; {line}"]);
-        (await RefusalAsync(ofSession: true, sh, args)).ShouldNotBeNull().ShouldContain("it comes from the session du1-helper");
+        var (sh, args) = OperatingSystem.IsWindows() ? ("cmd.exe", new[] { "/s", "/c", $"\"set /p go= & {line}\"" }) : ("/usr/bin/setsid", ["/bin/sh", "-c", $"read go; {line}; true"]);
+        // A session's process is Claude Code, so a copy of the shell that goes by that name stands in for it.
+        var claude = Path.Combine(node.Folder, OperatingSystem.IsWindows() ? "claude.exe" : "claude");
+        File.Copy(OperatingSystem.IsWindows() ? Path.Combine(Environment.SystemDirectory, "cmd.exe") : "/bin/sh", claude);
+        var (asSession, its) = OperatingSystem.IsWindows() ? (claude, args) : (sh, [claude, .. args[1..]]);
+        (await RefusalAsync(ofSession: true, asSession, its)).ShouldNotBeNull().ShouldContain("it comes from the session du1-helper");
+        // A shell that has a session's id is not that session.
+        (await RefusalAsync(ofSession: true, sh, args)).ShouldNotBeNull().ShouldContain("neither a window of pilot's nor a shell that somebody types in");
         (await RefusalAsync(ofSession: false, sh, args)).ShouldNotBeNull().ShouldContain("neither a window of pilot's nor a shell that somebody types in");
         if (OperatingSystem.IsWindows() && GitBash.Resolve() is { } bash)
         {
             // env's own parent has ended by the time it runs the line, and the console leads on to the shell that waits.
-            (await RefusalAsync(ofSession: true, bash, ["-c", $"read go; env GO=1 {line}"])).ShouldNotBeNull().ShouldContain("it comes from the session du1-helper");
+            var script = Path.Combine(node.Folder, "env.sh").Replace('\\', '/');
+            await File.WriteAllTextAsync(script, $"env GO=1 {line}\n", Ct);
+            (await RefusalAsync(ofSession: true, claude, ["/s", "/c", $"\"set /p go= & \"{bash}\" \"{script}\"\""])).ShouldNotBeNull().ShouldContain("it comes from the session du1-helper");
         }
         if (OperatingSystem.IsWindows())
         {
