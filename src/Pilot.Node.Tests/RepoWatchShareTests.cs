@@ -701,7 +701,7 @@ public sealed class RepoWatchShareTests : IDisposable
         var name = NameOnPhase(0);
         var path = _repos.Seed(Path.Combine("sebgod", name), remoteUrl: $"https://github.com/SharpAstro/{name}.git",
             files: new Dictionary<string, string> { [RepoCatalog.MarkerFile] = "# PILOT.md\n" });
-        _repos.Seed(Path.Combine("sharpastro", name), remoteUrl: $"https://github.com/sharpastro/{name}.git");
+        _repos.Seed(Path.Combine("sharpastro", name), remoteUrl: $"https://github.com/sharpastro/{name}.git", withPilotMd: false);
         _github.AddMilestone(path, "v1");
         _github.AddIssue(path, "Open one", "v1");
         // The untracked clone is read after the tracked one: the order that wiped the rows.
