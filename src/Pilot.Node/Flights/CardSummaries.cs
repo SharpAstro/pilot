@@ -338,7 +338,7 @@ public static partial class CardSummaries
             CardKinds.WatchtowerToolsMissing => "The watchtower lacks a tool its rules tell it to use, so it cannot press what that tool presses. The card's detail names the cause (usually a deny rule in your Claude Code settings) and the way out: remove it so the watchtower can press, or keep it and press those cards yourself. The card closes once a start lists every tool.",
             Watchtower.Stopped => "The watchtower was stopped by the API or hit the usage limit. The node resumes it after the reset, or the card offers a fresh one.",
             "watchtower-resumed" => "The watchtower resumed after its usage limit reset. Nothing to do.",
-            "watchtower-started" => "The node started a fresh watchtower. Nothing to do.",
+            Watchtower.Started => "The node started a fresh watchtower. Nothing to do.",
             "watchtower-duplicate" => "A second live watchtower was stopped so that only one runs. Nothing to do.",
             "watchtower-parked" => "The watchtower was stopped because no flight was in the air and no UI was connected. A flight or a UI connecting resumes it or starts a fresh one; nothing to do.",
             Watchtower.Waits => "The watchtower waits to start until the usage window resets. The node starts it then.",
