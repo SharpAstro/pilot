@@ -830,10 +830,35 @@ public sealed class BenchSlotTests : JobTestsBase
         Look(jobs);
         BenchCards().ShouldBeEmpty();
 
-        PutSystem(clock, 20);
-        Look(jobs);
+        // The first sample after it spans the job's last seconds, which read as load outside pilot, so it raises nothing either.
+        Pass(jobs, clock, Step, () => PutSystem(clock, 20));
+        BenchCards().ShouldBeEmpty();
+
+        Pass(jobs, clock, Step, () => PutSystem(clock, 20));
 
         BenchCards().ShouldHaveSingleItem().Subject.ShouldBe(Verbs.JobTarget(bench));
+    }
+
+    [Fact]
+    public async Task ABenchPastTheBoundRingsNothingForTheEndedJobsShareInTheFirstSampleAfterIt()
+    {
+        var (jobs, clock, _, gone) = Idle();
+        jobs.MaxRunning = 4;
+        PutCpu(clock, 62, owned: 60);
+        var first = Hand(jobs, Sleep(30));
+        await Until(first, j => j.State == JobState.Running);
+        var bench = HandBench(jobs, Echo("bench"));
+        Pass(jobs, clock, TimeSpan.FromMinutes(31), () => PutCpu(clock, 62, owned: 60));
+
+        await gone(first);
+        Pass(jobs, clock, Step, () => PutCpu(clock, 40));
+        Row(bench).State.ShouldBe(JobState.Queued);
+        BenchCards().ShouldBeEmpty();
+
+        Pass(jobs, clock, Step, () => PutCpu(clock, 2));
+
+        BenchCards().ShouldBeEmpty();
+        await Until(bench, j => j.State != JobState.Queued);
     }
 
     [Fact]
