@@ -47,7 +47,7 @@ public sealed class AssemblyVersionTests
         [
             typeof(Pilot.Contracts.AdmissionRow).Assembly,
             typeof(Pilot.Node.Autopilot).Assembly,
-            typeof(Pilot.Commands.BuddyMcpServer).Assembly,
+            typeof(Pilot.Commands.CardLinks).Assembly,
             typeof(Pilot.Cli.NamedByPilot).Assembly,
             typeof(AssemblyVersionTests).Assembly,
         ];
