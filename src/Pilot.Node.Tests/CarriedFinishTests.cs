@@ -130,6 +130,16 @@ public sealed class CarriedFinishTests() : LegCommanderTestsBase(realGit: true)
         }
     }
 
+    // A look starts the node's finish, then tells the words that are kept on the legs. A finish that is over by then is told of in that same look, so a test that wants its
+    // word kept for the next one holds it on Ready until the look is over.
+    private static async Task LookWithTheFinishAfterItAsync(LegWatch watch)
+    {
+        var ready = new TaskCompletionSource();
+        watch.Ready = ready.Task;
+        await watch.LookAsync(Ct);
+        ready.SetResult();
+    }
+
     // The node's finish runs detached and its word is told by the watch's next look: looks until it has said something.
     private static async Task UntilToldAsync(Restarted node) =>
         await UntilAsync(() =>
@@ -299,7 +309,7 @@ public sealed class CarriedFinishTests() : LegCommanderTestsBase(realGit: true)
         await using var node = await RestartedAsync(check, flight => Queued(check, flight));
 
         // Looks without telling: the watch's own loop is not run again once the node's finish has ended, as a node stopping there would not.
-        await node.Watch.LookAsync(Ct);
+        await LookWithTheFinishAfterItAsync(node.Watch);
         await UntilAsync(() => node.Watch.ResumesInFlight == 0, "the node's finish has ended");
 
         var kept = node.Parser.Recheck.ShouldNotBeNull();
@@ -350,7 +360,7 @@ public sealed class CarriedFinishTests() : LegCommanderTestsBase(realGit: true)
             r => r.Outcome.ShouldBeNull());
         // Free again: the next look runs the finish, which now refuses on its merits, and that is kept to be told.
         busy = false;
-        await watch.LookAsync(Ct);
+        await LookWithTheFinishAfterItAsync(watch);
         await UntilAsync(() => watch.ResumesInFlight == 0 && Volatile.Read(ref finishes) == 2, "the node's finish is run again");
         node.Parser.Recheck.ShouldNotBeNull().Outcome.ShouldNotBeNull().ShouldContain("check failed (1)");
     }
