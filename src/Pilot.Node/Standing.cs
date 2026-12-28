@@ -352,6 +352,26 @@ public sealed record Standing(StandingKind Kind, string? Flight = null, string? 
     private static bool AnswersWatchtowerAsk(CommandRequest command, NodeState state) =>
         command.Verb == Verbs.AnswerAsk || command.Verb == Verbs.Answer && CardOf(command, state) is { State: CardState.Open, Kind: CardKinds.WatchtowerAsk };
 
+    /// <summary>
+    /// Whether <paramref name="command"/> dismisses an open card that its own sender raised with <see cref="Verbs.Raise"/> (pilot #2220): never an assistant's
+    /// ask or a card the node raised, and never one that only came in the sender's name, or with the person's word. A name is used again by a later
+    /// session, so the session id decides where both are known.
+    /// </summary>
+    public static bool TakesBack(CommandRequest command, NodeState state)
+    {
+        if (command is not { Verb: Verbs.Dismiss, IsItsOwn: true, Grant: null, PersonsWord: null }
+            || CardOf(command, state) is not { State: CardState.Open, Kind: Flights.Watchtower.RaisedKind, RaisedBy: { } by }
+            || !string.Equals(by.Name, command.Who, StringComparison.Ordinal))
+        {
+            return false;
+        }
+        var row = SessionPick.ByName(state.Sessions().Where(SessionPick.IsLive), command.Who);
+        var sender = command.SessionId ?? row?.SessionId;
+        return by.SessionId is null || sender is null || string.Equals(by.SessionId, sender, StringComparison.OrdinalIgnoreCase)
+            // A session resumed or compacted goes on under a new id.
+            || row?.EarlierSessionIds?.Contains(by.SessionId, StringComparer.OrdinalIgnoreCase) == true;
+    }
+
     private static CardRow? CardOf(CommandRequest command, NodeState state) =>
         command.Target.StartsWith(Verbs.CardTargetPrefix, StringComparison.Ordinal)
             ? state.FindCard(command.Target[Verbs.CardTargetPrefix.Length..])
@@ -372,6 +392,11 @@ public sealed record Standing(StandingKind Kind, string? Flight = null, string? 
             && setupKey.Trim().ToLowerInvariant() is NodeSetup.CrashDumpsKey or NodeSetup.NoCrashDumpsKey)
         {
             return "installing or removing the crash dump setting asks Windows for administrator rights on this machine: it is the person's to press, on the Settings page or from a terminal you run yourself";
+        }
+        // A session takes back a card of its own (#2220), a ring too: it put it there, and nothing of anybody else's is closed.
+        if (Kind is StandingKind.Investigator or StandingKind.FlightSession or StandingKind.Lookout && TakesBack(command, state))
+        {
+            return null;
         }
         switch (Kind)
         {
