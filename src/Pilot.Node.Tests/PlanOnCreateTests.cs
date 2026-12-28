@@ -60,6 +60,8 @@ public sealed class PlanOnCreateTests : LegCommanderTestsBase
     public async Task ACreateRoutedToAnotherNodeStartsNoPlannerHere()
     {
         Git(Repo, "remote", "add", "origin", "https://github.com/example/tianwen.git");
+        // What a fetch of that remote left: origin's default branch with the PILOT.md, which the create asks for before it routes.
+        Git(Repo, "update-ref", "refs/remotes/origin/main", "HEAD");
         _flights.Models = new RoleModels(NodeSettings.With(new NodeSettings(), NodeSettings.MaintenanceKey, ["on"]).Settings.ShouldNotBeNull());
         _flights.Fleet = new OnePeer(new Peer { Checkout = "/elsewhere/tianwen" });
 

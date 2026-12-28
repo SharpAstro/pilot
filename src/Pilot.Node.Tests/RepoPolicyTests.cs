@@ -38,6 +38,7 @@ public sealed class RepoPolicyTests : IDisposable
         Git(_root, "init", "-q", "--bare", "-b", branch, origin);
         Git(work, "init", "-q", "-b", branch);
         File.WriteAllText(Path.Combine(work, "README.md"), "hello\n");
+        File.WriteAllText(Path.Combine(work, "PILOT.md"), "# tianwen\n");
         Git(work, "add", ".");
         Git(work, "-c", "user.email=t@example.com", "-c", "user.name=t", "commit", "-q", "-m", "first");
         Git(work, "remote", "add", "origin", origin);

@@ -62,6 +62,7 @@ public abstract class LegHoldTestsBase : IDisposable
         Directory.CreateDirectory(Repo);
         Git(Repo, "init", "-q", "-b", "main");
         File.WriteAllText(Path.Combine(Repo, "README.md"), "hello\n");
+        File.WriteAllText(Path.Combine(Repo, "PILOT.md"), "# tianwen\n");
         // A check that builds or tests needs a solution where it runs (leg plan refuses one that does not): a stub, in the plane's root.
         File.WriteAllText(Path.Combine(Repo, "Tianwen.slnx"), "<Solution />\n");
         Commit(Repo, "first");
@@ -127,6 +128,8 @@ public abstract class LegHoldTestsBase : IDisposable
     {
         Directory.CreateDirectory(Core);
         Git(Core, "init", "-q", "-b", "main");
+        // A follow-up filed against it is flown in it, and a flight asks for the file.
+        File.WriteAllText(Path.Combine(Core, "PILOT.md"), "# core\n");
         File.WriteAllText(Path.Combine(Core, "Directory.Build.props"), $"<Project><PropertyGroup><VersionMajorMinor>{line}</VersionMajorMinor></PropertyGroup></Project>\n");
         Directory.CreateDirectory(Path.Combine(Core, "src", "Core"));
         File.WriteAllText(Path.Combine(Core, "src", "Core", "Core.csproj"),

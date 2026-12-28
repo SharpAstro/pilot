@@ -371,6 +371,7 @@ public sealed class LandedFlightStrayTests : IDisposable
         Directory.CreateDirectory(repo);
         Git(repo, "init", "-q", "-b", "main");
         File.WriteAllText(Path.Combine(repo, "README.md"), "hello\n");
+        File.WriteAllText(Path.Combine(repo, "PILOT.md"), "# tianwen\n");
         Git(repo, "add", ".");
         Git(repo, "-c", "user.email=t@example.com", "-c", "user.name=t", "commit", "-q", "-m", "first");
         var flights = new FlightCommander(_state, new Planes(new GitCli()), _time)

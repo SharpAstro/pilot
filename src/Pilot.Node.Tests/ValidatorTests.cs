@@ -23,6 +23,7 @@ public sealed class ValidatorTests : IDisposable
         Directory.CreateDirectory(Repo);
         Git(Repo, "init", "-q", "-b", "main");
         File.WriteAllText(Path.Combine(Repo, "README.md"), "hello\n");
+        File.WriteAllText(Path.Combine(Repo, "PILOT.md"), "# tianwen\n");
         Git(Repo, "add", ".");
         Git(Repo, "-c", "user.email=t@example.com", "-c", "user.name=t", "commit", "-q", "-m", "first");
         var git = new GitCli();
