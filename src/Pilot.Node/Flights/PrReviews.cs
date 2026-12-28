@@ -94,7 +94,7 @@ public sealed partial class PrReviews(
             _queued.TryRemove(target, out _);
             if (_queuedSaid.TryRemove(target, out _))
             {
-                state.CloseCardsAbout(target, "its start was admitted", WaitingKind);
+                state.CloseCardsThatWentThrough(target, "its start was admitted", WaitingKind);
             }
             return false;
         }

@@ -168,7 +168,7 @@ public sealed class StaleCards(NodeState state, IGitHub github)
     /// Whether <paramref name="card"/>'s fact holds, or why not. With <paramref name="askGitHub"/> false only what the node holds is read.
     /// A card of the person's decision is never one of these.
     /// </summary>
-    public async Task<(Found? Found, string Note)> CheckAsync(CardRow card, bool askGitHub, CancellationToken cancellationToken)
+    public async Task<(Found? Found, string Note)> CheckAsync(CardRow card, bool askGitHub, CancellationToken cancellationToken, bool unasked = false)
     {
         if (Decisions.Contains(card.Kind))
         {
@@ -254,7 +254,9 @@ public sealed class StaleCards(NodeState state, IGitHub github)
 
         try
         {
-            if (card.Kind == ChecksFailedKind || card is { Kind: LegCommander.MergeFailed } && card.Choices.Any(c => c.Verb == Verbs.RerunChecks))
+            // Unasked (<see cref="CardSettler"/>), a merge-failed card whose checks pass is PrChecks' to turn back into the Merge offer: closed here,
+            // the flight would have no offer at that head again.
+            if (card.Kind == ChecksFailedKind || !unasked && card is { Kind: LegCommander.MergeFailed } && card.Choices.Any(c => c.Verb == Verbs.RerunChecks))
             {
                 return await CheckChecksAsync(card, flight, pull, pr, what, cancellationToken);
             }

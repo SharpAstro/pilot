@@ -61,6 +61,15 @@ public sealed class CardSettler(NodeState state, StaleCards stale, CardFacts fac
             {
                 _asked.Remove(gone);
             }
+            state.Retries?.Forget(live);
+            lock (_lock)
+            {
+                foreach (var gone in _showing.Where(s => s.Value.IsCompleted && !live.Contains(s.Key)).Select(s => s.Key).ToList())
+                {
+                    _showing.Remove(gone);
+                }
+            }
+            var scanned = facts.Scan();
             foreach (var card in open)
             {
                 var now = time.GetUtcNow();
@@ -69,7 +78,7 @@ public sealed class CardSettler(NodeState state, StaleCards stale, CardFacts fac
                 {
                     _asked[card.Id] = now;
                 }
-                if (await SettleAsync(card, ask, cancellationToken).ConfigureAwait(false))
+                if (await SettleAsync(card, ask, scanned, cancellationToken).ConfigureAwait(false))
                 {
                     continue;
                 }
@@ -121,14 +130,14 @@ public sealed class CardSettler(NodeState state, StaleCards stale, CardFacts fac
     }
 
     // Closes the card when its fact holds; false when it stays.
-    private async Task<bool> SettleAsync(CardRow card, bool askOutside, CancellationToken cancellationToken)
+    private async Task<bool> SettleAsync(CardRow card, bool askOutside, Lazy<RepoInfo[]>? scanned, CancellationToken cancellationToken)
     {
         if (card.SettledBy is { } fact)
         {
-            return await facts.HoldsAsync(fact, card.At, askOutside, cancellationToken).ConfigureAwait(false) is { } said
+            return await facts.HoldsAsync(fact, card.At, askOutside, cancellationToken, scanned).ConfigureAwait(false) is { } said
                 && stale.Close(card, new StaleCards.Found("", "A card", said, null), Saw);
         }
-        var (found, _) = await stale.CheckAsync(card, askOutside, cancellationToken).ConfigureAwait(false);
+        var (found, _) = await stale.CheckAsync(card, askOutside, cancellationToken, unasked: true).ConfigureAwait(false);
         return found is not null && stale.Close(card, found, Saw);
     }
 
@@ -157,7 +166,7 @@ public sealed class CardSettler(NodeState state, StaleCards stale, CardFacts fac
     {
         try
         {
-            if (await SettleAsync(card, !OutsideHeld(), _stop.Token).ConfigureAwait(false))
+            if (await SettleAsync(card, !OutsideHeld(), null, _stop.Token).ConfigureAwait(false))
             {
                 return;
             }

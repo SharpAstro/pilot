@@ -1087,7 +1087,7 @@ take `--settled-by`:
 | `flight:<repo>#<n>` | A flight on issue `n` that has not landed, or was made after the card, on this node; a reachable peer's flight counts too. |
 | `merged:<owner/repo>#<n>` | The PR merged. |
 | `closed:<repo>#<n>` | The issue is closed. |
-| `landed:<CODE>` | The flight landed (archived or not). |
+| `landed:<CODE>` | The flight landed (archived or not). A flight moved to another node or folded into another has not landed. |
 
 `<repo>` is a tracked repo's folder name or `owner/name`. Another form, a repo the node does not track, a `handled` line or words for an existing
 card (`card/<id>`) are refused, naming the forms. A fact that holds already raises no card, and the answer says which fact it is. Otherwise the
@@ -1097,13 +1097,13 @@ card's detail ends in one line saying what closes it.
 minute, when GitHub and the peers are asked too: at most every 5 minutes for a card, and not while the GitHub budget or an outage holds. What cannot
 be read (GitHub silent, rate limited, a peer that does not answer) is never a yes, and the card stays open. It runs the checks of `StaleCards` for a
 flight's and a PR's cards too, not only after a summary (the person's decisions are never closed so), including a gone hand PR's lost, waiting and
-queue-dropped cards. Each closed card leaves one Handled line naming the fact. A card held for an investigator is left alone, and its fact is checked
+queue-dropped cards. A `merge-failed` card whose checks pass is left to the merge look, which turns it back into the Merge offer. Each closed card leaves one Handled line naming the fact. A card held for an investigator is left alone, and its fact is checked
 just before it would be shown.
 
 #### A card held while the same thing is tried again
 
 A card of the node's own about something that failed (a fixer, a review, a push, a merge queue, a refused script) is not shown while something
-still tries it. It is raised held (`CardRow.Held.By` is `retry`): open in Handled, so no client counts, shows or notifies it, and the digest, the
+still tries it. It is raised held (`CardRow.Held.By` is `retry`): open in Handled, and no client counts, lists or notifies a held card, and the digest, the
 summary and the watchtower do not say it as open. `CardRetries` answers from the node's rows what still tries, or nothing:
 
 | Cards | Held while | Shown when |
@@ -1115,8 +1115,9 @@ summary and the watchtower do not say it as open. `CardRetries` answers from the
 | `pr-review-queue-dropped`, `pr-review-queue-refused` | The PR is queued again, a fixer works, or a review runs or waits. A shown card is held again when one of these starts. | Nothing of that is left. A second drop is a card of its own. |
 | `script-refused`, `script-unreviewed` of a job a session handed over | The session is live and at work. The card of a leg's check that could not be reviewed is not held. | The session stops, waits or ends with no script of that folder accepted since. |
 
-The settler looks at a held card as at any other. A review verdict given since the card closes it with one Handled line, as does its own fact, and so
-does a try that went through (the commits pushed, the PR queued again, the script accepted). After 6 hours (`PrReviews.WaitEscalateAfter`) a held card
+The settler looks at a held card as at any other. A review verdict given since the card closes it with one Handled line (a `pr-fix-failed` or
+`pr-fix-ended` card only on an approval, as changes start a fixer), as does its own fact, and so does a try that went through (the commits pushed,
+the PR queued again, the script accepted). After 6 hours (`PrReviews.WaitEscalateAfter`) a held card
 is shown with what it still waits for. A card bound for the ring then goes the way of any ring: the investigator holds it, else the ring judge is asked.
 A held card survives a node restart and is judged again on the first look; one that waits for a read of git waits for the restarted node's sweep. A press
 the node's rules turn down or that is refused ends that wait. `RepeatDetector` counts a held card by the bin it was raised for.

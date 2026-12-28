@@ -114,6 +114,8 @@ public sealed class CardRetriesTests : PrFixTestsBase
     [InlineData(PrReviews.PushedUnreviewedKind)]
     [InlineData(PrReviews.LostKind)]
     [InlineData(PrReviews.WaitingKind)]
+    [InlineData(PrReviews.FixFailedKind)]
+    [InlineData(PrReviews.FixEndedKind)]
     public async Task AVerdictSinceTheCardClosesAHeldOneWithOneHandledLine(string kind)
     {
         _clock.Freeze();
@@ -129,7 +131,112 @@ public sealed class CardRetriesTests : PrFixTestsBase
         var closed = _state.FindCard(card.Id).ShouldNotBeNull();
         closed.State.ShouldBe(CardState.Closed);
         closed.Outcome.ShouldNotBeNull().ShouldContain("gave its verdict (approve)");
-        _state.Cards().Where(c => c.Kind == StaleCards.HandledKind).ShouldHaveSingleItem().Detail.ShouldNotBeNull().ShouldContain(card.Id);
+        ListedHandled().ShouldHaveSingleItem().Detail.ShouldNotBeNull().ShouldContain(card.Id);
+    }
+
+    [Theory]
+    [InlineData(PrReviews.FixFailedKind)]
+    [InlineData(PrReviews.FixEndedKind)]
+    public async Task AChangesVerdictDoesNotSettleAFixersFailure(string kind)
+    {
+        _clock.Freeze();
+        PutRow(PrReviewState.Reviewing);
+        var card = Raise(kind, CardBin.ForYou);
+        ShouldBeHeld(card);
+
+        _clock.Advance(TimeSpan.FromMinutes(5));
+        PutRow(PrReviewState.Reviewed, finished: _clock.GetUtcNow(), verdict: "changes");
+        await Settler().LookAsync(slow: false, Ct);
+
+        _state.FindCard(card.Id).ShouldNotBeNull().State.ShouldBe(CardState.Open);
+    }
+
+    [Fact]
+    public async Task ANewerReviewClosesAHeldFixerCardWithOneHandledLine()
+    {
+        PutRow();
+        _state.PutPrReview(Row with { FixerDue = true });
+        var card = Raise(PrReviews.FixFailedKind, CardBin.ForYou);
+        ShouldBeHeld(card);
+
+        (await Run(Verbs.ReviewPr, "acme/widget#7", "controller")).Error.ShouldBeNull();
+
+        _state.FindCard(card.Id).ShouldNotBeNull().State.ShouldBe(CardState.Closed);
+        ListedHandled().Where(c => c.Kind == StaleCards.HandledKind).ShouldHaveSingleItem().Detail.ShouldNotBeNull().ShouldContain(card.Id);
+    }
+
+    [Fact]
+    public async Task ShownAgainACardSaysOnlyTheLatestReason()
+    {
+        WireLegs();
+        PutFlight("leg sent round");
+        var card = RaiseFlight(PrChecks.QueueDropped);
+        PutFlight("nothing");
+        await Settler().LookAsync(slow: false, Ct);
+        PutFlight("armed");
+        await Settler().LookAsync(slow: false, Ct);
+        PutFlight("nothing");
+        await Settler().LookAsync(slow: false, Ct);
+
+        var detail = _state.FindCard(card.Id).ShouldNotBeNull().Detail.ShouldNotBeNull();
+        detail.ShouldBe("Shown now: nothing tries it any more.\n\nwhat happened");
+    }
+
+    [Theory]
+    [InlineData(" M src/Program.cs\n", "", false, true)]
+    [InlineData("", "abc1234 the fix\n", false, true)]
+    [InlineData("", "", true, true)]
+    [InlineData("", "", false, false)]
+    public async Task TheSweepClosesAnUnpushedCardOnlyWhenGitReadTheFolderAndItHoldsNothing(string status, string log, bool fails, bool kept)
+    {
+        var git = new AnsweringGit(args => fails ? new GitRun(128, "", "fatal: bad index")
+            : new GitRun(0, args[0] == "status" ? status : args[0] == "log" ? log : "", ""));
+        var reviews = ReviewsOn(git);
+        PutRowWithFixWorktree();
+        var card = _state.RaiseCard(CardBin.ForYou, PrReviews.FixEndedKind, Subject, "the fixer ended on #7", "what happened", unpushed: true);
+        ShouldBeHeld(card);
+
+        await reviews.ReadUnpushedCardsAsync(Ct);
+        await Settler().LookAsync(slow: false, Ct);
+
+        var now = _state.FindCard(card.Id).ShouldNotBeNull();
+        now.State.ShouldBe(kept ? CardState.Open : CardState.Closed);
+        if (kept)
+        {
+            now.Held.ShouldBeNull();
+        }
+        ListedHandled().Count.ShouldBe(kept ? 0 : 1);
+    }
+
+    [Fact]
+    public async Task ACardAboutCommitsBeingPushedIsHeldUntilThePushIsOver()
+    {
+        CardRow? raised = null;
+        PrReviews? reviews = null;
+        var git = new AnsweringGit(args =>
+        {
+            switch (args[0])
+            {
+                case "push":
+                    _state.Retries = new CardRetries(_state, reviews.ShouldNotBeNull());
+                    raised = Raise(PrReviews.FixFailedKind, CardBin.ForYou);
+                    ShouldBeHeld(raised);
+                    return new GitRun(1, "", "refused");
+                case "log":
+                    return new GitRun(0, "abc1234 the fix\n", "");
+                default:
+                    return new GitRun(0, "", "");
+            }
+        });
+        reviews = ReviewsOn(git);
+        PutRowWithFixWorktree();
+
+        var result = await reviews.RunAsync(new CommandRequest { Verb = Verbs.PushFix, Target = Subject, Who = "person" }, Ct);
+
+        result.Ok.ShouldBeFalse();
+        var card = raised.ShouldNotBeNull();
+        await Settler().LookAsync(slow: false, Ct);
+        _state.FindCard(card.Id).ShouldNotBeNull().Held.ShouldBeNull();
     }
 
     [Fact]
@@ -318,7 +425,7 @@ public sealed class CardRetriesTests : PrFixTestsBase
         _state.CloseCardsThatWentThrough("flight/TIA7", "queued again", PrChecks.QueueDropped);
 
         _state.FindCard(card.Id).ShouldNotBeNull().State.ShouldBe(CardState.Closed);
-        _state.Cards().Where(c => c.Kind == StaleCards.HandledKind).ShouldHaveSingleItem().Title.ShouldContain("queued again");
+        ListedHandled().ShouldHaveSingleItem().Title.ShouldContain("queued again");
     }
 
     [Theory]
@@ -429,7 +536,43 @@ public sealed class CardRetriesTests : PrFixTestsBase
         (await gate.ForJobAsync("git branch -D old # evidence: merged", WidgetClone, "du1-helper", "du1-helper", Ct, readFiles: false)).Runs.ShouldBeTrue();
 
         _state.FindCard(card.Id).ShouldNotBeNull().State.ShouldBe(CardState.Closed);
-        _state.Cards().Where(c => c.Kind == StaleCards.HandledKind).ShouldHaveSingleItem().Detail.ShouldNotBeNull().ShouldContain(card.Id);
+        ListedHandled().ShouldHaveSingleItem().Detail.ShouldNotBeNull().ShouldContain(card.Id);
+    }
+
+    [Fact]
+    public async Task AnUnreviewedScriptAcceptedLaterClosesItsHeldCardWithOneLine()
+    {
+        _state.PutSession(Session("du1-helper", SessionState.Working, "aaaa0001"));
+        var reviewer = new FakeScriptReviewer { Decide = r => r.Script.Contains("again", StringComparison.Ordinal) ? FakeScriptReviewer.Run(r) : FakeScriptReviewer.Unreviewed(r, "no answer") };
+        var gate = new ScriptGate(_state, reviewer);
+
+        (await gate.ForJobAsync("git branch -D old", WidgetClone, "du1-helper", "du1-helper", Ct, readFiles: false)).Runs.ShouldBeFalse();
+        var card = _state.Cards(openOnly: true).Where(c => c.Kind == CardKinds.ScriptUnreviewed).ShouldHaveSingleItem();
+        ShouldBeHeld(card);
+
+        (await gate.ForJobAsync("git branch -D old # again", WidgetClone, "du1-helper", "du1-helper", Ct, readFiles: false)).Runs.ShouldBeTrue();
+
+        _state.FindCard(card.Id).ShouldNotBeNull().State.ShouldBe(CardState.Closed);
+        ListedHandled().ShouldHaveSingleItem().Detail.ShouldNotBeNull().ShouldContain(card.Id);
+    }
+
+    // What a client lists under Handled: a held card, open or closed unshown, is not in it.
+    private List<CardRow> ListedHandled() => [.. _state.Cards().Where(c => c.Bin == CardBin.Handled && c.Held is null)];
+
+    private PrReviews ReviewsOn(IGit git) => new(_state, _workers, _github, git, new Planes(git), new RepoCatalog(_state, _options), _options, _clock);
+
+    // PR 7's row with a fix worktree on disk, so git is asked about it.
+    private void PutRowWithFixWorktree()
+    {
+        var folder = Path.Combine(WidgetClone, ".claude", "worktrees", "fix-widget-7");
+        Directory.CreateDirectory(Path.Combine(folder, ".git"));
+        PutRow();
+        _state.PutPrReview(Row with { FixWorktree = folder, FixerJob = null });
+    }
+
+    private sealed class AnsweringGit(Func<IReadOnlyList<string>, GitRun> answer) : IGit
+    {
+        public Task<GitRun> RunAsync(IReadOnlyList<string> args, string cwd, CancellationToken cancellationToken) => Task.FromResult(answer(args));
     }
 
     private LegCommander WireLegs()

@@ -666,8 +666,7 @@ public sealed partial class NodeState
             {
                 return false;
             }
-            var line = $"Shown now: {why}.";
-            var detail = string.IsNullOrWhiteSpace(card.Detail) ? line : $"{line}{ParagraphBreak}{card.Detail}";
+            var detail = ShownDetail(card.Detail, why);
             Publish(new CardChangedEvent { Seq = _seq + 1, At = _time.GetUtcNow(), Card = card with { Bin = held.Bin, Held = null, Detail = detail } });
             return true;
         }

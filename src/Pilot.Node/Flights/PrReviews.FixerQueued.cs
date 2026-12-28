@@ -43,7 +43,7 @@ public sealed partial class PrReviews
         {
             await FollowUpAsync(pr, review, again, cancellationToken);
         }
-        state.CloseCardsAbout(Verbs.PrTarget(review.Repo, review.Number), $"{review.Repo}#{review.Number} is merged", FixEndedKind, FixerWorkHeldKind);
+        state.CloseCardsThatWentThrough(Verbs.PrTarget(review.Repo, review.Number), $"{review.Repo}#{review.Number} is merged", FixEndedKind, FixerWorkHeldKind);
         await EndFixerAsync(review, cancellationToken);
         return true;
     }

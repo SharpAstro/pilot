@@ -21,6 +21,21 @@ public sealed partial class NodeState
         return (FindCard(open.Id) ?? open, trying);
     }
 
+    private const string ShownLead = "Shown now: ";
+
+    // The detail of a card shown now: one line saying why, in place of the one of an earlier showing.
+    private static string ShownDetail(string? detail, string why)
+    {
+        var rest = detail ?? "";
+        if (rest.StartsWith(ShownLead, StringComparison.Ordinal))
+        {
+            var end = rest.IndexOf(ParagraphBreak, StringComparison.Ordinal);
+            rest = end < 0 ? "" : rest[(end + ParagraphBreak.Length)..];
+        }
+        var line = $"{ShownLead}{why}.";
+        return string.IsNullOrWhiteSpace(rest) ? line : $"{line}{ParagraphBreak}{rest}";
+    }
+
     /// <summary>What still tries a failed thing (<see cref="Flights.CardRetries"/>); null holds no card for a retry.</summary>
     public CardRetries? Retries { get; set; }
 
@@ -91,7 +106,7 @@ public sealed partial class NodeState
             {
                 return false;
             }
-            var detail = string.IsNullOrWhiteSpace(now.Detail) ? $"Shown now: {why}." : $"Shown now: {why}.{ParagraphBreak}{now.Detail}";
+            var detail = ShownDetail(now.Detail, why);
             next = now with { Held = null, Bin = investigated ? CardBin.Handled : CardBin.ForYou, Detail = investigated ? Investigator.HeldLead + detail : detail };
             Publish(new CardChangedEvent { Seq = _seq + 1, At = _time.GetUtcNow(), Card = next });
         }

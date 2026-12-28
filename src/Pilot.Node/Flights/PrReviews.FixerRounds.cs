@@ -47,7 +47,7 @@ public sealed partial class PrReviews
         string[] others = [.. kinds.Where(k => k != FixCappedKind)];
         if (others.Length > 0)
         {
-            state.CloseCardsAbout(subject, reason, others);
+            state.CloseCardsThatWentThrough(subject, reason, others);
         }
     }
 

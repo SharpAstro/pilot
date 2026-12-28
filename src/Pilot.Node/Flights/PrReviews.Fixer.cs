@@ -802,7 +802,7 @@ public sealed partial class PrReviews
         }
         var answered = chose ?? StoredChoice(review);
         SettleDesign(pr.Repo, pr.Number, AnsweredCause(answered, "the fixer started on it"), review.Url, $"{fixer} is making the changes the answer calls for", answered);
-        state.CloseCardsAbout(Verbs.PrTarget(pr.Repo, pr.Number), "a fixer started", FixOfferKind, NoFixerKind, DesignKind, FixCappedKind, FixFailedKind, FixEndedKind, conflict ? WaitKind : FixEndedKind);
+        state.CloseCardsThatWentThrough(Verbs.PrTarget(pr.Repo, pr.Number), "a fixer started", FixOfferKind, NoFixerKind, DesignKind, FixCappedKind, FixFailedKind, FixEndedKind, conflict ? WaitKind : FixEndedKind);
         state.RaiseCard(CardBin.Handled, FixStartedKind, Verbs.PrTarget(pr.Repo, pr.Number),
             conflict ? $"Started {fixer} on {pr}'s branch to resolve its conflict with {read.Base}" : $"Started {fixer} on {pr}'s branch",
             conflict ? $"The review passed, but {read.Base} and the branch conflict. It merges {read.Base} in and resolves the conflict, on branch {branch} in {worktree}; its push is reviewed afresh and queued."

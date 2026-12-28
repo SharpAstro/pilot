@@ -143,6 +143,27 @@ public sealed class SettledByTests
         card.Detail.ShouldNotBeNull().ShouldEndWith("Closes by itself once a flight flies SharpAstro/pilot#2215.");
     }
 
+    [Theory]
+    [InlineData("stayed", true)]
+    [InlineData("moved", false)]
+    [InlineData("folded", false)]
+    public async Task OnlyAFlightThatLandedItselfSettlesALandedFact(string how, bool holds)
+    {
+        var state = new NodeState(new InMemoryJournal(), new ManualTime(Start));
+        state.PutFlight(new FlightRow
+        {
+            Code = "PIL2215", Repo = "pilot", RepoPath = "C:/repos/pilot", Issue = 2215, Title = "Something", Branch = "flight/pil2215",
+            Worktree = "C:/repos/pilot/plane", Base = "origin/main", State = FlightState.Landed, CreatedAt = Start,
+            MovedTo = how == "moved" ? new FlightMovedTo { To = "DU1", At = Start } : null,
+            FoldedInto = how == "folded" ? "PIL1" : null,
+        });
+        var facts = new CardFacts(state, new FakeGitHub(), () => []);
+
+        var said = await facts.HoldsAsync(new CardFact { Kind = CardFact.Landed, Code = "PIL2215" }, Start, askOutside: false, Ct);
+
+        (said is not null).ShouldBe(holds);
+    }
+
     [Fact]
     public async Task AnAssistantsCardClosesWhenAnySenderMakesTheFlight()
     {

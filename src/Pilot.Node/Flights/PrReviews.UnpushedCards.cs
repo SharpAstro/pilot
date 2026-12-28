@@ -10,9 +10,9 @@ public sealed partial class PrReviews
 
     /// <summary>
     /// The minute sweep's read of git for the cards held until it has read again (<see cref="CardRetries.ReadAgain"/>): a fix worktree that holds
-    /// no commit past the PR's head any more closes its card, one that does (or that git cannot read) lets the card be shown once nothing pushes.
+    /// nothing past the PR's head any more closes its card, one that does (or that git cannot read) lets the card be shown once nothing pushes.
     /// </summary>
-    private async Task ReadUnpushedCardsAsync(CancellationToken cancellationToken)
+    internal async Task ReadUnpushedCardsAsync(CancellationToken cancellationToken)
     {
         if (state.Retries is not { } retries)
         {
@@ -26,22 +26,24 @@ public sealed partial class PrReviews
                 continue;
             }
             WorkPast? work;
+            string? unread;
             try
             {
-                work = await WorkPastAsync(worktree, review.Head, cancellationToken);
+                (work, unread) = await ReadWorkPastAsync(worktree, review.Head, cancellationToken);
             }
             catch (Exception ex) when (ex is not OperationCanceledException and not OutOfMemoryException)
             {
                 retries.Confirm(card.Id);
                 continue;
             }
-            if (work is { Commits: > 0 })
+            // Closed only when git read all of the folder and it holds nothing: a failed read, or files not committed, still need the person.
+            if (work is not null || unread is not null)
             {
                 retries.Confirm(card.Id);
             }
             else
             {
-                state.CloseCardsThatWentThrough(card.Subject, "the fix worktree holds no commit past the PR's head", card.Kind);
+                state.CloseCardsThatWentThrough(card.Subject, "the fix worktree holds nothing past the PR's head", card.Kind);
             }
         }
     }

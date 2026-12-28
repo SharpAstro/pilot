@@ -196,6 +196,28 @@ public sealed class MergeArmTests
     }
 
     [Fact]
+    public async Task ARerunGoneGreenTurnsTheFailedCardBackIntoAMergeOfferWithTheSettlerLookingFirst()
+    {
+        var (node, ready) = await Armed(Pending(1));
+        await using var _ = node;
+        node.GitHub.Summary = Failing();
+        await Look(node);
+        Card(node, ready).Kind.ShouldBe(LegCommander.MergeFailed);
+
+        node.GitHub.Summary = Passing();
+        await node.App.Services.GetRequiredService<CardSettler>().LookAsync(slow: true, Ct);
+        Card(node, ready).State.ShouldBe(CardState.Open);
+
+        node.GitHub.Merge = GhAnswers.MergeState(MergeKinds.Ready, 3, 3);
+        await Look(node);
+
+        var card = Card(node, ready);
+        card.State.ShouldBe(CardState.Open);
+        card.Kind.ShouldBe(LegCommander.PrReady);
+        card.Choices.ShouldContain(c => c.Verb == Verbs.Merge);
+    }
+
+    [Fact]
     public async Task AMovedHeadDisarmsTheSameWayAndMergeAgainTakesTheNewHead()
     {
         var (node, ready) = await Armed(Pending(1));

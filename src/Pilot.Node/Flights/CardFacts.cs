@@ -59,6 +59,9 @@ public sealed partial class CardFacts(NodeState state, IGitHub github, Func<Repo
         return (new CardFact { Kind = kind, Repo = repo.GitHub ?? repo.Name, Number = number }, null);
     }
 
+    /// <summary>One read of the repo roots, made when the first fact of a look needs it.</summary>
+    public Lazy<RepoInfo[]> Scan() => new(repos);
+
     /// <summary>The line a card ends with, saying what closes it.</summary>
     public static string ClosedWhen(CardFact fact) => fact.Kind switch
     {
@@ -72,22 +75,26 @@ public sealed partial class CardFacts(NodeState state, IGitHub github, Func<Repo
     /// The sentence of the fact when it holds, else null. <paramref name="since"/> is when the card was raised: a flight on the issue counts while it has not landed,
     /// or when it was made after that. With <paramref name="askOutside"/> false only what the node holds is read; true asks GitHub and the peers too.
     /// </summary>
-    public async Task<string?> HoldsAsync(CardFact fact, DateTimeOffset since, bool askOutside, CancellationToken cancellationToken)
+    /// <param name="scanned">The repos as one look already read them (<see cref="Scan"/>); null reads them for this fact.</param>
+    public async Task<string?> HoldsAsync(CardFact fact, DateTimeOffset since, bool askOutside, CancellationToken cancellationToken, Lazy<RepoInfo[]>? scanned = null)
     {
         if (fact.Kind == CardFact.Landed)
         {
+            // Moved to another node or folded into another flight reads Landed, but its work still flies.
             return fact.Code is { } code
-                && (state.Flights().Any(f => string.Equals(f.Code, code, StringComparison.OrdinalIgnoreCase) && f.State == FlightState.Landed) || state.ArchivedRow(code) is not null)
+                && (state.Flights().Any(f => string.Equals(f.Code, code, StringComparison.OrdinalIgnoreCase) && f is { State: FlightState.Landed, MovedTo: null, FoldedInto: null })
+                    || state.ArchivedRow(code) is { MovedTo: null, FoldedInto: null })
                 ? $"{code} landed" : null;
         }
-        if (fact is not { Repo: { } name, Number: { } number })
+        // Only GitHub says an issue is closed, so a look that does not ask has nothing to read.
+        if (fact is not { Repo: { } name, Number: { } number } || fact.Kind == CardFact.Closed && !askOutside)
         {
             return null;
         }
         RepoInfo? repo;
         try
         {
-            repo = RepoByName.Find(repos(), name);
+            repo = RepoByName.Find(scanned?.Value ?? repos(), name);
         }
         catch (FlightException)
         {
@@ -99,7 +106,7 @@ public sealed partial class CardFacts(NodeState state, IGitHub github, Func<Repo
             {
                 CardFact.Flight => await FlownAsync(repo, name, number, since, askOutside, cancellationToken),
                 CardFact.Merged => await MergedAsync(repo, name, number, askOutside, cancellationToken),
-                CardFact.Closed => askOutside && repo is not null && await github.IssueNowAsync(repo.Path, number, cancellationToken) is { Open: false }
+                CardFact.Closed => repo is not null && await github.IssueNowAsync(repo.Path, number, cancellationToken) is { Open: false }
                     ? $"issue {name}#{Text(number)} is closed" : null,
                 _ => null,
             };

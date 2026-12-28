@@ -11,7 +11,7 @@ public static partial class PilotCommand
     internal static string Cards(SnapshotEvent snapshot, bool all = false)
     {
         var cards = snapshot.Cards
-            .Where(c => all || c.State == CardState.Open)
+            .Where(c => (all || c.State == CardState.Open) && c.Held is null)
             .OrderBy(c => c.State)
             .ThenBy(c => c.Bin)
             .ThenByDescending(c => c.RungAt)

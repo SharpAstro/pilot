@@ -105,8 +105,9 @@ public sealed class ScriptGate(NodeState state, IScriptReviewer reviewer, Script
         switch (result.Verdict)
         {
             case ScriptVerdict.Run:
-                // A reviewed run from this session in this folder settles its refusal card.
+                // A reviewed run from this session in this folder settles its refusal card, and the one of a review that could not be made.
                 CloseOwn(CardKinds.ScriptRefused, subject, cwd, $"{handedBy}'s script in {cwd} was reviewed and may run", wentThrough: true);
+                CloseOwn(CardKinds.ScriptUnreviewed, subject, cwd, $"{handedBy}'s script in {cwd} was reviewed and may run", wentThrough: true);
                 return new GateOutcome(row, null);
             case ScriptVerdict.Refuse:
                 CloseOwn(CardKinds.ScriptRefused, subject, cwd, "refused again");

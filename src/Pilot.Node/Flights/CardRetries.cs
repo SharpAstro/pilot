@@ -40,10 +40,22 @@ public sealed class CardRetries(NodeState state, PrReviews reviews)
     /// <summary>A minute sweep read git after the card was raised and still found its commits: the read is no more a reason to hold it.</summary>
     public void Confirm(string cardId) => _confirmed[cardId] = 0;
 
+    /// <summary>Forgets the reads of cards that are no longer open.</summary>
+    public void Forget(IReadOnlySet<string> open)
+    {
+        foreach (var id in _confirmed.Keys.Where(id => !open.Contains(id)))
+        {
+            _confirmed.TryRemove(id, out _);
+        }
+    }
+
     /// <summary>Whether a card of this kind is held again when another try starts after it was shown: a merge queue's, whose fix goes on for long.</summary>
     public static bool HoldsAgain(string kind) => FlightQueueKinds.Contains(kind) || PrQueueKinds.Contains(kind);
 
-    // What a review's verdict given after the card settles. The other fixer kinds are closed where a fixer starts.
+    // What an approving verdict given after the card settles and a changes verdict does not: a fixer then starts and closes them.
+    private static readonly HashSet<string> SettledByApproval = new(StringComparer.Ordinal) { PrReviews.FixFailedKind, PrReviews.FixEndedKind };
+
+    // What any review's verdict given after the card settles. The other fixer kinds are closed where a fixer starts.
     private static readonly HashSet<string> SettledByVerdict = new(StringComparer.Ordinal)
     {
         PrReviews.FixHeadMovedKind, PrReviews.PushedUnreviewedKind, PrReviews.LostKind, PrReviews.WaitingKind, LegWatch.ReviewStalled,
@@ -128,11 +140,13 @@ public sealed class CardRetries(NodeState state, PrReviews reviews)
     /// <summary>The fact that settled a held card: a review of its PR gave its verdict since. Null when none did.</summary>
     public string? Settled(CardRow card)
     {
-        if (!SettledByVerdict.Contains(card.Kind) || PrRef.Parse(card.Subject) is not { } pr)
+        var approvalOnly = SettledByApproval.Contains(card.Kind);
+        if (!approvalOnly && !SettledByVerdict.Contains(card.Kind) || PrRef.Parse(card.Subject) is not { } pr)
         {
             return null;
         }
         return reviews.RetryStateOf(pr).Review is { State: not PrReviewState.Reviewing, Verdict: { } verdict, FinishedAt: { } finished } && finished > card.At
+            && (!approvalOnly || verdict == "approve")
             ? $"the review of {pr} gave its verdict ({verdict})"
             : null;
     }

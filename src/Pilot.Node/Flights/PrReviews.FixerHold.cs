@@ -469,7 +469,7 @@ public sealed partial class PrReviews
                 await RemoveOwnFixWorktreeAsync(review, worktree, cancellationToken);
             }
             ForgetLeftWorktree(review);
-            state.CloseCardsAbout(subject, "the folder holds nothing past the PR's head", FixerWorkHeldKind);
+            state.CloseCardsThatWentThrough(subject, "the folder holds nothing past the PR's head", FixerWorkHeldKind);
             var nothing = $"{worktree} holds nothing past {pr}'s head {CommitRefs.Short(read.Head)}, so there is nothing to keep; the hold is cleared";
             return handOn ? $"{nothing}; {await StartCarryingAsync(pr, cancellationToken)}" : nothing;
         }
@@ -485,7 +485,7 @@ public sealed partial class PrReviews
             folderNote = $"{worktree} is a borrowed folder and is left in place";
         }
         ForgetLeftWorktree(review);
-        state.CloseCardsAbout(subject, $"its work was kept as {patch}", FixerWorkHeldKind);
+        state.CloseCardsThatWentThrough(subject, $"its work was kept as {patch}", FixerWorkHeldKind);
         state.RaiseCard(CardBin.Handled, FixerWorkPatchedKind, subject, $"{pr}: its fixer's work is kept as a patch",
             $"{held.Line}\nPatch: {patch}\nBase: {baseCommit} (apply with git apply --3way on that commit). {folderNote}. The patch is removed by a later save after {FixPatchKeep.TotalDays:0} days unless a PR still carries it.");
         var kept = $"kept {held.Line} as {patch} (base {CommitRefs.Short(baseCommit)}); {folderNote}";

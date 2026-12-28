@@ -42,6 +42,9 @@ public sealed class PushEarlyTests : LegCommanderTestsBase
 
         public Func<int>? Disarmed { get; set; }
 
+        /// <summary>Run while each push is under way.</summary>
+        public Action? OnPush { get; set; }
+
         /// <summary>When set, a push is refused with it, as a remote that holds commits the plane lacks.</summary>
         public string? PushRefused { get; set; }
 
@@ -69,6 +72,7 @@ public sealed class PushEarlyTests : LegCommanderTestsBase
                 case ["push", ..]:
                     Calls.Add([.. args]);
                     DisarmedAtPush.Add(Disarmed?.Invoke() ?? 0);
+                    OnPush?.Invoke();
                     return Task.FromResult(PushRefused is { } why ? new GitRun(1, "", why) : new GitRun(0, "", ""));
                 default:
                     return _real.RunAsync(args, cwd, cancellationToken);
@@ -106,6 +110,22 @@ public sealed class PushEarlyTests : LegCommanderTestsBase
         L("parser").State.ShouldBe(LegState.Flying);
         var push = _recorded.Pushes.ShouldHaveSingleItem();
         push.ShouldBe(["push", "-u", "origin", "flight/tia1"]);
+    }
+
+    [Fact]
+    [Trait("Category", "Slow")]
+    public async Task APushOfADoneLegsBranchIsSaidToBeUnderWayWhileItRuns()
+    {
+        // What a card about unpushed commits is held for (#2220): a go-around the review asked for is pushed with its leg done already.
+        await Flying();
+        _state.UpdateFlight("TIA1", f => f with { PullRequest = 63, Review = new ReviewRow { State = ReviewState.Changes, Reviewer = "du1-tia1-review", StartedAt = _clock.GetUtcNow() } });
+        _checks.Next = new CheckRun(0, "");
+        var said = new List<string?>();
+        _recorded.OnPush = () => said.Add(_mine.PushStillDue("TIA1"));
+
+        (await Finish("done", "parsed")).Error.ShouldBeNull();
+
+        said.ShouldContain("a push of the branch is under way");
     }
 
     [Fact]
