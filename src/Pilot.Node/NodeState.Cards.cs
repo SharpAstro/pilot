@@ -52,12 +52,13 @@ public sealed partial class NodeState
     /// <param name="thisMachineOnly">Whether no other machine is shown the card (<see cref="CardRow.ThisMachineOnly"/>). A card about such a card is shown on this machine only as well, whoever raises it: it says what was asked there, or what was done with it.</param>
     /// <param name="pairing">What the window of a pairing shows (<see cref="CardRow.Pairing"/>), for the card of one.</param>
     /// <param name="raisedBy">The session that raised it (<see cref="CardRow.RaisedBy"/>).</param>
+    /// <param name="settledBy">What closes it (<see cref="CardRow.SettledBy"/>). An open card with another fact is not this one: what it says would close with that fact.</param>
     /// <param name="heldBack">Given, the card is raised held (<see cref="CardRow.Held"/>): open in Handled, silent, until <see cref="ShowHeldCard"/>; <paramref name="bin"/> is then not read.</param>
-    public CardRow RaiseCard(CardBin bin, string kind, string subject, string title, string? detail = null, IReadOnlyList<CardChoice>? choices = null, string? link = null, string? askedBy = null, string? why = null, string? summary = null, string? attachment = null, string? attachmentExt = null, string? cause = null, string? aboutCard = null, CardProcess? process = null, CardQuestion[]? questions = null, string? questionsAction = null, bool thisMachineOnly = false, PairingRow? pairing = null, CardAuthor? raisedBy = null, CardHeld? heldBack = null)
+    public CardRow RaiseCard(CardBin bin, string kind, string subject, string title, string? detail = null, IReadOnlyList<CardChoice>? choices = null, string? link = null, string? askedBy = null, string? why = null, string? summary = null, string? attachment = null, string? attachmentExt = null, string? cause = null, string? aboutCard = null, CardProcess? process = null, CardQuestion[]? questions = null, string? questionsAction = null, bool thisMachineOnly = false, PairingRow? pairing = null, CardAuthor? raisedBy = null, CardHeld? heldBack = null, CardFact? settledBy = null)
     {
         if (heldBack is not null)
         {
-            return RaiseCardCore(CardBin.Handled, kind, subject, title, detail, choices, link, askedBy, why, summary, attachment, attachmentExt, cause, aboutCard, out _, held: true, process: process, questions: questions, questionsAction: questionsAction, thisMachineOnly: thisMachineOnly, pairing: pairing, raisedBy: raisedBy, heldBack: heldBack);
+            return RaiseCardCore(CardBin.Handled, kind, subject, title, detail, choices, link, askedBy, why, summary, attachment, attachmentExt, cause, aboutCard, out _, held: true, process: process, questions: questions, questionsAction: questionsAction, thisMachineOnly: thisMachineOnly, pairing: pairing, raisedBy: raisedBy, settledBy: settledBy, heldBack: heldBack);
         }
         // PIL1325: a card for a person whose every choice waits on something that clears by itself (a review that starts once the legs
         // land) is a Handled line saying so, not a card to press a refused button on.
@@ -85,7 +86,7 @@ public sealed partial class NodeState
                     {
                         return newest;
                     }
-                    return RaiseCardCore(CardBin.Handled, kind, subject, title, said, choices, link, askedBy, why, summary, attachment, attachmentExt, cause, aboutCard, out _, process: process, questions: questions, questionsAction: questionsAction, thisMachineOnly: thisMachineOnly, pairing: pairing, raisedBy: raisedBy);
+                    return RaiseCardCore(CardBin.Handled, kind, subject, title, said, choices, link, askedBy, why, summary, attachment, attachmentExt, cause, aboutCard, out _, process: process, questions: questions, questionsAction: questionsAction, thisMachineOnly: thisMachineOnly, pairing: pairing, raisedBy: raisedBy, settledBy: settledBy);
                 }
             }
         }
@@ -97,7 +98,7 @@ public sealed partial class NodeState
         {
             // Filed in Handled, open: no client counts, shows or notifies a Handled card, so a held card is silent until the investigator
             // rings it (PIL1699 cause 3). It is the one open Handled card; UpdateCard moves it to Ring (or leaves it where it is when quieted).
-            var waiting = RaiseCardCore(CardBin.Handled, kind, subject, title, Investigator.HeldLead + detail, choices, link, askedBy, why, summary, attachment, attachmentExt, cause, aboutCard, out var made, held: true, process: process, questions: questions, questionsAction: questionsAction, thisMachineOnly: thisMachineOnly, pairing: pairing, raisedBy: raisedBy);
+            var waiting = RaiseCardCore(CardBin.Handled, kind, subject, title, Investigator.HeldLead + detail, choices, link, askedBy, why, summary, attachment, attachmentExt, cause, aboutCard, out var made, held: true, process: process, questions: questions, questionsAction: questionsAction, thisMachineOnly: thisMachineOnly, pairing: pairing, raisedBy: raisedBy, settledBy: settledBy);
             if (made)
             {
                 investigations.Hold(waiting);
@@ -106,9 +107,9 @@ public sealed partial class NodeState
         }
         if (bin != CardBin.Ring || RingJudge is not { CanJudge: true } judge || !RingJudge.Wants(kind, choices) || NodePresses?.Invoke(kind, subject, detail, choices) == true)
         {
-            return RaiseCardCore(bin, kind, subject, title, detail, choices, link, askedBy, why, summary, attachment, attachmentExt, cause, aboutCard, out _, process: process, questions: questions, questionsAction: questionsAction, thisMachineOnly: thisMachineOnly, pairing: pairing, raisedBy: raisedBy);
+            return RaiseCardCore(bin, kind, subject, title, detail, choices, link, askedBy, why, summary, attachment, attachmentExt, cause, aboutCard, out _, process: process, questions: questions, questionsAction: questionsAction, thisMachineOnly: thisMachineOnly, pairing: pairing, raisedBy: raisedBy, settledBy: settledBy);
         }
-        var card = RaiseCardCore(CardBin.ForYou, kind, subject, title, detail, choices, link, askedBy, why, summary, attachment, attachmentExt, cause, aboutCard, out var created, process: process, questions: questions, questionsAction: questionsAction, thisMachineOnly: thisMachineOnly, pairing: pairing, raisedBy: raisedBy);
+        var card = RaiseCardCore(CardBin.ForYou, kind, subject, title, detail, choices, link, askedBy, why, summary, attachment, attachmentExt, cause, aboutCard, out var created, process: process, questions: questions, questionsAction: questionsAction, thisMachineOnly: thisMachineOnly, pairing: pairing, raisedBy: raisedBy, settledBy: settledBy);
         // Only a card this call made: an open one of the same kind and subject is returned as it is, and is not judged again.
         if (created)
         {
@@ -135,7 +136,7 @@ public sealed partial class NodeState
     /// </summary>
     public Func<string, string, string?, IReadOnlyList<CardChoice>?, bool>? NodePresses { get; set; }
 
-    private CardRow RaiseCardCore(CardBin bin, string kind, string subject, string title, string? detail, IReadOnlyList<CardChoice>? choices, string? link, string? askedBy, string? why, string? summary, string? attachment, string? attachmentExt, string? cause, string? aboutCard, out bool created, bool held = false, CardProcess? process = null, CardQuestion[]? questions = null, string? questionsAction = null, bool thisMachineOnly = false, PairingRow? pairing = null, CardAuthor? raisedBy = null, CardHeld? heldBack = null)
+    private CardRow RaiseCardCore(CardBin bin, string kind, string subject, string title, string? detail, IReadOnlyList<CardChoice>? choices, string? link, string? askedBy, string? why, string? summary, string? attachment, string? attachmentExt, string? cause, string? aboutCard, out bool created, bool held = false, CardProcess? process = null, CardQuestion[]? questions = null, string? questionsAction = null, bool thisMachineOnly = false, PairingRow? pairing = null, CardAuthor? raisedBy = null, CardHeld? heldBack = null, CardFact? settledBy = null)
     {
         created = false;
         // A line is a Handled card born closed; a held card is Handled too but open, and takes the rules of an open card.
@@ -144,7 +145,7 @@ public sealed partial class NodeState
         {
             // A held card (#2220) stands for its own raiser only: nobody else's words may go into a card that is not shown, so a raise that is not
             // held passes over it. A held one is the same card only by its title, as a different thing flagged would otherwise be dropped.
-            if (!line && CardsKeyed(kind, subject).Where(c => c.State == CardState.Open && (heldBack is null
+            if (!line && CardsKeyed(kind, subject).Where(c => c.State == CardState.Open && c.SettledBy == settledBy && (heldBack is null
                     ? c.Held is null
                     : (c.Cause ?? c.Title) == (cause ?? title) && (c.Held is null || c.RaisedBy?.Name == raisedBy?.Name)))
                 .OrderBy(c => c.Held is null ? 0 : 1).FirstOrDefault() is { } open)
@@ -237,6 +238,7 @@ public sealed partial class NodeState
                 ThisMachineOnly = thisMachineOnly || CardOfThisMachineOnly(subject) is not null || aboutCard is not null && CardOfThisMachineOnly(Verbs.CardTarget(aboutCard)) is not null,
                 Pairing = pairing,
                 RaisedBy = raisedBy,
+                SettledBy = settledBy,
                 Held = heldBack,
                 Attachment = attachment,
                 AttachmentExt = attachment is null ? null : attachmentExt,

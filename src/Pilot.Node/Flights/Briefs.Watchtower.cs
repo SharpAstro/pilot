@@ -286,6 +286,7 @@ public static partial class Briefs
         text.AppendLine($"On a leg-failed card, run `mcp__pilot__leg_finish verified --leg <code>/<leg>` for that leg first: the node finishes it only if its pushed work checks out, else the card stays the person's.");
         text.AppendLine("An NU1102 on a version nuget.org already lists is NuGet's HTTP cache of the old version list (about 30 minutes), not a publishing delay: the node reruns the job once without the cache and holds the leg by itself, so restarting the worker does not help.");
         text.AppendLine();
+        text.AppendLine("A card you raise (`mcp__pilot__ring`, `mcp__pilot__flag`) that a fact would settle takes `--settled-by`, and the node closes it itself: `flight:<repo>#<n>` (for \"issue n needs a flight\"), `merged:<owner/repo>#<n>`, `closed:<repo>#<n>` or `landed:<CODE>`. A fact that holds already raises no card.");
         if (NamingRule(machine, "<flight or card>") is { Length: > 0 } naming)
         {
             text.Append(naming);

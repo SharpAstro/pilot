@@ -652,6 +652,31 @@ public static partial class NodeApp
         builder.Services.AddSingleton(services => new PlaneGit(services.GetRequiredService<NodeState>(), services.GetRequiredService<IGit>()));
     }
 
+    /// <summary>What closes a card on the fact that settles it (pilot #2220).</summary>
+    private static void AddCardSettler(WebApplicationBuilder builder)
+    {
+        builder.Services.AddSingleton(services =>
+        {
+            var catalog = services.GetRequiredService<RepoCatalog>();
+            return new CardFacts(services.GetRequiredService<NodeState>(), services.GetRequiredService<IGitHub>(), catalog.Repos)
+            {
+                // Asked for when needed: the flights' commander is not made for a card that names no issue.
+                FlownByPeer = (path, item, ct) => services.GetRequiredService<FlightCommander>().FlownByPeerAsync(path, item, "", ct),
+            };
+        });
+        builder.Services.AddSingleton(services =>
+        {
+            var state = services.GetRequiredService<NodeState>();
+            var reach = services.GetRequiredService<NodeTraffic>().GitHubReach;
+            return new CardSettler(state, new StaleCards(state, services.GetRequiredService<IGitHub>()), services.GetRequiredService<CardFacts>(), services.GetRequiredService<TimeProvider>())
+            {
+                OutsideHeld = () => NodeTraffic.Shared.GhBudget.HeldUntil() is not null || reach.IsDown,
+                Log = line => services.GetRequiredService<RollingLog>().Write(line),
+            };
+        });
+        builder.Services.AddHostedService(services => services.GetRequiredService<CardSettler>());
+    }
+
     /// <summary>The sweep that advances every flying flight.</summary>
     private static void AddFlightAdvance(WebApplicationBuilder builder, LogWriter logWriter)
     {

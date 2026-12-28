@@ -82,6 +82,7 @@ public sealed record StaleVerdict(string Card, bool Dismissed, string Note);
 /// whose review has given its verdict, a flight's card for a flight that has landed. The call only proposes. A card of a kind with
 /// no check, one that needs the person's decision (Ready anyway, an ask, a usage cap), one whose cause cannot be read (GitHub does not
 /// say), and one the check contradicts are all left open. Each one closed is a Handled line saying which flight, which PR and what fact.
+/// The same check of one card is what <see cref="CardSettler"/> runs when a fact changes (pilot #2220).
 /// </summary>
 public sealed class StaleCards(NodeState state, IGitHub github)
 {
@@ -90,6 +91,9 @@ public sealed class StaleCards(NodeState state, IGitHub github)
 
     /// <summary>Who closes the card: the summary's check.</summary>
     public const string ClosedBy = "node";
+
+    // Cards of a hand PR that ask nothing once it is gone, which PrReviews.PrActingCardKinds misses.
+    private static readonly HashSet<string> GonePrCards = [PrReviews.LostKind, PrReviews.WaitingKind, PrReviews.QueueDroppedKind];
 
     // Cards about a PR: closed once the PR has merged or closed, whatever else they said.
     private static readonly HashSet<string> PrCards = [LegCommander.PrReady, LegCommander.MergeFailed, PrChecks.QueueDropped, PrChecks.MergeDropped, ChecksFailedKind, LegCommander.HoldingTimeoutKind];
@@ -126,8 +130,7 @@ public sealed class StaleCards(NodeState state, IGitHub github)
                 null => (null, "there is no such card"),
                 { State: not CardState.Open } => (null, "it is not open"),
                 _ when about is not null && card.Subject != about && !card.Subject.StartsWith(about + "/", StringComparison.Ordinal) => (null, "it is not about what was summarised"),
-                _ when Decisions.Contains(card.Kind) => (null, "it needs the person's decision"),
-                _ => await CheckAsync(card, cancellationToken),
+                _ => await CheckAsync(card, askGitHub: true, cancellationToken),
             };
             var (found, note) = read;
             if (card is null || found is null)
@@ -136,26 +139,46 @@ public sealed class StaleCards(NodeState state, IGitHub github)
                 continue;
             }
 
-            if (!state.CloseCard(card.Id, $"dismissed: {found.Fact}", ClosedBy))
-            {
-                verdicts.Add(new StaleVerdict(id, false, "it was closed meanwhile"));
-                continue;
-            }
-            state.RaiseCard(CardBin.Handled, HandledKind, card.Subject, $"{found.Flight}'s {found.What}: {found.Fact}",
-                $"Card {card.Id} ({card.Title}) closed: the summary proposed it as resolved, and the node read the fact itself.", link: card.Link ?? found.Link);
-            verdicts.Add(new StaleVerdict(id, true, found.Fact));
+            verdicts.Add(Close(card, found, "the summary proposed it as resolved, and the node read the fact itself")
+                ? new StaleVerdict(id, true, found.Fact)
+                : new StaleVerdict(id, false, "it was closed meanwhile"));
         }
         return verdicts;
     }
 
-    /// <summary>What the check read: which flight, what the card was ("#344 conflict"), the fact that settles it, and a page for it.</summary>
-    private sealed record Found(string Flight, string What, string Fact, string? Link = null);
-
-    private async Task<(Found? Found, string Note)> CheckAsync(CardRow card, CancellationToken cancellationToken)
+    /// <summary>
+    /// Closes <paramref name="card"/> for <paramref name="found"/> and leaves the one Handled line, saying <paramref name="how"/> the node came to it.
+    /// False when the card closed meanwhile.
+    /// </summary>
+    public bool Close(CardRow card, Found found, string how)
     {
+        if (!state.CloseCard(card.Id, $"dismissed: {found.Fact}", ClosedBy))
+        {
+            return false;
+        }
+        state.RaiseCard(CardBin.Handled, HandledKind, card.Subject, found.Flight.Length > 0 ? $"{found.Flight}'s {found.What}: {found.Fact}" : $"{found.What}: {found.Fact}",
+            $"Card {card.Id} ({card.Title}) closed: {how}.", link: card.Link ?? found.Link);
+        return true;
+    }
+
+    /// <summary>What the check read: which flight, what the card was ("#344 conflict"), the fact that settles it, and a page for it.</summary>
+    public sealed record Found(string Flight, string What, string Fact, string? Link = null);
+
+    /// <summary>
+    /// Whether <paramref name="card"/>'s fact holds, or why not. With <paramref name="askGitHub"/> false only what the node holds is read.
+    /// A card of the person's decision is never one of these.
+    /// </summary>
+    public async Task<(Found? Found, string Note)> CheckAsync(CardRow card, bool askGitHub, CancellationToken cancellationToken)
+    {
+        if (Decisions.Contains(card.Kind))
+        {
+            return (null, "it needs the person's decision");
+        }
         if (card.Subject.StartsWith(Verbs.PrTargetPrefix, StringComparison.Ordinal))
         {
-            return card.Kind == LegWatch.ReviewStalled ? CheckPrReview(card) : (null, "no check reads this kind of card");
+            return card.Kind == LegWatch.ReviewStalled ? CheckPrReview(card)
+                : GonePrCards.Contains(card.Kind) ? await CheckGonePrAsync(card, askGitHub, cancellationToken)
+                : (null, "no check reads this kind of card");
         }
         if (!card.Subject.StartsWith(Verbs.FlightTargetPrefix, StringComparison.Ordinal))
         {
@@ -190,6 +213,15 @@ public sealed class StaleCards(NodeState state, IGitHub github)
         if (flight.PullRequest is not { } pull)
         {
             return (null, "its flight has no PR the node could read");
+        }
+
+        if (HeldState(flight, pull) is { } held)
+        {
+            return (new Found(flight.Code, $"#{pull} {noun}", $"#{pull} {held} on GitHub", flight.PullRequestUrl), "");
+        }
+        if (!askGitHub)
+        {
+            return (null, "GitHub was not asked");
         }
 
         PullRequest? pr;
@@ -249,6 +281,42 @@ public sealed class StaleCards(NodeState state, IGitHub github)
         var was = card.Choices.FirstOrDefault(c => c.Verb == Verbs.Merge)?.Args.FirstOrDefault();
         var newer = was is { Length: > 0 } && !string.Equals(was, pr.Head, StringComparison.OrdinalIgnoreCase) ? $" at a newer head ({CommitRefs.Short(pr.Head)}, was {CommitRefs.Short(was)})" : $" at {CommitRefs.Short(pr.Head)}";
         return (new Found(flight.Code, what, $"its checks pass{newer}", pr.Url), "");
+    }
+
+    // What the merge queue's tracker and the PR watch already hold of a PR: merged or closed, or null when they do not say.
+    private string? HeldState(FlightRow flight, int number)
+    {
+        if (state.Merges().Any(m => m.Flight == flight.Code && m.Pr == number && m.State == MergeEntryState.Merged))
+        {
+            return ClosedPullRequest.Merged;
+        }
+        return state.PullRequests()?.Closed.FirstOrDefault(p => p.Number == number && string.Equals(p.Url, flight.PullRequestUrl, StringComparison.OrdinalIgnoreCase))?.State;
+    }
+
+    private async Task<(Found? Found, string Note)> CheckGonePrAsync(CardRow card, bool askGitHub, CancellationToken cancellationToken)
+    {
+        if (PrRef.Parse(card.Subject) is not { } pr)
+        {
+            return (null, "its subject names no PR");
+        }
+        var held = state.PullRequests()?.Closed.FirstOrDefault(p => p.Number == pr.Number && string.Equals(p.Repo, pr.Repo, StringComparison.OrdinalIgnoreCase));
+        var (said, url) = (held?.State, held?.Url);
+        if (said is null && askGitHub)
+        {
+            try
+            {
+                var read = await github.PullRequestOfAsync(pr.Repo, pr.Number, cancellationToken);
+                said = read.State.ToLowerInvariant();
+                url = read.Url;
+            }
+            catch (FlightException ex)
+            {
+                return (null, $"GitHub could not be read: {ex.Message}");
+            }
+        }
+        return said is ClosedPullRequest.Merged or ClosedPullRequest.Closed
+            ? (new Found("", $"{pr} {Noun(card.Kind)}", $"{pr} {(said == ClosedPullRequest.Merged ? "merged" : "closed without a merge")} on GitHub", url), "")
+            : (null, said is null ? "GitHub was not asked" : $"{pr} is still {said}");
     }
 
     private static (Found? Found, string Note) CheckFlightReview(CardRow card, FlightRow flight, string what)

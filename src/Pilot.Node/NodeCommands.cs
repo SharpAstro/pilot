@@ -735,7 +735,7 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
         }
         if (command.Verb == Verbs.Raise)
         {
-            return Raise(command);
+            return await RaiseAsync(command, cancellationToken);
         }
         if (command.Verb == Verbs.RunAnyway)
         {
@@ -1596,7 +1596,7 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
     private static partial System.Text.RegularExpressions.Regex CardIdWord();
 
     /// <summary><c>raise &lt;subject&gt; ring|for-you|handled &lt;title&gt; [detail…]</c>: a card from whoever raises it.</summary>
-    private CommandResult Raise(CommandRequest command)
+    private async Task<CommandResult> RaiseAsync(CommandRequest command, CancellationToken cancellationToken)
     {
         var args = command.Args ?? [];
         CardBin? bin = args.Length > 0 ? args[0] switch { "ring" => CardBin.Ring, "for-you" => CardBin.ForYou, "handled" => CardBin.Handled, _ => null } : null;
@@ -1607,6 +1607,31 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
         var detail = string.Join(' ', args.Skip(2)).Trim();
         var title = args[1].Trim();
         var from = string.Equals(command.Who, "cli", StringComparison.Ordinal) ? "" : $" (from {command.Who})";
+        // What settles the card (#2220): a fact that holds already needs no card, and the answer says which it is.
+        CardFact? settledBy = null;
+        if (command.SettledBy is { Length: > 0 } given)
+        {
+            var facts = Get<CardFacts>();
+            var (fact, refusal) = facts.Parse(given);
+            if (fact is null)
+            {
+                return state.Complete(command, refusal);
+            }
+            if (command.Target.StartsWith(Verbs.CardTargetPrefix, StringComparison.Ordinal))
+            {
+                return state.Complete(command, $"--settled-by cannot go with words for an existing card (card/<id>): give it with a card of its own. It takes {CardFacts.Forms}");
+            }
+            if (bin.Value == CardBin.Handled)
+            {
+                return state.Complete(command, $"--settled-by cannot go on a handled line, which is closed already. It takes {CardFacts.Forms}, with ring or flag");
+            }
+            var ask = NodeTraffic.Shared.GhBudget.HeldUntil() is null;
+            if (await facts.HoldsAsync(fact, Get<TimeProvider>().GetUtcNow(), ask, cancellationToken) is { } said)
+            {
+                return state.Complete(command, null, way: $"No card raised: {said}.");
+            }
+            settledBy = fact;
+        }
         string? attachment = null, attachmentExt = null;
         if (command.Attachment is { Length: > 0 } named && KeepCardImage(named, out attachment, out attachmentExt) is { } refused)
         {
@@ -1656,8 +1681,14 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
         var holder = bin == CardBin.ForYou && command.IsItsOwn
             ? Get<Investigator>().Runs.FirstOrDefault(r => string.Equals(r.Name, command.Who, StringComparison.Ordinal))
             : null;
-        var raised = state.RaiseCard(bin.Value, Watchtower.RaisedKind, command.Target, title, (detail.Length > 0 ? detail : null) is { } d ? d + from : from.Length > 0 ? from.Trim() : null,
-            attachment: attachment, attachmentExt: attachmentExt, aboutCard: aboutCard, raisedBy: AuthorOf(command),
+        var body = (detail.Length > 0 ? detail : null) is { } d ? d + from : from.Length > 0 ? from.Trim() : null;
+        if (settledBy is not null)
+        {
+            var closes = CardFacts.ClosedWhen(settledBy);
+            body = body is null ? closes : $"{body}\n\n{closes}";
+        }
+        var raised = state.RaiseCard(bin.Value, Watchtower.RaisedKind, command.Target, title, body,
+            attachment: attachment, attachmentExt: attachmentExt, aboutCard: aboutCard, raisedBy: AuthorOf(command), settledBy: settledBy,
             heldBack: holder is null ? null : new CardHeld { Bin = CardBin.ForYou, By = CardHeld.Investigator, Why = $"{holder.Name} has not ended yet" });
         if (holder is not null && raised is { State: CardState.Open, Held: not null })
         {

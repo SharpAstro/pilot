@@ -170,6 +170,13 @@ public sealed record CardRow
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public CardHeld? Held { get; init; }
 
+    /// <summary>
+    /// The fact that settles the card, as its raiser said (pilot #2220): the node closes it once it sees that fact (<c>CardSettler</c>).
+    /// Null on a card that says none and on one an older node wrote; optional, so <see cref="NodeWire.Version"/> stays.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public CardFact? SettledBy { get; init; }
+
     /// <summary>How many characters of a sha the node and its clients show: the node's CommitRefs and the pages cut to this.</summary>
     public const int ShortShaLength = 9;
 }
@@ -183,6 +190,37 @@ public sealed record CardAuthor
     /// <summary>Its Claude session id, where the node knew it: a name is used again by a later session, the id is not.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? SessionId { get; init; }
+}
+
+/// <summary>A fact that settles a card (<see cref="CardRow.SettledBy"/>): one of the four kinds, with the repo and number, or the flight's code.</summary>
+public sealed record CardFact
+{
+    /// <summary>A flight on the issue <see cref="Number"/> of <see cref="Repo"/>: one not landed, or made after the card.</summary>
+    public const string Flight = "flight";
+
+    /// <summary>The PR <see cref="Number"/> of <see cref="Repo"/> merged.</summary>
+    public const string Merged = "merged";
+
+    /// <summary>The issue <see cref="Number"/> of <see cref="Repo"/> is closed.</summary>
+    public const string Closed = "closed";
+
+    /// <summary>The flight <see cref="Code"/> landed.</summary>
+    public const string Landed = "landed";
+
+    /// <summary><see cref="Flight"/>, <see cref="Merged"/>, <see cref="Closed"/> or <see cref="Landed"/>.</summary>
+    public required string Kind { get; init; }
+
+    /// <summary>The repo on GitHub, <c>owner/name</c>, or its folder name where it has no GitHub remote; null for <see cref="Landed"/>.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Repo { get; init; }
+
+    /// <summary>The issue or PR number; null for <see cref="Landed"/>.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? Number { get; init; }
+
+    /// <summary>The flight's code; set for <see cref="Landed"/> only.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Code { get; init; }
 }
 
 /// <summary>Why a card is held back and where it goes when it is shown (<see cref="CardRow.Held"/>).</summary>

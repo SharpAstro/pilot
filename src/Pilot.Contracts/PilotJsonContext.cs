@@ -73,6 +73,7 @@ namespace Pilot.Contracts;
 [JsonSerializable(typeof(CardProcess))]
 [JsonSerializable(typeof(CardAuthor))]
 [JsonSerializable(typeof(CardHeld))]
+[JsonSerializable(typeof(CardFact))]
 [JsonSerializable(typeof(CardAncestor))]
 [JsonSerializable(typeof(UsageRow))]
 [JsonSerializable(typeof(HoldRow))]

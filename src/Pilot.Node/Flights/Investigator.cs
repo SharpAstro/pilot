@@ -410,7 +410,22 @@ public sealed partial class Investigator(NodeState state, IWorkerLauncher worker
                 return;
             }
         }
-        state.ShowHeldCard(id, "its investigator had ended");
+        Show(id, "its investigator had ended");
+    }
+
+    /// <summary>What checks a held card's fact before it is shown (pilot #2220); null shows it as it is.</summary>
+    public CardSettler? Settler { get; set; }
+
+    private void Show(string id, string why)
+    {
+        if (Settler is { } settler)
+        {
+            settler.ShowHeld(id, why);
+        }
+        else
+        {
+            state.ShowHeldCard(id, why);
+        }
     }
 
     // The run's flagged cards that are still held.
@@ -428,7 +443,7 @@ public sealed partial class Investigator(NodeState state, IWorkerLauncher worker
     {
         foreach (var card in FlaggedOf(run))
         {
-            state.ShowHeldCard(card.Id, why);
+            Show(card.Id, why);
         }
     }
 
@@ -942,7 +957,7 @@ public sealed partial class Investigator(NodeState state, IWorkerLauncher worker
         {
             if (first || now - card.At >= HeldGrace)
             {
-                state.ShowHeldCard(card.Id, why ?? (first ? "the node restarted before the investigator ended" : "no investigator run holds it"));
+                Show(card.Id, why ?? (first ? "the node restarted before the investigator ended" : "no investigator run holds it"));
             }
         }
         foreach (var card in state.Cards(openOnly: true).Where(c => c.Bin == CardBin.Handled && IsHeld(c.Detail) && !holding.Contains(c.Id)))
