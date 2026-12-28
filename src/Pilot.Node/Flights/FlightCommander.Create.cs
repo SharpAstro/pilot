@@ -214,6 +214,10 @@ public sealed partial class FlightCommander
             throw new FlightException($"create-flight: {parseError}");
         }
 
+        // A repo without a PILOT.md does not fly, asked before anything is written or sent on. A path that is no checkout is judged by what comes next.
+        var baseRead = mainCheckout is null ? null : await PilotMd.RequireAsync(planes, mainCheckout, cancellationToken);
+        steps.Mark("pilot-md");
+
         // The item is read once: its labels say which node flies it (OtherNodeOf, below) and what it needs of its node (#255), and its title
         // is the flight's when none was given. One read answers both (a second gh round trip cost as much as the first).
         var givenTitle = string.Join(' ', args.Skip(1)).Trim();
@@ -356,7 +360,7 @@ public sealed partial class FlightCommander
                 note = new CreateNote(code, repoPath, start.Worktree, start.Branch, start.Base, time.GetUtcNow(), repo, item.Tracker, item.Id,
                     command.Target, command.Args ?? [], command.Why, command.Who);
                 notes.Add(note);
-            });
+            }, baseRead);
         }
         // The node lives on and the caller is told, so what was half made goes now; a node that is stopping leaves it to the next start.
         catch (Exception ex) when (note is not null && !cancellationToken.IsCancellationRequested)

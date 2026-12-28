@@ -111,6 +111,8 @@ public sealed partial class FlightCommander
             throw new FlightException($"{Machine} has no checkout of {sent.Repo}, {code}'s repo on {from}");
         }
 
+        await PilotMd.RequireAsync(planes, repoPath, cancellationToken);
+
         var plane = await planes.MakeFromBranchAsync(repoPath, code, sent.Branch, sent.Base, cancellationToken);
         var legs = copy.Legs.Where(l => string.Equals(l.Flight, code, StringComparison.Ordinal)).ToArray();
         var adopted = new FlightMoved
