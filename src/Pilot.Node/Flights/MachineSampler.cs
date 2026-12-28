@@ -549,13 +549,18 @@ public sealed class MachineSampler(NodeState state, TimeProvider time) : Backgro
         return Math.Min(sum, 100);
     }
 
-    /// <summary>The processes whose CPU <see cref="ServingPercent"/> sums: Windows Defender, the search indexer and the compiler server.</summary>
+    /// <summary>The processes <see cref="ServingPercent"/> sums by name: Windows Defender, the search indexer and the compiler server.</summary>
     private static readonly HashSet<string> ServingNames = new(["MsMpEng", "MpDefenderCoreService", "NisSrv", "SearchIndexer", "VBCSCompiler"], StringComparer.OrdinalIgnoreCase);
 
+    // Windows' kernel process. It is matched by pid and name, not by name alone: a program called System.exe reads as System too.
+    private const int SystemPid = 4;
+    private const string SystemName = "System";
+
     /// <summary>
-    /// The share of the whole machine's CPU, capped at 100, that scanners, the indexer and compiler servers which are not the node's
-    /// own used, over all of <paramref name="processes"/> and not only the top few (<see cref="MachineRow.ServingCpuPercent"/>). One
-    /// under a root or in a job's group is the node's own and counts in <see cref="OwnedPercent"/> instead.
+    /// The share of the whole machine's CPU, capped at 100, that scanners, the indexer, compiler servers and Windows' System process
+    /// (pid 4) which are not the node's own used, over all of <paramref name="processes"/> and not only the top few
+    /// (<see cref="MachineRow.ServingCpuPercent"/>). One under a root or in a job's group is the node's own and counts in
+    /// <see cref="OwnedPercent"/> instead.
     /// </summary>
     internal static double ServingPercent(IReadOnlyList<ProcessSample> processes, IReadOnlyDictionary<int, TimeSpan> previous, TimeSpan wall, int cores,
         IReadOnlyDictionary<int, int> parents, IReadOnlyDictionary<int, string> roots,
@@ -564,7 +569,7 @@ public sealed class MachineSampler(NodeState state, TimeProvider time) : Backgro
         var sum = 0d;
         foreach (var p in processes)
         {
-            if (ServingNames.Contains(p.Name) && OwnerOf(p.Pid, parents, roots) is null && JobOf(p.Pid, groups ?? []) is null)
+            if ((ServingNames.Contains(p.Name) || (p.Pid == SystemPid && p.Name == SystemName)) && OwnerOf(p.Pid, parents, roots) is null && JobOf(p.Pid, groups ?? []) is null)
             {
                 sum += ProcessPercent(p.Cpu, previous.TryGetValue(p.Pid, out var was) ? was : null, wall, cores);
             }

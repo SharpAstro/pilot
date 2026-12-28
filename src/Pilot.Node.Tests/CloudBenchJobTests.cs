@@ -381,8 +381,10 @@ public sealed partial class CloudBenchJobTests : JobTestsBase, IAsyncDisposable
     public async Task ABenchStillRunningOnAVmCountsItsHoursSoFarAgainstTheCapSoAnotherOneStaysOnThisMachine()
     {
         var proceed = Gate();
+        var asked = Gate();
         _cloud.Behavior = async (_, token, _) =>
         {
+            asked.TrySetResult();
             await proceed.Task.WaitAsync(token);
             return ScriptedCloudBench.Result();
         };
@@ -390,6 +392,8 @@ public sealed partial class CloudBenchJobTests : JobTestsBase, IAsyncDisposable
         var (jobs, clock, gone) = Runner(Settings(cap: 0.1));
         var first = HandCloudBench(jobs);
         await Until(first, j => j.State == JobState.Running);
+        // The row reads Running before the run behind it has asked the cloud for its VM.
+        await asked.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
         clock.Advance(TimeSpan.FromMinutes(30));
         var blocker = Hand(jobs, Sleep(30));
         await Until(blocker, j => j.State == JobState.Running);

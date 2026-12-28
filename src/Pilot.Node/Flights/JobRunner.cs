@@ -126,6 +126,9 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
     private bool _jobRan;
     private DateTimeOffset _idleSince;
 
+    // The samples taken since then. The first is a delta over a span the ended job ran in, and its CPU no longer counts as pilot's.
+    private int _idleSamples;
+
     // A benchmark queued before this has a count of jobs started ahead that begins here, not at its hand-over.
     private readonly DateTimeOffset _startedAt = time.GetUtcNow();
 
@@ -2136,9 +2139,10 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
     }
 
     /// <summary>
-    /// A benchmark at the head of the queue that has waited past <see cref="BenchQuietWait"/> still waiting on a busy CPU (with no ordinary job running) or a running kept job rings its owner (a Ring card on the job, and a say) naming why and which jobs started ahead of it.
+    /// A benchmark at the head of the queue that has waited past <see cref="BenchQuietWait"/> still waiting on a busy CPU or a running kept job (beside an ordinary job, the CPU is busy only by <see cref="OutsideBesideJobs"/>) rings its owner (a Ring card on the job, and a say) naming why and which jobs started ahead of it.
     /// It tells again, on the same card, once <see cref="BenchQuietWait"/> has passed since the last telling and another job has started ahead. The card closes when the bench starts
-    /// or leaves the queue, or the CPU reads quiet; the bench keeps its place (the owner decides).
+    /// or leaves the queue, or the CPU reads quiet; the bench keeps its place (the owner decides). With no job running, only a sample taken
+    /// since the last one ended is read, and not the first of those; until then the card is neither raised, told again nor closed.
     /// </summary>
     private void CheckBenchBusy()
     {
@@ -2166,12 +2170,20 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
         var outside = OutsideCpu();
         var yields = BenchYields(head);
         // Load outside pilot keeps the CPU busy whether or not pilot's jobs run (they start behind a yielding bench); the total
-        // reading only counts while nothing of pilot's runs, since otherwise it is pilot's own jobs the bench waits on.
+        // reading only counts while nothing of pilot's runs, since otherwise it is pilot's own jobs the bench waits on. Beside an
+        // ordinary job the load those jobs cause does not count either, as for giving way (the test hook gives no split).
         var rows = state.Jobs();
         var live = LiveRunning().Select(id => rows.FirstOrDefault(j => j.Id == id)).OfType<JobRow>().ToList();
         var kept = live.Where(j => j.Kept is not null).ToList();
         var ordinary = live.Count - kept.Count;
-        var busy = (outside is { } o && o > BenchQuietCpu) || (ordinary == 0 && cpuNow is { } c && c > BenchQuietCpu);
+        // With no job running, the held sample from before a look found none still holds the job that ended (its end pumps at once), and
+        // so does part of the first one after it: the card stays as it is until the second is in. A test hook's reading is current.
+        if (live.Count == 0 && (MachineCpu is null || MachineOutsideCpu is null) && _idleSamples < 2)
+        {
+            return;
+        }
+        var counted = ordinary > 0 && MachineOutsideCpu is null && state.Machine() is { } machine ? OutsideBesideJobs(machine) : outside;
+        var busy = (counted is { } o && o > BenchQuietCpu) || (ordinary == 0 && cpuNow is { } c && c > BenchQuietCpu);
         if (!busy && kept.Count == 0)
         {
             state.CloseCardsAbout(subject, "nothing holds the benchmark but jobs that end on their own", BenchBusyKind);
@@ -3110,10 +3122,12 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
 
     /// <summary>
     /// Whether a queued benchmark yields to the jobs behind it, because draining pilot's own jobs would not quieten the CPU: the CPU
-    /// outside pilot, less the scanner's and compiler server's share (<see cref="MachineRow.ServingCpuPercent"/>), or the total CPU
-    /// while no ordinary job runs, has been above <see cref="BenchQuietCpu"/> in every sample for <see cref="BenchYieldAfter"/>, or for
+    /// outside pilot, less the share of the scanner, the indexer, the compiler server and System (<see cref="MachineRow.ServingCpuPercent"/>),
+    /// or the total CPU while no ordinary job runs, has been above <see cref="BenchQuietCpu"/> in every sample for <see cref="BenchYieldAfter"/>, or for
     /// <see cref="BenchYieldAfterLongWait"/> once it has been queued past <see cref="BenchQuietWait"/> (pilot #2136). One sample never
-    /// does it. A running kept job makes it yield at once. No reading means no yield (the benchmark holds the node).
+    /// does it. A running kept job makes it yield at once. No reading means no yield (the benchmark holds the node). Kernel work of the
+    /// person's own programs counts in System too, so it ends by the rule for no running job: the running jobs end, the whole CPU
+    /// counts, and one job behind the benchmark starts at a time, each after the load has lasted again, until the load ends.
     /// </summary>
     private bool BenchYields(JobRow job)
     {
@@ -3163,6 +3177,7 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
         {
             _idleLoad.Clear();
             _idleSince = now;
+            _idleSamples = 0;
         }
         if (MachineOutsideCpu is { } readOutside)
         {
@@ -3172,9 +3187,7 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
         {
             foreach (var sample in samples)
             {
-                // What a scanner or a compiler server does, pilot's own builds cause: no reason to give way while a job runs.
-                double? outside = sample.OutsideCpuPercent is { } share ? Math.Max(0, share - (sample.ServingCpuPercent ?? 0)) : null;
-                _outsideLoad.Add(sample.SampledAt, outside, BenchQuietCpu);
+                _outsideLoad.Add(sample.SampledAt, OutsideBesideJobs(sample), BenchQuietCpu);
             }
         }
         _outsideLoad.EndIfStale(now);
@@ -3182,6 +3195,7 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
         {
             return;
         }
+        _idleSamples += samples.Count(s => s.SampledAt >= _idleSince);
         if (MachineCpu is { } read)
         {
             _idleLoad.Add(now, read(), BenchQuietCpu);
@@ -3195,6 +3209,13 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
         }
         _idleLoad.EndIfStale(now);
     }
+
+    /// <summary>
+    /// The CPU outside pilot that counts while an ordinary job runs: what the scanner, the indexer, the compiler server and System
+    /// spend (<see cref="MachineRow.ServingCpuPercent"/>) pilot's own jobs cause, so it is no reason to give way. Null when not read.
+    /// </summary>
+    private static double? OutsideBesideJobs(MachineRow sample) =>
+        sample.OutsideCpuPercent is { } share ? Math.Max(0, share - (sample.ServingCpuPercent ?? 0)) : null;
 
     /// <summary>
     /// Says that a job went live (started, taken up after a restart or resumed), on whatever thread that was: the next <see cref="NoteLoad"/>
