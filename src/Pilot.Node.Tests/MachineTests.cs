@@ -294,6 +294,16 @@ public sealed class MachineTests
         MachineSampler.ServingPercent(processes, previous, Seconds(20), 1, parents, roots, [("j8", JobGroup(1, 402))]).ShouldBe(30);
     }
 
+    [Fact]
+    public void MachineSystemProcessCpuIsSummedByItsPidAndNameOnly()
+    {
+        // 1 s of one core's 20 s is 5%. A program called System.exe reads as System too, and is not the kernel's.
+        List<MachineSampler.ProcessSample> processes = [new(4, "System", Seconds(2), 1), new(300, "System", Seconds(1), 1)];
+        var previous = processes.ToDictionary(p => p.Pid, _ => TimeSpan.Zero);
+
+        MachineSampler.ServingPercent(processes, previous, Seconds(20), 1, new Dictionary<int, int>(), new Dictionary<int, string>()).ShouldBe(10);
+    }
+
     // ---- Owned CPU by a job's group (#2114). All over 20 s on one core, so 1 s of CPU time is 5%. ----
 
     private static TimeSpan Seconds(double seconds) => TimeSpan.FromSeconds(seconds);

@@ -1875,18 +1875,26 @@ last job ended, however short that job was. More than 45 s without a sample (`Su
 slept, the sampler stopped) begins the time again as well, and a sample from before the node started never counts.
 
 The CPU outside pilot is read for this rule without the share of `MsMpEng`, `MpDefenderCoreService`, `NisSrv` (Windows
-Defender), `SearchIndexer` (Windows Search) and `VBCSCompiler` (the .NET compiler server). They work because a job
-runs, so their load is no reason to start another one. With no ordinary job running the whole CPU counts, theirs
-included. What the machine row and `pilot status` show is unchanged, and the bench itself still starts only when both
-figures are at 15 % or less.
+Defender), `SearchIndexer` (Windows Search), `VBCSCompiler` (the .NET compiler server) and Windows' `System` process
+(pid 4: kernel work such as file system filters, process starts and cache writes). They work because a job runs, so
+their load is no reason to start another one. With no ordinary job running the whole CPU counts, theirs included.
+What the machine row and `pilot status` show is unchanged, and the bench itself still starts only when both figures are
+at 15 % or less.
+
+Kernel load of the person's own programs counts in `System` too, so beside a running job it starts nothing. The running
+jobs end on their own, then the whole CPU counts, and the jobs behind the bench start one at a time, each after the load
+has lasted 1 minute (5 once the bench has waited 30 minutes) and the one before it has ended, until the load ends and
+the bench starts. So the queue moves slowly and is never held for good.
 
 A paused job counts for none of this. While a bench runs, `resume-job` of any other job is refused
 (`benchmark <id> runs alone: resume job <id> once it ends`), since nothing may thaw beside its measurement.
 A bench still queued after 30 minutes rings its owner (`job-bench-busy`) with what it waits on: outside load, the
-busiest processes, and kept jobs by id with how long each may run. The card and the message to the owner's session also
-say how many jobs started ahead of the bench, kept jobs included, and name the last three. A job that starts ahead of
-two queued benches counts for both. The count is not stored: after a node restart it begins again and says so
-(`since the node started`). Both are sent again 30 minutes
+busiest processes, and kept jobs by id with how long each may run. While an ordinary job runs, load of the processes
+named above (`System` included) raises no card, since the bench then waits for that job. Once the last job ends, the
+CPU is read for the card only from the second sample taken after that, since the first still spans that job. The card and the message to
+the owner's session also say how many jobs started ahead of the bench, kept jobs included, and name the last three. A
+job that starts ahead of two queued benches counts for both. The count is not stored: after a node restart it begins
+again and says so (`since the node started`). Both are sent again 30 minutes
 after the last telling if at least one more job has started ahead since; with none, the owner is not told again. An open
 card gets the new words and rings again; a card the person dismissed is not raised again for that bench, while its session
 is still told. Cancelling the bench is the owner's choice.

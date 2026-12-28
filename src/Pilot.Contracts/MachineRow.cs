@@ -67,8 +67,9 @@ public sealed record MachineRow
     /// <summary>
     /// The share of the machine's CPU (0 to 100) that processes other than the node's own spent scanning for viruses, indexing files
     /// or serving a compiler (<c>MsMpEng</c>, <c>MpDefenderCoreService</c>, <c>NisSrv</c>, <c>SearchIndexer</c>, <c>VBCSCompiler</c>),
-    /// summed over every process: load pilot's own builds cause, which a queued benchmark does not give way on. Part of
-    /// <see cref="OutsideCpuPercent"/>, not taken from it. Null on an older node's row.
+    /// and in Windows' <c>System</c> process (pid 4: kernel work such as file system filters, process starts and cache writes, which
+    /// pilot's jobs cause), summed over every process: load pilot's own jobs cause, which a queued benchmark does not give way on. Part
+    /// of <see cref="OutsideCpuPercent"/>, not taken from it. Null on an older node's row.
     /// Optional, so it does not raise <c>NodeWire.Version</c>: an older client ignores it and an older node's row reads null.
     /// </summary>
     public double? ServingCpuPercent { get; init; }
