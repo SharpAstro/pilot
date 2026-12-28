@@ -671,8 +671,6 @@ public static partial class NodeApp
         {
             var state = services.GetRequiredService<NodeState>();
             var reach = services.GetRequiredService<NodeTraffic>().GitHubReach;
-            // The reviews set the card retries, which the settler looks at held cards by.
-            _ = services.GetRequiredService<PrReviews>();
             return new CardSettler(state, new StaleCards(state, services.GetRequiredService<IGitHub>()), services.GetRequiredService<CardFacts>(), services.GetRequiredService<TimeProvider>())
             {
                 OutsideHeld = () => NodeTraffic.Shared.GhBudget.HeldUntil() is not null || reach.IsDown,

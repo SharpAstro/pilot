@@ -1100,6 +1100,25 @@ flight's and a PR's cards too, not only after a summary (the person's decisions 
 queue-dropped cards. Each closed card leaves one Handled line naming the fact. A card held for an investigator is left alone, and its fact is checked
 just before it would be shown.
 
+#### A card held while the same thing is tried again
+
+A card of the node's own about a fixer or a review that failed is not shown while something still tries it. It is raised held (`CardRow.Held.By` is
+`retry`): open in Handled, so no client counts, shows or notifies it, and the digest, the summary and the watchtower do not say it as open. `CardRetries`
+answers from the node's rows what still tries, or nothing:
+
+| Cards | Held while |
+| --- | --- |
+| `pr-fix-failed`, `pr-fix-ended`, `pr-fix-head-moved`, `pr-fix-pushed-unreviewed` | A fixer of the PR works, is saved for a restart or waits for a slot; a review runs or waits for one; or the node is about to press the card and has not looked at it. |
+| `pr-review-lost`, `pr-review-waiting`, `review-stalled` (a hand PR's) | A review of the PR runs or waits for a slot, or a fixer works on it. The review a stall card is about does not hold it; a newer one does. |
+
+The settler looks at a held card as at any other. A review verdict given since the card closes it with one Handled line, as does its own fact. When
+nothing tries any more it is shown, and after 6 hours (`PrReviews.WaitEscalateAfter`) it is shown with what it still waits for. A card bound for the
+ring then goes the way of any ring: the investigator holds it, else the ring judge is asked. A held card survives a node restart and is judged again
+on the first look. A press the node's rules turn down or that is refused ends that wait. `RepeatDetector` counts a held card by the bin it was raised for.
+
+A fixer that is not needed (one works on the PR already, or the PR is merged or closed) is no failure: no card, one line in node.log.
+A fixer that started lets a later failure of the same PR raise its card again.
+
 ### Liveness: no flight derails silently
 
 The node watches every flying leg's worker (`LegWatch`, every 30 s) and never leaves a stalled one unnoticed:

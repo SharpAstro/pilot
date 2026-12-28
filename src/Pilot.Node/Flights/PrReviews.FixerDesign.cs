@@ -134,6 +134,11 @@ public sealed partial class PrReviews
                 [new CardChoice { Label = "Start the fixer again", Verb = Verbs.FixPr, Target = target }]);
             return;
         }
+        catch (NoFixerNeededException ex) when (flight is null)
+        {
+            await SayNoFixerNeededAsync(ex);
+            return;
+        }
         catch (AnnouncedFlightException) when (flight is null)
         {
             // The refusal raised its own card (an author-held branch, say): a second FixFailed card would ring twice.

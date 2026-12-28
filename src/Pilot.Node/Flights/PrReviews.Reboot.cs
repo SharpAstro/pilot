@@ -103,8 +103,12 @@ public sealed partial class PrReviews
                     await StartFixerAsync(pr, review, cancellationToken, conflict: review.FixerDueConflict == true);
                 }
             }
-            catch (AnnouncedFlightException)
+            catch (AnnouncedFlightException ex)
             {
+                if (ex is NoFixerNeededException none)
+                {
+                    await SayNoFixerNeededAsync(none);
+                }
                 // The refusal raised its own card: the wait ends with it.
                 NoFixerDue(pr);
             }

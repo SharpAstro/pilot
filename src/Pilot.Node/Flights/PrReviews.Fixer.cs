@@ -132,6 +132,10 @@ public sealed partial class PrReviews
         {
             await StartFixerAsync(pr, review, cancellationToken);
         }
+        catch (NoFixerNeededException ex)
+        {
+            await SayNoFixerNeededAsync(ex);
+        }
         catch (FlightException ex) when (ex is not AnnouncedFlightException)
         {
             // Retry is the same Fix it: once what stopped it is cleared (a branch checked out elsewhere), it starts the fixer.
@@ -240,6 +244,7 @@ public sealed partial class PrReviews
         }
         catch (NoFixerNeededException ex)
         {
+            await SayNoFixerNeededAsync(ex);
             SettleDecided(pr, review, decided, $"no fixer starts: {ex.Message}");
         }
         catch (AnnouncedFlightException)
@@ -342,11 +347,8 @@ public sealed partial class PrReviews
         return null;
     }
 
-    private async Task<NoFixerNeededException> NoFixerNeededAsync(string why)
-    {
-        await Error.WriteLineAsync($"pr reviews: no fixer started: {why}");
-        return new NoFixerNeededException(why);
-    }
+    // A start the node made on its own, not needed: no card, one line. A command's own refusal is logged by the command.
+    private Task SayNoFixerNeededAsync(NoFixerNeededException ex) => Error.WriteLineAsync($"pr reviews: no fixer started: {ex.Message}");
 
     /// <summary>
     /// Why the node must not start a review of this PR's push now, or null when one may: the PR is open and its head, as GitHub reads it
@@ -598,7 +600,7 @@ public sealed partial class PrReviews
         // before the other started its fixer, so both started one (tianwen#2435 had three fixers for one answer; pilot #1247).
         if ((Of(pr) ?? review).Fixer is { } on)
         {
-            throw await NoFixerNeededAsync($"{pr} has {on} fixing it already");
+            throw new NoFixerNeededException($"{pr} has {on} fixing it already");
         }
         var clone = TrackedClone(pr) ?? throw new FlightException($"{pr.Repo} is not a repo the node tracks, so it makes no changes there");
         if (FlightOwns(pr))
@@ -617,7 +619,7 @@ public sealed partial class PrReviews
         var read = await github.PullRequestOfAsync(pr.Repo, pr.Number, cancellationToken);
         if (!string.Equals(read.State, "OPEN", StringComparison.OrdinalIgnoreCase))
         {
-            throw await NoFixerNeededAsync($"{pr} is {read.State.ToLowerInvariant()}, not open");
+            throw new NoFixerNeededException($"{pr} is {read.State.ToLowerInvariant()}, not open");
         }
         // Its branch is the fork's: the repo's own of that name, if there is one, is another.
         RefuseForkOf(pr, read);
@@ -639,7 +641,7 @@ public sealed partial class PrReviews
         // One fixer per PR, judged from the session store and not only from the row (tianwen#2490 had four).
         if (LiveFixersOf(Of(pr) ?? review) is { Count: > 0 } liveFixers)
         {
-            throw await NoFixerNeededAsync($"{pr} has {liveFixers[0].Name} fixing it already");
+            throw new NoFixerNeededException($"{pr} has {liveFixers[0].Name} fixing it already");
         }
 
         var fetch = await git.RunAsync(["fetch", "--quiet", "origin", $"+refs/heads/{branch}:refs/remotes/origin/{branch}"], clone, cancellationToken);

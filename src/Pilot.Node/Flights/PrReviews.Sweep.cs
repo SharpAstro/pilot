@@ -243,8 +243,12 @@ public sealed partial class PrReviews
                         await StartAsync(pr, cancellationToken);
                     }
                 }
-                catch (AnnouncedFlightException)
+                catch (AnnouncedFlightException ex)
                 {
+                    if (ex is NoFixerNeededException none)
+                    {
+                        await SayNoFixerNeededAsync(none);
+                    }
                     // The refusal raised its own card: the wait ends with it.
                     _queued.TryRemove(Verbs.PrTarget(pr.Repo, pr.Number), out _);
                 }
