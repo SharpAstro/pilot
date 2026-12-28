@@ -228,6 +228,36 @@ public sealed class DigestNewsTests
         News(Raise()).ShouldBe([$"handled:{title}"]);
     }
 
+    [Theory]
+    [InlineData(CardBin.ForYou, DiskSweep.DiskLowKind, "node", "3 GB free")]
+    [InlineData(CardBin.Ring, Watchtower.Down, "watchtower", "The watchtower could not be started")]
+    public void ALowDiskAndAFailedWatchtowerStartAreStillItems(CardBin bin, string kind, string subject, string title)
+    {
+        var open = _state.RaiseCard(bin, kind, subject, title, "detail");
+
+        News(Raise()).ShouldBe([$"card:{open.Id}"]);
+    }
+
+    // #2236: the text and the news read one window, also with a restart between two digests.
+    [Fact]
+    public void AfterARestartTheItemsAreTheHandledLinesTheDigestListed()
+    {
+        _state.RaiseCard(CardBin.Handled, "merge-queued", "flight/PIL1", "Before the last digest");
+        _time.Advance(TimeSpan.FromMinutes(1));
+        Raise();
+        _time.Advance(TimeSpan.FromMinutes(30));
+        _state.RaiseCard(CardBin.Handled, "merge-queued", "flight/PIL2", "In the evening");
+        _time.Advance(TimeSpan.FromHours(13.5));
+        _state.RaiseCard(CardBin.Handled, "merge-queued", "flight/PIL3", "In the morning");
+
+        var card = new Digest(_state, _time).Raise(_time.GetUtcNow());
+
+        var listed = card.Detail.ShouldNotBeNull().Split('\n').Select(l => l.TrimEnd('\r'))
+            .SkipWhile(l => l != "Handled:").Skip(1).TakeWhile(l => l.StartsWith("- ", StringComparison.Ordinal)).Select(l => $"handled:{l[2..]}").ToList();
+        listed.ShouldBe(["handled:In the evening", "handled:In the morning"]);
+        News(card).ShouldBe(listed);
+    }
+
     [Fact]
     public void APushFailedBranchCardIsStillAnItem()
     {
