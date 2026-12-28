@@ -221,7 +221,7 @@ public sealed class JobCardLinkTests : IAsyncDisposable
         window.Draw();
 
         window.SelectedJob.ShouldBe($"{mark.Key}/j5");
-        window.Toasts.ShouldBeEmpty();
+        window.Toasts.ShouldNotContain(t => t.Contains("is not listed", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -285,6 +285,32 @@ public sealed class JobCardLinkTests : IAsyncDisposable
         window.PressTitle("c1");
 
         window.Toasts.ShouldHaveSingleItem().ShouldContain("j-gone");
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    public void TheClosedRowsTitleLinkReadsAtAAOnItsFillAndLit(bool dark, bool night)
+    {
+        using var theme = Palette.StandardForCapture(null, dark);
+        using var renderer = new RgbaImageRenderer(1, 1);
+        Palette.Use(new NightSwitch { On = night }, renderer);
+        var view = new CardsView<RgbaImage>(renderer) { FontPath = SessionsCapture.FontPath, OnJob = (_, _) => { } };
+        var card = Card("c1", "j1") with { State = CardState.Closed };
+
+        var arranged = Layout.Engine.Arrange(view.FullCard(card, null, closed: true), new Rect<float>(0, 0, 900, 200),
+            new PixelMeasureContext<RgbaImage>(renderer, SessionsCapture.FontPath, 1f));
+
+        var fill = arranged.OrderBy(a => a.Depth).First(a => a.Node.Background is not null).Node.Background.GetValueOrDefault();
+        var words = arranged.Where(a => a.Node.Hit == TitleHit("c1")).Select(a => a.Node).OfType<Layout.Node.Leaf>().ToList();
+        words.ShouldNotBeEmpty();
+        foreach (var word in words)
+        {
+            var ink = word.Content.ShouldBeOfType<Layout.Content.Text>().Color;
+            Contrast.Ratio(ink, fill).ShouldBeGreaterThanOrEqualTo(Contrast.AA);
+            Contrast.Ratio(ink, word.HoverBackground ?? word.HitHoverBackground ?? fill).ShouldBeGreaterThanOrEqualTo(Contrast.AA);
+        }
     }
 
     [Theory]

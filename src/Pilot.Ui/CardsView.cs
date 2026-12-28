@@ -2168,7 +2168,8 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
         float titleSize, float summarySize, string meta, NotificationsColors tokens, string? gridMeta = null)
     {
         // A card about a job keeps its title as the link to it once closed, in a link ink that reads on the row's toned fill, lit too.
-        var title = JobTitle(card, titleSize, Contrast.Readable(Contrast.Readable(Link, fill, Bright), CardHover, Bright), 0)
+        var reach = ReferenceEquals(Palette.Current, Palette.Night) ? Palette.NightPureRed : Bright;
+        var title = JobTitle(card, titleSize, Contrast.Readable(Contrast.Readable(Link, fill, reach), CardHover, reach), 0)
             ?? WrappedProse.Of(Titled(card), titleSize, ink, 0, legs: linker.Legs, legLink: linker.Link(titleSize));
         var said = string.Join(' ', CardSummaryLines.Of(WrappedProse.Bound(card.Summary ?? "", SummaryChars)));
         Layout.Node summary = said.Length > 0 ? WrappedProse.Of(said, summarySize, ink, legs: linker.Legs, legLink: linker.Link(summarySize)) : Layout.Builder.Spacer();

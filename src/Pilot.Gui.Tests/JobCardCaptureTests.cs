@@ -59,6 +59,8 @@ public sealed class JobCardCaptureTests
         },
     ], Now()), "live from the node", Now());
 
+    private static SessionsScreen Empty() => new([], "live from the node", Now());
+
     public static TheoryData<int, bool> Sizes() => new() { { 420, false }, { 900, false }, { 420, true }, { 900, true } };
 
     [Theory]
@@ -66,7 +68,7 @@ public sealed class JobCardCaptureTests
     public void TheJobCardsAndAReviewedJobsDetailsDrawNothingOverText(int width, bool night)
     {
         using var renderer = new RgbaImageRenderer(1, 1);
-        var cards = new CardsView<RgbaImage>(renderer) { FontPath = SessionsCapture.FontPath, Clock = Now };
+        var cards = new CardsView<RgbaImage>(renderer) { FontPath = SessionsCapture.FontPath, Clock = Now, OnJob = (_, _) => { } };
         // The panel paints with whatever palette the window's Night switch picked for the frame, as the chrome picks it.
         Palette.Use(new NightSwitch { On = night }, renderer);
         var measure = new PixelMeasureContext<RgbaImage>(renderer, SessionsCapture.FontPath, 1f);
@@ -90,7 +92,7 @@ public sealed class JobCardCaptureTests
         const int height = 900;
         using var cardShot = new RgbaImageRenderer((uint)width, height);
         Palette.Use(new NightSwitch { On = night }, cardShot);
-        new CardsView<RgbaImage>(cardShot) { FontPath = SessionsCapture.FontPath, Clock = Now }
+        new CardsView<RgbaImage>(cardShot) { FontPath = SessionsCapture.FontPath, Clock = Now, OnJob = (_, _) => { } }
             .Render(CardsScreen.From([.. Cards]), new RectF32(0, 0, width, height));
         File.WriteAllBytes(Path.Combine(folder, $"job-cards-{mode}-{width}.png"), PngWriter.Encode(cardShot.Surface.Pixels, width, height));
 
@@ -101,5 +103,17 @@ public sealed class JobCardCaptureTests
         shown.Jobs.Select(screen, screen.Lines[0]);
         shown.Jobs.Render(screen, new RectF32(0, 0, width, height));
         File.WriteAllBytes(Path.Combine(folder, $"job-details-{mode}-{width}.png"), PngWriter.Encode(jobShot.Surface.Pixels, width, height));
+
+        // The Notifications page's closed row of the first card: the card open for one frame, closed the next.
+        using var closedShot = new RgbaImageRenderer((uint)width, height);
+        var page2 = new PilotChrome<RgbaImage>(closedShot, new SessionsView<RgbaImage>(closedShot)) { FontPath = SessionsCapture.FontPath, Clock = Now };
+        page2.Night.On = night;
+        page2.LinkCardTranscripts(() => Empty(), () => new FlightsScreen([], "live", Now()), jobs: () => screen);
+        page2.Show(PilotPage.Notifications);
+        var area = new RectF32(0, 0, width, height);
+        page2.Render(Empty(), null, CardsScreen.From([Cards[0]]), screen, area);
+        page2.Render(Empty(), null, CardsScreen.From([Cards[0] with { State = CardState.Closed }]), screen, area);
+        page2.Render(Empty(), null, CardsScreen.From([Cards[0] with { State = CardState.Closed }]), screen, area);
+        File.WriteAllBytes(Path.Combine(folder, $"job-closed-row-{mode}-{width}.png"), PngWriter.Encode(closedShot.Surface.Pixels, width, height));
     }
 }
