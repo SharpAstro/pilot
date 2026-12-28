@@ -23,7 +23,10 @@ public sealed class CardSettler(NodeState state, StaleCards stale, CardFacts fac
     public static readonly TimeSpan AskEvery = TimeSpan.FromMinutes(5);
 
     /// <summary>How long changes gather before the look that follows them.</summary>
-    public static readonly TimeSpan Gather = TimeSpan.FromSeconds(1);
+    public static readonly TimeSpan DefaultGather = TimeSpan.FromSeconds(1);
+
+    /// <summary>How long changes gather before the look that follows them; <see cref="DefaultGather"/> unless a test says otherwise.</summary>
+    public TimeSpan Gather { get; init; } = DefaultGather;
 
     private const string Saw = "the node saw the fact that settles it";
 

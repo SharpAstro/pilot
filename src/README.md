@@ -1077,6 +1077,29 @@ GitHub, its labels included, and where the label is not on it nothing is done an
   for where the review stands (`passed`, `changes`, `reviewing`).
 - **A PR pilot never touched** starts a review, as `pilot review pr` does (above).
 
+### Cards that close by themselves (pilot #2220)
+
+A card closes by itself once the node reads the fact that settles it, with nobody asking. `pilot ring` and `pilot flag` (and the MCP tools)
+take `--settled-by`:
+
+| Form | Holds when |
+| --- | --- |
+| `flight:<repo>#<n>` | A flight on issue `n` that has not landed, or was made after the card, on this node; a reachable peer's flight counts too. |
+| `merged:<owner/repo>#<n>` | The PR merged. |
+| `closed:<repo>#<n>` | The issue is closed. |
+| `landed:<CODE>` | The flight landed (archived or not). |
+
+`<repo>` is a tracked repo's folder name or `owner/name`. Another form, a repo the node does not track, a `handled` line or words for an existing
+card (`card/<id>`) are refused, naming the forms. A fact that holds already raises no card, and the answer says which fact it is. Otherwise the
+card's detail ends in one line saying what closes it.
+
+`CardSettler` looks at the open cards when something changes, from what the node holds (flights, landings, the merge queue and the PR watch), and once a
+minute, when GitHub and the peers are asked too: at most every 5 minutes for a card, and not while the GitHub budget or an outage holds. What cannot
+be read (GitHub silent, rate limited, a peer that does not answer) is never a yes, and the card stays open. It runs the checks of `StaleCards` for a
+flight's and a PR's cards too, not only after a summary (the person's decisions are never closed so), including a gone hand PR's lost, waiting and
+queue-dropped cards. Each closed card leaves one Handled line naming the fact. A card held for an investigator is left alone, and its fact is checked
+just before it would be shown.
+
 ### Liveness: no flight derails silently
 
 The node watches every flying leg's worker (`LegWatch`, every 30 s) and never leaves a stalled one unnoticed:
