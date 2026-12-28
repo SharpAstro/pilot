@@ -42,12 +42,12 @@ public abstract class FlightMoveTestsBase : IAsyncDisposable
     private protected readonly LegCommander _senderLegs;
     private protected readonly MovePeer _peer;
 
-    protected FlightMoveTestsBase()
+    protected FlightMoveTestsBase(bool withPilotMd = true)
     {
         // Two machines' clones of one GitHub repo: both name github.com as origin, which this machine's git turns into the bare folder.
         _repos = new SeededRepos(_root);
         _senderGit = new RefusingGit(_repos.Git);
-        SeedRepo.MakeOn(_repos, Path.Combine(_root, "receiver"));
+        SeedRepo.MakeOn(_repos, Path.Combine(_root, "receiver"), withPilotMd);
         var origin = Path.Combine(_root, "receiver", "origin.git");
         Git(Receiving, "config", "remote.origin.url", $"https://github.com/{GitHub}.git");
         Git(Receiving, "config", $"url.{origin}.insteadOf", $"https://github.com/{GitHub}.git");
@@ -266,6 +266,9 @@ public abstract class FlightMoveTestsBase : IAsyncDisposable
 
         public bool Maintenance { get; set; }
 
+        /// <summary>Whether DE1 does not answer at all, as a node that has gone down.</summary>
+        public bool Down { get; set; }
+
         public string? Checkout { get; init; }
 
         /// <summary>The labels and taints DE1 says it has (#255), as the receiver's own settings hold them.</summary>
@@ -279,7 +282,7 @@ public abstract class FlightMoveTestsBase : IAsyncDisposable
 
         public List<CommandRequest> Sent { get; } = [];
 
-        public Task<NodeInfo> NodeAsync(CancellationToken cancellationToken) => Task.FromResult(new NodeInfo
+        public Task<NodeInfo> NodeAsync(CancellationToken cancellationToken) => Down ? throw new HttpRequestException("connection refused") : Task.FromResult(new NodeInfo
         {
             WireVersion = NodeWire.Version, Version = "0", MachineName = "DE1", MachinePrefix = "DE1", ProcessId = 1, StartedAt = DateTimeOffset.UtcNow,
             DataFolder = "/data", SocketPath = "/sock", Stream = "s", Maintenance = Maintenance, AcceptsFleetFlights = true, Labels = Labels, Taints = Taints,

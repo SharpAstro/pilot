@@ -439,7 +439,7 @@ public sealed class FakeRepoGitTests : IDisposable
         RunOn(_git, Repo, "show", "--name-only", "--format=", "HEAD").ShouldBe(".github/workflows/dotnet.yml\nother.txt");
         RunOn(_git, Repo, "ls-tree", "--name-only", "HEAD", ".github/workflows/").ShouldBe(".github/workflows/dotnet.yml");
         RunOn(_git, Repo, "ls-tree", "--name-only", "HEAD", ".github/").ShouldBe(".github/workflows");
-        RunOn(_git, Repo, "ls-tree", "-r", "--name-only", "HEAD").ShouldBe(".github/workflows/dotnet.yml\nREADME.md\nTianwen.slnx\nother.txt");
+        RunOn(_git, Repo, "ls-tree", "-r", "--name-only", "HEAD").ShouldBe(".github/workflows/dotnet.yml\nPILOT.md\nREADME.md\nTianwen.slnx\nother.txt");
         RunOn(_git, Repo, "grep", "-l", "-i", "-F", "-e", "\"nope\"", "-e", "ON: PUSH", "HEAD", "--", "*.yml", "*.props").ShouldBe("HEAD:.github/workflows/dotnet.yml");
         _git.Run(["grep", "-l", "-F", "-e", "ON: PUSH", "HEAD", "--", "*.yml"], Repo).Ok.ShouldBeFalse();
         RunOn(_git, Repo, "checkout", "-q", "main");
@@ -587,6 +587,9 @@ public sealed class FakeRepoGitTests : IDisposable
         Ask("plane", "diff-tree", "-r", "-z", "--raw", "--no-renames", "--no-abbrev", "--ignore-submodules=none", "origin/main", "HEAD"),
         Ask("plane", "show", "origin/main:README.md"),
         Ask("plane", "show", "origin/main:PILOT.md"),
+        Ask("plane", "ls-tree", "--name-only", "origin/main", "--", "PILOT.md"),
+        Ask("plane", "ls-tree", "--name-only", "origin/main", "--", "NOTHERE.md"),
+        Ask("plane", "ls-tree", "--name-only", "origin/nothing", "--", "PILOT.md"),
         Ask("plane", "rev-parse", "--verify", "--quiet", "refs/remotes/origin/flight/x"),
         Ask("plane", "rev-parse", "--verify", "--quiet", "refs/remotes/origin/main"),
         Ask("plane", "symbolic-ref", "--short", "refs/remotes/origin/HEAD"),

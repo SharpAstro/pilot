@@ -124,8 +124,9 @@ internal sealed class FakeRepoGit : IGit
     /// A model of the repo the review tests build: <c>tianwen</c> under <paramref name="root"/>, with one commit on main. With <paramref name="withOrigin"/> it has a bare origin beside it
     /// holding that commit, as <see cref="SeedRepo"/> makes them; without, it is a <c>git init</c> repo with no remote, as the leg and overlap tests build.
     /// <paramref name="withSolution"/> adds the stub solution a check that builds or tests needs in the plane's root (leg plan refuses a repo without one).
+    /// <paramref name="withPilotMd"/> commits the PILOT.md without which no flight is made in a repo.
     /// </summary>
-    public FakeRepoGit(string root, bool withOrigin = true, bool withSolution = true)
+    public FakeRepoGit(string root, bool withOrigin = true, bool withSolution = true, bool withPilotMd = true)
         : this(root)
     {
         var repoPath = Path.Combine(root, "tianwen");
@@ -138,6 +139,10 @@ internal sealed class FakeRepoGit : IGit
         if (withSolution)
         {
             tree["Tianwen.slnx"] = "<Solution />\n";
+        }
+        if (withPilotMd)
+        {
+            tree["PILOT.md"] = SeedRepo.PilotMdText;
         }
         var first = MakeCommit([], tree, "first");
         repo.Refs["refs/heads/main"] = first.Id;
@@ -1592,13 +1597,20 @@ internal sealed class FakeRepoGit : IGit
         return found.Count == 0 ? new GitRun(1, "", "") : Ok(string.Concat(found));
     }
 
-    /// <summary><c>git ls-tree --name-only &lt;commit&gt; &lt;folder&gt;/</c>: the paths directly in the folder of the commit, folders as their path without a slash.</summary>
+    /// <summary>
+    /// <c>git ls-tree --name-only &lt;commit&gt; &lt;folder&gt;/</c>: the paths directly in the folder of the commit, folders as their path without a slash.
+    /// <c>git ls-tree --name-only &lt;commit&gt; -- &lt;file&gt;</c>: the file's path when the commit holds it, else nothing.
+    /// </summary>
     private GitRun LsTree(List<string> a, Worktree? wt)
     {
         // -r --name-only <commit>: every file of the commit, by path.
         if (a is ["-r", "--name-only", var all] && !all.StartsWith('-'))
         {
             return Resolve(all, wt) is { } tip ? Ok(string.Concat(_commits[tip].Tree.Keys.Order(StringComparer.Ordinal).Select(k => k + "\n"))) : Fail($"fatal: Not a valid object name {all}", 128);
+        }
+        if (a is ["--name-only", var at, "--", var file] && !at.StartsWith('-') && !file.EndsWith('/'))
+        {
+            return Resolve(at, wt) is { } commit ? Ok(_commits[commit].Tree.ContainsKey(file) ? file + "\n" : "") : Fail($"fatal: Not a valid object name {at}", 128);
         }
         if (a is not ["--name-only", var rev, var folder] || !folder.EndsWith('/') || rev.StartsWith('-'))
         {

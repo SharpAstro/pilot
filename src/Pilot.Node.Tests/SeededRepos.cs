@@ -46,16 +46,21 @@ internal sealed class SeededRepos : IDisposable
     public Planes Planes() => new(Git);
 
     /// <summary>
-    /// A repo <c>root/&lt;name&gt;</c> with one commit of <c>README.md</c> and any <paramref name="files"/> (path to content).
+    /// A repo <c>root/&lt;name&gt;</c> with one commit of <c>README.md</c>, a PILOT.md unless <paramref name="withPilotMd"/> is false (no flight is made
+    /// in a repo without one) and any <paramref name="files"/> (path to content).
     /// <paramref name="remoteUrl"/> is the origin remote it names (a GitHub URL, which no model serves); with <paramref name="withOrigin"/> a bare copy
     /// under <c>root/origins</c> is made and fetched from instead of GitHub, and origin's HEAD is set.
     /// </summary>
-    public string Seed(string name, string? remoteUrl = null, bool withOrigin = false, IReadOnlyDictionary<string, string>? files = null)
+    public string Seed(string name, string? remoteUrl = null, bool withOrigin = false, IReadOnlyDictionary<string, string>? files = null, bool withPilotMd = true)
     {
         var repo = Path.Combine(_root, name);
         Directory.CreateDirectory(repo);
         Run(repo, "init", "-q", "-b", "main");
         File.WriteAllText(Path.Combine(repo, "README.md"), "hello\n");
+        if (withPilotMd)
+        {
+            File.WriteAllText(Path.Combine(repo, "PILOT.md"), SeedRepo.PilotMdText);
+        }
         foreach (var (path, content) in files ?? new Dictionary<string, string>())
         {
             var file = Path.Combine(repo, path);

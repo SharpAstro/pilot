@@ -170,6 +170,7 @@ public sealed class OverrideReasonTests
         Directory.CreateDirectory(repo);
         Git(repo, "init", "-q", "-b", "main");
         await File.WriteAllTextAsync(Path.Combine(repo, "README.md"), "hello\n", Ct);
+        await File.WriteAllTextAsync(Path.Combine(repo, "PILOT.md"), SeedRepo.PilotMdText, Ct);
         Git(repo, "add", ".");
         Git(repo, "-c", "user.email=t@example.com", "-c", "user.name=t", "commit", "-q", "-m", "first");
         var bare = Path.Combine(node.Folder, "origin.git");

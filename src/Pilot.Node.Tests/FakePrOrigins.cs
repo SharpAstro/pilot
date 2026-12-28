@@ -46,6 +46,7 @@ internal static class FakePrOrigins
         Git(git, root, "init", "-q", "--bare", "-b", "main", origin);
         Git(git, work, "init", "-q", "-b", "main");
         File.WriteAllText(Path.Combine(work, "README.md"), "hello\n");
+        File.WriteAllText(Path.Combine(work, "PILOT.md"), SeedRepo.PilotMdText);
         Commit(git, work, "first");
         Git(git, work, "remote", "add", "origin", origin);
         Git(git, work, "push", "-q", "origin", "HEAD:main");
