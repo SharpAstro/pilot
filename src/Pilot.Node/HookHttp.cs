@@ -115,6 +115,11 @@ public sealed class HookHttp(NodeOptions options, HookBook hooks, StopGate stopG
             var reason = await Task.Run(() => MergeGuard.Decide(json, git, options.Machine, options.WatchtowerFolder, OfTheNode) ?? TestGuard.Decide(json, OfTheNode), cancellationToken);
             if (reason is not null)
             {
+                // Given up while the guards decided, which the run of them does not observe: the deny goes unread and the line runs.
+                if (cancellationToken.IsCancellationRequested)
+                {
+                    Hear(json, shellLines.Missed);
+                }
                 return Results.Text(MergeGuard.Answer(reason), "application/json");
             }
         }

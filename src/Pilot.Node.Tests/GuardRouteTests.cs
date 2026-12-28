@@ -35,6 +35,9 @@ public sealed class GuardRouteTests : IDisposable
     private readonly ManualTime _time = new(new DateTimeOffset(2026, 12, 28, 9, 0, 0, TimeSpan.Zero));
     private readonly ShellLines _lines;
 
+    // What happens while the guards ask git.
+    private Action? _whileDeciding;
+
     public GuardRouteTests()
     {
         var data = Path.Combine(_root, "data");
@@ -43,7 +46,11 @@ public sealed class GuardRouteTests : IDisposable
         _lines = new ShellLines(_time);
         var tracker = new SessionTracker(_state, new FakeClaudeAgents(), _profile.Options(), () => false, TimeProvider.System, NullLogger<SessionTracker>.Instance);
         _http = new HookHttp(_options, _book, new StopGate(_state, new Planes(new FakeRepoGit(_root)), TimeProvider.System), new PermissionGate(_state),
-            new DesignerGuard(_state, new DesignStore(Path.Combine(data, "designs"))), tracker, TimeProvider.System, _lines, NullLogger<HookHttp>.Instance, Git("main"));
+            new DesignerGuard(_state, new DesignStore(Path.Combine(data, "designs"))), tracker, TimeProvider.System, _lines, NullLogger<HookHttp>.Instance, (cwd, args) =>
+            {
+                _whileDeciding?.Invoke();
+                return Git("main")(cwd, args);
+            });
     }
 
     public void Dispose()
@@ -242,6 +249,23 @@ public sealed class GuardRouteTests : IDisposable
 
         await Should.ThrowAsync<OperationCanceledException>(() => _http.GuardAsync(context, given.Token));
 
+        _lines.Of(Session).ShouldSatisfyAllConditions(h => h.Lines.ShouldBeEmpty(), h => h.AllSince.ShouldBe(_time.GetUtcNow()));
+        _lines.Of("another").Lines.Count.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task ALineRefusedAfterItsPostWasGivenUpLeavesItsSessionsLinesNotCountedAsAll()
+    {
+        await GuardAsync(Request(Input("git status")));
+        _lines.Add("another", "git log");
+        _time.Advance(TimeSpan.FromMinutes(1));
+        using var given = new CancellationTokenSource();
+        _whileDeciding = given.Cancel;
+
+        var answer = await _http.GuardAsync(Request(Input("git push && pilot flight review TIA1 pass \"ok\"")), given.Token);
+
+        given.IsCancellationRequested.ShouldBeTrue();
+        answer.ShouldNotBeOfType<Microsoft.AspNetCore.Http.HttpResults.NoContent>();
         _lines.Of(Session).ShouldSatisfyAllConditions(h => h.Lines.ShouldBeEmpty(), h => h.AllSince.ShouldBe(_time.GetUtcNow()));
         _lines.Of("another").Lines.Count.ShouldBe(1);
     }
