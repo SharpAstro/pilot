@@ -741,6 +741,95 @@ public sealed class BenchSlotTests : JobTestsBase
         await gone(later);
     }
 
+    // A sample where all the CPU outside pilot is the System process's, its serving share worked out as the sampler works it out.
+    private void PutSystem(Clock clock, double system, double owned = 0)
+    {
+        // 16 cores over 15 s offer 240 s of CPU time, so System used this much of them.
+        var wall = TimeSpan.FromSeconds(15);
+        List<MachineSampler.ProcessSample> processes = [new(4, "System", TimeSpan.FromSeconds(system * 2.4), 1)];
+        var serving = MachineSampler.ServingPercent(processes, new Dictionary<int, TimeSpan> { [4] = TimeSpan.Zero }, wall, 16,
+            new Dictionary<int, int>(), new Dictionary<int, string>());
+        _state.PutMachine(new MachineRow
+        {
+            SampledAt = clock.GetUtcNow(), CpuPercent = owned + system, OwnedCpuPercent = owned, ServingCpuPercent = serving,
+            Cores = 16, MemoryUsed = 8L << 30, MemoryTotal = 32L << 30, Processes = [],
+        });
+    }
+
+    [Fact]
+    public async Task SystemLoadBesideARunningJobStartsNothingBehindTheBenchmark()
+    {
+        var (jobs, clock, _, gone) = Idle();
+        jobs.MaxRunning = 4;
+        void Sample() => PutSystem(clock, 20, owned: 40);
+        Sample();
+        var first = Hand(jobs, Sleep(30));
+        await Until(first, j => j.State == JobState.Running);
+        var bench = HandBench(jobs, Echo("bench"));
+        var later = Hand(jobs, Sleep(30));
+
+        Pass(jobs, clock, TimeSpan.FromMinutes(10), Sample);
+
+        Row(later).State.ShouldBe(JobState.Queued);
+        Row(bench).State.ShouldBe(JobState.Queued);
+        Row(bench).Step.ShouldNotBeNull().ShouldContain($"job {first} is running");
+        await gone(first);
+    }
+
+    [Fact]
+    public async Task SystemLoadWithNoPilotJobRunningStartsOneJobBehindTheBenchmarkAtATime()
+    {
+        var (jobs, clock, _, gone) = Idle();
+        jobs.MaxRunning = 4;
+        var system = 20d;
+        void Sample() => PutSystem(clock, system);
+        Sample();
+        // The bench is queued on a busy CPU with nothing running, so what is queued after it waits behind it.
+        var bench = HandBench(jobs, Echo("bench"));
+        var one = Hand(jobs, Sleep(30));
+        var two = Hand(jobs, Sleep(30));
+
+        Pass(jobs, clock, TimeSpan.FromSeconds(45), Sample);
+        Row(one).State.ShouldBe(JobState.Queued);
+        Pass(jobs, clock, TimeSpan.FromSeconds(30), Sample);
+        await Until(one, j => j.State == JobState.Running);
+        Pass(jobs, clock, TimeSpan.FromMinutes(5), Sample);
+        Row(two).State.ShouldBe(JobState.Queued);
+
+        await gone(one);
+        Pass(jobs, clock, TimeSpan.FromSeconds(45), Sample);
+        Row(two).State.ShouldBe(JobState.Queued);
+        Pass(jobs, clock, TimeSpan.FromSeconds(30), Sample);
+        await Until(two, j => j.State == JobState.Running);
+        await gone(two);
+
+        system = 2;
+        Sample();
+        Look(jobs);
+        (await Until(bench, j => j.State is JobState.Running or JobState.Succeeded)).Kind.ShouldBe(JobKind.Bench);
+    }
+
+    [Fact]
+    public async Task ABenchPastTheBoundRingsForSystemLoadOnlyOnceNoOrdinaryJobRuns()
+    {
+        var (jobs, clock, _, gone) = Idle();
+        jobs.MaxRunning = 4;
+        void Sample() => PutSystem(clock, 20, owned: 40);
+        Sample();
+        var first = Hand(jobs, Sleep(30));
+        await Until(first, j => j.State == JobState.Running);
+        var bench = HandBench(jobs, Echo("bench"));
+
+        Pass(jobs, clock, TimeSpan.FromMinutes(31), Sample);
+        BenchCards().ShouldBeEmpty();
+
+        await gone(first);
+        PutSystem(clock, 20);
+        Look(jobs);
+
+        BenchCards().ShouldHaveSingleItem().Subject.ShouldBe(Verbs.JobTarget(bench));
+    }
+
     [Fact]
     public void ABenchStillWaitsWhenTheOnlyOutsideLoadRunsAtIdle()
     {
