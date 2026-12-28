@@ -39,7 +39,16 @@ internal sealed record JobLine
     public NodeMark? Node { get; init; }
 
     /// <summary>What the selection follows: its id, which another node's job may share, so with that node's key before it.</summary>
-    public string Key => Node is null or { Here: true } ? Id : $"{Node.Key}/{Id}";
+    public string Key => KeyOf(Node, Id);
+
+    /// <summary>The <see cref="Key"/> of job <paramref name="id"/> on <paramref name="node"/> (null: this window's).</summary>
+    public static string KeyOf(NodeMark? node, string id) => node is null or { Here: true } ? id : $"{node.Key}/{id}";
+
+    /// <summary>For the row of a job another node handed over: the key that node's own row of it had, which a card of that node names. Null otherwise.</summary>
+    public string? MirrorKey { get; init; }
+
+    /// <summary>Whether this row is the job a jump to <paramref name="key"/> asks for.</summary>
+    public bool Is(string key) => Key == key || MirrorKey == key;
 
     /// <summary>Whether it is running with its process tree frozen.</summary>
     public bool Paused => Row.State == JobState.Running && Row.PausedAt is not null;
@@ -463,6 +472,42 @@ internal sealed class JobsView<TSurface>(Renderer<TSurface> renderer) : PilotWid
         {
             ListCursor.Open(ListId, index, screen.Lines.Count);
             _count = screen.Lines.Count;
+            _reveal = job.Key;
+            _revealLaidOut = false;
+        }
+    }
+
+    // The job a jump selected, to scroll to once the list it is in has been laid out; and the rows of the last tree built.
+    private string? _reveal;
+    private bool _revealLaidOut;
+    private int _laidOutRows;
+
+    /// <summary>A step of the person's own ends a jump's pending scroll.</summary>
+    protected override void CursorMoved(int index) => _reveal = null;
+
+    /// <summary>The list's own viewport, as last laid out: what a jump's row is brought into.</summary>
+    internal RectF32 ListViewport => _scroll.Viewport;
+
+    // The rows are all one height (RowHeight), so the list's extent says where each one stands, in pixels or in cells. The frame that
+    // applied a jump has not been laid out yet, so the scroll waits for the next one.
+    private void Reveal(JobsScreen screen)
+    {
+        if (_reveal is not { } want)
+        {
+            return;
+        }
+        if (!_revealLaidOut || _scroll.TotalAtoms <= 0 || _laidOutRows <= 0)
+        {
+            _revealLaidOut = true;
+            Changed?.Invoke();
+            return;
+        }
+        _reveal = null;
+        var index = screen.Lines.ToList().FindIndex(l => l.Key == want);
+        if (index >= 0)
+        {
+            var row = (float)_scroll.TotalAtoms / _laidOutRows;
+            _scroll.RevealExtent(index * row, (index + 1) * row);
         }
     }
 
@@ -525,6 +570,8 @@ internal sealed class JobsView<TSurface>(Renderer<TSurface> renderer) : PilotWid
         _count = screen.Lines.Count;
         var selected = Selected >= 0 && Selected < screen.Lines.Count ? screen.Lines[Selected] : null;
         _shown = [.. screen.Lines.Select(l => l.Key)];
+        Reveal(screen);
+        _laidOutRows = screen.Lines.Count;
         Follow(selected);
         return Build(screen, selected);
     }

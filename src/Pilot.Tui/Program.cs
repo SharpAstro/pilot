@@ -714,6 +714,8 @@ while (!stop.IsCancellationRequested)
         var bar = chrome.Notifications;
         // Ahead of the toasts and the page: a pairing that this terminal began opens by itself, and one that is shown goes on.
         chrome.FollowPairings(pages.Cards);
+        // A jump to a job the feed did not hold selects it once these pages hold it, or says it is not listed (the window does this in its Render).
+        chrome.SettleAwaitedJob(pages.Jobs);
         bar.Sync(pages.Cards.Open, card => cards.NodeOf(card)?.Name, now);
         chrome.Legs = LegBook.For(pages.Flights.Lines, chrome.Legs);
         chrome.ObserveEvents(pages.Jobs, pages.Flights, designReads.Screen(pages.Sessions.Source, now, null), now);

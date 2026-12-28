@@ -151,6 +151,9 @@ internal sealed class PilotChrome<TSurface>
     // The host's own page switch, as the links were given it: where Back puts the page when the host keeps it.
     private Action<PilotPage>? _show;
 
+    // The Background tasks page as it is now, for a jump to a job (OpenJob); set by LinkCardTranscripts.
+    private Func<JobsScreen>? _jobs;
+
     private readonly Renderer<TSurface> _renderer;
 
     /// <summary>The feed's clock of the frame being drawn (or last drawn): <see cref="Clock"/>, else the screen's AsOf. Null before the first frame.</summary>
@@ -562,8 +565,10 @@ internal sealed class PilotChrome<TSurface>
     // A card link waiting for the history to bring its card; opened the frame the card is held, said missed once the history is here and it is not.
     private PilotLink? _awaitingCard;
 
-    // A jump to a job the feed does not hold, waiting for the history; selected the frame the job is held, dropped once the history is here without it.
-    private JobLine? _awaitingJob;
+    // A jump to a job the feed does not hold, waiting for the history (SettleAwaitedJob).
+    private AwaitedJob? _awaitingJob;
+
+    private sealed record AwaitedJob(string Id, NodeMark? Node, DateTimeOffset Since);
 
     /// <summary>
     /// Whether this window shows the cards now: its For you bar is open or the Notifications page is. The node skips the normal desktop toasts
@@ -1075,10 +1080,78 @@ internal sealed class PilotChrome<TSurface>
     }
 
     /// <summary>
-    /// Opens what <paramref name="card"/> is about, the way the card's own title does: a card about an open PR (<see cref="PullRequestLinks"/>)
+    /// Opens the Background tasks page on job <paramref name="id"/> of <paramref name="node"/> (null: this window's), its row selected and in view:
+    /// what a Home chip and the title of a card about a job do. A move like any other, so <see cref="Back"/> returns. A job the feed does not hold is
+    /// asked from the history (<see cref="SettleAwaitedJob"/>).
+    /// </summary>
+    public void OpenJob(string id, NodeMark? node) => Navigate(() =>
+    {
+        Switch(PilotPage.Jobs, _show);
+        if (!Nodes.Shows(node))
+        {
+            // A pick of other nodes would hide the row.
+            Nodes.ShowAll();
+        }
+        if (!Notifications.DockedNow)
+        {
+            // Open over the page, the bar would hide what was asked for.
+            Notifications.Open = false;
+        }
+        _awaitingJob = null;
+        if (_jobs?.Invoke() is not { } screen)
+        {
+            return;
+        }
+        var key = JobLine.KeyOf(node, id);
+        if (screen.Lines.FirstOrDefault(l => l.Is(key)) is { } line)
+        {
+            Jobs.Select(screen, line);
+        }
+        else if (HistoryHere is null)
+        {
+            SayJobMissed(id, node);
+        }
+        else
+        {
+            // A job the feed does not hold is in the history an in-play feed starts without: ask for it, and select it the frame it is here.
+            _awaitingJob = new AwaitedJob(id, node, Clock?.Invoke() ?? DateTimeOffset.UtcNow);
+            OnNeedHistory?.Invoke();
+        }
+    });
+
+    /// <summary>
+    /// Ends the wait of a jump to a job the feed did not hold, with the pages as they are now: the row selected once <paramref name="jobs"/> holds it;
+    /// said missed once a page built since the click has no history coming and does not hold it (an older build would say it of a row not read
+    /// yet). Each host calls it every frame: <c>Render</c> in the window, the loop of pilot-tui.
+    /// </summary>
+    internal void SettleAwaitedJob(JobsScreen jobs)
+    {
+        if (_awaitingJob is not { } waiting)
+        {
+            return;
+        }
+        var key = JobLine.KeyOf(waiting.Node, waiting.Id);
+        if (jobs.Lines.FirstOrDefault(l => l.Is(key)) is { } line)
+        {
+            _awaitingJob = null;
+            Jobs.Select(jobs, line);
+        }
+        else if (jobs.AsOf >= waiting.Since && !jobs.HistoryComing)
+        {
+            _awaitingJob = null;
+            SayJobMissed(waiting.Id, waiting.Node);
+        }
+    }
+
+    private void SayJobMissed(string id, NodeMark? node) =>
+        LinkMissed(Verbs.JobTarget(id), $"Job {id} is not listed",
+            $"{(node is null or { Here: true } ? "The node" : node.Name)} no longer lists job {id}: ended jobs leave its list after a while (the node's setting forget-ended-after).");
+
+    /// <summary>
+    /// Opens what <paramref name="card"/> is about: a card about an open PR (<see cref="PullRequestLinks"/>)
     /// opens the Pull requests page on its row, and one about a pairing opens that (<see cref="OpenPairing"/>). The one entry for anything that brings a card to the person from outside the panel, a
     /// desktop toast's click among them (the node raises one per Ring card, #1356; <see cref="OpenCardLink"/> is its entry, by id). False
-    /// for a card that is about neither, which the caller opens by its own link.
+    /// for any other card, which the caller opens by its own link: a card about a job among them, which so opens in the For you bar with its buttons, though its title leads to the job's row.
     /// </summary>
     public bool OpenCard(CardRow card)
     {
@@ -1749,23 +1822,9 @@ internal sealed class PilotChrome<TSurface>
                 });
             }
         };
-        Home.OnJob = job => Navigate(() =>
-        {
-            Switch(PilotPage.Jobs, show);
-            if (jobs?.Invoke() is { } screen)
-            {
-                if (screen.Lines.Any(l => l.Key == job.Key))
-                {
-                    Jobs.Select(screen, job);
-                }
-                else
-                {
-                    // A job the feed does not hold is in the history an in-play feed starts without: ask for it, and select it the frame it is here.
-                    _awaitingJob = job;
-                    OnNeedHistory?.Invoke();
-                }
-            }
-        });
+        _jobs = jobs;
+        Home.OnJob = job => OpenJob(job.Id, job.Node);
+        Cards.OnJob = (card, id) => OpenJob(id, Cards.NodeOf(card));
         // A job's Its session: the transcript of the session it wakes, from the moment it was handed over.
         Jobs.OnSession = job =>
         {
@@ -2104,17 +2163,9 @@ internal sealed class PilotChrome<TSurface>
         // Every open card is a notification in the bar's feed; its bell counts them and goes amber while one rings.
         Notifications.HeldOpen = BarHeld;
         Cards.ExpireHighlight(feedNow);
-        if (_awaitingJob is { } waitingJob && jobs is not null)
+        if (jobs is not null)
         {
-            if (jobs.Lines.Any(l => l.Key == waitingJob.Key))
-            {
-                _awaitingJob = null;
-                Jobs.Select(jobs, waitingJob);
-            }
-            else if (!jobs.HistoryComing)
-            {
-                _awaitingJob = null;
-            }
+            SettleAwaitedJob(jobs);
         }
         if (cards is not null)
         {

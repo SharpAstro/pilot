@@ -563,6 +563,12 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
     /// <summary>Called with the flight code and the leg name when a card's leg link is clicked: the window opens the flight's page at that leg.</summary>
     public Action<string, string>? OnLeg { get; set; }
 
+    /// <summary>
+    /// Opens the Background tasks page on the job a card is about (<see cref="JobLinks"/>), its title then the link: the window's one route to
+    /// a job's row. Null where the host has no such page.
+    /// </summary>
+    public Action<CardRow, string>? OnJob { get; set; }
+
     /// <summary>Opens the watchtower's Remote Control link.</summary>
     public Action<string>? OnOpen { get; set; }
 
@@ -1448,8 +1454,8 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
         !_lists.HasKeys && !ChoiceListRule.IsList(card) && card.Attachment is not { Length: > 0 }
         && Presses.PendingOf(pressKey) is null && Presses.MarkOf(pressKey) is null && !Presses.IsTaken(pressKey);
 
-    // closedRow: the Notifications page's quiet line of a closed card (ClosedRow), which reads none of what a card's buttons, hover, folds and links read, so its key holds none
-    // of it and a long history costs a comparison a row.
+    // closedRow: the Notifications page's quiet line of a closed card (ClosedRow), which reads none of what a card's buttons, hover, folds and links read (the hover of a job's
+    // title apart), so its key holds none of it and a long history costs a comparison a row.
     private Layout.Node KeptCard(KeptRows<string, CardKey> rows, string slot, CardRow card, NodeMark? node, string mode, bool panel, bool closedRow, Func<Layout.Node> build, bool byMode = false)
     {
         var pressKey = PressKeyOf(node?.Name, card.Id);
@@ -1458,7 +1464,10 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
         {
             return build();
         }
-        var key = new CardKey(slot, byMode ? null : card, node, mode, closedRow ? default : LocalOf(card, pressKey),
+        // A closed row about a job has its title as a link, lit on hover: the one thing of the window it reads.
+        var local = !closedRow ? LocalOf(card, pressKey)
+            : JobLinks.Of(card) is null ? default : default(CardLocal) with { TitleHover = IsHovered(new HitResult.ButtonHit($"card:{card.Id}:title")) };
+        var key = new CardKey(slot, byMode ? null : card, node, mode, local,
             !closedRow && node is { Here: false } ? CanSteer?.Invoke(node) : null, closedRow ? null : TranscriptOf?.Invoke(card),
             // The sessions and flights a card's transcript and leg are found in are in the key as what was found (the session above, and the legs), not as the screens.
             Play?.Choice, OnChatPage, CanTell, Focus, PullRequests, IdeaLinks, closedRow ? 0 : Clock().UtcTicks / TimeSpan.TicksPerMinute, Volatile.Read(ref _dismissed), Presses.RefusedState,
@@ -2158,7 +2167,9 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
     private Layout.Node ClosedRow(CardRow card, NodeMark? node, NotificationSeverity severity, RGBAColor32 fill, RGBAColor32 ink, CardLinks linker,
         float titleSize, float summarySize, string meta, NotificationsColors tokens, string? gridMeta = null)
     {
-        var title = WrappedProse.Of(Titled(card), titleSize, ink, 0, legs: linker.Legs, legLink: linker.Link(titleSize));
+        // A card about a job keeps its title as the link to it once closed, in a link ink that reads on the row's toned fill, lit too.
+        var title = JobTitle(card, titleSize, Contrast.Readable(Contrast.Readable(Link, fill, Bright), CardHover, Bright), 0)
+            ?? WrappedProse.Of(Titled(card), titleSize, ink, 0, legs: linker.Legs, legLink: linker.Link(titleSize));
         var said = string.Join(' ', CardSummaryLines.Of(WrappedProse.Bound(card.Summary ?? "", SummaryChars)));
         Layout.Node summary = said.Length > 0 ? WrappedProse.Of(said, summarySize, ink, legs: linker.Legs, legLink: linker.Link(summarySize)) : Layout.Builder.Spacer();
         // The one image the node keeps for a card (an overlap's screenshot) stays reachable once the card is closed: its thumbnail under the summary.
@@ -2245,6 +2256,10 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
         {
             return pullRequest;
         }
+        if (JobTitle(card, size, Link, TitleLines) is { } job)
+        {
+            return Whole(job, card.Title, cut);
+        }
         if (card.Link is { } titleLink && card.Kind != CardKinds.SessionWaiting)
         {
             var inApp = InAppLinks.Is(titleLink);
@@ -2262,6 +2277,21 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
         return TextOpenOn(card.Id, "title")
             ? Unfoldable(WrappedProse.Of(WrappedProse.Bound(Titled(card), SummaryChars), size, ink, 0, legs: linker.Legs, legLink: linker.Link(size)), card.Id, "title")
             : Folded(Whole(WrappedProse.Of(Titled(card), size, ink, TitleLines, legs: linker.Legs, legLink: linker.Link(size), lineChars: LineChars), card.Title, cut), card.Id, "title");
+    }
+
+    /// <summary>
+    /// The title of a card about a job (<see cref="JobLinks.Of"/>): a link that opens the Background tasks page on that job's row, a place of the
+    /// app and so with no ↗, every word the one hit and lit together. Null for any other card, or where the host has no such page (<see cref="OnJob"/> unset).
+    /// </summary>
+    private Layout.Node? JobTitle(CardRow card, float size, RGBAColor32 ink, int maxLines)
+    {
+        if (OnJob is not { } open || JobLinks.Of(card) is not { } job)
+        {
+            return null;
+        }
+        var hit = new HitResult.ButtonHit($"card:{card.Id}:title");
+        return WrappedProse.Linked(Titled(card), size, ink, maxLines, word => word.BgHover(CardHover).Follows(hit, _ => open(card, job)),
+            "", maxLines > 0 ? LineChars : 0, IsHovered(hit) ? CardHover : null);
     }
 
     /// <summary>
