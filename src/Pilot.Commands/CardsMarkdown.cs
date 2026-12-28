@@ -14,7 +14,7 @@ internal static class CardsMarkdown
     internal static string Build(SnapshotEvent snapshot, bool all = false, bool links = false, string? node = null)
     {
         var cards = snapshot.Cards
-            .Where(c => all || c.State == CardState.Open)
+            .Where(c => (all || c.State == CardState.Open) && c.Held is null)
             .OrderBy(c => c.State)
             .ThenBy(c => c.Bin)
             .ThenByDescending(c => c.RungAt)

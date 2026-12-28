@@ -128,6 +128,7 @@ public sealed partial class PrReviews
             return;
         }
         state.UpdatePrReview(review, row => row with { QueueNote = $"GitHub's merge queue let it go: {why}" });
+        state.CloseHeldCards(target, QueueDroppedKind);
         state.RaiseCard(CardBin.ForYou, QueueDroppedKind, target, $"{name} left the merge queue unmerged: {LegCommander.OneLine(why)}",
             $"The node queued {name} at {CommitRefs.Short(review.Head)} for its review's verdict ({review.Verdict}), and GitHub took it out of the queue ({why})."
             + " The PR page says which check failed in the merge group.",

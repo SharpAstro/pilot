@@ -50,6 +50,20 @@ public sealed class HeldCardSilentGuiTests
     }
 
     [Fact]
+    public void ACardHeldForARetryIsInNoHandledListOpenOrClosed()
+    {
+        var retry = Held() with { Held = new CardHeld { Bin = CardBin.ForYou, By = CardHeld.Retry, Why = "a fixer works on the PR" } };
+        var closed = retry with { Id = "h2", State = CardState.Closed };
+        var said = Held() with { Id = "h3", State = CardState.Closed, Kind = "card-resolved" };
+
+        CardsScreen.From([retry, closed, said]).Handled.ShouldHaveSingleItem().Id.ShouldBe("h3");
+
+        var snapshot = new SnapshotEvent { Seq = 1, At = Live.At, Stream = "s", Sessions = [], Notes = [], Flights = [], Legs = [], Cards = [retry, closed, said] };
+        PilotCommand.Cards(snapshot, all: true).ShouldNotContain("h1");
+        CardsMarkdown.Build(snapshot, all: true).ShouldNotContain("h2");
+    }
+
+    [Fact]
     public void PilotStatusCountsNoOpenCardForAHeldOne()
     {
         var held = new SnapshotEvent { Seq = 1, At = Live.At, Stream = "s", Sessions = [], Notes = [], Flights = [], Legs = [], Cards = [Held()] };

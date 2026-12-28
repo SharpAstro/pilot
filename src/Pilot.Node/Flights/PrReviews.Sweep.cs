@@ -243,8 +243,12 @@ public sealed partial class PrReviews
                         await StartAsync(pr, cancellationToken);
                     }
                 }
-                catch (AnnouncedFlightException)
+                catch (AnnouncedFlightException ex)
                 {
+                    if (ex is NoFixerNeededException none)
+                    {
+                        await SayNoFixerNeededAsync(none);
+                    }
                     // The refusal raised its own card: the wait ends with it.
                     _queued.TryRemove(Verbs.PrTarget(pr.Repo, pr.Number), out _);
                 }
@@ -268,6 +272,7 @@ public sealed partial class PrReviews
             {
                 await TendFixerAsync(fixing, cancellationToken);
             }
+            await ReadUnpushedCardsAsync(cancellationToken);
             foreach (var merged in state.PrReviews().Where(r => r.Fixer is null).ToArray())
             {
                 await FollowUpMergedWithoutFixerAsync(merged, cancellationToken);
@@ -537,7 +542,7 @@ public sealed partial class PrReviews
         var closedAt = time.GetUtcNow();
         state.UpdatePrReview(review, row => row with { State = PrReviewState.Closed, ClosedAt = closedAt, FixCarriedPatch = null, FixCarriedPatchBase = null });
         // The Merge card of a reviewed PR outlives the verdict card; a fresh review of the PR is the one thing that retires it.
-        state.CloseCardsAbout(subject, why, [ReadyKind, LegWatch.ReviewStalled, PrMarks.RefusedKind, LeftKind, .. why == FreshReviewReason || why.StartsWith(LegCommander.SupersededOutcome, StringComparison.Ordinal) ? new[] { MergeKind, QueueRefusedKind } : []]);
+        state.CloseCardsThatWentThrough(subject, why, [ReadyKind, LegWatch.ReviewStalled, PrMarks.RefusedKind, LeftKind, .. why == FreshReviewReason || why.StartsWith(LegCommander.SupersededOutcome, StringComparison.Ordinal) ? new[] { MergeKind, QueueRefusedKind } : []]);
         if (held is not null)
         {
             state.RaiseCard(CardBin.Handled, LeftKind, subject, $"{review.Repo}#{review.Number}'s review ended", $"left {review.Worktree} for the next start: a process holds it");

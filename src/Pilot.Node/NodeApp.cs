@@ -85,6 +85,7 @@ public static partial class NodeApp
         AddUsage(builder);
         AddMachine(builder, options);
         AddJobs(builder);
+        AddCardSettler(builder);
         AddFlightAdvance(builder, logWriter);
         AddPrChecks(builder, logWriter);
         AddSummaries(builder, options, logWriter);

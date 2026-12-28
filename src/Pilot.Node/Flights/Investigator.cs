@@ -72,6 +72,9 @@ public sealed class InvestigationRun
 
     /// <summary>The cards on their way to the ring that wait for this run's outcome.</summary>
     public List<string> Held { get; } = [];
+
+    /// <summary>The cards this run's session flagged for the person, held until it ends (<see cref="CardRow.Held"/>, #2220).</summary>
+    public List<string> Flagged { get; } = [];
 }
 
 /// <summary>
@@ -387,8 +390,60 @@ public sealed partial class Investigator(NodeState state, IWorkerLauncher worker
             {
                 run.Held.Add(card.Id);
             }
+            run.Flagged.AddRange(state.Cards(openOnly: true).Where(c => c.Held?.By == CardHeld.Investigator && c.RaisedBy?.Name == name && c.At >= start.At).Select(c => c.Id));
             _runs[key] = run;
             Log?.Invoke($"investigator: {name} ({row.Id}) adopted after a restart");
+        }
+    }
+
+    /// <summary>Notes the card <paramref name="id"/>, raised held by <paramref name="run"/>'s session, on the run; one whose run has ended meanwhile is shown at once.</summary>
+    public void Flag(InvestigationRun run, string id)
+    {
+        lock (_lock)
+        {
+            if (_runs.TryGetValue(run.Key, out var live) && ReferenceEquals(live, run))
+            {
+                if (!run.Flagged.Contains(id))
+                {
+                    run.Flagged.Add(id);
+                }
+                return;
+            }
+        }
+        Show(id, "its investigator had ended");
+    }
+
+    /// <summary>What checks a held card's fact before it is shown (pilot #2220); null shows it as it is.</summary>
+    public CardSettler? Settler { get; set; }
+
+    private void Show(string id, string why)
+    {
+        if (Settler is { } settler)
+        {
+            settler.ShowHeld(id, why);
+        }
+        else
+        {
+            state.ShowHeldCard(id, why);
+        }
+    }
+
+    // The run's flagged cards that are still held.
+    private List<CardRow> FlaggedOf(InvestigationRun run)
+    {
+        string[] ids;
+        lock (_lock)
+        {
+            ids = [.. run.Flagged];
+        }
+        return [.. state.Cards(openOnly: true).Where(c => c.Held is not null && ids.Contains(c.Id)).OrderBy(c => c.At)];
+    }
+
+    private void ShowFlagged(InvestigationRun run, string why)
+    {
+        foreach (var card in FlaggedOf(run))
+        {
+            Show(card.Id, why);
         }
     }
 
@@ -567,6 +622,7 @@ public sealed partial class Investigator(NodeState state, IWorkerLauncher worker
             {
                 RingCard(id, $"Rung without an investigation: the investigator could not start ({ex.Message}).");
             }
+            ShowFlagged(run, "the investigator could not start");
         }
     }
 
@@ -668,7 +724,15 @@ public sealed partial class Investigator(NodeState state, IWorkerLauncher worker
             ActionOutcome => "acted",
             _ => "rang the person",
         };
-        state.RaiseCard(CardBin.Handled, HandledKind, run.Target, $"The investigator of {run.Key} {words}", $"{why}\n{(holdSaid is null ? "" : holdSaid + "\n")}Triggered by: {string.Join(", ", run.Triggers.Distinct())} ({run.Name}).");
+        // What the run flagged becomes part of its one line when it filed or acted (#2220): quoted there, closed, and taken out of the state.
+        var flagged = outcome == RingOutcome ? [] : FlaggedOf(run);
+        var quoted = string.Concat(flagged.Select(c => $"\n\nIt flagged ({c.Id}): {c.Title}" + (string.IsNullOrWhiteSpace(c.Detail) ? "" : $"\n{c.Detail.Trim()}")));
+        var line = state.RaiseCard(CardBin.Handled, HandledKind, run.Target, $"The investigator of {run.Key} {words}", $"{why}\n{(holdSaid is null ? "" : holdSaid + "\n")}Triggered by: {string.Join(", ", run.Triggers.Distinct())} ({run.Name}).{quoted}");
+        foreach (var card in flagged)
+        {
+            state.CloseCard(card.Id, $"in the investigator's line {line.Id}", "node");
+        }
+        state.ForgetQuotedCards([.. flagged.Select(c => c.Id)]);
         state.RecordDecision(run.Target, DecisionKind, $"What does {run.Key} need ({string.Join(", ", run.Triggers.Distinct())})?", [.. Outcomes], outcome, who, By, why);
         if (outcome == RingOutcome && neededAsk is { } asked)
         {
@@ -676,6 +740,7 @@ public sealed partial class Investigator(NodeState state, IWorkerLauncher worker
             // The whole ask stays in the detail (TriedPrefix + why); the title and the held card's summary carry it clipped to MaxAsk.
             // The refusal above (NeededOf(why) is null) guarantees a ring has a Needed: ask here, so there is no fallback.
             var needed = ClipAsk(asked);
+            ShowFlagged(run, "the investigator ended with a ring");
             var rung = run.Held.Count(id => RingCard(id, TriedPrefix + why, $"The investigator needs you to: {needed}"));
             if (rung == 0)
             {
@@ -885,7 +950,15 @@ public sealed partial class Investigator(NodeState state, IWorkerLauncher worker
         {
             first = !_recovered;
             _recovered = true;
-            holding = [.. _runs.Values.SelectMany(r => r.Held)];
+            holding = [.. _runs.Values.SelectMany(r => r.Held.Concat(r.Flagged))];
+        }
+        // A flag with no live run to decide it is shown (#2220), after the same grace.
+        foreach (var card in state.Cards(openOnly: true).Where(c => c.Held?.By == CardHeld.Investigator && !holding.Contains(c.Id)))
+        {
+            if (first || now - card.At >= HeldGrace)
+            {
+                Show(card.Id, why ?? (first ? "the node restarted before the investigator ended" : "no investigator run holds it"));
+            }
         }
         foreach (var card in state.Cards(openOnly: true).Where(c => c.Bin == CardBin.Handled && IsHeld(c.Detail) && !holding.Contains(c.Id)))
         {
@@ -923,6 +996,7 @@ public sealed partial class Investigator(NodeState state, IWorkerLauncher worker
         {
             RingCard(id, $"Rung without an investigation: {why}.");
         }
+        ShowFlagged(run, why);
         state.RaiseCard(CardBin.Handled, HandledKind, run.Target, $"The investigator of {run.Key} ended with no outcome", $"{why} ({run.Name}); what it held rang as it would have.");
         End(run, stop ? $"{reason}: {why}" : null);
     }

@@ -23,6 +23,7 @@ public sealed class UnpushedHeadTests : IDisposable
     private readonly ManualTime _time = new(DateTimeOffset.Parse("2026-12-01T10:00:00Z", System.Globalization.CultureInfo.InvariantCulture));
     private readonly SeededRepos _repos;
     private readonly NodeState _state;
+    private readonly NodeOptions _options;
     private readonly FakeGitHub _github = new();
     private readonly FailureAlerts _alerts;
     private readonly LegCommander _legs;
@@ -43,7 +44,7 @@ public sealed class UnpushedHeadTests : IDisposable
         var workers = new FakeWorkers();
         var flights = new FlightCommander(_state, planes, _time, workers, _github);
         _legs = new LegCommander(_state, workers, new FakeChecks(), _github, _git = new CountingGit(_repos.Git), planes, flights,
-            new NodeOptions(Path.Combine(_root, "node.sock"), Path.Combine(_root, "data"), MachinePrefix: "DU1"), _time)
+            _options = new NodeOptions(Path.Combine(_root, "node.sock"), Path.Combine(_root, "data"), MachinePrefix: "DU1"), _time)
         {
             Alerts = _alerts,
         };
@@ -104,6 +105,50 @@ public sealed class UnpushedHeadTests : IDisposable
         var log = $"  Failed {test} [10 s]\n  Error Message:\n   Shouldly.ShouldAssertException : (503) should be (409)\n  Stack Trace:\n     at {test}() in /_/src/Pilot.Node.Tests/NodePlanetaryTests.cs:line 88";
         _github.FailedRuns[(pr, false)] = new FailedRun(pr, $"https://github.com/x/tianwen/actions/runs/{pr}", ["build"], log);
         _github.BaseAnswer = new BaseRun(1, false, log);
+    }
+
+    private CardSettler HoldPushCards()
+    {
+        var reviews = new PrReviews(_state, new FakeWorkers(), _github, _repos.Git, _repos.Planes(), new RepoCatalog(_state, _options), _options, _time);
+        _state.Retries = new CardRetries(_state, reviews) { Legs = () => _legs };
+        return new CardSettler(_state, new StaleCards(_state, _github), new CardFacts(_state, _github, () => []), _time);
+    }
+
+    [Fact]
+    public async Task AnUnpushedCardIsShownOnlyOnceASweepHasReadGitAgain()
+    {
+        var settler = HoldPushCards();
+        MakePlane("TIA72", unpushed: true);
+        Flight("TIA72", 72, LegState.Done, passed: true);
+
+        await _legs.UnpushedHeadAsync(_state.Flights().Single(), Ct);
+        await settler.LookAsync(slow: false, Ct);
+        Cards().ShouldHaveSingleItem().Held.ShouldNotBeNull().Why.ShouldBe(CardRetries.ReadAgain);
+
+        await _legs.AdvanceAllAsync(Ct);
+        await settler.LookAsync(slow: false, Ct);
+
+        var shown = Cards().ShouldHaveSingleItem();
+        shown.Held.ShouldBeNull();
+        shown.Bin.ShouldBe(CardBin.ForYou);
+    }
+
+    [Fact]
+    public async Task AnUnpushedCardWhoseCommitsArePushedBeforeItIsShownClosesWithOneHandledLine()
+    {
+        var settler = HoldPushCards();
+        MakePlane("TIA72", unpushed: true);
+        Flight("TIA72", 72, LegState.Done, passed: true);
+        await _legs.UnpushedHeadAsync(_state.Flights().Single(), Ct);
+        var card = Cards().ShouldHaveSingleItem();
+
+        PushPlane("TIA72");
+        await _legs.AdvanceAllAsync(Ct);
+        await settler.LookAsync(slow: false, Ct);
+
+        Cards().ShouldBeEmpty();
+        _state.FindCard(card.Id).ShouldNotBeNull().Outcome.ShouldBe("pushed");
+        _state.Cards().Where(c => c.Kind == StaleCards.HandledKind).ShouldHaveSingleItem().Detail.ShouldNotBeNull().ShouldContain(card.Id);
     }
 
     private CardRow[] Cards() => [.. _state.Cards(openOnly: true).Where(c => c.Kind == LegCommander.UnpushedHeadKind)];

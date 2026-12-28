@@ -51,8 +51,16 @@ public sealed partial class NodeState
     /// <param name="askedBy">The assistant's session an ask card is about (<see cref="CardKinds.AssistantAsk"/>), and <paramref name="why"/> the message it acted on.</param>
     /// <param name="thisMachineOnly">Whether no other machine is shown the card (<see cref="CardRow.ThisMachineOnly"/>). A card about such a card is shown on this machine only as well, whoever raises it: it says what was asked there, or what was done with it.</param>
     /// <param name="pairing">What the window of a pairing shows (<see cref="CardRow.Pairing"/>), for the card of one.</param>
-    public CardRow RaiseCard(CardBin bin, string kind, string subject, string title, string? detail = null, IReadOnlyList<CardChoice>? choices = null, string? link = null, string? askedBy = null, string? why = null, string? summary = null, string? attachment = null, string? attachmentExt = null, string? cause = null, string? aboutCard = null, CardProcess? process = null, CardQuestion[]? questions = null, string? questionsAction = null, bool thisMachineOnly = false, PairingRow? pairing = null)
+    /// <param name="raisedBy">The session that raised it (<see cref="CardRow.RaisedBy"/>).</param>
+    /// <param name="settledBy">What closes it (<see cref="CardRow.SettledBy"/>). An open card with another fact is not this one: what it says would close with that fact.</param>
+    /// <param name="unpushed">The card names commits not on origin: it waits for a later read of git (<see cref="Flights.CardRetries"/>).</param>
+    /// <param name="heldBack">Given, the card is raised held (<see cref="CardRow.Held"/>): open in Handled, silent, until <see cref="ShowHeldCard"/>; <paramref name="bin"/> is then not read.</param>
+    public CardRow RaiseCard(CardBin bin, string kind, string subject, string title, string? detail = null, IReadOnlyList<CardChoice>? choices = null, string? link = null, string? askedBy = null, string? why = null, string? summary = null, string? attachment = null, string? attachmentExt = null, string? cause = null, string? aboutCard = null, CardProcess? process = null, CardQuestion[]? questions = null, string? questionsAction = null, bool thisMachineOnly = false, PairingRow? pairing = null, CardAuthor? raisedBy = null, CardHeld? heldBack = null, CardFact? settledBy = null, bool unpushed = false)
     {
+        if (heldBack is not null)
+        {
+            return RaiseCardCore(CardBin.Handled, kind, subject, title, detail, choices, link, askedBy, why, summary, attachment, attachmentExt, cause, aboutCard, out _, held: true, process: process, questions: questions, questionsAction: questionsAction, thisMachineOnly: thisMachineOnly, pairing: pairing, raisedBy: raisedBy, settledBy: settledBy, heldBack: heldBack);
+        }
         // PIL1325: a card for a person whose every choice waits on something that clears by itself (a review that starts once the legs
         // land) is a Handled line saying so, not a card to press a refused button on.
         // A PR-ready card is the exception: while legs are open its wait is LegCommander.ShowLegWait's, which closes the card with the
@@ -79,8 +87,22 @@ public sealed partial class NodeState
                     {
                         return newest;
                     }
-                    return RaiseCardCore(CardBin.Handled, kind, subject, title, said, choices, link, askedBy, why, summary, attachment, attachmentExt, cause, aboutCard, out _, process: process, questions: questions, questionsAction: questionsAction, thisMachineOnly: thisMachineOnly, pairing: pairing);
+                    return RaiseCardCore(CardBin.Handled, kind, subject, title, said, choices, link, askedBy, why, summary, attachment, attachmentExt, cause, aboutCard, out _, process: process, questions: questions, questionsAction: questionsAction, thisMachineOnly: thisMachineOnly, pairing: pairing, raisedBy: raisedBy, settledBy: settledBy);
                 }
+            }
+        }
+        // A card about something that failed is held while the same thing is tried again (#2220), before the investigator and the judge.
+        if (bin is CardBin.ForYou or CardBin.Ring && Retries is { } retries && CardRetries.Watches(kind, subject))
+        {
+            var (open, trying) = RetryOf(retries, kind, subject, detail, choices, settledBy, unpushed);
+            if (open is not null)
+            {
+                return open;
+            }
+            if (trying is not null)
+            {
+                return RaiseCardCore(CardBin.Handled, kind, subject, title, detail, choices, link, askedBy, why, summary, attachment, attachmentExt, cause, aboutCard, out _, held: true, process: process, questions: questions, questionsAction: questionsAction, thisMachineOnly: thisMachineOnly, pairing: pairing, raisedBy: raisedBy, settledBy: settledBy,
+                    heldBack: new CardHeld { Bin = bin, By = CardHeld.Retry, Why = trying });
             }
         }
         // With the brain to ask (PIL855), a card that would ring is first filed in For you, silent, and rings only on the brain's verdict
@@ -91,7 +113,7 @@ public sealed partial class NodeState
         {
             // Filed in Handled, open: no client counts, shows or notifies a Handled card, so a held card is silent until the investigator
             // rings it (PIL1699 cause 3). It is the one open Handled card; UpdateCard moves it to Ring (or leaves it where it is when quieted).
-            var waiting = RaiseCardCore(CardBin.Handled, kind, subject, title, Investigator.HeldLead + detail, choices, link, askedBy, why, summary, attachment, attachmentExt, cause, aboutCard, out var made, held: true, process: process, questions: questions, questionsAction: questionsAction, thisMachineOnly: thisMachineOnly, pairing: pairing);
+            var waiting = RaiseCardCore(CardBin.Handled, kind, subject, title, Investigator.HeldLead + detail, choices, link, askedBy, why, summary, attachment, attachmentExt, cause, aboutCard, out var made, held: true, process: process, questions: questions, questionsAction: questionsAction, thisMachineOnly: thisMachineOnly, pairing: pairing, raisedBy: raisedBy, settledBy: settledBy);
             if (made)
             {
                 investigations.Hold(waiting);
@@ -100,9 +122,9 @@ public sealed partial class NodeState
         }
         if (bin != CardBin.Ring || RingJudge is not { CanJudge: true } judge || !RingJudge.Wants(kind, choices) || NodePresses?.Invoke(kind, subject, detail, choices) == true)
         {
-            return RaiseCardCore(bin, kind, subject, title, detail, choices, link, askedBy, why, summary, attachment, attachmentExt, cause, aboutCard, out _, process: process, questions: questions, questionsAction: questionsAction, thisMachineOnly: thisMachineOnly, pairing: pairing);
+            return RaiseCardCore(bin, kind, subject, title, detail, choices, link, askedBy, why, summary, attachment, attachmentExt, cause, aboutCard, out _, process: process, questions: questions, questionsAction: questionsAction, thisMachineOnly: thisMachineOnly, pairing: pairing, raisedBy: raisedBy, settledBy: settledBy);
         }
-        var card = RaiseCardCore(CardBin.ForYou, kind, subject, title, detail, choices, link, askedBy, why, summary, attachment, attachmentExt, cause, aboutCard, out var created, process: process, questions: questions, questionsAction: questionsAction, thisMachineOnly: thisMachineOnly, pairing: pairing);
+        var card = RaiseCardCore(CardBin.ForYou, kind, subject, title, detail, choices, link, askedBy, why, summary, attachment, attachmentExt, cause, aboutCard, out var created, process: process, questions: questions, questionsAction: questionsAction, thisMachineOnly: thisMachineOnly, pairing: pairing, raisedBy: raisedBy, settledBy: settledBy);
         // Only a card this call made: an open one of the same kind and subject is returned as it is, and is not judged again.
         if (created)
         {
@@ -129,14 +151,19 @@ public sealed partial class NodeState
     /// </summary>
     public Func<string, string, string?, IReadOnlyList<CardChoice>?, bool>? NodePresses { get; set; }
 
-    private CardRow RaiseCardCore(CardBin bin, string kind, string subject, string title, string? detail, IReadOnlyList<CardChoice>? choices, string? link, string? askedBy, string? why, string? summary, string? attachment, string? attachmentExt, string? cause, string? aboutCard, out bool created, bool held = false, CardProcess? process = null, CardQuestion[]? questions = null, string? questionsAction = null, bool thisMachineOnly = false, PairingRow? pairing = null)
+    private CardRow RaiseCardCore(CardBin bin, string kind, string subject, string title, string? detail, IReadOnlyList<CardChoice>? choices, string? link, string? askedBy, string? why, string? summary, string? attachment, string? attachmentExt, string? cause, string? aboutCard, out bool created, bool held = false, CardProcess? process = null, CardQuestion[]? questions = null, string? questionsAction = null, bool thisMachineOnly = false, PairingRow? pairing = null, CardAuthor? raisedBy = null, CardHeld? heldBack = null, CardFact? settledBy = null)
     {
         created = false;
         // A line is a Handled card born closed; a held card is Handled too but open, and takes the rules of an open card.
         var line = bin == CardBin.Handled && !held;
         lock (_gate)
         {
-            if (!line && CardsKeyed(kind, subject).FirstOrDefault(c => c.State == CardState.Open) is { } open)
+            // A held card (#2220) stands for its own raiser only: nobody else's words may go into a card that is not shown, so a raise that is not
+            // held passes over it. A held one is the same card only by its title, as a different thing flagged would otherwise be dropped.
+            if (!line && CardsKeyed(kind, subject).Where(c => c.State == CardState.Open && c.SettledBy == settledBy && (heldBack is null
+                    ? c.Held is null
+                    : (c.Cause ?? c.Title) == (cause ?? title) && (c.Held is null || c.RaisedBy?.Name == raisedBy?.Name)))
+                .OrderBy(c => c.Held is null ? 0 : 1).FirstOrDefault() is { } open)
             {
                 return open;
             }
@@ -225,6 +252,9 @@ public sealed partial class NodeState
                 QuestionsAction = questions is null ? null : questionsAction,
                 ThisMachineOnly = thisMachineOnly || CardOfThisMachineOnly(subject) is not null || aboutCard is not null && CardOfThisMachineOnly(Verbs.CardTarget(aboutCard)) is not null,
                 Pairing = pairing,
+                RaisedBy = raisedBy,
+                SettledBy = settledBy,
+                Held = heldBack,
                 Attachment = attachment,
                 AttachmentExt = attachment is null ? null : attachmentExt,
                 At = now,
@@ -610,7 +640,7 @@ public sealed partial class NodeState
             var nextBin = bin is { } b && b != CardBin.Handled ? b : card.Bin;
             // PIL1290: the words a ring on card/<id> put on the card stay through a rewrite of its detail that does not carry them itself.
             detail = KeepRungWords(card.Detail, detail);
-            var next = card with { Title = title, Detail = detail, Choices = Available(choices, kind ?? card.Kind), Link = link, Kind = kind ?? card.Kind, Bin = nextBin, Cause = cause ?? card.Cause };
+            var next = card with { Title = title, Detail = detail, Choices = Available(choices, kind ?? card.Kind), Link = link, Kind = kind ?? card.Kind, Bin = nextBin, Cause = cause ?? card.Cause, Held = nextBin == CardBin.Handled ? card.Held : null };
             // A card that says something new says it in new words: the summary follows the title and kind, as the raiser wrote it or the table has it.
             next = next with { Summary = summary is null && next.Title == card.Title && next.Kind == card.Kind ? card.Summary : CardSummaries.Resolve(summary, detail, next.Kind, next.Subject, next.Title, next.Choices) };
             next = next with { Commits = CommitsOf(next, link) };
@@ -620,6 +650,24 @@ public sealed partial class NodeState
                 return false;
             }
             Publish(new CardChangedEvent { Seq = _seq + 1, At = _time.GetUtcNow(), Card = next });
+            return true;
+        }
+    }
+
+    /// <summary>
+    /// Shows a held card (<see cref="CardRow.Held"/>): it goes to the bin it was raised for, no longer held, with one line in front of its
+    /// detail saying why it is shown now. False when it is not open or not held.
+    /// </summary>
+    public bool ShowHeldCard(string id, string why)
+    {
+        lock (_gate)
+        {
+            if (!_cards.TryGetValue(id, out var card) || card.State != CardState.Open || card.Held is not { } held)
+            {
+                return false;
+            }
+            var detail = ShownDetail(card.Detail, why);
+            Publish(new CardChangedEvent { Seq = _seq + 1, At = _time.GetUtcNow(), Card = card with { Bin = held.Bin, Held = null, Detail = detail } });
             return true;
         }
     }
@@ -753,62 +801,6 @@ public sealed partial class NodeState
                 $"{about.Id} ({about.Title}) is open again: the answer on {closed.Id} ({closed.Title}) that closed it was refused.", null, null, null, null, null, null, null, null, null, out _);
             ReopenCardsAbout(about, now);
         }
-    }
-
-    /// <summary>What <see cref="PutWordsOnCard"/> did: the words went on, nothing changed (the same words again), or the card is not open.</summary>
-    internal enum RungWordsResult { Put, Unchanged, Closed }
-
-    /// <summary>Puts a ring's words on card <paramref name="id"/> (one paragraph per sender), moving it to <paramref name="bin"/> when given. Closed when the card is not open, as when it closed after the caller looked.</summary>
-    internal RungWordsResult PutWordsOnCard(string id, string who, string title, string detail, CardBin? bin)
-    {
-        lock (_gate)
-        {
-            if (!_cards.TryGetValue(id, out var card) || card.State != CardState.Open)
-            {
-                return RungWordsResult.Closed;
-            }
-            var merged = WithRungWords(card.Detail, who, title, detail);
-            return UpdateCard(id, card.Title, merged, card.Choices, card.Link, bin: bin) ? RungWordsResult.Put : RungWordsResult.Unchanged;
-        }
-    }
-
-    /// <summary>The longest a ring's words on a card may be (PIL1290): a raise on card/&lt;id&gt; is a nudge, not a report.</summary>
-    internal const int RungWordsCap = 600;
-
-    // A paragraph a ring on card/<id> put on a card: "From <who>: <title>. <detail>".
-    [System.Text.RegularExpressions.GeneratedRegex(@"^From [^\s:]+: ")]
-    private static partial System.Text.RegularExpressions.Regex RungWordsLead();
-
-    private const string ParagraphBreak = "\n\n";
-
-    private static IEnumerable<string> Paragraphs(string? detail) =>
-        string.IsNullOrWhiteSpace(detail) ? [] : detail.Split(ParagraphBreak, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-
-    /// <summary>
-    /// PIL1290: <paramref name="detail"/> with <paramref name="who"/>'s words from a ring on the card in place of any they said before, so
-    /// rings from one sender keep one paragraph on the card rather than piling up; the words are cut to <see cref="RungWordsCap"/>.
-    /// </summary>
-    internal static string WithRungWords(string? detail, string who, string title, string said)
-    {
-        var words = $"From {who}: {title}." + (said.Length > 0 ? " " + said : "");
-        if (words.Length > RungWordsCap)
-        {
-            words = words[..(RungWordsCap - 3)].TrimEnd() + "...";
-        }
-        var kept = Paragraphs(detail).Where(p => !p.StartsWith($"From {who}: ", StringComparison.Ordinal));
-        return string.Join(ParagraphBreak, kept.Append(words));
-    }
-
-    // A rewrite of a card's detail that carries none of the ring words the card holds keeps them, after its own text.
-    private static string? KeepRungWords(string? before, string? after)
-    {
-        var rung = Paragraphs(before).Where(p => RungWordsLead().IsMatch(p)).ToList();
-        if (rung.Count == 0 || Paragraphs(after).Any(p => RungWordsLead().IsMatch(p)))
-        {
-            return after;
-        }
-        var rungText = string.Join(ParagraphBreak, rung);
-        return string.IsNullOrWhiteSpace(after) ? rungText : after.TrimEnd() + ParagraphBreak + rungText;
     }
 
     /// <summary>The commits a card's text names (title, detail, summary, choice notes), each with its commit page: in the repo of the card's link, of its PR, or of its flight's PR (<see cref="CommitRefs"/>).</summary>

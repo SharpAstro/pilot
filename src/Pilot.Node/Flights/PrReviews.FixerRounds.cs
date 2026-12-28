@@ -47,7 +47,7 @@ public sealed partial class PrReviews
         string[] others = [.. kinds.Where(k => k != FixCappedKind)];
         if (others.Length > 0)
         {
-            state.CloseCardsAbout(subject, reason, others);
+            state.CloseCardsThatWentThrough(subject, reason, others);
         }
     }
 
@@ -448,7 +448,7 @@ public sealed partial class PrReviews
                     : leftUnread is not null
                     ? $"The PR's head is still {CommitRefs.Short(review.Head)}, {FixLeftWorkMark} {review.FixWorktree}, kept there: {left}. No fixer starts on a folder git cannot read, so there is no Fix it yet: see to the folder (or remove it once its work is safe), then review the PR again."
                     : $"The PR's head is still {CommitRefs.Short(review.Head)}, {FixLeftWorkMark} {review.FixWorktree}, kept there: {left}. {(pushable ? $"{PushFixLabel} pushes its commits from there as they are (unbuilt, a plain push) and reviews the new head, or " : "")}Fix it starts another fixer on the same findings that continues in that same worktree, with the work in it kept.",
-                endedChoices, link: review.Url);
+                endedChoices, link: review.Url, unpushed: leftUnread is null && leftWork is { Commits: > 0 });
         }
     }
 

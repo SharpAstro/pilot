@@ -52,7 +52,7 @@ public static class SummaryRecords
         var landed = held.Flights.Where(f => f.State == FlightState.Landed).Select(f => f.Code).ToList();
         // An open card about a flight that has landed is never a need (its cards are closed at the landing, so one left is stale): it is
         // left out of the records altogether.
-        var strays = held.Cards.Where(c => c.State == CardState.Open && c.Kind != Digest.Kind && !inPlay.Any(f => About(c, f.Code)) && !landed.Any(code => About(c, code)))
+        var strays = held.Cards.Where(c => c.State == CardState.Open && c.Held is null && c.Kind != Digest.Kind && !inPlay.Any(f => About(c, f.Code)) && !landed.Any(code => About(c, code)))
             .OrderBy(c => c.At).ToList();
         var reviews = held.PrReviews.Where(r => r.State != PrReviewState.Closed).OrderBy(r => r.StartedAt).ToList();
         if (inPlay.Count == 0 && strays.Count == 0 && reviews.Count == 0)

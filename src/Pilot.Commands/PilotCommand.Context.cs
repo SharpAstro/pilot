@@ -165,9 +165,9 @@ public static partial class PilotCommand
 
         // Who a command is from: the Claude session running this host when it may be one, else the host; a leg's worker
         // or a flight's reviewer when the plane says so, as they are named already.
-        async Task<int> Send(NodeClient client, string verb, string target, string[] args, string sender, CancellationToken ct, string? why = null, string? attachment = null, TimeSpan? deadline = null)
+        async Task<int> Send(NodeClient client, string verb, string target, string[] args, string sender, CancellationToken ct, string? why = null, string? attachment = null, TimeSpan? deadline = null, string? settledBy = null)
         {
-            var exit = await SendAsync(client, hereSocket, verb, target, args, sender, bySession && sender == who, byAgent, why, cwd, sessionId, replyOutput, requestId, deadline ?? this.deadline, ct, attachment);
+            var exit = await SendAsync(client, hereSocket, verb, target, args, sender, bySession && sender == who, byAgent, why, cwd, sessionId, replyOutput, requestId, deadline ?? this.deadline, ct, attachment, settledBy);
             if (speakerUnknown)
             {
                 speakerUnknown = false;

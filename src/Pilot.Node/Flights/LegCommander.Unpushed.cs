@@ -25,24 +25,78 @@ public sealed partial class LegCommander
         _unpushedRaised.TryRemove(flight.Code, out _);
         _unpushedFetched.TryRemove(flight.Code, out _);
         // A stopped-unpushed ring (StopGate) is about the flight or one of its legs: the push it asked for is done, whoever's session it rang for (#2024).
-        state.CloseCardsAbout(Verbs.FlightTarget(flight.Code), "pushed", UnpushedHeadKind, StopGate.UnpushedKind);
+        state.CloseCardsThatWentThrough(Verbs.FlightTarget(flight.Code), "pushed", UnpushedHeadKind, StopGate.UnpushedKind);
     }
 
     /// <summary>
-    /// The minute sweep's look at the flights holding an open stopped-unpushed card (only those, so a quiet node asks git nothing): the card
-    /// closes once its flight landed or is gone, its plane is gone, or its plane holds no commit past origin's copy of the branch, so a push
-    /// by hand or from another clone closes it too (#2024). It raises nothing and nudges nobody; a plane git cannot read keeps its card.
+    /// What still pushes flight <paramref name="code"/>'s branch, in a few words: a leg that finishes, a push under way, the node opening its PR or
+    /// starting a review at the new head. Null when nothing does (#2220).
+    /// </summary>
+    public string? PushStillDue(string code)
+    {
+        if (state.Flights().FirstOrDefault(f => f.Code == code) is not { } flight)
+        {
+            return null;
+        }
+        var legs = state.Legs(code);
+        if (legs.Any(l => l.State == LegState.Flying))
+        {
+            return "the leg's finish pushes the branch";
+        }
+        if (IsCalling(code, "being pushed") || IsCalling(code, OpeningPr) || legs.Any(l => IsCalling(code, $"having {l.Name}'s branch pushed")))
+        {
+            return "a push of the branch is under way";
+        }
+        if (OpensPrItself(code))
+        {
+            return "the node opens its PR, which pushes the branch";
+        }
+        return ReviewStartDue(flight, legs) ? "the node pushes the branch as it starts the review of the new head" : null;
+    }
+
+    /// <summary>
+    /// What still gets flight <paramref name="code"/> merged after its merge queue let it go: queued or armed again, a leg sent round for it, or a
+    /// review of a newer head. Null when nothing does (#2220).
+    /// </summary>
+    public string? MergeStillTried(string code)
+    {
+        if (state.Flights().FirstOrDefault(f => f.Code == code) is not { State: FlightState.Flying, OnHold: null } flight)
+        {
+            return null;
+        }
+        if (flight.MergeWhenGreen is not null || flight.MergeQueue?.StartsWith("in the merge queue", StringComparison.Ordinal) == true)
+        {
+            return "the PR is queued or armed again";
+        }
+        if (state.Legs(code).Any(l => l.State is LegState.Planned or LegState.Flying))
+        {
+            return "a leg is sent round for it";
+        }
+        return flight.Review?.State == ReviewState.Reviewing ? "a review of a newer head runs" : null;
+    }
+
+    // Whether the sweep starts a review at a head the last one did not read, which pushes it (ReviewUnreadHeadAsync): not once that start was latched.
+    private bool ReviewStartDue(FlightRow flight, LegRow[] legs) =>
+        flight.PullRequest is not null && SweepAdvances(flight) && !Models.Maintenance && legs.Length > 0 && legs.All(l => l.State == LegState.Done && l.Hold is null)
+        && flight.Review is { State: not ReviewState.Reviewing, ReviewedHead: { Length: > 0 } }
+        && !(_rung.TryGetValue(flight.Code, out var latched) && latched == $"failed {Verbs.FlightTarget(flight.Code)} {UnreadHeadArg}");
+
+    /// <summary>
+    /// The minute sweep's look at the flights holding an open stopped-unpushed or unpushed-head card (only those, so a quiet node asks git nothing):
+    /// the card closes once its flight landed or is gone, its plane is gone, or its plane holds no commit past origin's copy of the branch, so a push
+    /// by hand or from another clone closes it too (#2024). A plane that still holds them lets a held card be shown once nothing pushes (#2220). It
+    /// raises nothing and nudges nobody; a plane git cannot read keeps its card.
     /// </summary>
     private async Task CloseUnpushedRingsAsync(CancellationToken cancellationToken)
     {
-        var codes = state.Cards(openOnly: true).Where(c => c.Kind == StopGate.UnpushedKind)
-            .Select(c => Verbs.FlightCodeOf(c.Subject)?.Split('/')[0]).OfType<string>().Distinct(StringComparer.Ordinal).ToList();
-        foreach (var code in codes)
+        var cards = state.Cards(openOnly: true).Where(c => c.Kind is StopGate.UnpushedKind or UnpushedHeadKind).ToList();
+        foreach (var group in cards.GroupBy(c => Verbs.FlightCodeOf(c.Subject)?.Split('/')[0] ?? "").Where(g => g.Key.Length > 0))
         {
+            var code = group.Key;
             var subject = Verbs.FlightTarget(code);
             if (state.Flights().FirstOrDefault(f => f.Code == code) is not { } flight || flight.State is FlightState.Landed || !Directory.Exists(flight.Worktree))
             {
-                state.CloseCardsAbout(subject, "pushed", StopGate.UnpushedKind);
+                PushedOrGone(code, subject);
                 continue;
             }
             try
@@ -50,14 +104,25 @@ public sealed partial class LegCommander
                 await FetchOriginCopyAsync(flight, cancellationToken);
                 if (await planes.UnpushedAsync(flight.Worktree, flight.Branch, cancellationToken) is { Count: 0 })
                 {
-                    state.CloseCardsAbout(subject, "pushed", StopGate.UnpushedKind);
+                    PushedOrGone(code, subject);
+                    continue;
                 }
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                // A plane git cannot read keeps its card.
+                // A plane git cannot read keeps its card, and shows a held one: nothing says the commits are gone.
+            }
+            foreach (var card in group)
+            {
+                state.Retries?.Confirm(card.Id);
             }
         }
+    }
+
+    private void PushedOrGone(string code, string subject)
+    {
+        _unpushedRaised.TryRemove(code, out _);
+        state.CloseCardsThatWentThrough(subject, "pushed", StopGate.UnpushedKind, UnpushedHeadKind);
     }
 
     // A sweep meets the same head again and again: the fetch is for the head and the minute, not for every call.
@@ -94,7 +159,7 @@ public sealed partial class LegCommander
         if (unpushed.Count == 0)
         {
             _unpushedRaised.TryRemove(flight.Code, out _);
-            state.CloseCardsAbout(subject, "pushed", UnpushedHeadKind, StopGate.UnpushedKind);
+            state.CloseCardsThatWentThrough(subject, "pushed", UnpushedHeadKind, StopGate.UnpushedKind);
             return null;
         }
         var count = $"{unpushed.Count} commit{(unpushed.Count == 1 ? "" : "s")}";

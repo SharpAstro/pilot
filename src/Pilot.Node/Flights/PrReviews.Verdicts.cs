@@ -105,7 +105,7 @@ public sealed partial class PrReviews
         {
             detail.Append($"\n{finding}");
         }
-        state.CloseCardsAbout(subject, "the verdict is in", LegWatch.ReviewStalled);
+        state.CloseCardsThatWentThrough(subject, "the verdict is in", LegWatch.ReviewStalled);
         state.PutPrReview(reviewed);
         if (authorFixing is not null && WhyClaimed(reviewed) is null)
         {

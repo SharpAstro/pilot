@@ -1741,7 +1741,7 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
         var wait = row is null ? default : OwnJobsWait(row);
         if (wait.Open)
         {
-            state.CloseCardsAbout(subject, "waiting on its own job", ReviewStalled);
+            state.CloseCardsThatWentThrough(subject, "waiting on its own job", ReviewStalled);
             return;
         }
         // The idle clock starts at the latest of its last response, the end of its last job and the telling of its outcome.
@@ -1758,7 +1758,7 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
         };
         if (row is { State: SessionState.Working })
         {
-            state.CloseCardsAbout(subject, "reviewing again", ReviewStalled);
+            state.CloseCardsThatWentThrough(subject, "reviewing again", ReviewStalled);
         }
         if (why is null)
         {
