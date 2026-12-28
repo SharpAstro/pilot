@@ -449,6 +449,9 @@ public static partial class NodeApp
             reviews.DropJobs = (owners, why) => services.GetRequiredService<JobRunner>().DropQueuedOf(owners, why);
             reviews.TakeFlightVerdict = services.GetRequiredService<LegCommander>().TakePrVerdictAsync;
             reviews.SendFlightRound = services.GetRequiredService<LegCommander>().AnsweredDesignAsync;
+            // Cards about a failed fixer or review are held while it is tried again (#2220).
+            var state = services.GetRequiredService<NodeState>();
+            state.Retries = new CardRetries(state, reviews);
             return reviews;
         });
         builder.Services.AddHostedService(services => services.GetRequiredService<PrReviews>());
@@ -668,6 +671,8 @@ public static partial class NodeApp
         {
             var state = services.GetRequiredService<NodeState>();
             var reach = services.GetRequiredService<NodeTraffic>().GitHubReach;
+            // The reviews set the card retries, which the settler looks at held cards by.
+            _ = services.GetRequiredService<PrReviews>();
             return new CardSettler(state, new StaleCards(state, services.GetRequiredService<IGitHub>()), services.GetRequiredService<CardFacts>(), services.GetRequiredService<TimeProvider>())
             {
                 OutsideHeld = () => NodeTraffic.Shared.GhBudget.HeldUntil() is not null || reach.IsDown,

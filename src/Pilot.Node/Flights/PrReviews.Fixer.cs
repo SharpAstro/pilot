@@ -238,6 +238,10 @@ public sealed partial class PrReviews
         {
             await ActOnAnswerAsync(pr, review, decided.Answer, NodeDecides, null, false, null, cancellationToken, decision: decided);
         }
+        catch (NoFixerNeededException ex)
+        {
+            SettleDecided(pr, review, decided, $"no fixer starts: {ex.Message}");
+        }
         catch (AnnouncedFlightException)
         {
             // The refusal raised its own card (the authoring session holds the branch); the answer stays stored for the next start.
@@ -336,6 +340,12 @@ public sealed partial class PrReviews
             // GitHub not answering is not a reason of its own; the start asks again.
         }
         return null;
+    }
+
+    private async Task<NoFixerNeededException> NoFixerNeededAsync(string why)
+    {
+        await Error.WriteLineAsync($"pr reviews: no fixer started: {why}");
+        return new NoFixerNeededException(why);
     }
 
     /// <summary>
@@ -588,7 +598,7 @@ public sealed partial class PrReviews
         // before the other started its fixer, so both started one (tianwen#2435 had three fixers for one answer; pilot #1247).
         if ((Of(pr) ?? review).Fixer is { } on)
         {
-            throw new FlightException($"{pr} has {on} fixing it already");
+            throw await NoFixerNeededAsync($"{pr} has {on} fixing it already");
         }
         var clone = TrackedClone(pr) ?? throw new FlightException($"{pr.Repo} is not a repo the node tracks, so it makes no changes there");
         if (FlightOwns(pr))
@@ -607,7 +617,7 @@ public sealed partial class PrReviews
         var read = await github.PullRequestOfAsync(pr.Repo, pr.Number, cancellationToken);
         if (!string.Equals(read.State, "OPEN", StringComparison.OrdinalIgnoreCase))
         {
-            throw new FlightException($"{pr} is {read.State.ToLowerInvariant()}, not open");
+            throw await NoFixerNeededAsync($"{pr} is {read.State.ToLowerInvariant()}, not open");
         }
         // Its branch is the fork's: the repo's own of that name, if there is one, is another.
         RefuseForkOf(pr, read);
@@ -629,7 +639,7 @@ public sealed partial class PrReviews
         // One fixer per PR, judged from the session store and not only from the row (tianwen#2490 had four).
         if (LiveFixersOf(Of(pr) ?? review) is { Count: > 0 } liveFixers)
         {
-            throw new FlightException($"{pr} has {liveFixers[0].Name} fixing it already");
+            throw await NoFixerNeededAsync($"{pr} has {liveFixers[0].Name} fixing it already");
         }
 
         var fetch = await git.RunAsync(["fetch", "--quiet", "origin", $"+refs/heads/{branch}:refs/remotes/origin/{branch}"], clone, cancellationToken);
@@ -802,7 +812,9 @@ public sealed partial class PrReviews
             Slots.End("fix-pr:" + fixer, counting);
         }
         // The conflict fixer's wait card (it could not resolve it) rings again if this one ends without a push too.
-        var started = fixing with { FixerJob = job, FixThreadsSaid = [.. ThreadKeys(threads)], FixCarriedPatch = null, FixCarriedPatchBase = null, Raised = conflict ? [.. fixing.Raised.Where(k => k != WaitKind)] : fixing.Raised };
+        var started = fixing with { FixerJob = job, FixThreadsSaid = [.. ThreadKeys(threads)], FixCarriedPatch = null, FixCarriedPatchBase = null,
+            // A fixer that started is a retry that went, so a later failure has its own card (#2220).
+            Raised = [.. fixing.Raised.Where(k => k != FixFailedKind && k != PushedUnreviewedKind && (!conflict || k != WaitKind))] };
         state.PutPrReview(started);
         if (review.Verdict != "changes")
         {

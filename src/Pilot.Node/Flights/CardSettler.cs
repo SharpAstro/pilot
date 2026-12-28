@@ -55,7 +55,7 @@ public sealed class CardSettler(NodeState state, StaleCards stale, CardFacts fac
         await _look.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            var open = state.Cards(openOnly: true).Where(c => c.Held is null).OrderBy(c => c.At).ToList();
+            var open = state.Cards(openOnly: true).Where(c => c.Held is null or { By: CardHeld.Retry }).OrderBy(c => c.At).ToList();
             var live = open.Select(c => c.Id).ToHashSet(StringComparer.Ordinal);
             foreach (var gone in _asked.Keys.Where(id => !live.Contains(id)).ToList())
             {
@@ -69,12 +69,36 @@ public sealed class CardSettler(NodeState state, StaleCards stale, CardFacts fac
                 {
                     _asked[card.Id] = now;
                 }
-                await SettleAsync(card, ask, cancellationToken).ConfigureAwait(false);
+                if (!await SettleAsync(card, ask, cancellationToken).ConfigureAwait(false) && card.Held is not null)
+                {
+                    LookAtRetry(card);
+                }
             }
         }
         finally
         {
             _look.Release();
+        }
+    }
+
+    // A card held for a retry: closed when the retry settled it, held while one goes on (up to PrReviews.WaitEscalateAfter), else shown.
+    private void LookAtRetry(CardRow card)
+    {
+        if (state.Retries is not { } retries)
+        {
+            state.ReleaseRetry(card.Id, "nothing tries it any more");
+        }
+        else if (retries.Settled(card) is { } said)
+        {
+            stale.Close(card, new StaleCards.Found("", "A card", said, null), Saw);
+        }
+        else if (retries.Trying(card.Kind, card.Subject, card.Detail, card.Choices, card) is not { } trying)
+        {
+            state.ReleaseRetry(card.Id, "nothing tries it any more");
+        }
+        else if (time.GetUtcNow() - card.At >= PrReviews.WaitEscalateAfter)
+        {
+            state.ReleaseRetry(card.Id, $"held {PrReviews.WaitEscalateAfter.TotalHours:0} hours, and still: {trying}");
         }
     }
 

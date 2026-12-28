@@ -1232,7 +1232,7 @@ public sealed partial class Watchtower(
         string fingerprint;
         HashSet<string> alreadyTold;
         // The open cards as the brief lists them, and those it marks for the phone: claimed until the start is over, as a say's are.
-        var open = state.CardsForAll(openOnly: true);
+        CardRow[] open = [.. state.CardsForAll(openOnly: true).Where(c => c.Held is null)];
         HashSet<string> marked = [];
         // What was counted of unsent pushes was the watchtower's before this one.
         _unsent.Clear();
@@ -1602,7 +1602,7 @@ public sealed partial class Watchtower(
         {
             var tells = Tells();
             var added = false;
-            foreach (var card in state.Cards(openOnly: true))
+            foreach (var card in state.Cards(openOnly: true).Where(c => c.Held is null))
             {
                 added |= tells.TryAdd(card.Id, new Tell(now));
             }

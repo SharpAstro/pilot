@@ -48,6 +48,7 @@ public static partial class NodeApp
                 },
                 Error = logWriter,
             };
+            services.GetRequiredService<NodeState>().NodeLooked = press.Looked;
             // A card the node presses itself, is never sent to the ring judge.
             services.GetRequiredService<NodeState>().NodePresses = (kind, subject, detail, choices) => press.WouldPress(kind, subject, detail, choices);
             return press;

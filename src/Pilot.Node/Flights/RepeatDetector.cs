@@ -136,7 +136,7 @@ public sealed class RepeatDetector(NodeState state, FailureLedger failures, Time
 
     // What makes two cards of one kind and subject one repeat, for the look and the question alike: which cards count at all,
     private static bool Counts(CardRow card, DateTimeOffset since) =>
-        card.Bin != CardBin.Handled && FaultKinds.Contains(card.Kind) && card.At >= since
+        (card.Held is { By: CardHeld.Retry } held ? held.Bin : card.Bin) != CardBin.Handled && FaultKinds.Contains(card.Kind) && card.At >= since
         && !(card.Kind == JobRunner.IdleKind && card.Outcome == JobRunner.NothingWaitsOutcome);
 
     // their order,

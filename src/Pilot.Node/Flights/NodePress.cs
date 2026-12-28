@@ -50,6 +50,12 @@ public sealed class NodePress(NodeState state, Func<CommandRequest, Cancellation
 
     private readonly HashSet<string> _tried = new(StringComparer.Ordinal);
 
+    // The cards a rule has looked at, pressed or not: read off the press's own thread by the card retries (#2220).
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> _looked = new(StringComparer.Ordinal);
+
+    /// <summary>Whether this press has looked at the card: pressed it, was refused, or its rule turned it down.</summary>
+    public bool Looked(string id) => _looked.ContainsKey(id);
+
     // The cards left as a second occurrence that node.log already says so about.
     private readonly HashSet<string> _saidRepeat = new(StringComparer.Ordinal);
 
@@ -157,6 +163,10 @@ public sealed class NodePress(NodeState state, Func<CommandRequest, Cancellation
         var open = state.Cards(openOnly: true).Where(c => Owns(c.Kind)).ToList();
         _tried.RemoveWhere(id => !open.Any(c => c.Id == id));
         _saidRepeat.RemoveWhere(id => !open.Any(c => c.Id == id));
+        foreach (var gone in _looked.Keys.Where(id => !open.Any(c => c.Id == id)).ToList())
+        {
+            _looked.TryRemove(gone, out _);
+        }
         foreach (var card in open)
         {
             if (_tried.Contains(card.Id))
@@ -184,6 +194,7 @@ public sealed class NodePress(NodeState state, Func<CommandRequest, Cancellation
             }
             if (found is not { } rule)
             {
+                _looked[card.Id] = 0;
                 continue;
             }
             _tried.Add(card.Id);
@@ -193,6 +204,7 @@ public sealed class NodePress(NodeState state, Func<CommandRequest, Cancellation
                 Verb = Verbs.Answer, Target = Verbs.CardTarget(card.Id), Args = [choice.Label], Who = Who, Autopilot = true,
                 Why = rule.Why,
             }, cancellationToken);
+            _looked[card.Id] = 0;
             if (!result.Ok)
             {
                 await Error.WriteLineAsync($"node press: {choice.Label} on card {card.Id} was refused: {result.Error}");

@@ -223,7 +223,7 @@ public sealed class Digest(NodeState state, TimeProvider time) : BackgroundServi
             .OrderBy(f => f.At).ToList();
         var cards = state.CardsForAll();
         var handled = cards.Where(c => c.Bin == CardBin.Handled && c.Held is null && c.At > since && c.At <= now).OrderBy(c => c.At).ToList();
-        var open = cards.Where(c => c.State == CardState.Open && c.Kind != Kind).ToList();
+        var open = cards.Where(c => c.State == CardState.Open && c.Held is null && c.Kind != Kind).ToList();
         var onHold = flights.Where(f => f.State != FlightState.Landed && f.OnHold is not null).ToList();
         var held = flights.Where(f => f.State == FlightState.Held && f.OnHold is null).ToList();
         // A failed leg of a flight that landed or is gone is no work left, and one whose cards were all answered or dismissed is the person's
