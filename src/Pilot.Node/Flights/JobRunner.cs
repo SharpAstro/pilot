@@ -2138,7 +2138,8 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
     /// <summary>
     /// A benchmark at the head of the queue that has waited past <see cref="BenchQuietWait"/> still waiting on a busy CPU or a running kept job (beside an ordinary job, the CPU is busy only by <see cref="OutsideBesideJobs"/>) rings its owner (a Ring card on the job, and a say) naming why and which jobs started ahead of it.
     /// It tells again, on the same card, once <see cref="BenchQuietWait"/> has passed since the last telling and another job has started ahead. The card closes when the bench starts
-    /// or leaves the queue, or the CPU reads quiet; the bench keeps its place (the owner decides).
+    /// or leaves the queue, or the CPU reads quiet; the bench keeps its place (the owner decides). With no job running, only a sample taken
+    /// since the last one ended is read; until it is in, the card is neither raised, told again nor closed.
     /// </summary>
     private void CheckBenchBusy()
     {
@@ -2172,6 +2173,12 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
         var live = LiveRunning().Select(id => rows.FirstOrDefault(j => j.Id == id)).OfType<JobRow>().ToList();
         var kept = live.Where(j => j.Kept is not null).ToList();
         var ordinary = live.Count - kept.Count;
+        // With no job running, a held sample from before a look found none still holds the job that ended (its end pumps at once): the
+        // card stays as it is until a newer one is in. A test hook's reading is current.
+        if (live.Count == 0 && (MachineCpu is null || MachineOutsideCpu is null) && state.Machine() is { } held && held.SampledAt < _idleSince)
+        {
+            return;
+        }
         var counted = ordinary > 0 && MachineOutsideCpu is null && state.Machine() is { } machine ? OutsideBesideJobs(machine) : outside;
         var busy = (counted is { } o && o > BenchQuietCpu) || (ordinary == 0 && cpuNow is { } c && c > BenchQuietCpu);
         if (!busy && kept.Count == 0)

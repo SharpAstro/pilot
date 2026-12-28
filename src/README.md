@@ -1890,7 +1890,8 @@ A paused job counts for none of this. While a bench runs, `resume-job` of any ot
 (`benchmark <id> runs alone: resume job <id> once it ends`), since nothing may thaw beside its measurement.
 A bench still queued after 30 minutes rings its owner (`job-bench-busy`) with what it waits on: outside load, the
 busiest processes, and kept jobs by id with how long each may run. While an ordinary job runs, load of the processes
-named above (`System` included) raises no card, since the bench then waits for that job. The card and the message to
+named above (`System` included) raises no card, since the bench then waits for that job. Once the last job ends, the
+CPU is read for the card only from a sample taken after that. The card and the message to
 the owner's session also say how many jobs started ahead of the bench, kept jobs included, and name the last three. A
 job that starts ahead of two queued benches counts for both. The count is not stored: after a node restart it begins
 again and says so (`since the node started`). Both are sent again 30 minutes

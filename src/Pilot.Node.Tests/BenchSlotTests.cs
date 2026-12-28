@@ -825,6 +825,11 @@ public sealed class BenchSlotTests : JobTestsBase
         BenchCards().ShouldBeEmpty();
 
         await gone(first);
+        // The look at the job's end comes before a new sample: the held one was taken while the job ran, so it raises nothing.
+        clock.Advance(TimeSpan.FromSeconds(1));
+        Look(jobs);
+        BenchCards().ShouldBeEmpty();
+
         PutSystem(clock, 20);
         Look(jobs);
 
