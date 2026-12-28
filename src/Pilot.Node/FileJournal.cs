@@ -177,8 +177,10 @@ public sealed class FileJournal : INodeJournal, IDisposable
     /// Not bumped for <c>fixPr</c> on a planner question (pilot #2167): nullable, and an older node that drops it shows the wait as a nothing-to-plan report, whose card it never raised, so Plan again or Withdraw still end it.
     /// Not bumped for <c>given</c> on a flight's queue place (pilot #2188): nullable, and an older node that drops it ranks every placed flight ahead of the unplaced ones of its level, as before, and leaves places unmarked when it compacts the snapshot, which the next start of a newer node marks again from the decisions; nothing breaks.
     /// Not bumped for <c>peerWaiters</c> on the admission (pilot #2188): defaulted, and an older node that drops it only orders its flights by its own rows.
+    /// 21: <c>raisedBy</c> and <c>held</c> on a card row (pilot #2220): an older node that dropped <c>held</c> would leave a held card hidden in Handled for good, and one
+    /// that dropped <c>raisedBy</c> would lose whose card it was.
     /// </remarks>
-    public const int StoreContract = 20;
+    public const int StoreContract = 21;
 
     private static readonly byte[] NewLine = "\n"u8.ToArray();
 

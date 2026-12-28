@@ -156,8 +156,52 @@ public sealed record CardRow
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public CardDecoded? Decoded { get; init; }
 
+    /// <summary>
+    /// The session that raised the card with <see cref="Verbs.Raise"/> (pilot #2220): it may take its own card back with a dismissal, and an investigator's flag is
+    /// found again by it after a restart. Null on a card the node raised and on one an older node wrote; optional, so <see cref="NodeWire.Version"/> stays.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public CardAuthor? RaisedBy { get; init; }
+
+    /// <summary>
+    /// Set while the card is held back (pilot #2220): it is open in Handled, which no client shows, counts or notifies, and goes to <see cref="CardHeld.Bin"/> once
+    /// whoever holds it gives up. Null on every other card; optional, so <see cref="NodeWire.Version"/> stays.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public CardHeld? Held { get; init; }
+
     /// <summary>How many characters of a sha the node and its clients show: the node's CommitRefs and the pages cut to this.</summary>
     public const int ShortShaLength = 9;
+}
+
+/// <summary>The session that raised a card (<see cref="CardRow.RaisedBy"/>).</summary>
+public sealed record CardAuthor
+{
+    /// <summary>The session's name.</summary>
+    public required string Name { get; init; }
+
+    /// <summary>Its Claude session id, where the node knew it: a name is used again by a later session, the id is not.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? SessionId { get; init; }
+}
+
+/// <summary>Why a card is held back and where it goes when it is shown (<see cref="CardRow.Held"/>).</summary>
+public sealed record CardHeld
+{
+    /// <summary>Who holds it for an investigator run.</summary>
+    public const string Investigator = "investigator";
+
+    /// <summary>Who holds it while the same thing is tried again.</summary>
+    public const string Retry = "retry";
+
+    /// <summary>The bin the card goes to when it is shown.</summary>
+    public required CardBin Bin { get; init; }
+
+    /// <summary>Who holds it: <see cref="Investigator"/> or <see cref="Retry"/>.</summary>
+    public required string By { get; init; }
+
+    /// <summary>Why, in a few words.</summary>
+    public required string Why { get; init; }
 }
 
 /// <summary>The process a busy-process card is about, for the hold of its chain (<see cref="CardRow.Process"/>).</summary>
