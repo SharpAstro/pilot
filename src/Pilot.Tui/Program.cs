@@ -716,6 +716,8 @@ while (!stop.IsCancellationRequested)
         chrome.FollowPairings(pages.Cards);
         bar.Sync(pages.Cards.Open, card => cards.NodeOf(card)?.Name, now);
         chrome.Legs = LegBook.For(pages.Flights.Lines, chrome.Legs);
+        // A jump to a job the feed did not hold selects it once these pages hold it, or says it is not listed (the window does this in its Render).
+        chrome.SettleAwaitedJob(pages.Jobs);
         chrome.ObserveEvents(pages.Jobs, pages.Flights, designReads.Screen(pages.Sessions.Source, now, null), now);
         var cardsOver = bar.Open && (pages.Cards.HasAny || cards.CanTell && !cards.OnChatPage);
         // A list that is drawn neither in the bar nor on the Notifications page holds no keys.

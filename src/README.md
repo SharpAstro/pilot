@@ -2293,7 +2293,7 @@ ended without its owner being told says so. The selected job shows its folder, l
 output (its last 200 lines, read from the node every 2 s while selected), with **Pause** while it runs and **Resume**
 while it is paused (a paused job reads *paused*, since when, here, in `pilot jobs` and on its flight's page), **Cancel** while it runs or waits,
 **Its session** (the transcript of the session it wakes, from when it was handed over) and **Open log**; its
-right-click menu adds its folder and Copy entries.
+right-click menu adds its folder and Copy entries. The title of a card about a job, and the job a stray card names, open it here; a job the node no longer keeps is said in a notification that it no longer lists it.
 
 **One window for the fleet.** Sessions, Flights, Background tasks and the cards panel are every node's at once, not
 only this window's: the feeds the Fleet page already keeps (this window's node, and each node this machine is paired

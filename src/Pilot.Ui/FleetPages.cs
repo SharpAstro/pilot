@@ -454,7 +454,7 @@ internal sealed record FleetPages(SessionsScreen Sessions, FlightsScreen Flights
             }
         }
         return [.. nodes.Select(n => (IReadOnlyList<JobLine>)[.. n.Lines.Where(l => !dropped.Contains(l)).Select(l => !l.Row.IsMirror && owners.TryGetValue((n.Mark.Name, l.Id), out var mirror)
-            ? l with { For = $"for {mirror.Node?.Name} · {mirror.For}" }
+            ? l with { For = $"for {mirror.Node?.Name} · {mirror.For}", MirrorKey = mirror.Key }
             : l)])];
     }
 

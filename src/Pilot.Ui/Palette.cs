@@ -491,6 +491,12 @@ internal sealed record Palette(
     // Declared before Night, since static initializers run in the order they are written.
     private static readonly RGBAColor32 NightBright = new(0xc8, 0x00, 0x00, 0xff);
 
+    /// <summary>
+    /// The one red above Night's Bright: what a link that must read at AA on a toned fill reaches toward there, since Night's Bright reaches only
+    /// about 3.4:1 on it (the pure red a card id is drawn in).
+    /// </summary>
+    internal static readonly RGBAColor32 NightPureRed = new(0xff, 0x00, 0x00, 0xff);
+
     /// <summary>Dim reds on black and nothing else: no green or blue in any channel, so the eye stays dark-adapted.</summary>
     public static Palette Night { get; } = new(
         Ground: new(0x00, 0x00, 0x00, 0xff),
