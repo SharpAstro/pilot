@@ -3649,7 +3649,8 @@ rest of what its programs send is done as the session's. A job is started for a 
 
 **Over MCP** it is the session whose process holds the connection to the node's port (`McpCallers`), whatever the client calls itself and whichever
 token it brings: a call from another session's process is that other session's. One from a process of no session's that is known is refused with a
-session's token, and with the person's it counts as sent by nobody that was seen.
+session's token, and with the person's it counts as sent by nobody that was seen. The watchtower is known by the process that the node started,
+as the listing leaves its stream session out, and only the newest one counts: one replaced in the middle of its turn is refused.
 
 A refusal that rests on this says what the node went by, and so do the Handled line and `node.log`. A window or a terminal that a session
 opened is the session's as long as that one stands above it, so open your own for a yes that is yours. On Windows an id is handed out

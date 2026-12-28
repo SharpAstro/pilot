@@ -60,6 +60,8 @@ public sealed partial class Watchtower : IStreamRoute
         /// <summary>The session of an entry that has started one; an entry without is a fault in the order of the stream's steps.</summary>
         public StreamSession Live => Session ?? throw new InvalidOperationException($"the stream entry {RowId} has no session yet");
         public DateTimeOffset ProcessStartedAt { get; set; }
+        /// <summary>The place of its launch among the node's: the highest is the newest, whatever the clock says.</summary>
+        public long Launched { get; init; }
         public DateTimeOffset? LastResponseAt { get; set; }
         public List<string> Earlier { get; set; } = [];
         public string KnownSessionId { get; set; } = "";
@@ -163,6 +165,25 @@ public sealed partial class Watchtower : IStreamRoute
         }
     }
 
+    /// <summary>
+    /// The process of the stream launched last, with its row id and when it was started; null when there was none, it has exited, or the node
+    /// has ended it. An older one never stands in: a watchtower replaced in the middle of its turn does not count any more. The listing leaves
+    /// a stream session out (<see cref="OwnsSession"/>), so this is how the node knows its own watchtower's process.
+    /// <para>Where <c>claude</c> on the PATH is <c>claude.cmd</c> (an npm install on Windows) the id is that of <c>cmd.exe</c>, which is not
+    /// Claude Code, so the watchtower is not known there.</para>
+    /// </summary>
+    public (string RowId, int ProcessId, DateTimeOffset ProcessStartedAt)? NewestStreamProcess()
+    {
+        // From _streams alone, not through Current(): every command on the socket asks, and the look writes what Current() reads without a lock.
+        lock (_streamsLock)
+        {
+            return _streams.Values.MaxBy(e => e.Launched) is { StopReason: null, Session: { ExitCode: null } session } newest
+                ? (newest.RowId, session.ProcessId, newest.ProcessStartedAt)
+                : null;
+        }
+    }
+
+    private long _launches;
     private readonly Dictionary<string, StreamEntry> _streams = new(StringComparer.Ordinal);
     // The rows whose stream is mid-compaction: between the new session's init and the compaction's result the row already carries the new
     // session id, and Generations must not write it onto the generation before (PIL770's CI, 2026-11-09).
@@ -259,6 +280,7 @@ public sealed partial class Watchtower : IStreamRoute
         {
             Session = session,
             ProcessStartedAt = time.GetUtcNow(),
+            Launched = Interlocked.Increment(ref _launches),
             Earlier = [.. earlier],
             KnownSessionId = session.SessionId,
             CompactingRows = _compactingRows,
