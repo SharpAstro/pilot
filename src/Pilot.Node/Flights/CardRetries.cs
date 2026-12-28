@@ -52,8 +52,8 @@ public sealed class CardRetries(NodeState state, PrReviews reviews)
     /// <summary>Whether a card of this kind is held again when another try starts after it was shown: a merge queue's, whose fix goes on for long.</summary>
     public static bool HoldsAgain(string kind) => FlightQueueKinds.Contains(kind) || PrQueueKinds.Contains(kind);
 
-    // What an approving verdict given after the card settles and a changes verdict does not: a fixer then starts and closes them.
-    private static readonly HashSet<string> SettledByApproval = new(StringComparer.Ordinal) { PrReviews.FixFailedKind, PrReviews.FixEndedKind };
+    // What a verdict that passes the PR (approve or comment) settles and a changes verdict does not: a fixer then starts and closes them.
+    private static readonly HashSet<string> SettledByAPass = new(StringComparer.Ordinal) { PrReviews.FixFailedKind, PrReviews.FixEndedKind };
 
     // What any review's verdict given after the card settles. The other fixer kinds are closed where a fixer starts.
     private static readonly HashSet<string> SettledByVerdict = new(StringComparer.Ordinal)
@@ -140,13 +140,13 @@ public sealed class CardRetries(NodeState state, PrReviews reviews)
     /// <summary>The fact that settled a held card: a review of its PR gave its verdict since. Null when none did.</summary>
     public string? Settled(CardRow card)
     {
-        var approvalOnly = SettledByApproval.Contains(card.Kind);
-        if (!approvalOnly && !SettledByVerdict.Contains(card.Kind) || PrRef.Parse(card.Subject) is not { } pr)
+        var passOnly = SettledByAPass.Contains(card.Kind);
+        if (!passOnly && !SettledByVerdict.Contains(card.Kind) || PrRef.Parse(card.Subject) is not { } pr)
         {
             return null;
         }
         return reviews.RetryStateOf(pr).Review is { State: not PrReviewState.Reviewing, Verdict: { } verdict, FinishedAt: { } finished } && finished > card.At
-            && (!approvalOnly || verdict == "approve")
+            && (!passOnly || verdict != "changes")
             ? $"the review of {pr} gave its verdict ({verdict})"
             : null;
     }

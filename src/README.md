@@ -1116,8 +1116,8 @@ summary and the watchtower do not say it as open. `CardRetries` answers from the
 | `script-refused`, `script-unreviewed` of a job a session handed over | The session is live and at work. The card of a leg's check that could not be reviewed is not held. | The session stops, waits or ends with no script of that folder accepted since. |
 
 The settler looks at a held card as at any other. A review verdict given since the card closes it with one Handled line (a `pr-fix-failed` or
-`pr-fix-ended` card only on an approval, as changes start a fixer), as does its own fact, and so does a try that went through (the commits pushed,
-the PR queued again, the script accepted). After 6 hours (`PrReviews.WaitEscalateAfter`) a held card
+`pr-fix-ended` card only on `approve` or `comment`, which pass the PR, as `changes` starts a fixer), as does its own fact, and so does a try
+that went through (the commits pushed, the PR queued again, the script accepted). After 6 hours (`PrReviews.WaitEscalateAfter`) a held card
 is shown with what it still waits for. A card bound for the ring then goes the way of any ring: the investigator holds it, else the ring judge is asked.
 A held card survives a node restart and is judged again on the first look; one that waits for a read of git waits for the restarted node's sweep. A press
 the node's rules turn down or that is refused ends that wait. `RepeatDetector` counts a held card by the bin it was raised for.

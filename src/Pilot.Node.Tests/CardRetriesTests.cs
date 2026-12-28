@@ -110,13 +110,19 @@ public sealed class CardRetriesTests : PrFixTestsBase
     }
 
     [Theory]
-    [InlineData(PrReviews.FixHeadMovedKind)]
-    [InlineData(PrReviews.PushedUnreviewedKind)]
-    [InlineData(PrReviews.LostKind)]
-    [InlineData(PrReviews.WaitingKind)]
-    [InlineData(PrReviews.FixFailedKind)]
-    [InlineData(PrReviews.FixEndedKind)]
-    public async Task AVerdictSinceTheCardClosesAHeldOneWithOneHandledLine(string kind)
+    [InlineData(PrReviews.FixHeadMovedKind, "approve")]
+    [InlineData(PrReviews.PushedUnreviewedKind, "approve")]
+    [InlineData(PrReviews.LostKind, "approve")]
+    [InlineData(PrReviews.WaitingKind, "approve")]
+    [InlineData(PrReviews.FixFailedKind, "approve")]
+    [InlineData(PrReviews.FixEndedKind, "approve")]
+    [InlineData(PrReviews.FixHeadMovedKind, "comment")]
+    [InlineData(PrReviews.PushedUnreviewedKind, "comment")]
+    [InlineData(PrReviews.LostKind, "comment")]
+    [InlineData(PrReviews.WaitingKind, "comment")]
+    [InlineData(PrReviews.FixFailedKind, "comment")]
+    [InlineData(PrReviews.FixEndedKind, "comment")]
+    public async Task AVerdictSinceTheCardClosesAHeldOneWithOneHandledLine(string kind, string verdict)
     {
         _clock.Freeze();
         PutRow(PrReviewState.Reviewing);
@@ -125,12 +131,12 @@ public sealed class CardRetriesTests : PrFixTestsBase
         ShouldBeHeld(card);
 
         _clock.Advance(TimeSpan.FromMinutes(5));
-        PutRow(PrReviewState.Reviewed, finished: _clock.GetUtcNow(), verdict: "approve");
+        PutRow(PrReviewState.Reviewed, finished: _clock.GetUtcNow(), verdict: verdict);
         await Settler().LookAsync(slow: false, Ct);
 
         var closed = _state.FindCard(card.Id).ShouldNotBeNull();
         closed.State.ShouldBe(CardState.Closed);
-        closed.Outcome.ShouldNotBeNull().ShouldContain("gave its verdict (approve)");
+        closed.Outcome.ShouldNotBeNull().ShouldContain($"gave its verdict ({verdict})");
         ListedHandled().ShouldHaveSingleItem().Detail.ShouldNotBeNull().ShouldContain(card.Id);
     }
 
@@ -212,6 +218,7 @@ public sealed class CardRetriesTests : PrFixTestsBase
     public async Task ACardAboutCommitsBeingPushedIsHeldUntilThePushIsOver()
     {
         CardRow? raised = null;
+        CardRow? duringThePush = null;
         PrReviews? reviews = null;
         var git = new AnsweringGit(args =>
         {
@@ -220,7 +227,8 @@ public sealed class CardRetriesTests : PrFixTestsBase
                 case "push":
                     _state.Retries = new CardRetries(_state, reviews.ShouldNotBeNull());
                     raised = Raise(PrReviews.FixFailedKind, CardBin.ForYou);
-                    ShouldBeHeld(raised);
+                    // Only kept here: RunAsync turns an exception in this fake, a failed assertion too, into a failed result.
+                    duringThePush = _state.FindCard(raised.Id);
                     return new GitRun(1, "", "refused");
                 case "log":
                     return new GitRun(0, "abc1234 the fix\n", "");
@@ -235,6 +243,9 @@ public sealed class CardRetriesTests : PrFixTestsBase
 
         result.Ok.ShouldBeFalse();
         var card = raised.ShouldNotBeNull();
+        var held = duringThePush.ShouldNotBeNull();
+        held.Bin.ShouldBe(CardBin.Handled);
+        held.Held.ShouldNotBeNull().Why.ShouldBe("its commits are being pushed");
         await Settler().LookAsync(slow: false, Ct);
         _state.FindCard(card.Id).ShouldNotBeNull().Held.ShouldBeNull();
     }
