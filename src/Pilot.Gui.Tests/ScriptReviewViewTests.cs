@@ -352,6 +352,8 @@ public sealed class ScriptReviewViewTests
         words.ShouldNotBeEmpty();
         words.ShouldAllBe(a => a.Bounds.X >= label.X + label.Width - 0.5f && a.Bounds.X + a.Bounds.Width <= width + 0.5f);
         words.Min(a => a.Bounds.Y).ShouldBe(label.Y);
+        // Not stretched down the wrapped value, where its words would be centred a line below the first.
+        label.Height.ShouldBe(Leaf(arranged, t => t == "timeout").Height);
         TextOverlap.Faults(System.Collections.Immutable.ImmutableArray.ToImmutableArray(arranged.Where(a => a.Bounds.Y >= label.Y && a.Bounds.Y < next.Y))).Select(f => f.Line).ShouldBeEmpty();
     }
 

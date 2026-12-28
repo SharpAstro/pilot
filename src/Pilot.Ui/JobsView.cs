@@ -938,7 +938,8 @@ internal sealed class JobsView<TSurface>(Renderer<TSurface> renderer) : PilotWid
         {
             // The script file the review read (#2128), wrapped so a long path is all there.
             // Beside its label, as the other facts are: a grid, so the paths are measured at the width their column has (as PullRequestLink.Wrapped).
-            yield return Layout.Builder.Grid(2, Label("read").Selectable(), WrappedProse.Lines(read, 12f, Body).HAuto())
+            // The label in a stack of its own, at the top: a text stretched to the height of a wrapped value is centred in it, a line below the path's first.
+            yield return Layout.Builder.Grid(2, Layout.Builder.VStack(Label("read").Selectable().WStar()), WrappedProse.Lines(read, 12f, Body).HAuto())
                 .WithColumns(Layout.Sizing.Fixed(FactLabel), Layout.Sizing.Star())
                 .WithAutoRows()
                 .WStar()
