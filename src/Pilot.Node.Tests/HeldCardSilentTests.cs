@@ -130,4 +130,19 @@ public sealed class HeldCardSilentTests
 
         card.Bin.ShouldBe(CardBin.Ring);
     }
+
+    [Fact]
+    public async Task AHeldFlagIsOpenButShownNowhere()
+    {
+        _investigator.Begin(InvestigationTrigger.Stale, "PIL1", "flight/PIL1", ["it sat"]).ShouldBe(InvestigationStart.Started);
+        await _investigator.SettledAsync();
+        var run = _investigator.Runs.ShouldHaveSingleItem();
+        var card = _state.RaiseCard(CardBin.ForYou, Watchtower.RaisedKind, "flight/PIL1", "PIL1 needs a flight", "job j962",
+            raisedBy: new CardAuthor { Name = run.Name }, heldBack: new CardHeld { Bin = CardBin.ForYou, By = CardHeld.Investigator, Why = "not ended yet" });
+        _investigator.Flag(run, card.Id);
+
+        Card(card.Id).State.ShouldBe(CardState.Open);
+        Card(card.Id).Bin.ShouldBe(CardBin.Handled);
+        NoOpenCardForYouOrRing();
+    }
 }

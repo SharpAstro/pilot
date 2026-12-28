@@ -120,6 +120,9 @@ public sealed class InvestigatorTests
         start.Brief.ShouldContain("pilot investigated PIL1 issue");
         start.Brief.ShouldContain("pilot investigated PIL1 action");
         start.Brief.ShouldContain("pilot investigated PIL1 ring");
+        // #2220: what it flags waits until it ends, and it may take back a card of its own.
+        start.Brief.ShouldContain("end with ring when the person has to do something");
+        start.Brief.ShouldContain("pilot dismiss <card> <why>");
         Run().Held.ShouldBe([card.Id]);
     }
 
