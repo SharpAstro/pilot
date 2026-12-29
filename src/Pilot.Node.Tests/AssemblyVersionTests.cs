@@ -58,7 +58,7 @@ public sealed class AssemblyVersionTests
         }
     }
 
-    private static readonly Regex DotnetCommand = new(@"\bdotnet\s+(restore|build|test|publish)\b", RegexOptions.Compiled);
+    private static readonly Regex DotnetCommand = new(@"\bdotnet\s+(restore|build|test|publish|pack|msbuild|run)\b", RegexOptions.Compiled);
 
     /// <summary>A workflow's commands with <c>\</c> continuations joined, comments left out.</summary>
     private static IEnumerable<string> Commands(string file)
