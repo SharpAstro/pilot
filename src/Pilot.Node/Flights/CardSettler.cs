@@ -224,13 +224,14 @@ public sealed class CardSettler(NodeState state, StaleCards stale, CardFacts fac
                 {
                     await LookAsync(slow, cancel).ConfigureAwait(false);
                 }
-                catch (Exception ex) when (ex is not OutOfMemoryException and not OperationCanceledException)
+                // Only this settler's own stop leaves the loop: a look cancelled by a time limit of its own is a failed look.
+                catch (Exception ex) when (ex is not OutOfMemoryException && (ex is not OperationCanceledException || !cancel.IsCancellationRequested))
                 {
                     Log?.Invoke($"card settler: a look failed ({ex.Message})");
                 }
             }
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (cancel.IsCancellationRequested)
         {
             // Stopping.
         }

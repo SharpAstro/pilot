@@ -16,6 +16,7 @@ public static partial class NodeApp
             var messenger = services.GetRequiredService<SessionMessenger>();
             return new RebootPrep(services.GetRequiredService<NodeState>(), services.GetRequiredService<TimeProvider>(), RebootPrep.FolderIn(options.DataFolder), services.GetRequiredService<RebootHold>())
             {
+                Error = services.GetRequiredService<LogWriter>(),
                 MaintenanceOn = () => services.GetRequiredService<RoleModels>().Maintenance,
                 Lifted = () => services.GetRequiredService<JobRunner>().Pump(),
                 Say = async (id, text, ct) => (await messenger.SayAsync(new CommandRequest { Verb = Verbs.Say, Target = Verbs.SessionTarget(id), Args = [text], Who = "node" }, ct)).Ok,

@@ -62,7 +62,7 @@ public sealed class PollerSweep(NodeState state, CommandCallers callers, IProces
                 {
                     await Task.Run(() => SweepOnce(), stopping);
                 }
-                catch (Exception ex) when (ex is not OperationCanceledException)
+                catch (Exception ex) when (ex is not OperationCanceledException || !stopping.IsCancellationRequested)
                 {
                     await Error.WriteLineAsync($"poller sweep: failed, trying again next hour: {ex.Message}");
                 }

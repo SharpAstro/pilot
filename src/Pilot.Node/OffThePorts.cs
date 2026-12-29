@@ -35,7 +35,7 @@ public sealed class OffThePorts(NodeSetup setup, ILogger<OffThePorts> logger) : 
                 logger.LogInformation("hooks and mcp: {Line}", line);
             }
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (ex is not OperationCanceledException || !stoppingToken.IsCancellationRequested)
         {
             logger.LogWarning(ex, "hooks and mcp: the person's settings may still name a loopback port; pilot-node setup writes them again");
         }

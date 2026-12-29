@@ -179,12 +179,18 @@ curl --unix-socket <path> http://localhost/api/v1/node
   handle (never a poll of the node; a one-minute timer only looks at whether the Run entry is still there, so `autostart
   remove` ends it), and when the node ends gives a successor (an update, a restart, `--after`) 30 s to answer on the socket.
   If none does it starts the node again, outside its own job and process group (`CREATE_BREAKAWAY_FROM_JOB`; a job that
-  forbids breakaway gets a plain start), and logs the exit code seen in `node-start.log`. Exit codes 3 (another node holds the
-  socket) and 4 (the store is a newer node's) are not retried and end the watchdog. Three deaths within 5 min wait 5 min
+  forbids breakaway gets a plain start), and logs the exit code seen in `node-start.log`. Exit code 3 (another node holds the
+  socket) does not end it: it asks the socket for 30 s and follows the node that answers (one ask takes at most 5 s), and if none
+  does it tries a start again after 30 s, which is not counted as a death. Exit code 4 (the store is a newer node's) is not
+  retried and ends the watchdog. Three deaths within 5 min wait 5 min
   before the next start. The restarted node reads `PILOT_WATCHDOG` (`down=<s>;exit=<code>;fast=<n>`, cleared at start so
   its own successors do not inherit it): its run record says "restarted by the watchdog after N s", the "node was down N
   min" card names the gap, and `fast=3` or more rings "The node keeps dying and the watchdog keeps restarting it". A Run
   entry that starts the node with no watchdog is out of date: the setup check says so and Rewrite keeps its options.
+  A watchdog that is gone is said too (#2240): where the entry is current, the setup row **Node restarts when it dies** looks for a
+  watchdog of this socket in the process table and offers **Start the watchdog** (`setup node watchdog`, the entry's own node
+  and options), and the machine's own node on Windows looks every 5 min and, after two looks with none, raises one For you card that
+  closes once a watchdog lives or the entry is gone (a `pilot-node` process that cannot be read says nothing).
   The setup row **Crash dumps** (optional, Windows) says in words what it does, and its **Install** button asks Windows once for
   administrator rights, for one elevated script that sets both values: `HKLM\...\LocalDumps\pilot-node.exe`, `DumpFolder`
   `<data>\crash-dumps` and `DumpType` 1. The row is done when the registry reads so afterwards, never because the button was
