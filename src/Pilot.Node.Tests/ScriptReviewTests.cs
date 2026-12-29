@@ -8,7 +8,7 @@ using Xunit;
 namespace Pilot.Node.Tests;
 
 /// <summary>The node's script review (#224), on fakes: no process, no disk, no wall-clock wait.</summary>
-public sealed class ScriptReviewTests
+public sealed partial class ScriptReviewTests
 {
     private const string Cwd = @"C:\work\pil224";
 
@@ -104,6 +104,10 @@ public sealed class ScriptReviewTests
             - Every destructive operation needs evidence naming the thing and how it was shown safe (an '# evidence:' comment on the line above or at its end). 'cleanup' or 'not needed' is not evidence. A guard before it that exits when the check fails counts.
             - Refuse a destructive operation with no such evidence, naming its line. Run only a script whose destructive operations all have evidence.
             - Refuse a line that runs something decoded or downloaded at run time that the script does not show, naming its line.
+            - Three things need no evidence. Each is judged only by what the script's text does, and everything else it does is judged as ever.
+              1. Removing or changing a variable of this process: Env:, unset, env -u, os.environ, SetEnvironmentVariable with no target or Process. A lasting variable is another matter and needs evidence: setx, SetEnvironmentVariable for User or Machine, HKCU:\Environment.
+              2. A kill by the handle or id that starting the process gave this script: a Popen object, its pid or the group of one started in a new session, $!, the object of Start-Process -PassThru. A kill by name, pattern or command-line argument, or of an id taken from an argument, a file or a listing, needs evidence.
+              3. Overwriting a file inside Folder whose bytes the script read first and writes back in a finally or a trap, whatever happens. A file outside Folder, or one not put back that way, needs evidence.
             - Name every line you refuse in "refused", each with its own reason. Do not stop at the first: a line left out is met on the next run.
             - Never run or change anything yourself; you only read.
 

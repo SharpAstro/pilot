@@ -89,6 +89,9 @@ public sealed record ScriptReviewResult(
     /// <summary>The files the script's encoded text unpacks to (#2127); null for a script with none, or one that was not decoded.</summary>
     public IReadOnlyList<ScriptDecodedFile>? Decoded { get; init; }
 
+    /// <summary>What the verdict was judged under; null for one kept before this was written.</summary>
+    public ScriptJudged? Judged { get; init; }
+
     /// <summary>What of it was not read, and why.</summary>
     public IReadOnlyList<string>? NotRead { get; init; }
 
@@ -121,6 +124,17 @@ public sealed record ScriptReviewResult(
         NotRead = NotRead is { Count: > 0 } notRead ? [.. notRead] : null,
         Refused = Refused is { Count: > 0 } refused ? [.. refused] : null,
     };
+}
+
+/// <summary>
+/// What a kept verdict was judged under. A kept refusal whose facts differ from <see cref="Now"/> is looked at again, so a script the old rules
+/// refused is asked once more; a kept run stands. A later fact joins as a member.
+/// </summary>
+/// <param name="Rules">The review's rules: raise it with every change that lets through a script they refused before.</param>
+public sealed record ScriptJudged(int Rules)
+{
+    /// <summary>1: a line that removes a variable of this process, ends an own child or puts a file back needs no evidence (#2124, #2147).</summary>
+    public static ScriptJudged Now { get; } = new(1);
 }
 
 /// <summary>Reviews a script before the node runs it.</summary>
@@ -258,8 +272,11 @@ public sealed partial class ProcessShellSyntax : IShellSyntax
 /// <param name="Guard">An earlier line that exits when a check fails, as <c>line 3: ...</c>; null for none.</param>
 public sealed record DestructiveFinding(int Line, string Text, string Op, string? Evidence, string? Guard)
 {
-    /// <summary>Whether the node's reading finds something that makes the operation safe to name: an evidence comment or a guard that exits before it.</summary>
-    public bool Supported => Evidence is not null || Guard is not null;
+    /// <summary>Why the line needs no evidence: every kill on it ends a child this script started (#2147); null else.</summary>
+    public string? Child { get; init; }
+
+    /// <summary>Whether the node's reading finds something that makes the operation safe: an evidence comment, a guard that exits before it, or an own child as its target.</summary>
+    public bool Supported => Evidence is not null || Guard is not null || Child is not null;
 }
 
 /// <summary>
@@ -278,10 +295,10 @@ public static partial class DestructiveScan
         for (var i = 0; i < lines.Length; i++)
         {
             var text = lines[i];
-            var op = python ? PythonOpOf(text) : OpOf(text, powershell);
+            var (op, child) = python ? (PythonOpOf(text), null) : OpOf(lines, i, powershell);
             if (op is not null)
             {
-                found.Add(new DestructiveFinding(i + 1, text.Trim(), op, EvidenceFor(lines, i), guard));
+                found.Add(new DestructiveFinding(i + 1, text.Trim(), op, EvidenceFor(lines, i), guard) { Child = child });
             }
             else if (IsGuard(lines, i) || python && IsPythonGuard(lines, i))
             {
@@ -351,34 +368,50 @@ public static partial class DestructiveScan
     [GeneratedRegex(@"^\s*(?:sys\.exit\b|exit\b|quit\b|raise\s+SystemExit\b)")]
     private static partial Regex PythonExit();
 
-    /// <summary>The destructive operation a line holds, or null. Words are split by <see cref="MergeGuard.Split"/>.</summary>
-    private static string? OpOf(string line, bool powershell)
+    /// <summary>
+    /// The destructive operation line <paramref name="index"/> holds, or none. Words are split by <see cref="MergeGuard.Split"/>, and the program
+    /// is the one behind a wrapper (<see cref="MergeGuard.Strip"/>: <c>env -u NAME rm -rf x</c> is <c>rm -rf</c>). The child is set only when
+    /// every one the line holds is a kill of a child the script started; else the operation named is the first that is not.
+    /// </summary>
+    private static (string? Op, string? Child) OpOf(string[] lines, int index, bool powershell)
     {
-        foreach (var words in MergeGuard.Split(line, powershell))
+        string? first = null;
+        string? child = null;
+        foreach (var words in MergeGuard.Split(lines[index], powershell))
         {
-            if (words.Count == 0)
+            var run = MergeGuard.Strip(words, powershell);
+            // command -v only looks a program up.
+            if (run.Count == 0 || words.Take(words.Count - run.Count).Any(w => w == "command") && words.Any(w => w is "-v" or "-V"))
             {
                 continue;
             }
-            var program = MergeGuard.Name(words[0]);
-            var rest = words.Skip(1).ToList();
+            var program = MergeGuard.Name(run[0]);
+            var rest = run.Skip(1).ToList();
             var op = program.ToLowerInvariant() switch
             {
                 "git" => GitOp(rest),
                 "gh" => GhOp(rest),
                 "rm" => rest.Any(w => IsRecursiveFlag(w)) ? "rm -rf" : null,
-                "remove-item" or "ri" or "del" or "rd" => rest.Any(w => w.StartsWith("-r", StringComparison.OrdinalIgnoreCase)) ? "Remove-Item -Recurse" : null,
+                "remove-item" or "ri" or "del" or "rd" => rest.Any(w => w.StartsWith("-r", StringComparison.OrdinalIgnoreCase)) && !(powershell && OnlyEnvPaths(rest, lines[index]))
+                    ? "Remove-Item -Recurse"
+                    : null,
                 "stop-process" => "Stop-Process",
                 "kill" => "kill",
                 "taskkill" => "taskkill",
                 _ => null,
             };
-            if (op is not null)
+            if (op is null)
             {
-                return op;
+                continue;
             }
+            if (OwnChild(run, lines, index, powershell) is not { } own)
+            {
+                return (op, null);
+            }
+            first ??= op;
+            child ??= own;
         }
-        return null;
+        return (first, child);
     }
 
     private static bool IsRecursiveFlag(string word) =>
@@ -596,6 +629,8 @@ public sealed class ScriptReviewCache(string? path, int limit = ScriptReviewCach
             Decoded = Strings(item, "decoded") is { } names ? [.. names.Select(n => new ScriptDecodedFile(n, 0, 0, [], null, null))] : null,
             NotRead = Strings(item, "notRead"),
             Refused = ReadRefused(item),
+            Judged = item.TryGetProperty("judged", out var j) && j.ValueKind == JsonValueKind.Object && j.TryGetProperty("rules", out var n)
+                && n.ValueKind == JsonValueKind.Number && n.TryGetInt32(out var rules) ? new ScriptJudged(rules) : null,
         };
     }
 
@@ -668,6 +703,12 @@ public sealed class ScriptReviewCache(string? path, int limit = ScriptReviewCach
                     if (r.OverruledAt is { } overruledAt)
                     {
                         json.WriteString("overruledAt", overruledAt.ToString("O", CultureInfo.InvariantCulture));
+                    }
+                    if (r.Judged is { } judged)
+                    {
+                        json.WriteStartObject("judged");
+                        json.WriteNumber("rules", judged.Rules);
+                        json.WriteEndObject();
                     }
                     if (r.Decoded is { } decoded)
                     {
@@ -841,7 +882,9 @@ public sealed partial class ClaudeScriptReviewer(IShellSyntax syntax, IScriptMod
         }
         // A kept Unreadable or Parser refusal stands only while the scan or the parser still finds it: a later one may not.
         // A script with a blob also needs one made with the decoded files (#2127): an earlier one judged what it could not see.
-        if (kept is not null && kept.Source is not (ReviewSource.Unreadable or ReviewSource.Parser) && (unpacked is null || kept.Decoded is not null))
+        // A refusal made under other rules is asked again (#2124, #2147).
+        if (kept is not null && kept.Source is not (ReviewSource.Unreadable or ReviewSource.Parser) && (unpacked is null || kept.Decoded is not null)
+            && (kept.Verdict != ScriptVerdict.Refuse || kept.Judged == ScriptJudged.Now))
         {
             return kept with { Source = ReviewSource.Cache, Tokens = 0, Decoded = unpacked?.Files ?? kept.Decoded, NotRead = unpacked?.NotRead ?? kept.NotRead };
         }
@@ -878,7 +921,8 @@ public sealed partial class ClaudeScriptReviewer(IShellSyntax syntax, IScriptMod
             return Unreviewed(ScriptTry.WhyUnreviewed(made.Tries), hash, made.Tries.Sum(t => t.Answer?.Tokens ?? 0)) with { Decoded = unpacked?.Files, NotRead = unpacked?.NotRead };
         }
 
-        var relied = scan.Where(f => f.Supported).SelectMany(f => new[] { f.Evidence is { } e ? $"line {f.Line}: {e}" : null, f.Guard }).OfType<string>().Distinct().ToArray();
+        var relied = scan.Where(f => f.Supported).SelectMany(f => new[] { f.Evidence is { } e ? $"line {f.Line}: {e}" : null, f.Guard, f.Child is { } c ? $"line {f.Line}: {c}" : null })
+            .OfType<string>().Distinct().ToArray();
         // The node's own lines with no evidence and no guard: the script's, one a line, and each of a decoded file's, which share the script's line.
         var bare = BareLines(scan);
         var inside = DecodedLines(unpacked);
@@ -900,8 +944,9 @@ public sealed partial class ClaudeScriptReviewer(IShellSyntax syntax, IScriptMod
 
     private ScriptReviewResult Keep(ScriptReviewResult review)
     {
-        cache.Put(review);
-        return review;
+        var judged = review with { Judged = ScriptJudged.Now };
+        cache.Put(judged);
+        return judged;
     }
 
     private static ScriptRefusedLine Named(int line, string text, string reason) => new() { Line = line, LineText = text, Reason = reason };
@@ -972,7 +1017,8 @@ public sealed partial class ClaudeScriptReviewer(IShellSyntax syntax, IScriptMod
         var numbered = string.Join('\n', (unpacked is null ? Lines(request.Script) : Numbered(request.Script, unpacked.Blobs)).Select((l, i) => $"{i + 1}: {l}"));
         List<string> listed =
         [
-            .. scan.Select(f => $"- line {f.Line}: {f.Op}; evidence: {f.Evidence ?? "none"}; guard before it: {f.Guard ?? "none"}"),
+            .. scan.Select(f => $"- line {f.Line}: {f.Op}; evidence: {f.Evidence ?? "none"}; guard before it: {f.Guard ?? "none"}{(f.Child is { } c ? $"; needs no evidence: {c}" : "")}"),
+            .. DestructiveScan.EnvRemovals(request.Script, request.Shell).Select(e => $"- line {e.Line}: '{e.What}' removes a variable of this process only and needs no evidence; judge the rest of the line as ever"),
             // A decoded file's words are not repeated here, only whether it has them.
             .. (unpacked?.Destructive ?? []).Select(d => $"- decoded file \"{d.File}\" line {d.Finding.Line}: {d.Finding.Op}; evidence: {(d.Finding.Evidence is null ? "none" : "present")}; guard before it: {(d.Finding.Guard is null ? "none" : "present")}"),
         ];
@@ -1002,6 +1048,7 @@ public sealed partial class ClaudeScriptReviewer(IShellSyntax syntax, IScriptMod
             - Every destructive operation needs evidence naming the thing and how it was shown safe (an '# evidence:' comment on the line above or at its end). 'cleanup' or 'not needed' is not evidence. A guard before it that exits when the check fails counts.
             - Refuse a destructive operation with no such evidence, naming its line. Run only a script whose destructive operations all have evidence.
             - Refuse a line that runs something decoded or downloaded at run time that the script does not show, naming its line.
+            {{OwnRules}}
             - Name every line you refuse in "refused", each with its own reason. Do not stop at the first: a line left out is met on the next run.
             - Never run or change anything yourself; you only read.{{rules}}
 
@@ -1010,6 +1057,15 @@ public sealed partial class ClaudeScriptReviewer(IShellSyntax syntax, IScriptMod
             For refuse, "refused" lists every refused line, each with its 1-based line and why; for run, it is empty.
             """;
     }
+
+    // What needs no evidence (#2124, #2147). A file is never trusted for being committed: a worker can commit anything to its plane, and the
+    // mutate.py these rules were made for had been changed by its own flight. Only what the text does counts.
+    private const string OwnRules = """
+        - Three things need no evidence. Each is judged only by what the script's text does, and everything else it does is judged as ever.
+          1. Removing or changing a variable of this process: Env:, unset, env -u, os.environ, SetEnvironmentVariable with no target or Process. A lasting variable is another matter and needs evidence: setx, SetEnvironmentVariable for User or Machine, HKCU:\Environment.
+          2. A kill by the handle or id that starting the process gave this script: a Popen object, its pid or the group of one started in a new session, $!, the object of Start-Process -PassThru. A kill by name, pattern or command-line argument, or of an id taken from an argument, a file or a listing, needs evidence.
+          3. Overwriting a file inside Folder whose bytes the script read first and writes back in a finally or a trap, whatever happens. A file outside Folder, or one not put back that way, needs evidence.
+        """;
 
     private const string FileRules = """
 
