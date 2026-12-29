@@ -3478,6 +3478,14 @@ Every job a session, an assistant, the lookout or the watchtower hands the node 
 command) and every leg check is reviewed before it runs (#224). `ScriptGate` asks `IScriptReviewer`: the shell's own parser first, then one Haiku
 call with a fixed prompt. A destructive line (`rm -rf`, `Remove-Item -Recurse`, `git branch -D`, a force push, `git reset --hard`, `gh pr close`, a
 kill) needs an `# evidence:` comment naming the thing and how it was shown safe, or a guard that exits before it.
+**An overwrite in the scratch folder needs none** (#2152): `>`, `2>`, `Set-Content`, `Out-File`, a file opened to write or a program's `-o`, when
+the text shows by full path that the target is inside the scratch folder of the session that hands the script over
+(`<Claude profile>/jobs/<id>/tmp`), or inside a folder the script itself makes new in this run (`mktemp -d`, `tempfile.mkdtemp`, a `mkdir` that
+fails when the folder is there and stops the script). Refused without evidence, as before: a delete or a move away, there too; another session's
+jobs folder; a path that leaves by `..`; a target the text does not show; one under `$CLAUDE_JOB_DIR` (a job does not have it set); and every
+other target. Which folder is the session's comes from the node's own session row (its job now and the ones it ran as before, those on disk),
+never from the script or the model. A leg check, a peer node's hand-over and a sender the node only knows by name get none; the new-folder rule
+holds for every script.
 Three things need no evidence (#2124, #2147). Each is judged by what the text does, never by where it came from: a committed file is not trusted,
 since a worker can commit anything to its plane.
 - **A variable of the job's own process** removed or changed (`Env:`, `unset`, `env -u`, `os.environ`, `SetEnvironmentVariable` with no target or
@@ -3547,6 +3555,8 @@ result is taken over only when it read the same files with the same text. The fi
   text in the same folder makes no call. A kept refusal of a parser or of one of the node's scans is looked at again, so a fix to them frees a script.
   Beside each verdict is what it was judged under (`judged`, today a rules number, `ScriptJudged`): a kept refusal judged under other rules is
   asked again once. A kept run and an overrule stand. Raise the number when the rules loosen.
+  `judged` also names the scratch folders the model was told of (#2152): a kept refusal stands only for the same folders, and a kept run that had
+  folders only for the same ones, so the same text from another session is reviewed again. The key and the card's detail do not hold them.
   `ScriptReviewLiveTests` asks the real model the rules' pairs (`PILOT_LIVE_CLAUDE=1`).
 - **Two tries:** how long the model thinks varies several-fold between runs of the same prompt, so a slow review gets a second call before any card
   (#2092). A second call starts beside the first once it has run 35 s, or at once when it ends sooner with an answer that cannot be read (#2101), if
