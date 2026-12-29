@@ -6,7 +6,7 @@ namespace Pilot.Node.Tests;
 /// The harmless scripts of #2124 and #2147, each beside the neighbour that stays refused. The unit tests read them on fakes, and
 /// <see cref="ScriptReviewLiveTests"/> puts them to the real model.
 /// </summary>
-public static class ScriptReviewCases
+public static partial class ScriptReviewCases
 {
     public const string Folder = @"C:\work\plane";
 
@@ -14,8 +14,20 @@ public static class ScriptReviewCases
 
     public sealed record Case(string Name, ScriptVerdict Expected, string Script, string Shell, string? Command = null)
     {
+        /// <summary>The handing session's scratch folder (#2152); null for none.</summary>
+        public string? Scratch { get; init; }
+
+        /// <summary>The script file the command runs; with none, the mutation script's.</summary>
+        public string? File { get; init; }
+
+        /// <summary>Words every refused line holds: a refusal of any other line is wrong; null to judge the verdict only.</summary>
+        public string? RefusedOnly { get; init; }
+
         public ScriptReviewRequest Request() => new(Script, Shell, Folder, "de1-worker",
-            Command is null ? null : new ScriptFileRef(Folder + @"\tests\mutation\mutate.py", Command, "AB"));
+            Command is null ? null : new ScriptFileRef(File ?? Folder + @"\tests\mutation\mutate.py", Command, "AB"))
+        {
+            Scratch = Scratch is null ? null : [Scratch],
+        };
 
         public override string ToString() => Name;
     }

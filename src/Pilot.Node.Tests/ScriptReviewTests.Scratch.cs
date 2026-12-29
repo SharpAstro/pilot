@@ -113,7 +113,7 @@ public sealed partial class ScriptReviewTests
         prompt.Contains(@"Scratch folder of the session that hands it over: C:\c\jobs\a\tmp and C:\c\jobs\b\tmp", StringComparison.Ordinal).ShouldBe(has);
         prompt.Contains("Overwriting a file inside the session's scratch folder", StringComparison.Ordinal).ShouldBe(has);
         prompt.Contains("$CLAUDE_JOB_DIR", StringComparison.Ordinal).ShouldBe(has);
-        prompt.Contains("Only overwrites: a delete", StringComparison.Ordinal).ShouldBe(has);
+        prompt.Contains("Only overwrites. A delete", StringComparison.Ordinal).ShouldBe(has);
     }
 
     [Theory]

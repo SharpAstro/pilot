@@ -1095,7 +1095,7 @@ public sealed partial class ClaudeScriptReviewer(IShellSyntax syntax, IScriptMod
     // An overwrite that can destroy nothing of anyone else's (#2152): in a folder made by this run, or in the session's own scratch folder. Only
     // overwrites: a delete or a move away keeps the rule everywhere.
     private const string NewFolderRule = """
-        - Overwriting a file needs no evidence when it is inside a folder that this run makes new: mktemp -d, tempfile.mkdtemp, or a mkdir that fails when the folder is there (no -p, no -Force, no exist_ok) and whose failure stops the script. This holds for a file outside Folder too, with nothing put back. A delete or a move away still needs evidence.
+        - Overwriting a file needs no evidence when it is inside a folder that this run makes new: mktemp -d, tempfile.mkdtemp, or a mkdir that fails when the folder is there (no -p, no -Force, no exist_ok) and whose failure stops the script. This holds for a file outside Folder too, with nothing put back. A delete or a move away still needs evidence, also of a file this run wrote.
         """;
 
     private const string ScratchRule = """
@@ -1103,7 +1103,7 @@ public sealed partial class ClaudeScriptReviewer(IShellSyntax syntax, IScriptMod
         - Overwriting a file inside the session's scratch folder (named above) needs no evidence, although it is outside Folder and nothing is put back. An overwrite is >, 2>, Set-Content, Out-File, a file opened with 'w' or 'wb', or the -o of a program. Do not refuse such a line for want of a comment or a guard, a file that may already be there included.
           The script, read with the arguments of the command that runs it, must show by full path that the target is inside the scratch folder: a literal path in it, or one the script builds from such a literal or from an argument the command gives. C:\x, C:/x and /c/x are the same path. A name taken from a listing or a basename (BaseName, os.path.basename) and joined under it stays inside.
           Refuse, for want of evidence, an overwrite of any other target: another session's jobs folder (jobs/ with another id), a path that leaves the scratch folder by '..', a target whose folder the script does not show (an argument the command does not give, a variable the script does not set), one under $CLAUDE_JOB_DIR (not set for a job), and any file outside the scratch folder.
-          Only overwrites: a delete (rm, Remove-Item, unlink, rmtree) or a move away needs evidence in the scratch folder too.
+          Only overwrites. A delete (rm, del, Remove-Item, unlink, os.remove, rmtree) or a move away is refused without evidence in the scratch folder too, also when this run wrote the file it deletes and the node's scan did not list the line.
         """;
 
     private const string FileRules = """
