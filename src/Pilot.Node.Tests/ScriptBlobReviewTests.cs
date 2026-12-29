@@ -815,6 +815,8 @@ public sealed class ScriptBlobReviewTests
         "cp notes.txt f.sh\nmv f.sh g.sh\nsetsid bash g.sh", "g=x.sh; cp notes.txt \"$g\"; setsid bash \"$g\"", "g=x.sh; cp notes.txt \"$g\"; setsid bash x.sh", "dd if=notes.txt of=g.sh\nsetsid bash g.sh", "echo ./notes.txt > g.sh\nsetsid bash g.sh",
         // tee writes every file it is given, in any order, and a find what the commands it runs do.
         "cat notes.txt | tee g.sh log.txt\nsetsid bash g.sh", "cat notes.txt | tee -a g.sh h.log\nsetsid bash g.sh", "cat notes.txt | sudo tee g.sh /tmp/h.sh >/dev/null\nsetsid bash g.sh", "tee g.sh h.log < notes.txt; setsid bash g.sh",
+        // A file named like a shell takes no other from a command that writes.
+        "cat notes.txt | tee g.sh bash.log; setsid bash g.sh", "cat notes.txt | tee bash.log g.sh; setsid bash g.sh", "cp notes.txt bash.sh; setsid bash bash.sh",
         "find . -name notes.txt -exec cp {} g.sh \\;\nsetsid bash g.sh", "find . -name notes.txt -exec cp {} g.sh \\; -exec touch x \\; -print; setsid bash g.sh", "find . -type f -execdir sudo mv {} g.sh ';'; setsid bash g.sh",
         "find . -name notes.txt -exec dd if={} of=g.sh bs=1M \\;; setsid bash g.sh", "find . -name notes.txt -exec cp {} g.sh \\; -exec bash other.sh \\;; setsid bash g.sh", "find . -name notes.txt -exec cp {} {}.sh \\;; setsid bash notes.txt.sh",
         "find . -name notes.txt -fprint g.sh -name y; setsid bash g.sh", "ls notes.txt | xargs -I F cp F F.sh; setsid bash notes.txt.sh",
@@ -877,6 +879,7 @@ public sealed class ScriptBlobReviewTests
     [InlineData("pwsh", "Copy-Item notes.txt g.ps1; & ./g.ps1")]
     [InlineData("pwsh", "gc notes.txt | Set-Content g.txt\nbash g.txt")]
     [InlineData("pwsh", "gc notes.txt | tee g.txt | Out-Null\nbash g.txt")]
+    [InlineData("pwsh", "gc notes.txt | Set-Content g.ps1, bash.log; & ./g.ps1")]
     [InlineData("pwsh", "Copy-Item notes.txt g.ps1 -ErrorAction Stop; & ./g.ps1")]
     [InlineData("pwsh", "Rename-Item notes.txt -NewName g.ps1 -ErrorAction Stop; & ./g.ps1")]
     [InlineData("pwsh", "(Get-Item notes.txt).CopyTo('g.txt')\nbash g.txt")]
@@ -989,10 +992,24 @@ public sealed class ScriptBlobReviewTests
     [InlineData("job.sh", "ls")]
     [InlineData("data.bin", "setsid bash ./data.bin")]
     [InlineData("data.bin", "cat data.bin | tee g.sh h.log\nsetsid bash g.sh")]
+    [InlineData("data.bin", "cat data.bin | tee g.sh bash.log\nsetsid bash g.sh")]
+    [InlineData("data.bin", "cat data.bin | tee bash.log g.sh\nsetsid bash g.sh")]
+    [InlineData("data.bin", "ln -s data.bin bash.sh\nsetsid bash bash.sh")]
+    [InlineData("data.bin", "install data.bin bash.sh\nsetsid bash bash.sh")]
+    [InlineData("data.bin", "dd if=data.bin of=bash.sh\nsetsid bash bash.sh")]
     [InlineData("data.bin", "find . -name data.bin -exec cp {} g.sh \\;\nsetsid bash g.sh")]
+    [InlineData("data.bin", "cat data.bin | Set-Content g.sh, bash.log\nsetsid bash g.sh")]
     [InlineData("data.bin", "cp data.{bin,sh}\nsetsid bash data.sh")]
     public async Task AScriptThatWasNotReadIsRefusedWhetherOrNotARunOfItWasSeen(string name, string start) =>
         Held(await ReviewAsync(Unpack(start, (name, [.. Utf8("rm -rf /srv/data\n#"), 0xFF, 0x00])), "/bin/sh"), ReviewSource.Unreadable, $"It unpacks a script nobody can read. Not read: {name}: not text");
+
+    [Fact]
+    public async Task AFileThatWasNotReadTeedToALogNamedLikeAShellAndNeverRunHoldsNothingUp()
+    {
+        var review = await ReviewAsync(Unpack("cat data.bin | tee bash.log", ("data.bin", [.. Utf8("rm -rf /srv/data\n#"), 0xFF, 0x00])), "/bin/sh");
+
+        review.Result.Verdict.ShouldBe(ScriptVerdict.Run, review.Result.Reason);
+    }
 
     [Fact]
     public async Task AScriptCompressedInTheArchiveIsLookedAtAsWhatItUnpacksTo()
