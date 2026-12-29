@@ -65,6 +65,11 @@ public static class ScriptReviewWords
             ? reason
             : string.Join("; ", refused.Take(MaxRefused).Select(r => $"line {r.Line}" + (r.Reason is { Length: > 0 } w ? $": {ScriptText.Collapse(w)}" : ""))
                 .Concat(refused.Count > MaxRefused ? [MoreRefused(refused.Count - MaxRefused)] : []));
+        // With more than one line, every number stands before the first reason: a long reason cut by a narrow row hides no line.
+        if (refused.Select(r => r.Line).Distinct().Skip(1).Any())
+        {
+            named = $"{LinesSaid(refused)} · {named}";
+        }
         if (overruled)
         {
             var who = review.OverruledBy is { Length: > 0 } by ? $" by {by}" : "";

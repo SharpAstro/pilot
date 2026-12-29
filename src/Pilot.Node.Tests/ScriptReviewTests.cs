@@ -658,7 +658,7 @@ public sealed class ScriptReviewTests
         row.Refused.ShouldNotBeNull().Select(r => r.Line).ShouldBe([7, 14]);
         (row.Line, row.Reason).ShouldBe((7, "git checkout -- loses the changes"));
         var mark = ScriptReviewWords.MarkOf(row).ShouldNotBeNull();
-        mark.Brief.ShouldBe("overruled by sebastian: line 7: git checkout -- loses the changes; line 14: tar overwrites out.tgz.");
+        mark.Brief.ShouldBe("overruled by sebastian: lines 7 and 14 · line 7: git checkout -- loses the changes; line 14: tar overwrites out.tgz.");
         ScriptReviewWords.Verdict(row, mark).ShouldBe("overruled (refused at lines 7 and 14, by runanyway)");
     }
 
