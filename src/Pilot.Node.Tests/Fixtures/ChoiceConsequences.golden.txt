@@ -799,6 +799,9 @@ validation-stalled [Ring|Handled]
 wait-followed [Handled]
   (no choice names a verb in its raising call)
 
+watchdog-missing [ForYou]
+  setup: Runs the setup that fixes this. You see the card close when it holds.
+
 watchtower []
   (no choice names a verb in its raising call)
 

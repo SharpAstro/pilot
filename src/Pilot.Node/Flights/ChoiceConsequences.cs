@@ -121,6 +121,7 @@ public static class ChoiceConsequences
         [Verbs.FinishLeg + "|" + LegCommander.PushedWithLease] = "Replaces origin's branch with the plane's: commits only on origin's are lost. Refused if origin has moved since. You see the leg done.",
         [Verbs.FinishLeg + "|" + LegCommander.MergedWithOrigin] = "Merges origin's branch into the plane and pushes; nothing is overwritten. A conflict starts the leg again. You see the leg done.",
         [Verbs.StartLeg + "|anyway"] = "Starts the leg's worker now, without what it waited for. You see it flying, or failing if that was needed.",
+        [Verbs.Setup + "|" + NodeSetup.WatchdogKey] = "Starts the watchdog with the logon entry's own node and options. You see the card close once it runs.",
         [Verbs.Setup + "|trust"] = "Marks the folder as trusted for Claude Code, so sessions can start in it. You see the card close and the start tried again.",
         [Verbs.CiBudget + "|" + Verbs.CiContinue] = "Lifts the CI stop and lets the flight push again; its red runs count afresh. You see its checks run.",
         [Verbs.CiBudget + "|" + Verbs.CiLandGreen] = "Keeps pushes stopped and tells the watchtower to land only the legs that pass. You see the answer on the flight.",

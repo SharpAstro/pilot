@@ -182,7 +182,7 @@ public static class Autostart
         return slash >= 0 && string.Equals(command, WindowsCommand(parsed.NodePath, parsed.Args, parsed.Conhost[..slash]), StringComparison.OrdinalIgnoreCase);
     }
 
-    private static List<string> SplitWindowsCommand(string command)
+    internal static List<string> SplitWindowsCommand(string command)
     {
         // CommandLineToArgvW's rules, the inverse of Quote.
         var words = new List<string>();

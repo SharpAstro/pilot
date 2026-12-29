@@ -1188,9 +1188,12 @@ public sealed class InvestigatorSweep(Investigator investigator) : BackgroundSer
 {
     public static readonly TimeSpan Every = TimeSpan.FromMinutes(1);
 
+    /// <summary>The clock of the look's timer; a test moves it.</summary>
+    public TimeProvider Time { get; init; } = TimeProvider.System;
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        using var timer = new PeriodicTimer(Every);
+        using var timer = new PeriodicTimer(Every, Time);
         try
         {
             while (await timer.WaitForNextTickAsync(stoppingToken))
@@ -1199,7 +1202,7 @@ public sealed class InvestigatorSweep(Investigator investigator) : BackgroundSer
                 {
                     investigator.Look();
                 }
-                catch (Exception ex) when (ex is not (OutOfMemoryException or OperationCanceledException))
+                catch (Exception ex) when (ex is not OutOfMemoryException && (ex is not OperationCanceledException || !stoppingToken.IsCancellationRequested))
                 {
                     investigator.Log?.Invoke($"investigator: a look failed ({ex.Message})");
                 }

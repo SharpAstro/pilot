@@ -21,7 +21,7 @@ namespace Pilot.Node;
 /// ask for elevation (one prompt each, on this machine's screen, and only on the person's press), the trust prompt is Claude Code's own, so the
 /// fix opens <c>claude</c> in the folder in a window that says what it is for, and gh's login opens a window that runs <c>gh auth login</c>.
 /// </remarks>
-public sealed class NodeSetup(NodeOptions options, string nodePath, string profileRoot)
+public sealed partial class NodeSetup(NodeOptions options, string nodePath, string profileRoot)
 {
     public const string AutostartKey = "autostart";
     public const string NoAutostartKey = "no-autostart";
@@ -186,6 +186,11 @@ public sealed class NodeSetup(NodeOptions options, string nodePath, string profi
                     ? new SetupCheck { Key = AutostartKey, Title = "Starts at logon", Ok = false, Line = $"the Run entry is out of date (it starts the node with no watchdog, so a node that dies stays down): {entry}", Fix = "Rewrite" }
                     : new SetupCheck { Key = AutostartKey, Title = "Starts at logon", Ok = true, Line = entry, Fix = null });
 
+        if (WatchdogCheck() is { } watchdog)
+        {
+            checks.Add(watchdog);
+        }
+
         checks.Add(BuddyAutostartCheck());
 
         checks.Add(HooksCheck());
@@ -331,6 +336,8 @@ public sealed class NodeSetup(NodeOptions options, string nodePath, string profi
                 }
                 return exit == 0 ? null : output.ToString().Trim();
             }
+            case WatchdogKey:
+                return await Task.Run(StartWatchdog, cancellationToken);
             case NoAutostartKey:
                 return await Autostart.RemoveAsync(TextWriter.Null, cancellationToken, Runs, RunKeyApplies) == 0 ? null : "the logon entry could not be taken out";
             case BuddyAutostartKey:
@@ -444,7 +451,7 @@ public sealed class NodeSetup(NodeOptions options, string nodePath, string profi
             case ToastsKey:
                 return await SendTestToastAsync(cancellationToken);
             default:
-                return $"setup takes {string.Join(", ", new[] { AutostartKey, NoAutostartKey, BuddyAutostartKey, NoBuddyAutostartKey, HooksKey, MergeGuardKey, ClaudePermissionsKey, McpKey, GuardHooksKey, BuildRspKey, UserSkillsKey, LanKey, FirewallKey, FirewallLeftoversKey, DefenderKey, TrustKey, GhKey, GhVersionKey, ToastsKey, CrashDumpsKey, NoCrashDumpsKey })}, not {key}";
+                return $"setup takes {string.Join(", ", new[] { AutostartKey, NoAutostartKey, WatchdogKey, BuddyAutostartKey, NoBuddyAutostartKey, HooksKey, MergeGuardKey, ClaudePermissionsKey, McpKey, GuardHooksKey, BuildRspKey, UserSkillsKey, LanKey, FirewallKey, FirewallLeftoversKey, DefenderKey, TrustKey, GhKey, GhVersionKey, ToastsKey, CrashDumpsKey, NoCrashDumpsKey })}, not {key}";
         }
     }
 

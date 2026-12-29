@@ -66,6 +66,9 @@ public sealed class RebootPrep : BackgroundService
     /// <summary>Called once a request is gone (cancel or done): what a hold kept waiting is looked at again, as the job queue is.</summary>
     public Action? Lifted { get; set; }
 
+    /// <summary>Where a failed tick is said: node.log.</summary>
+    public TextWriter Error { get; set; } = TextWriter.Null;
+
     private TimeSpan _bound = TimeSpan.FromMinutes(5);
 
     /// <summary>The setting <c>reboot-bound</c> as it stands now, read at each look (null: <see cref="Bound"/> is what a test or the default says).</summary>
@@ -959,13 +962,14 @@ public sealed class RebootPrep : BackgroundService
                 await Task.Delay(Tick, time, stoppingToken);
                 await TickAsync(stoppingToken);
             }
-            catch (OperationCanceledException)
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {
                 return;
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or OperationCanceledException)
             {
-                // A file that could not be read or written now is tried at the next tick.
+                // A file that could not be read or written now, or a call that gave up on its own time limit, is tried at the next tick.
+                await Error.WriteLineAsync($"reboot prep: one tick failed, trying again next time: {ex.Message}");
             }
         }
     }

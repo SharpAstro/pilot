@@ -68,7 +68,7 @@ internal sealed class ManualTime(DateTimeOffset start) : TimeProvider
     public void Advance(TimeSpan by) => _now += by;
 }
 
-/// <summary>A clock a test moves whose timers really fire: Advance fires the due ones, and Waiting counts those set.</summary>
+/// <summary>A clock a test moves whose timers really fire: Advance fires the due ones (a periodic one is set again), and Waiting counts those set.</summary>
 internal sealed class TimerTime(DateTimeOffset start) : TimeProvider
 {
     private readonly object _gate = new();
@@ -87,8 +87,12 @@ internal sealed class TimerTime(DateTimeOffset start) : TimeProvider
         }
     }
 
+    /// <summary>Called at each read of the time, before it answers, so a test can make the reader's round throw.</summary>
+    public Action? Reading { get; set; }
+
     public override DateTimeOffset GetUtcNow()
     {
+        Reading?.Invoke();
         lock (_gate)
         {
             return _now;
@@ -157,10 +161,13 @@ internal sealed class TimerTime(DateTimeOffset start) : TimeProvider
     {
         public DateTimeOffset? Due { get; private set; }
 
+        private TimeSpan _period;
+
         public bool Change(TimeSpan dueTime, TimeSpan period)
         {
             lock (owner._gate)
             {
+                _period = period;
                 Due = dueTime == Timeout.InfiniteTimeSpan ? null : owner._now + dueTime;
                 owner.Release();
             }
@@ -171,7 +178,8 @@ internal sealed class TimerTime(DateTimeOffset start) : TimeProvider
         {
             lock (owner._gate)
             {
-                Due = null;
+                // A periodic timer (PeriodicTimer's) is due again a period later; a one-shot one (Task.Delay's) is done.
+                Due = _period > TimeSpan.Zero ? Due + _period : null;
             }
             callback(state);
         }

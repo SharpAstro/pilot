@@ -115,7 +115,7 @@ public sealed class NodePress(NodeState state, Func<CommandRequest, Cancellation
                 {
                     await PressAsync(stopping);
                 }
-                catch (Exception ex) when (ex is not OperationCanceledException)
+                catch (Exception ex) when (ex is not OperationCanceledException || !stopping.IsCancellationRequested)
                 {
                     await Error.WriteLineAsync($"node press: failed, trying again next time: {ex.Message}");
                 }
@@ -139,7 +139,7 @@ public sealed class NodePress(NodeState state, Func<CommandRequest, Cancellation
             {
                 await stale.CloseAsync(cancellationToken);
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
             {
                 await Error.WriteLineAsync($"node press: closing stale refused cards failed, trying again next time: {ex.Message}");
             }
@@ -154,7 +154,7 @@ public sealed class NodePress(NodeState state, Func<CommandRequest, Cancellation
             {
                 await trust.LookAsync(cancellationToken);
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
             {
                 await Error.WriteLineAsync($"node press: starting the starts that waited on a trust failed, trying again next time: {ex.Message}");
             }
@@ -186,7 +186,7 @@ public sealed class NodePress(NodeState state, Func<CommandRequest, Cancellation
             {
                 found = await RuleAsync(card, cancellationToken);
             }
-            catch (FlightException ex)
+            catch (Exception ex) when (ex is FlightException || (ex is OperationCanceledException && !cancellationToken.IsCancellationRequested))
             {
                 // One card whose PR gh cannot read must not starve the cards after it.
                 await Error.WriteLineAsync($"node press: card {card.Id} ({card.Kind}) could not be checked, left for the next look: {ex.Message}");

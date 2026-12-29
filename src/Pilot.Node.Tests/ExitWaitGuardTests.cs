@@ -125,7 +125,7 @@ public sealed class ExitWaitGuardTests
     /// The index of the last character of the literal opening at <paramref name="open"/>: a plain string, a verbatim one (<c>@"..."</c>, where a doubled quote is one),
     /// a raw one (three or more quotes) or a char such as <c>'"'</c> (PIL1516:R1.4). An interpolated string is read as its plain or verbatim kind.
     /// </summary>
-    private static int SkipLiteral(string source, int open)
+    internal static int SkipLiteral(string source, int open)
     {
         var last = source.Length - 1;
         if (source[open] == '\'')

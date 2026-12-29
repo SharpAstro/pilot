@@ -369,4 +369,27 @@ public sealed class IdleMaintenanceTests
 
     [Fact]
     public void TheMaintenanceVerbIsThePersonsAlone() => Standing.YourOnlyVerbs.ShouldContain(Verbs.Maintenance);
+
+    /// <summary>A step that gives up on its own time limit, as a gh call does.</summary>
+    private sealed class TimedOutStep : IMaintenanceStep
+    {
+        public string Name => "slow";
+
+        public Task<MaintenanceMeasure> MeasureAsync(CancellationToken cancellationToken) => throw new OperationCanceledException("gh took too long");
+
+        public Task<MaintenanceResult> RunAsync(CancellationToken cancellationToken) => throw new OperationCanceledException("gh took too long");
+    }
+
+    // #2240: a cancellation that is not the run's own is that step's failure, not the end of the run and its report.
+    [Fact]
+    public async Task AStepCancelledBySomethingElseIsReportedFailedAndTheLaterStepsRun()
+    {
+        var later = new FakeStep("later", Gib);
+
+        var run = (await Sweep(Every, new TimedOutStep(), later).RunAsync(dryRun: false, Ct)).ShouldNotBeNull();
+
+        later.Ran.ShouldBe(1);
+        run.Cancelled.ShouldBeFalse();
+        run.Steps[0].Untouched.ShouldBe("failed: gh took too long");
+    }
 }

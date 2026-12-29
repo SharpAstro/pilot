@@ -40,7 +40,7 @@ public sealed class PeerConnectionWatch(FlightCommander flights, TimeProvider ti
                 {
                     await flights.ReleaseLandedConnectionsAsync(stopping);
                 }
-                catch (Exception ex) when (ex is not OperationCanceledException)
+                catch (Exception ex) when (ex is not OperationCanceledException || !stopping.IsCancellationRequested)
                 {
                     await Error.WriteLineAsync($"peer connection watch: releasing landed connections failed: {ex.Message}");
                 }

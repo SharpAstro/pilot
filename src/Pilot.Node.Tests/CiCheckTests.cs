@@ -559,4 +559,19 @@ public sealed class CiCheckTests : IDisposable
             steps:
             - run: echo
         """.Replace("\r", "")).ShouldBe(jobs);
+
+    // #2240: a push that gives up on its own time limit ends the row as failed and the check runs here, instead of leaving the row open.
+    [Fact]
+    public async Task APushCancelledBySomethingElseEndsTheRowFailedAndFallsBack()
+    {
+        var request = Request() with { Push = () => throw new OperationCanceledException("git took too long") };
+
+        var outcome = await Checks().TryAsync(request, CancellationToken.None);
+
+        outcome.Run.ShouldBeNull();
+        outcome.FellBack.ShouldNotBeNull().ShouldContain("git took too long");
+        var row = _state.Jobs().ShouldHaveSingleItem();
+        row.State.ShouldBe(JobState.Failed);
+        row.EndedAt.ShouldNotBeNull();
+    }
 }
