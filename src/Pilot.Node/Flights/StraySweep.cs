@@ -107,7 +107,7 @@ public sealed class StraySweep(NodeState state, IProcessTable table, TimeProvide
                 {
                     await Task.Run(() => SweepOnce(), stopping);
                 }
-                catch (Exception ex) when (ex is not OperationCanceledException)
+                catch (Exception ex) when (ex is not OperationCanceledException || !stopping.IsCancellationRequested)
                 {
                     // One bad sweep is no reason to stop sweeping: the next one looks again.
                     await Error.WriteLineAsync($"stray sweep: failed, trying again next time: {ex.Message}");

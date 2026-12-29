@@ -57,7 +57,7 @@ public sealed class FlightArchiveSweep(NodeState state, FlightArchiver archiver,
                 {
                     await SweepAsync(stopping);
                 }
-                catch (Exception ex) when (ex is not OperationCanceledException)
+                catch (Exception ex) when (ex is not OperationCanceledException || !stopping.IsCancellationRequested)
                 {
                     await Error.WriteLineAsync($"flight archive sweep failed: {ex.Message}");
                 }

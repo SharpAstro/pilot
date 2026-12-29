@@ -782,6 +782,10 @@ public static partial class NodeApp
                     OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal)),
         });
         builder.Services.AddSingleton<NodeSettingsCommands>();
+        if (WatchdogWatch.Applies(options, OperatingSystem.IsWindows()))
+        {
+            builder.Services.AddHostedService(services => new WatchdogWatch(services.GetRequiredService<NodeState>(), services.GetRequiredService<NodeSetup>(), services.GetRequiredService<TimeProvider>(), services.GetRequiredService<LogWriter>()));
+        }
         if (options.Shared)
         {
             builder.Services.AddHostedService<OffThePorts>();

@@ -155,7 +155,7 @@ public sealed class MachineSampler(NodeState state, TimeProvider time) : Backgro
                     state.PutMachine(row);
                 }
             }
-            catch (OperationCanceledException)
+            catch (OperationCanceledException) when (stopping.IsCancellationRequested)
             {
                 break;
             }

@@ -112,7 +112,7 @@ public sealed class NodeUpdater(NodeState state, NodeOptions options, IReleaseFe
                 logger.LogWarning("update: {Title}", told.Title);
             }
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (ex is not OperationCanceledException || !stopping.IsCancellationRequested)
         {
             logger.LogWarning(ex, "update: the card about the update that was rolled back could not be raised");
         }
@@ -143,6 +143,11 @@ public sealed class NodeUpdater(NodeState state, NodeOptions options, IReleaseFe
             catch (OperationCanceledException) when (stopping.IsCancellationRequested)
             {
                 return;
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException || !stopping.IsCancellationRequested)
+            {
+                // A gh pipe read that runs out of its time outside the feed's own catches must not stop the node.
+                logger.LogWarning(ex, "update: one check failed; looking again at {At:HH:mm:ss}Z", next);
             }
         }
     }
