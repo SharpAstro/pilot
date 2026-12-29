@@ -296,23 +296,32 @@ internal class RealWatchdogHost(string nodePath, IReadOnlyList<string> nodeArgs,
     /// <summary>How long one ask of the socket may take: a node that accepts and never answers must not hold the watchdog.</summary>
     public TimeSpan AskBudget { get; init; } = TimeSpan.FromSeconds(5);
 
+    /// <summary>The clock <see cref="AskBudget"/> runs on; a test moves its own.</summary>
+    public TimeProvider Time { get; init; } = TimeProvider.System;
+
     public virtual async Task<int?> AnsweringPidAsync(CancellationToken cancellationToken)
     {
-        using var ask = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        ask.CancelAfter(AskBudget);
+        using var budget = new CancellationTokenSource(AskBudget, Time);
+        using var ask = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, budget.Token);
         try
         {
-            if (!await NodeSocket.IsListeningAsync(socketPath, ask.Token))
-            {
-                return null;
-            }
-            using var client = new NodeClient(socketPath);
-            return (await client.GetNodeAsync(ask.Token)).ProcessId;
+            return await AskNodeAsync(ask.Token);
         }
         catch (Exception e) when (e is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
             return null;
         }
+    }
+
+    /// <summary>The ask itself, over the socket; a test answers it, or never does.</summary>
+    protected virtual async Task<int?> AskNodeAsync(CancellationToken cancellationToken)
+    {
+        if (!await NodeSocket.IsListeningAsync(socketPath, cancellationToken))
+        {
+            return null;
+        }
+        using var client = new NodeClient(socketPath);
+        return (await client.GetNodeAsync(cancellationToken)).ProcessId;
     }
 
     public async Task<WatchdogExit?> WaitForExitAsync(int pid, TimeSpan max, CancellationToken cancellationToken)

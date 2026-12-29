@@ -1,5 +1,7 @@
+using System.Threading.Channels;
 using Pilot.Contracts;
 using Pilot.Node.Flights;
+using Pilot.Node.Tests.Sessions;
 using Shouldly;
 using Xunit;
 
@@ -42,8 +44,9 @@ public sealed class WatchdogMissingTests
 
     private void Watchdog(int pid = 4100, string program = Node) => _table.Add(pid, 1, "pilot-node.exe", T0, Line(Socket, program: program));
 
-    private NodeSetup Setup(bool windows = true) => new(new NodeOptions(Socket, _root), Node, Path.Combine(_root, ".claude"))
+    private NodeSetup Setup(bool windows = true, Func<string?>? entry = null) => new(new NodeOptions(Socket, _root), Node, Path.Combine(_root, ".claude"))
     {
+        AutostartEntry = entry,
         Runs = _runs,
         RunKeyApplies = windows,
         Processes = _table,
@@ -198,6 +201,48 @@ public sealed class WatchdogMissingTests
         Cards().ShouldBeEmpty("the two looks with none must follow each other");
         _watch.Look();
         Cards().ShouldHaveSingleItem();
+    }
+
+    // The timer loop on a clock the test moves. Each look reads the logon entry once, so that read says a look began, and the next one that the
+    // look before it is over.
+    [Fact]
+    public async Task TheLoopLooksAfterItsFirstDelayThenEveryIntervalAndAFailedLookEndsNothing()
+    {
+        var looks = Channel.CreateUnbounded<bool>();
+        var fail = true;
+        var time = new TimerTime(T0);
+        var setup = Setup(entry: () =>
+        {
+            looks.Writer.TryWrite(true);
+            if (fail)
+            {
+                fail = false;
+                throw new OperationCanceledException("a time limit of the look's own");
+            }
+            return _runs.Read(Autostart.Name);
+        });
+        var error = new StringWriter();
+        using var watch = new WatchdogWatch(_state, setup, time, error);
+
+        await watch.StartAsync(Ct);
+        await time.WhenWaiting(1);
+        time.Advance(WatchdogWatch.FirstAfter - TimeSpan.FromSeconds(1));
+        looks.Reader.TryRead(out _).ShouldBeFalse("nothing is looked at before the first delay is over");
+        time.Advance(TimeSpan.FromSeconds(1));
+        await looks.Reader.ReadAsync(Ct);
+        // The failed look, then two that find no watchdog, then one more so that the second of them is over.
+        for (var i = 0; i < 3; i++)
+        {
+            Cards().ShouldBeEmpty();
+            await time.WhenWaiting(1);
+            time.Advance(WatchdogWatch.Interval);
+            await looks.Reader.ReadAsync(Ct);
+        }
+
+        Cards().ShouldHaveSingleItem();
+        await watch.StopAsync(Ct);
+        watch.ExecuteTask.ShouldNotBeNull().IsCompletedSuccessfully.ShouldBeTrue();
+        error.ToString().ShouldContain("a time limit of the look's own");
     }
 
     [Fact]

@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Net.Sockets;
 using Pilot.Contracts;
+using Pilot.Node.Tests.Sessions;
 using Shouldly;
 using Xunit;
 
@@ -327,7 +328,33 @@ public sealed class NodeWatchdogTests
         host.Starts.ShouldBeEmpty();
     }
 
+    // An ask that nothing ever answers, on the real host's own budget.
+    private sealed class MuteHost() : RealWatchdogHost("none", [], "none.sock", "none", () => true)
+    {
+        protected override async Task<int?> AskNodeAsync(CancellationToken cancellationToken)
+        {
+            await Task.Delay(Timeout.Infinite, cancellationToken);
+            return 1;
+        }
+    }
+
     [Fact]
+    public async Task AnAskNothingAnswersIsNoAnswerOnceItsBudgetIsOver()
+    {
+        var time = new TimerTime(T0);
+        var host = new MuteHost { Time = time };
+
+        var answer = host.AnsweringPidAsync(TestContext.Current.CancellationToken);
+        answer.IsCompleted.ShouldBeFalse();
+        time.Advance(host.AskBudget);
+
+        (await answer).ShouldBeNull();
+    }
+
+    // Slow and Integration: it proves the real socket ask ends with its token, so it binds a socket and waits out a short budget on the wall clock.
+    [Fact]
+    [Trait("Category", "Integration")]
+    [Trait("Category", "Slow")]
     public async Task ASocketThatAcceptsAndNeverAnswersIsNoAnswerWithinTheAsksBudget()
     {
         var data = Directory.CreateTempSubdirectory("p2x-wd-").FullName;

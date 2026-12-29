@@ -195,6 +195,27 @@ public sealed class LoopCancelTests : IDisposable
         _lines.Reader.TryRead(out var said).ShouldBeFalse(said);
     }
 
+    // Not a BackgroundService: its own consumer task, seen by what it logs. The slow look asks OutsideHeld, which is where the round throws.
+    [Fact]
+    public async Task TheCardSettlerGoesOn()
+    {
+        _state.RaiseCard(CardBin.ForYou, Watchtower.RaisedKind, Verbs.NodeTarget, "A card for the slow look to ask about");
+        var settler = new CardSettler(_state, new StaleCards(_state, new FakeGitHub()), new CardFacts(_state, new FakeGitHub(), () => []), _time)
+        {
+            Gather = TimeSpan.Zero, Log = _lines.WriteLine, OutsideHeld = () => throw Cancelled(),
+        };
+        await using (settler)
+        {
+            await settler.StartAsync(Ct);
+            for (var round = 0; round < 2; round++)
+            {
+                await _time.WhenWaiting(1);
+                _time.Advance(CardSettler.SlowEvery);
+                (await _lines.Reader.ReadAsync(Ct)).ShouldContain(TimedOut);
+            }
+        }
+    }
+
     [Fact]
     public Task TheFlightArchiveSweepGoesOn()
     {
