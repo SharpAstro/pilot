@@ -8,6 +8,10 @@
     <!-- Local builds get Major.Minor.0; CI passes -p:Version=Major.Minor.<run><attempt>+<sha>, and
          the condition lets it win. -->
     <VersionPrefix Condition="'$(VersionPrefix)' == ''">$(VersionMajorMinor).0</VersionPrefix>
+    <!-- Set here, or the SDK makes it from CI's -p:Version, and a part of an assembly version ends at 65534: run 6554
+         attempt 1 gives 65541 (CS7034; it stopped tianwen on 2026-12-26, tianwen #2982). The informational version
+         keeps run, attempt and commit. A workflow that publishes passes -p:FileVersion, else it follows this. -->
+    <AssemblyVersion>$(VersionMajorMinor).0.0</AssemblyVersion>
     <Deterministic>true</Deterministic>
     <ContinuousIntegrationBuild Condition="'$(GITHUB_ACTIONS)' == 'true'">true</ContinuousIntegrationBuild>
     <LangVersion>latest</LangVersion>
