@@ -337,6 +337,22 @@ public static partial class NodeApp
                 ? Results.Json(ResponseEnvelope<SpendReport>.Ok(report with { Bench = Flights.BenchSpend.For(state.Jobs(), NodeSettings.Read(options.SettingsFile), time.GetUtcNow()) }), PilotJsonContext.Default.ResponseEnvelopeSpendReport)
                 : Results.Json(ResponseEnvelope<SpendReport>.Fail($"There is no window {window}; use {string.Join(", ", SpendWindows.Names)}", 400), PilotJsonContext.Default.ResponseEnvelopeSpendReport, statusCode: 400));
 
+        // The end of this node's own rolling logs, read from its data folder: pilot logs, here and from a paired machine (#2023). Only in this answer, never in the snapshot.
+        toGranted.MapGet(NodeWire.LogsRoute, async (string? which, string? tail, NodeOptions options, CancellationToken cancellationToken) =>
+        {
+            var lines = NodeLogs.DefaultTail;
+            var wrong = which is not null && !NodeLogs.Names.Contains(which) ? $"which is {string.Join(" or ", NodeLogs.Names)}, not {which}"
+                : tail is not null && !(int.TryParse(tail, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out lines) && lines >= 1) ? $"tail is a number of lines, 1 or more, not {tail}"
+                : null;
+            return wrong is not null
+                ? Results.Json(ResponseEnvelope<NodeLogs>.Fail(wrong, 400), PilotJsonContext.Default.ResponseEnvelopeNodeLogs, statusCode: 400)
+                : Results.Json(ResponseEnvelope<NodeLogs>.Ok(new NodeLogs
+                {
+                    Machine = options.Machine,
+                    Logs = await LogTail.ReadAsync(which is null ? NodeLogs.Names : [which], lines, Path.Combine(options.DataFolder, "logs"), cancellationToken),
+                }), PilotJsonContext.Default.ResponseEnvelopeNodeLogs);
+        });
+
         // The black box's decisions, oldest first: pilot decisions, open to a paired machine as spend is.
         toGranted.MapGet(NodeWire.DecisionsRoute, (string? flight, string? kind, string? since, NodeState state) =>
             since is { Length: > 0 } && !DateTimeOffset.TryParse(since, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AssumeLocal, out _)

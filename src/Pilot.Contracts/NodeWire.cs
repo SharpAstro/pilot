@@ -72,6 +72,12 @@ public static class NodeWire
     public const string SpendRoute = "/api/v1/spend";
 
     /// <summary>
+    /// The end of the node's rolling logs, a <see cref="NodeLogs"/>: <c>/api/v1/logs?which=gui|node&amp;tail=&lt;n&gt;</c>, both logs when <c>which</c> is left out,
+    /// <see cref="NodeLogs.DefaultTail"/> lines without <c>tail</c>. A grant's on the LAN, as a job's log is.
+    /// </summary>
+    public const string LogsRoute = "/api/v1/logs";
+
+    /// <summary>
     /// The decisions in the black box, a <see cref="DecisionReport"/>, oldest first: <c>/api/v1/decisions?flight=&amp;kind=&amp;since=</c>
     /// (since as a time). A grant's on the LAN, as spend is.
     /// </summary>

@@ -133,7 +133,9 @@ curl --unix-socket <path> http://localhost/api/v1/node
   each rolled to `<name>.1.log` at 4 MB (one old file is kept). Neither writes to stderr; only a catastrophic error the
   log cannot take (the log cannot be opened, or the process dies before it can write) goes there. `pilot logs [gui|node]
   [--tail N]` prints the last 50 lines (or N, taking the rest from the rolled file when the current one is short) of
-  each, under a heading with its path; it reads the files locally and needs no node.
+  each, under a heading with the machine's name and its path. This machine's are read from the files and need no node;
+  with `--node` (or `PILOT_NODE`) another node's are read through its `GET /api/v1/logs`, and a node too old to have it
+  is an error saying so.
 - **Every end leaves evidence (#1377):** `node-run.json` in the data folder is the run record: written at start (pid, start,
   version, parent, how it was started, whether it sits in a kill-on-close job) and given an exit reason by each planned way
   out (the stop, a restart, an update swap, a rollback, a store too new, a signal, an unhandled exception). `node.log` also
@@ -4028,6 +4030,7 @@ A session the API stopped (its transcript's `apiError`, `usage_limit_reached` wi
 | `GET /api/v1/chat?after=<n>` | The watchtower's conversation as one feed across every watchtower there has been: a `ChatPage` of entries after the n-th (the last 300 without one) with a `divider` entry where a fresh watchtower began, whether it is working, its pending question and choices, and what is queued for it (see The chat); a grant's on the LAN. |
 | `GET /api/v1/jobs/<id>` | One job's row, live or kept on the node's disk after it left the live state; 404 when there is none; a grant's on the LAN. |
 | `GET /api/v1/spend?window=` | What the token ledger says was spent over `5h`, `today` or `week`; `/spend/waste`, `/spend/flight?code=` and `/spend/tokens` read the same ledger; a grant's on the LAN. |
+| `GET /api/v1/logs?which=gui\|node&tail=` | The end of the node's `logs/gui.log` and `logs/node.log` (both without `which`, 50 lines without `tail`), with the machine's name; a grant's on the LAN. |
 | `GET /api/v1/decisions?flight=&kind=&since=` | The black box's decisions, oldest first; a grant's on the LAN. |
 | `GET /api/v1/settings`, `/api/v1/settings/checks` | The node's settings and setup checks (see Settings); a grant's on the LAN, read only. |
 | `GET /api/v1/jobs/<id>/log` | The end of a job's output: its last 200 lines from its last 64 KiB, the log's length, and whether it was clipped; a grant's on the LAN. |

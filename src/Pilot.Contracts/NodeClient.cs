@@ -513,6 +513,11 @@ public sealed class NodeClient : IDisposable
         GetEnvelopeAsync($"{NodeWire.SpendFlightRoute}?code={Uri.EscapeDataString(code)}", PilotJsonContext.Default.ResponseEnvelopeSpendFlightReport, cancellationToken);
 
     /// <summary>The decisions in the black box, oldest first, narrowed by flight, kind and a time they were made at or after.</summary>
+    /// <summary><c>GET /api/v1/logs</c>: the last <paramref name="tail"/> lines of the node's log named <paramref name="which"/> (<c>gui</c> or <c>node</c>), or of both when null. A node from before the route refuses it (403 or 404).</summary>
+    public Task<ResponseEnvelope<NodeLogs>> GetLogsAsync(string? which, int tail, CancellationToken cancellationToken) =>
+        GetEnvelopeAsync($"{NodeWire.LogsRoute}?tail={tail.ToString(System.Globalization.CultureInfo.InvariantCulture)}{(which is null ? "" : $"&which={Uri.EscapeDataString(which)}")}",
+            PilotJsonContext.Default.ResponseEnvelopeNodeLogs, cancellationToken);
+
     public Task<ResponseEnvelope<DecisionReport>> GetDecisionsAsync(string? flight, string? kind, DateTimeOffset? since, CancellationToken cancellationToken)
     {
         List<string> query = [];

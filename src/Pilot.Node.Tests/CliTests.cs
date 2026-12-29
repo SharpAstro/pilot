@@ -119,6 +119,8 @@ public sealed partial class CliTests : IAsyncLifetime
         }
     }
 
+    private string Own => _node.Options.Machine;
+
     private static string LogFolder(string root, string name = "logs") => Path.Combine(root, name);
 
     private static void Seed(string folder, string file, int from, int count)
@@ -136,16 +138,16 @@ public sealed partial class CliTests : IAsyncLifetime
 
         var (exit, both) = await Logs(folder);
         exit.ShouldBe(0);
-        both.ShouldContain($"== gui: {Path.Combine(folder, "gui.log")} ==");
-        both.ShouldContain($"== node: {Path.Combine(folder, "node.log")} ==");
+        both.ShouldContain($"== {Own} gui: {Path.Combine(folder, "gui.log")} ==");
+        both.ShouldContain($"== {Own} node: {Path.Combine(folder, "node.log")} ==");
         both.ShouldContain("line 3");
 
         var (_, gui) = await Logs(folder, "gui");
-        gui.ShouldContain("== gui:");
-        gui.ShouldNotContain("== node:");
+        gui.ShouldContain($"== {Own} gui:");
+        gui.ShouldNotContain($"{Own} node:");
         var (_, node) = await Logs(folder, "node");
-        node.ShouldContain("== node:");
-        node.ShouldNotContain("== gui:");
+        node.ShouldContain($"== {Own} node:");
+        node.ShouldNotContain($"{Own} gui:");
     }
 
     [Fact]
@@ -176,13 +178,13 @@ public sealed partial class CliTests : IAsyncLifetime
         var folder = LogFolder(_root, "no-logs");
         var (exit, output) = await Logs(folder, "gui");
         exit.ShouldBe(0);
-        output.ShouldContain($"no gui log yet at {Path.Combine(folder, "gui.log")}");
+        output.ShouldContain($"no gui log yet on {Own} at {Path.Combine(folder, "gui.log")}");
 
         Seed(folder, "node.log", 1, 1);
         var (both, text) = await Logs(folder);
         both.ShouldBe(0);
-        text.ShouldContain("no gui log yet at");
-        text.ShouldContain("== node:");
+        text.ShouldContain($"no gui log yet on {Own} at");
+        text.ShouldContain($"== {Own} node:");
     }
 
     [Fact]

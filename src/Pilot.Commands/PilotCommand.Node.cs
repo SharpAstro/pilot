@@ -10,18 +10,6 @@ public static partial class PilotCommand
     /// <summary>What <c>pilot nodes</c> hears the LAN with in place of the real beacon listen: a test's fixed list that opens no socket.</summary>
     internal static NodeTargets.PeerDiscovery? PeerDiscoveryOverride { get; set; }
 
-    /// <summary>A text file's lines, read alongside a writer that still has it open (the log is being appended to).</summary>
-    private static async Task<List<string>> ReadLinesAsync(string path, CancellationToken ct)
-    {
-        await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-        using var reader = new StreamReader(stream);
-        var lines = new List<string>();
-        while (await reader.ReadLineAsync(ct) is { } line)
-        {
-            lines.Add(line);
-        }
-        return lines;
-    }
     private sealed partial class BuildContext
     {
         // How long this machine's own node has to say what it is. Where none runs the connection fails at once, so this is only for a node that is slow, as one on a busy machine is: that one
@@ -620,48 +608,7 @@ public static partial class PilotCommand
             settings.Subcommands.Add(set);
             settings.Subcommands.Add(setupCommand);
 
-            // logs: the GUI's and the node's rolling logs, read from this machine's folder; no node needed, as neither writes to stderr
-            var logWhich = new Argument<string?>("which") { Description = "gui or node; both when left out", Arity = ArgumentArity.ZeroOrOne };
-            logWhich.AcceptOnlyFromAmong("gui", "node");
-            var logTail = new Option<int>("--tail") { Description = "How many of the last lines to print", DefaultValueFactory = _ => 50 };
-            var logs = new Command("logs", "The last lines of logs/gui.log and logs/node.log in this machine's pilot2 folder, each under its path") { Arguments = { logWhich }, Options = { logTail } };
-            logs.SetAction(async (p, ct) =>
-            {
-                var tail = p.GetValue(logTail);
-                if (tail < 1)
-                {
-                    await error.WriteLineAsync("pilot: --tail takes a number of lines, 1 or more");
-                    return 2;
-                }
-                var names = p.GetValue(logWhich) is { } one ? new[] { one } : ["gui", "node"];
-                var first = true;
-                foreach (var name in names)
-                {
-                    var log = new RollingLog(name);
-                    if (!first)
-                    {
-                        await output.WriteLineAsync();
-                    }
-                    first = false;
-                    if (!File.Exists(log.Path))
-                    {
-                        await output.WriteLineAsync($"no {name} log yet at {log.Path}");
-                        continue;
-                    }
-                    await output.WriteLineAsync($"== {name}: {log.Path} ==");
-                    var lines = await ReadLinesAsync(log.Path, ct);
-                    if (lines.Count < tail && File.Exists(log.RolledPath))
-                    {
-                        var rolled = await ReadLinesAsync(log.RolledPath, ct);
-                        lines.InsertRange(0, rolled.Skip(Math.Max(0, rolled.Count - (tail - lines.Count))));
-                    }
-                    foreach (var line in lines.Skip(Math.Max(0, lines.Count - tail)))
-                    {
-                        await output.WriteLineAsync(line);
-                    }
-                }
-                return 0;
-            });
+            var logs = LogsCommand();
 
             return (update, nodeCommand, nodes, connectNode, grants, settings, logs);
         }

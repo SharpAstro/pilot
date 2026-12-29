@@ -94,7 +94,8 @@ public static partial class PilotCommand
         }
 
         // Every action talks to the node the same way: a refusal is exit 1, a usage problem found late 2, no node 3.
-        Command Action(Command command, Func<ParseResult, NodeClient, CancellationToken, Task<int>> run)
+        // With worksWithoutNode, this machine's own name is this machine's even where no node runs to say so.
+        Command Action(Command command, Func<ParseResult, NodeClient, CancellationToken, Task<int>> run, bool worksWithoutNode = false)
         {
             command.SetAction(async (parseResult, ct) =>
             {
@@ -102,6 +103,7 @@ public static partial class PilotCommand
                 // hand a command the node they resolved, so the variable cannot send it elsewhere.
                 var (target, here, unknown) = parseResult.GetValue(node) is null && parseResult.GetValue(socket) is not null
                     ? (null, true, null)
+                    : worksWithoutNode && IsOwnName(parseResult.GetValue(node)) ? (null, true, null)
                     : await NodeTargets.ResolveAsync(parseResult.GetValue(node), ct, socket: parseResult.GetValue(socket));
                 if (unknown is not null)
                 {
@@ -148,6 +150,13 @@ public static partial class PilotCommand
             return command;
         }
 
+        // Whether the node named (--node, else PILOT_NODE) is this machine by the name it has with no node answering; a pairing held under that name comes first.
+        private static bool IsOwnName(string? named)
+        {
+            var target = named ?? Environment.GetEnvironmentVariable(NodeTargets.EnvironmentVariable);
+            return target is { Length: > 0 } && string.Equals(target, NodeTargets.OwnName(null), StringComparison.OrdinalIgnoreCase) && NodeTargets.Held().ByName(target) is null;
+        }
+
         // Another machine's node cannot see who sends it a command, so it goes by what the command says. This machine's node can look at this very process, as it does for its own commands, and is asked. Where it does not say (none
         // answers, or an older one) the command goes out as an assistant's: an assistant can leave out what the environment says of it, and could see to it that no node answers here.
         private async Task SeeWhoSpeaksAsync(NodeClient client, CancellationToken ct)
@@ -182,9 +191,10 @@ public static partial class PilotCommand
 
         // What to print after "refused: " for a read that this CLI knows to be open to a paired machine: a node that keeps it to itself is older, which is said with
         // its name, its version and the update. Never answered from this machine instead (#2023).
-        async Task<string> ReadRefusalAsync<T>(ParseResult parseResult, NodeClient client, ResponseEnvelope<T> refused, CancellationToken ct)
+        // A route that a node from before it lacks answers 404 there, which a read with nothing of its own to be missing says with routeMayBeMissing.
+        async Task<string> ReadRefusalAsync<T>(ParseResult parseResult, NodeClient client, ResponseEnvelope<T> refused, CancellationToken ct, bool routeMayBeMissing = false)
         {
-            if (refused.Error != NodeWire.HereOnly || OtherNode(parseResult) is not { } other)
+            if (refused.Error != NodeWire.HereOnly && !(routeMayBeMissing && refused.StatusCode == 404) || OtherNode(parseResult) is not { } other)
             {
                 return refused.Error ?? "the node gave no reason";
             }
