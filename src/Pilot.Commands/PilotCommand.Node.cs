@@ -561,12 +561,15 @@ public static partial class PilotCommand
                 return await PairAsync(target, ct);
             });
 
-            var grants = Action(new Command("grants", "The control this node has granted to machines on the LAN"), async (_, client, ct) =>
+            var grants = Action(new Command("grants", "The control this node has granted to machines on the LAN"), async (p, client, ct) =>
             {
                 var given = await client.GrantsAsync(ct);
                 if (given is not { Success: true, Response: { } list })
                 {
-                    await output.WriteLineAsync($"refused: {given.Error}");
+                    // The list stays that machine's own: with another node named, say where to read it.
+                    await output.WriteLineAsync(given.Error == NodeWire.HereOnly && OtherNode(p) is { } other
+                        ? $"refused: what {other} has granted is listed on {other} alone: run pilot grants in a terminal there"
+                        : $"refused: {given.Error}");
                     return 1;
                 }
                 await output.WriteLineAsync(list.Length == 0 ? "no grants" : string.Join(Environment.NewLine, list.Select(g => $"{g.Id}  {g.Name}  since {g.GrantedAt.ToLocalTime():yyyy-MM-dd HH:mm}{(g.Fleet is { } by ? $"  in the fleet, paired on {by}, encrypted{(g.Along is { Length: > 0 } along ? $"; {string.Join(", ", along)} came in through it and go{(along.Length == 1 ? "es" : "")} with it" : "")}" : "  paired one way, encrypted")}")));
@@ -577,7 +580,7 @@ public static partial class PilotCommand
                 (p, client, ct) => Send(client, Verbs.RevokeGrant, Verbs.NodeTarget, [p.GetRequiredValue(grantId)], who, ct));
             grants.Subcommands.Add(revoke);
 
-            // The Settings page's, for a terminal and an agent: this machine's node only.
+            // The Settings page's, for a terminal and an agent: read from any paired node, changed on the node's own machine only.
             var settingsAll = new Option<bool>("--all") { Description = "Print every setting, the ones that do not apply too, each with why; without it a setting that does not apply is left out, and a saved value among them is counted" };
             var settings = Action(new Command("settings", "This node's setup checklist and settings by group, and where each setting's value comes from; settings that do not apply are left out (--all for every one)") { Options = { settingsAll } }, async (p, client, ct) =>
             {
@@ -585,7 +588,7 @@ public static partial class PilotCommand
                 var page = await client.GetSettingsWithChecksAsync(ct);
                 if (page is not { Success: true, Response: { } shown })
                 {
-                    await output.WriteLineAsync($"refused: {page.Error}");
+                    await output.WriteLineAsync($"refused: {await ReadRefusalAsync(p, client, page, ct)}");
                     return 1;
                 }
                 foreach (var check in shown.Checks)

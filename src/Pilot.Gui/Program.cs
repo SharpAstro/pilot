@@ -1247,7 +1247,7 @@ if (feed is not null && client is not null && clients is not null)
     }
     // The header's Autopilot switch: this window's node, set as the person (only the person may; the node refuses anyone else).
     // The switch follows the node's own answer on the next look, never the click, so a refusal leaves it as it was. On a remote node
-    // it shows the state and does not click: the node keeps autopilot "for this machine only", as the Settings page is gated.
+    // it shows the state and does not click: the node takes the setting from its own machine only, as it does every switch of the Settings page.
     if (remoteEndpoint is null)
     {
         chrome.Autopilot.OnToggle = on => Tracked(async () =>
@@ -1260,7 +1260,7 @@ if (feed is not null && client is not null && clients is not null)
         }, $"autopilot {(on ? "on" : "off")}");
         chrome.Autopilot.Changed = Redraw;
     }
-    // The Settings page: this machine's node only, as its route is (a node on the LAN keeps its settings to itself).
+    // The Settings page: this machine's node only, as its switches would be refused by a node on the LAN.
     if (remoteEndpoint is null)
     {
         chrome.Settings.Load = async ct => (await client.GetSettingsAsync(ct)) is { Success: true, Response: { } page }

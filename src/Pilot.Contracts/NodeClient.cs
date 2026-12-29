@@ -551,11 +551,11 @@ public sealed class NodeClient : IDisposable
     public Task<ResponseEnvelope<RepoGitHubRead[]>> GetRepoGitHubReadsAsync(IEnumerable<string> repos, CancellationToken cancellationToken) =>
         GetEnvelopeAsync($"{NodeWire.RepoGitHubReadsRoute}?repos={Uri.EscapeDataString(string.Join(',', repos))}", PilotJsonContext.Default.ResponseEnvelopeRepoGitHubReadArray, cancellationToken);
 
-    /// <summary><c>GET /api/v1/settings</c>: the node's settings, from its file alone; this machine only.</summary>
+    /// <summary><c>GET /api/v1/settings</c>: the node's settings, from its file alone; a paired machine reads them too, and no secret's value is in them.</summary>
     public Task<ResponseEnvelope<SettingsPage>> GetSettingsAsync(CancellationToken cancellationToken) =>
         GetEnvelopeAsync(NodeWire.SettingsRoute, PilotJsonContext.Default.ResponseEnvelopeSettingsPage, cancellationToken);
 
-    /// <summary><c>GET /api/v1/settings/checks</c>: the setup checklist as the node last measured it; <paramref name="refresh"/> runs the checks again. This machine only.</summary>
+    /// <summary><c>GET /api/v1/settings/checks</c>: the setup checklist as the node last measured it; <paramref name="refresh"/> runs the checks again. A paired machine reads it too.</summary>
     public Task<ResponseEnvelope<SetupChecks>> GetSetupChecksAsync(CancellationToken cancellationToken, bool refresh = false) =>
         GetEnvelopeAsync(refresh ? $"{NodeWire.SettingsChecksRoute}?refresh=true" : NodeWire.SettingsChecksRoute, PilotJsonContext.Default.ResponseEnvelopeSetupChecks, cancellationToken);
 

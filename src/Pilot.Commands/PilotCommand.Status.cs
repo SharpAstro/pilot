@@ -95,7 +95,7 @@ public static partial class PilotCommand
     /// The flights and their legs, a line each, and the live sessions. Landed flights are left out unless <paramref name="all"/>,
     /// with a line saying how many; a flight asked for by <paramref name="code"/>, or the newest, shows whatever its state.
     /// </summary>
-    internal static string Status(SnapshotEvent snapshot, bool newestOnly = false, string? code = null, bool maintenance = false, bool? autopilot = null, bool all = false, IReadOnlyCollection<SendTimingRow>? sendTimings = null, IReadOnlyCollection<CommandTimingRow>? commandTimings = null, NodeHeapRow? heap = null, string? reboot = null, string? thisNode = null, bool? canRunGui = null, string? guiReason = null, DateTimeOffset? now = null, TimeZoneInfo? zone = null, string? ghCalls = null, string? ciCapacity = null)
+    internal static string Status(SnapshotEvent snapshot, bool newestOnly = false, string? code = null, bool maintenance = false, bool? autopilot = null, bool all = false, IReadOnlyCollection<SendTimingRow>? sendTimings = null, IReadOnlyCollection<CommandTimingRow>? commandTimings = null, NodeHeapRow? heap = null, string? reboot = null, string? thisNode = null, bool? canRunGui = null, string? guiReason = null, DateTimeOffset? now = null, TimeZoneInfo? zone = null, string? ghCalls = null, string? ciCapacity = null, string? node = null)
     {
         var text = new System.Text.StringBuilder();
         if (!newestOnly && code is null && canRunGui is { } gui)
@@ -161,7 +161,7 @@ public static partial class PilotCommand
         if (!newestOnly && code is null && snapshot.Machine is { } machine)
         {
             text.AppendLine($"machine  {machine.Line()}");
-            foreach (var line in StrayLines(machine))
+            foreach (var line in StrayLines(machine, node))
             {
                 text.AppendLine(line);
             }
@@ -420,7 +420,7 @@ public static partial class PilotCommand
                 }
                 var everyFlight = parseResult.GetValue(allFlights);
                 var format = parseResult.GetValue(outputFormat);
-                await WriteAsync(format, () => Status(snapshot, code: asked, maintenance: maintenance, autopilot: autopilot, all: everyFlight, sendTimings: timings, commandTimings: commandTimings, heap: heap, reboot: reboot, thisNode: thisNode, canRunGui: canRunGui, guiReason: guiReason, ghCalls: ghCalls, ciCapacity: ciCapacity),
+                await WriteAsync(format, () => Status(snapshot, code: asked, maintenance: maintenance, autopilot: autopilot, all: everyFlight, sendTimings: timings, commandTimings: commandTimings, heap: heap, reboot: reboot, thisNode: thisNode, canRunGui: canRunGui, guiReason: guiReason, ghCalls: ghCalls, ciCapacity: ciCapacity, node: OtherNode(parseResult)),
                     // Only Markdown shows the pictures, so another node's are fetched for that alone.
                     async links => StatusMarkdown.Build(snapshot, maintenance, autopilot, everyFlight, await AttachmentCopies.ResolveAsync(AttachmentCopies.Of(snapshot), client, dataFolder, ct), timings, commandTimings, heap, reboot, thisNode, asked, ghCalls: ghCalls, ciCapacity: ciCapacity, links: links, node: OtherNode(parseResult), files: files), files);
                 return 0;

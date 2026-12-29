@@ -569,7 +569,7 @@ home.OnReboot = flights.OnReboot = verb => Task.Run<string?>(async () =>
     Redraw();
     return refused;
 });
-// The Settings page: this machine's node only, as its route is.
+// The Settings page: this machine's node only, as its switches would be refused by another.
 if (remote is null)
 {
     // Take another node's range for a role, on this window's own node.

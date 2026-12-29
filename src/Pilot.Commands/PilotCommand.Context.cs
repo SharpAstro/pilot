@@ -180,6 +180,26 @@ public static partial class PilotCommand
         // deadline given to the whole CLI (commandTimeout) still wins.
         private TimeSpan MaintenanceDeadline => MaintenanceListing.Deadline(deadline);
 
+        // What to print after "refused: " for a read that this CLI knows to be open to a paired machine: a node that keeps it to itself is older, which is said with
+        // its name, its version and the update. Never answered from this machine instead (#2023).
+        async Task<string> ReadRefusalAsync<T>(ParseResult parseResult, NodeClient client, ResponseEnvelope<T> refused, CancellationToken ct)
+        {
+            if (refused.Error != NodeWire.HereOnly || OtherNode(parseResult) is not { } other)
+            {
+                return refused.Error ?? "the node gave no reason";
+            }
+            var version = "";
+            try
+            {
+                version = (await client.GetNodeAsync(ct)).Version;
+            }
+            catch (HttpRequestException)
+            {
+                // The version is one word more: the node's name and the update are what matter.
+            }
+            return $"the node {other} is older than this command{(version.Length > 0 ? $" (it runs pilot {version})" : "")} and keeps this read to itself: update it with pilot update --node {other}";
+        }
+
         // What an assistant says it acted on, for the commands that are the person's alone (merge, land, a setting, setup, an
         // update) and a card's answer or dismissal: the node keeps it in the black box and on the card it raises
         // or the Handled line it leaves.

@@ -126,14 +126,14 @@ public sealed class LanTests
             .Error.ShouldBe(Standing.OnlyAt(node.Options.Machine, Verbs.AnswerGrant));
         (await granted.SendAsync(new CommandRequest { Verb = Verbs.Pair, Target = Verbs.NodeTarget, Args = ["10.0.0.2:47731"], Who = "tests" }, Ct))
             .Error.ShouldBe(Standing.OnlyAt(node.Options.Machine, Verbs.Pair));
-        // Nor change this node's settings or setup, nor read them.
+        // Nor change this node's settings or setup; reading them it may (#2023).
         (await granted.SendAsync(new CommandRequest { Verb = Verbs.Set, Target = Verbs.NodeTarget, Args = ["lan", "off"], Who = "tests" }, Ct))
             .Error.ShouldBe(Standing.OnlyAt(node.Options.Machine, Verbs.Set));
         (await granted.SendAsync(new CommandRequest { Verb = Verbs.Setup, Target = Verbs.NodeTarget, Args = ["firewall"], Who = "tests" }, Ct))
             .Error.ShouldBe(Standing.OnlyAt(node.Options.Machine, Verbs.Setup));
         (await granted.SendAsync(new CommandRequest { Verb = Verbs.SetupRepo, Target = Verbs.RepoTarget("tianwen"), Who = "tests" }, Ct))
             .Error.ShouldBe(Standing.OnlyAt(node.Options.Machine, Verbs.SetupRepo));
-        (await granted.GetSettingsAsync(Ct)).Error.ShouldBe("this route is for this machine only");
+        (await granted.GetSettingsAsync(Ct)).Success.ShouldBeTrue();
 
         // Revoked, it sees and commands nothing: what it was watching ends too.
         var grant = (await node.Client.GrantsAsync(Ct)).Response.ShouldNotBeNull().ShouldHaveSingleItem();

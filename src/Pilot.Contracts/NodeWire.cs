@@ -66,14 +66,14 @@ public static class NodeWire
     public const string ChatRoute = "/api/v1/chat";
 
     /// <summary>
-    /// The token ledger over a window, a <see cref="SpendReport"/>: <c>/api/v1/spend?window=5h|today|week</c>. This machine
-    /// only, as every route is that does not say otherwise.
+    /// The token ledger over a window, a <see cref="SpendReport"/>: <c>/api/v1/spend?window=5h|today|week</c>. A grant's on
+    /// the LAN, as the other spend routes are (#2023).
     /// </summary>
     public const string SpendRoute = "/api/v1/spend";
 
     /// <summary>
     /// The decisions in the black box, a <see cref="DecisionReport"/>, oldest first: <c>/api/v1/decisions?flight=&amp;kind=&amp;since=</c>
-    /// (since as a time). This machine only, as spend is.
+    /// (since as a time). A grant's on the LAN, as spend is.
     /// </summary>
     public const string DecisionsRoute = "/api/v1/decisions";
 
@@ -105,7 +105,7 @@ public static class NodeWire
     /// <summary>One job's row, live or taken out of the state to the disk (#2038).</summary>
     public static string JobRoute(string jobId) => $"{JobsRoute}/{Uri.EscapeDataString(jobId)}";
 
-    /// <summary>The pattern of <see cref="JobRoute"/>.</summary>
+    /// <summary>The pattern of <see cref="JobRoute"/>. A grant's on the LAN, like the log.</summary>
     public const string JobPattern = JobsRoute + "/{id}";
 
     public const string JobLogPattern = JobsRoute + "/{id}/log";
@@ -183,12 +183,12 @@ public static class NodeWire
     /// <summary><c>GET</c>: whom the node takes the program that asks for (<see cref="CallerInfo"/>), as it does for a command. This machine only; an older node answers 404.</summary>
     public const string CallerRoute = "/api/v1/caller";
 
-    /// <summary><c>GET</c>: the node's <see cref="SettingsPage"/>, its settings as <c>settings.json</c> says them; no setup check runs. This machine only.</summary>
+    /// <summary><c>GET</c>: the node's <see cref="SettingsPage"/>, its settings as <c>settings.json</c> says them; no setup check runs. A grant's on the LAN to read; a secret's row says only that it is set.</summary>
     public const string SettingsRoute = "/api/v1/settings";
 
     /// <summary>
     /// <c>GET</c>: the setup checklist, <see cref="SetupChecks"/>, the node's cache of it with the time it was measured;
-    /// <c>?refresh=true</c> runs the checks again. This machine only.
+    /// <c>?refresh=true</c> runs the checks again. A grant's on the LAN, like the settings.
     /// </summary>
     public const string SettingsChecksRoute = "/api/v1/settings/checks";
 
