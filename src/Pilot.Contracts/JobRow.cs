@@ -164,12 +164,15 @@ public sealed record JobRow
     public TimeSpan PausedFor { get; init; }
 
     /// <summary>Who paused it (#2015): a session's name or a client. Null unless it is paused now, and on a pause from before this.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? PausedBy { get; init; }
 
     /// <summary>Why it waits and what would let it go on (<c>pause --why</c>, #2015), on one line. Null unless it is paused now and a reason was given.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? PausedWhy { get; init; }
 
     /// <summary>Whether this pause has had its job-paused card (#2015): set once it is raised, so a restart or a dismissal raises no second one. Cleared with the pause.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? PauseCarded { get; init; }
 
     /// <summary>
