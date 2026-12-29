@@ -124,6 +124,73 @@ public sealed class SignalTests
         _state.Cards().Single(c => c.Id == first.Id).Outcome.ShouldBe("a newer digest");
     }
 
+    // #2236: the title is only counts, so a dismissed digest would hold back every later one that counts the same for a day (#853).
+    // Another kind's dismissal still holds: DismissedCardTests.ADismissalHoldsForADayAndTheSameCauseRaisedAfterItIsACardAgain.
+    [Theory]
+    [InlineData("gui")]
+    [InlineData("se1-watchtower")]
+    public void ADismissedDigestDoesNotHoldBackTheNextWithTheSameTitle(string by)
+    {
+        var digest = new Digest(_state, _time);
+        var first = digest.Raise(_time.GetUtcNow());
+        _state.CloseCard(first.Id, "dismissed", by).ShouldBeTrue();
+        _time.Advance(TimeSpan.FromHours(10));
+
+        var second = digest.Raise(_time.GetUtcNow());
+
+        second.Title.ShouldBe(first.Title);
+        second.State.ShouldBe(CardState.Open);
+        second.Id.ShouldNotBe(first.Id);
+    }
+
+    // #2236: 18:00 to 08:00 is 14 hours, and the node restarts in between.
+    [Fact]
+    public void ARestartKeepsTheWindowFromTheLastDigestCard()
+    {
+        _time.Advance(TimeSpan.FromHours(11));
+        new Digest(_state, _time).Raise(_time.GetUtcNow());
+        _time.Advance(TimeSpan.FromMinutes(30));
+        _state.RaiseCard(CardBin.Handled, "merge-queued", "flight/TIA9", "TIA9's PR was queued");
+        _time.Advance(TimeSpan.FromHours(13.5));
+
+        var next = new Digest(_state, _time).Raise(_time.GetUtcNow());
+
+        next.Detail.ShouldNotBeNull().ShouldContain("- TIA9's PR was queued");
+    }
+
+    [Fact]
+    public void WithNoEarlierDigestTheWindowIsTwelveHours()
+    {
+        _state.RaiseCard(CardBin.Handled, "merge-queued", "flight/TIA9", "Thirteen hours old");
+        _time.Advance(TimeSpan.FromHours(2));
+        _state.RaiseCard(CardBin.Handled, "merge-queued", "flight/TIA9", "Eleven hours old");
+        _time.Advance(TimeSpan.FromHours(11));
+
+        var detail = new Digest(_state, _time).Raise(_time.GetUtcNow()).Detail.ShouldNotBeNull();
+
+        detail.ShouldContain("Eleven hours old");
+        detail.ShouldNotContain("Thirteen hours old");
+    }
+
+    // The digest is composed at a moment before the card is stored: what is written in between is the next digest's.
+    [Fact]
+    public void ALineWrittenBetweenTheComposeMomentAndTheCardIsInTheNextDigest()
+    {
+        var digest = new Digest(_state, _time);
+        var composedAt = _time.GetUtcNow();
+        _time.Advance(TimeSpan.FromMinutes(1));
+        _state.RaiseCard(CardBin.Handled, "merge-queued", "flight/TIA9", "Written in between");
+
+        var first = digest.Raise(composedAt);
+        _time.Advance(TimeSpan.FromHours(10));
+        var second = digest.Raise(_time.GetUtcNow());
+
+        first.Detail.ShouldNotBeNull().ShouldNotContain("Written in between");
+        Digest.NewsItems(_state, first).ShouldBeEmpty();
+        second.Detail.ShouldNotBeNull().ShouldContain("Written in between");
+        Digest.NewsItems(_state, second).ShouldBe(["handled:Written in between"]);
+    }
+
     [Fact]
     public async Task AWorkerPastItsBudgetRingsUntilTheBudgetIsRaised()
     {

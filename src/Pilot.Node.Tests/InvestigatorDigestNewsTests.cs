@@ -154,6 +154,31 @@ public sealed class InvestigatorDigestNewsTests
         _log.Count.ShouldBe(1);
     }
 
+    // #2236: each sweep's size makes its title a new one, and a fresh watchtower and its wait are the node's own routine.
+    [Fact]
+    public async Task DiskSweepsAFreshWatchtowerAndItsWaitStartNobodyAndAreStillListed()
+    {
+        await DecidedDigest();
+        Tick();
+        string[] titles = ["The disk sweep freed 22 B", "The disk sweep freed 90 B", "Started a fresh watchtower: the last one ended", "The watchtower waits for the usage window"];
+        _state.RaiseCard(CardBin.Handled, DiskSweep.Kind, Verbs.NodeTarget, titles[0], "detail");
+        _state.RaiseCard(CardBin.Handled, DiskSweep.Kind, Verbs.NodeTarget, titles[1], "detail");
+        _state.RaiseCard(CardBin.Handled, "watchtower-started", Verbs.WatchtowerTarget, titles[2]);
+        _state.RaiseCard(CardBin.Handled, Watchtower.Waits, Verbs.WatchtowerTarget, titles[3]);
+        Tick();
+        var second = _digest.Raise(_time.GetUtcNow());
+        foreach (var title in titles)
+        {
+            second.Detail.ShouldNotBeNull().ShouldContain($"- {title}");
+        }
+
+        _investigator.Look();
+        await _investigator.SettledAsync();
+
+        _workers.Started.Count.ShouldBe(1);
+        _investigator.Runs.ShouldBeEmpty();
+    }
+
     [Fact]
     public async Task TheNodeRanLineOfTheDecidedRunsOwnActionStartsNoInvestigator()
     {

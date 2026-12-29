@@ -177,6 +177,7 @@ public sealed class WatchtowerModelSwitchTests : IDisposable
         arguments.ShouldNotContain("--session-id");
         _launcher.SessionOf(1).ShouldBe(session);
         RanOn(arguments, "opus", "high");
+        _tower.NewestStreamProcess().ShouldNotBeNull().ProcessId.ShouldBe(_launcher.Process(1).Id);
         // No fresh brief: the one thing written is the line that says the person switched it.
         _launcher.Process(1).Said.ShouldHaveSingleItem().ShouldContain("switched your model");
         _launcher.Process(1).Said[0].ShouldContain("opus at effort high");

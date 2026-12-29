@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using Pilot.Contracts;
 using Pilot.Node.Updates;
@@ -29,7 +30,8 @@ public sealed class Digest(NodeState state, TimeProvider time) : BackgroundServi
     /// <summary>The token ledger the investigator's spend is read from; null leaves the spend line out.</summary>
     public Sessions.SpendLedger? Ledger { get; set; }
 
-    private DateTimeOffset? _last;
+    // A digest card's cause: the moment it was composed at. Its own for every digest, so no dismissal holds back the next one (#2236).
+    private const string CauseLead = "digest:";
 
     protected override async Task ExecuteAsync(CancellationToken stopping)
     {
@@ -73,17 +75,33 @@ public sealed class Digest(NodeState state, TimeProvider time) : BackgroundServi
         return false;
     }
 
-    /// <summary>Raises the digest of what happened since the last one (or the last 12 hours), closing an earlier one still open.</summary>
+    /// <summary>
+    /// Raises the digest of what happened since the last digest card in the store (or the last 12 hours with none), closing an earlier one
+    /// still open. Always a card of its own: its cause is <paramref name="now"/>, so a dismissed digest with the same title holds nothing back.
+    /// </summary>
     public CardRow Raise(DateTimeOffset now)
     {
-        var since = _last ?? now - TimeSpan.FromHours(12);
-        _last = now;
-        var (title, detail) = Compose(since, now);
+        var (title, detail) = Compose(WindowStart(state.CardsForAll(), now), now);
         state.CloseCardsAbout(Verbs.NodeTarget, "a newer digest", Kind);
         var card = state.RaiseCard(CardBin.ForYou, Kind, Verbs.NodeTarget, title, detail,
-            [new CardChoice { Label = "Mark it read", Verb = Verbs.Dismiss, Target = "" }]);
+            [new CardChoice { Label = "Mark it read", Verb = Verbs.Dismiss, Target = "" }],
+            cause: $"{CauseLead}{now.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture)}");
         return card;
     }
+
+    // The moment a digest's window ends, which the next one starts at: the one it was composed at, not the card's own time, which is later.
+    // A digest raised before #2236 has its title as cause, so its card time.
+    private static DateTimeOffset EdgeOf(CardRow digest) =>
+        digest.Cause is { } cause && cause.StartsWith(CauseLead, StringComparison.Ordinal)
+        && DateTimeOffset.TryParseExact(cause[CauseLead.Length..], "O", CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var at)
+            ? at
+            : digest.At;
+
+    // Where the window ending at end starts: the edge of the newest earlier digest card, open or closed, else 12 hours back. Read from the
+    // store, so a restart keeps it.
+    private static DateTimeOffset WindowStart(IEnumerable<CardRow> cards, DateTimeOffset end, string? except = null) =>
+        cards.Where(c => c.Kind == Kind && c.Id != except).Select(EdgeOf).Where(edge => edge <= end)
+            .Select(edge => (DateTimeOffset?)edge).Max() ?? end - TimeSpan.FromHours(12);
 
     /// <summary>
     /// The Handled kinds a digest never counts as news (#1701). Each is a line the node writes about its own routine, so a digest whose only
@@ -91,13 +109,16 @@ public sealed class Digest(NodeState state, TimeProvider time) : BackgroundServi
     /// allowance), a peer going away and coming back, an idle-maintenance run and an archive-sweep summary. <see cref="FlightArchiveSweep.HeldKind"/>
     /// is not here: it is said once per flight and reason, so it is news. A successful self-update is routine too (#2211), though its title holds two
     /// version numbers: the set only filters the Handled bin, so a failed update (a For-you or Ring card) stays news as an open card. The branch
-    /// sweep's kind is not here, since only its quiet lines are routine (<see cref="LandedBranchSweep.IsQuietLine"/>).
+    /// sweep's kind is not here, since only its quiet lines are routine (<see cref="LandedBranchSweep.IsQuietLine"/>). A disk sweep (its title
+    /// holds the size freed), a fresh watchtower and its wait to start are routine too (#2236); a low disk, a failed start and anything that
+    /// rings are open cards, so still news.
     /// </summary>
     public static IReadOnlySet<string> RoutineHandledKinds { get; } = new HashSet<string>(StringComparer.Ordinal)
     {
         Investigator.HandledKind, Investigator.StartKind, Investigator.JoinKind, Investigator.GateKind, Investigator.AllowanceKind,
         PeerAway.Kind, PeerAway.Returned, IdleMaintenance.Kind, FlightArchiveSweep.SummaryKind,
         NodeUpdater.Kind,
+        DiskSweep.Kind, Watchtower.Started, Watchtower.Waits,
     };
 
     // The words StaleSection.Line writes after the subject; keep in step with it.
@@ -106,17 +127,17 @@ public sealed class Digest(NodeState state, TimeProvider time) : BackgroundServi
     /// <summary>
     /// The keys of what a digest card lists as news (#1701), each by what it is about and never by a part that moves by itself (an age, a count):
     /// <c>handled:title</c>, <c>landed:CODE</c>, <c>hold:CODE</c>, <c>held:CODE</c>, <c>failed:flight/leg</c>, <c>card:id</c>, <c>follow-up:line</c>
-    /// and <c>stale:subject, word</c>. Handled items come from the store (the window <see cref="Compose"/> used), so the MaxLines cap never
-    /// hides one; the rest are read from the detail. The Autopilot part is never read.
+    /// and <c>stale:subject, word</c>. Handled items come from the store (the window <see cref="Raise"/> gave <see cref="Compose"/>), so the
+    /// MaxLines cap never hides one; the rest are read from the detail. The Autopilot part is never read.
     /// </summary>
     public static IReadOnlyList<string> NewsItems(NodeState state, CardRow digest)
     {
         var cards = state.CardsForAll();
-        var before = cards.Where(c => c.Kind == Kind && c.Id != digest.Id && c.At < digest.At).Select(c => (DateTimeOffset?)c.At).DefaultIfEmpty().Max();
-        var since = before ?? digest.At - TimeSpan.FromHours(12);
+        var end = EdgeOf(digest);
+        var since = WindowStart(cards, end, digest.Id);
         var keys = new List<string>();
         // An investigator's own goal-verb run is raised as a NodeRan card asked by it: the Handled twin of its Did line, a decision already made.
-        foreach (var card in cards.Where(c => c.Bin == CardBin.Handled && c.Held is null && c.At > since && c.At <= digest.At && !RoutineHandledKinds.Contains(c.Kind)
+        foreach (var card in cards.Where(c => c.Bin == CardBin.Handled && c.Held is null && c.At > since && c.At <= end && !RoutineHandledKinds.Contains(c.Kind)
             && !(c.Kind == LandedBranchSweep.SummaryKind && LandedBranchSweep.IsQuietLine(c.Title))
             && !(c.Kind == CardKinds.NodeRan && Sessions.SessionRoles.IsInvestigatorName(c.AskedBy))).OrderBy(c => c.At))
         {

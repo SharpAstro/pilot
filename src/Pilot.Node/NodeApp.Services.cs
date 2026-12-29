@@ -459,7 +459,15 @@ public static partial class NodeApp
 
     /// <summary>The live sessions' processes, each with its session's name: how the node tells one that speaks to it.</summary>
     private static Func<IEnumerable<ListedSession>> LiveSessions(IServiceProvider services) => () =>
-        services.GetRequiredService<SessionTracker>().ListedPids().Join(services.GetRequiredService<NodeState>().Sessions(), p => p.Id, s => s.Id, (p, s) => new ListedSession(p.Pid, s.Name, p.ListedAt, s.SessionId));
+    {
+        var processes = services.GetRequiredService<SessionTracker>().ListedPids();
+        // The listing leaves the watchtower's stream session out, so its process comes from the watchtower, which started it.
+        if (services.GetRequiredService<Watchtower>().NewestStreamProcess() is { } tower)
+        {
+            processes.Add((tower.RowId, tower.ProcessId, tower.ProcessStartedAt));
+        }
+        return processes.Join(services.GetRequiredService<NodeState>().Sessions(), p => p.Id, s => s.Id, (p, s) => new ListedSession(p.Pid, s.Name, p.ListedAt, s.SessionId));
+    };
 
     /// <summary>The commands the node takes, the assistant's commands it runs, and the LAN: the grants and, when announced, its discovery.</summary>
     private static void AddCommands(WebApplicationBuilder builder, NodeOptions options)
