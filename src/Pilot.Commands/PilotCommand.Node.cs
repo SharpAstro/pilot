@@ -35,7 +35,7 @@ public static partial class PilotCommand
         // Runs run on the node a named argument names (as --node takes it), refusing in words one below the wire that has the verbs.
         private async Task<int> OnNamedNode(string named, CancellationToken ct, Func<NodeClient, Task<int>> run)
         {
-            var (target, here, unknown) = await NodeTargets.ResolveAsync(named, ct);
+            var (target, here, unknown) = await NodeTargets.ResolveAsync(named, ct, socket: hereSocket);
             if (unknown is not null)
             {
                 throw new UsageException(unknown);
@@ -426,21 +426,20 @@ public static partial class PilotCommand
             // node label / node taint (#255): the node named first, as --node takes it (SE1, a host, host:port; this machine's own name for this node).
             var labelNode = Arg("target", "The node to label: its name (SE1), a host, or host:port");
             var labelTexts = Words("label", "key=value to set a label (data/star-removal=C:/temp/e2), key- to remove one");
-            var label = Action(new Command("label", "Set and remove a node's labels (gpu=rtx4090, os=windows); in force at once, kept in its settings file, and said to every client and peer; pilot nodes lists them")
-                { Arguments = { labelNode, labelTexts }, Options = { actingOn } },
-                (p, _, ct) => OnNamedNode(p.GetRequiredValue(labelNode), ct, client => Send(client, Verbs.LabelNode, Verbs.NodeTarget, p.GetValue(labelTexts) ?? [], who, ct, p.GetValue(actingOn))));
+            var label = NamedNode(new NamedNodeCommand("label", "Set and remove a node's labels (gpu=rtx4090, os=windows); in force at once, kept in its settings file, and said to every client and peer; pilot nodes lists them. The node is the first argument: a --node that names another is refused")
+                { Arguments = { labelNode, labelTexts }, Options = { actingOn } }, labelNode,
+                (p, client, ct) => Send(client, Verbs.LabelNode, Verbs.NodeTarget, p.GetValue(labelTexts) ?? [], who, ct, p.GetValue(actingOn)));
             var taintNode = Arg("target", "The node to taint: its name (SE1), a host, or host:port");
             var taintTexts = Words("taint", "key[=value]:NoSchedule to set a taint (gpu-training=true:NoSchedule), key- to remove one");
-            var taint = Action(new Command("taint", "Set and remove a node's taints: a taint keeps away every flight that does not need its key; in force at once, kept in its settings file; pilot nodes lists them")
-                { Arguments = { taintNode, taintTexts }, Options = { actingOn } },
-                (p, _, ct) => OnNamedNode(p.GetRequiredValue(taintNode), ct, client => Send(client, Verbs.TaintNode, Verbs.NodeTarget, p.GetValue(taintTexts) ?? [], who, ct, p.GetValue(actingOn))));
+            var taint = NamedNode(new NamedNodeCommand("taint", "Set and remove a node's taints: a taint keeps away every flight that does not need its key; in force at once, kept in its settings file; pilot nodes lists them. The node is the first argument: a --node that names another is refused")
+                { Arguments = { taintNode, taintTexts }, Options = { actingOn } }, taintNode,
+                (p, client, ct) => Send(client, Verbs.TaintNode, Verbs.NodeTarget, p.GetValue(taintTexts) ?? [], who, ct, p.GetValue(actingOn)));
             var nodeCommand = new Command("node", "This machine's pilot node") { Subcommands = { nodeRestart, reboot, maintenance, liftLimit, allowInvestigations, label, taint } };
 
             // the LAN: find nodes, ask one for control, and see or take back what this node has granted
-            var nodes = new Command("nodes", "The pilot nodes on the LAN and over SSH (nodes add <name> --ssh <target> adds one that is not on the LAN and pairs this machine with it, nodes remove <name> drops it)");
-            nodes.SetAction(async (parse, ct) =>
+            var nodes = new ThisMachineCommand("nodes", "The pilot nodes on the LAN and over SSH (nodes add <name> --ssh <target> adds one that is not on the LAN and pairs this machine with it, nodes remove <name> drops it), as this machine holds and hears them: about this machine only");
+            ThisMachine(nodes, async (parse, ct) =>
             {
-                hereSocket = parse.GetValue(socket);
                 var peers = PeerDiscoveryOverride is { } heard
                     ? await heard(TimeSpan.FromSeconds(3), ct, null)
                     : await NodeTargets.DiscoverAsync(TimeSpan.FromSeconds(3), ct);
@@ -512,30 +511,22 @@ public static partial class PilotCommand
             var addSsh = new Option<string>("--ssh") { Description = "What ssh is given: user@host, or a host name from your ssh config", Required = true };
             var addRemotePort = new Option<int?>("--remote-port") { Description = "The port the node serves its LAN API on over there (default 47731)" };
             var addLocalPort = new Option<int?>("--local-port") { Description = "The loopback port here the forward listens on (default: the first free one from 47741)" };
-            var nodesAdd = new Command("add", "Add a node reached over SSH: this machine's node keeps an ssh port forward to it, and the two are paired through that as pilot connect pairs them, one way: this machine commands that one. It says how to type the code there over ssh, as nobody may be in front of that machine")
+            var nodesAdd = new ThisMachineCommand("add", "Add a node reached over SSH: this machine's node keeps an ssh port forward to it, and the two are paired through that as pilot connect pairs them, one way: this machine commands that one. It says how to type the code there over ssh, as nobody may be in front of that machine. About this machine only")
                 { Arguments = { addName }, Options = { addSsh, addRemotePort, addLocalPort } };
-            nodesAdd.SetAction((p, ct) =>
-            {
-                hereSocket = p.GetValue(socket);
-                return NodesAddAsync(p.GetRequiredValue(addName), p.GetRequiredValue(addSsh), p.GetValue(addRemotePort), p.GetValue(addLocalPort), ct);
-            });
+            ThisMachine(nodesAdd, (p, ct) =>
+                NodesAddAsync(p.GetRequiredValue(addName), p.GetRequiredValue(addSsh), p.GetValue(addRemotePort), p.GetValue(addLocalPort), ct));
             var removeName = Arg("name", "The node's name, from pilot nodes");
-            var nodesRemove = new Command("remove", "Drop a node added over SSH: its tunnel ends and the pairing with it is forgotten here") { Arguments = { removeName } };
-            nodesRemove.SetAction((p, ct) =>
-            {
-                hereSocket = p.GetValue(socket);
-                return NodesRemoveAsync(p.GetRequiredValue(removeName), ct);
-            });
+            var nodesRemove = new ThisMachineCommand("remove", "Drop a node added over SSH: its tunnel ends and the pairing with it is forgotten here. About this machine only") { Arguments = { removeName } };
+            ThisMachine(nodesRemove, (p, ct) => NodesRemoveAsync(p.GetRequiredValue(removeName), ct));
             nodes.Subcommands.Add(nodesAdd);
             nodes.Subcommands.Add(nodesRemove);
 
             var endpoint = new Argument<string?>("node") { Description = "The node to pair with, host:port", Arity = ArgumentArity.ZeroOrOne };
             var typedCode = new Option<string?>("--code") { Description = "On the machine that was asked: the six digits that the asking machine shows. This one then shows the code to type over there" };
-            var connectNode = new Command("connect", "Pair this machine with a node on the LAN, for each to control the other. Each of the two machines shows a code, and a person types it on the other one, which compares it; from then on everything between the two is encrypted")
+            var connectNode = new ThisMachineCommand("connect", "Pair this machine with a node on the LAN, for each to control the other. Each of the two machines shows a code, and a person types it on the other one, which compares it; from then on everything between the two is encrypted. About this machine only: the node to pair with is the argument, never --node")
                 { Arguments = { endpoint }, Options = { typedCode } };
-            connectNode.SetAction(async (p, ct) =>
+            ThisMachine(connectNode, async (p, ct) =>
             {
-                hereSocket = p.GetValue(socket);
                 var (node, code) = (p.GetValue(endpoint), p.GetValue(typedCode));
                 if (code is not null && node is null)
                 {

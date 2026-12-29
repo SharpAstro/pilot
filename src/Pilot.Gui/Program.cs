@@ -82,7 +82,6 @@ LanWatch? lanWatch = null;
 var heard = LanWatch.Heard(() => Volatile.Read(ref lanWatch));
 // No remote is this machine's socket: PILOT_NODE is folded into nodeTarget already, so it is not read again.
 NodeClient NewClient() => Pilot.Commands.NodeTargets.Connect(remoteTarget, options.NodeSocket, here: remoteTarget is null, discover: heard);
-string[] NodeArgs() => remoteTarget is { } remote ? ["--node", remote] : ["--node-socket", socketPath];
 var nodeWhere = remoteEndpoint ?? socketPath;
 // A socket the user named is only connected to; the default one gets a node started on it when none runs.
 var namedSocket = options.NodeSocket is not null || !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(NodeSocket.EnvironmentVariable));
@@ -1167,7 +1166,7 @@ if (feed is not null && client is not null && clients is not null)
             view.SayStatus = chrome.Fleet.Said;
             chrome.Flights.Lan?.Asking(where, DateTimeOffset.UtcNow);
             Redraw();
-            var (granted, said) = await DashboardCommands.TryRunAsync($"connect {where}", NodeArgs(), GuiSay.Who, cts.Token);
+            var (granted, said) = await DashboardCommands.TryRunAsync($"connect {where}", DashboardCommands.ConnectArgs(socketPath), GuiSay.Who, cts.Token);
             // What was just saved is read now, so the rows steer, and the node is watched encrypted, at once rather than at the next 5 s look.
             clients.Refresh();
             builder?.LookAgain();

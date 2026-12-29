@@ -939,15 +939,22 @@ public sealed class McpTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task EveryToolTakesAnOptionalNode_ConnectKeepsItsOwn()
+    public async Task EveryToolTakesAnOptionalNode_SaveThoseAboutTheirOwnNode_ConnectKeepsItsOwn()
     {
         var replies = await Serve(Server(), Initialize, """{"jsonrpc":"2.0","id":2,"method":"tools/list"}""");
         var tools = replies[1].GetProperty("result").GetProperty("tools").EnumerateArray().ToList();
         tools.ShouldNotBeEmpty();
+        string[] noNode = ["nodes", "nodes_add", "nodes_remove", "gui_overlaps", "node_label", "node_taint"];
+        tools.Select(t => t.GetProperty("name").GetString()).ShouldContain("node_label");
         foreach (var tool in tools)
         {
             var schema = tool.GetProperty("inputSchema");
             var name = tool.GetProperty("name").GetString().ShouldNotBeNull();
+            if (noNode.Contains(name))
+            {
+                schema.GetProperty("properties").TryGetProperty("node", out _).ShouldBeFalse(name);
+                continue;
+            }
             schema.GetProperty("properties").TryGetProperty("node", out var node).ShouldBeTrue(name);
             node.GetProperty("type").GetString().ShouldBe("string", name);
             if (name != "connect")

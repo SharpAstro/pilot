@@ -2047,6 +2047,9 @@ claude mcp add --scope user pilot-desk -- pilot mcp --node desk:7700   # a node 
 
 Every tool also takes an optional `node` argument (a name such as `DE1`, a host, or `host:port`, as `pilot nodes` lists
 them): a call with it runs on that node, a call without it on the server's own node. Resources stay on the server's node.
+The exceptions offer no `node` and refuse one: `nodes`, `nodes_add`, `nodes_remove` and `gui_overlaps` are about the
+server's own machine and run there even when the server was started with `--node`, and `node_label` and `node_taint`
+name their node in their first argument. `connect` keeps its own `node` argument, the node to pair with.
 A command that needs a path on the target machine (`--repo` of `flight_create` and the issue tools) says in its schema
 that on another node it is required and is that machine's checkout path; the refusal for a missing one names the node and
 points to the `repos` tool (`pilot repos --node <node>`) to learn it.
@@ -2783,6 +2786,10 @@ this machine is something else. `grants` says to run it on that node, and `grant
 refused there with the same advice (`settings set maintenance` excepted). A node too old to open one of these reads is an error that
 names it, its version and `pilot update --node <name>`; this machine never answers in its place. A grant is given by **pairing** the two machines and in no other way,
 over SSH too, and after that all they say to each other is encrypted (below).
+No command takes `--node` and ignores it. `pilot connect`, `nodes`, `nodes add`, `nodes remove` and `gui overlaps` are about
+this machine only: a `--node` naming another machine is refused, saying to run the command there, before anything is done
+(looking up a name it does not know may listen on the LAN). `PILOT_NODE` does not stop them, so they run here with it set.
+`node label` and `node taint` name their node first, and a `--node` naming another one is refused.
 **Taking a grant back ends what that machine is reading at once** (`NodeLan.EndGrantAsync`), an event stream it has open too.
 
 **A card's button gives another machine no more than the command behind it.** The person there answers this node's cards from their window,
@@ -3012,7 +3019,7 @@ beacon too; the address route works either way.
 pilot nodes                                    # the nodes announcing themselves on the LAN, by host:port; a paired one where it was proved, or that it was not reached
 pilot connect 192.168.1.20:47731               # pairs this machine with that node: each shows a code to type on the other
 pilot connect --code 123456                    # on the machine that was asked: types the code the other one shows
-pilot --node 192.168.1.20:47731 status         # any command, against that node (or PILOT_NODE=...)
+pilot --node 192.168.1.20:47731 status         # a command against that node (or PILOT_NODE=...); connect and nodes stay here
 pilot-gui --node 192.168.1.20:47731            # the whole window, its buttons and chat, on that node
 pilot grants / pilot grants revoke <id>        # on the node: which machines may command it, and taking that back
 ```

@@ -508,7 +508,7 @@ Task<string?> Connect(string where, string machine)
         fleet.Said = FleetCommands.Pairing(machine, where);
         sessions.SayStatus = fleet.Said;
         Redraw();
-        var (granted, said) = await DashboardCommands.TryRunAsync($"connect {where}", nodeArgs, Who, stop.Token);
+        var (granted, said) = await DashboardCommands.TryRunAsync($"connect {where}", DashboardCommands.ConnectArgs(NodeSocket.Resolve(parsed.GetValue(socketOption))), Who, stop.Token);
         fleet.Said = FleetCommands.Paired(said);
         sessions.SayStatus = fleet.Said;
         Redraw();

@@ -7,6 +7,15 @@ namespace Pilot.Commands;
 
 public static partial class PilotCommand
 {
+    /// <summary>A command that does not go where <c>--node</c> says: the MCP server offers its tool no node and runs it on this machine's own (#2023).</summary>
+    internal abstract class OwnNodeCommand(string name, string description) : Command(name, description);
+
+    /// <summary>A command about this machine only (its LAN, what it holds, its window): <c>ThisMachine</c> makes its action, which refuses a <c>--node</c> that names another.</summary>
+    internal sealed class ThisMachineCommand(string name, string description) : OwnNodeCommand(name, description);
+
+    /// <summary>A command that names its node in an argument: <c>NamedNode</c> makes its action, which refuses a <c>--node</c> that names another.</summary>
+    internal sealed class NamedNodeCommand(string name, string description) : OwnNodeCommand(name, description);
+
     /// <summary>
     /// What every command group of <see cref="Build"/> shares: the options every command takes, the helpers that send a command
     /// to the node and write what it says, and the invocation's own state (who is asking, where, with which request id). A
@@ -81,7 +90,7 @@ public static partial class PilotCommand
             };
             node = new Option<string?>("--node")
             {
-                Description = "A node on the LAN: host:port, or its name (SE1) or host as pilot nodes lists them; else PILOT_NODE, else this machine's. Commands need pilot connect first",
+                Description = "A node on the LAN: host:port, or its name (SE1) or host as pilot nodes lists them; else PILOT_NODE, else this machine's. Commands need pilot connect first. connect, nodes and gui overlaps are about this machine only and refuse another machine's",
                 Recursive = true,
             };
             outputFormat = new Option<string>("--output-format")
@@ -110,44 +119,145 @@ public static partial class PilotCommand
                     await error.WriteLineAsync($"pilot: {unknown}");
                     return 2;
                 }
+                return await OnNodeAsync(parseResult, target, here, run, ct);
+            });
+            return command;
+        }
+
+        // Runs run against the node an action resolved, with what every command says when that node does not answer it.
+        private async Task<int> OnNodeAsync(ParseResult parseResult, string? target, bool here, Func<ParseResult, NodeClient, CancellationToken, Task<int>> run, CancellationToken ct)
+        {
+            hereSocket = parseResult.GetValue(socket);
+            resolvedHere = here;
+            // Card ids are per node: the reply lines' links carry ?node= when --node names another node, as card open's do.
+            replyNode = OtherNode(parseResult);
+            using var client = await NodeTargets.ConnectAsync(target, hereSocket, ct, here: here);
+            await SeeWhoSpeaksAsync(client, ct);
+            try
+            {
+                // A refused connect is waited on with the same request id; the deadline of each attempt counts from its own start.
+                return await nodeWait.RunAsync(client.SocketPath, client.IsRemote, token => run(parseResult, client, token), waitingSaid, ct);
+            }
+            catch (UsageException ex)
+            {
+                await error.WriteLineAsync($"pilot: {ex.Message}");
+                return 2;
+            }
+            catch (CommandTimeoutException ex)
+            {
+                await error.WriteLineAsync($"pilot: {ex.Message} (to retry it safely, set {RequestIdVariable}={requestId})");
+                return ExitTimedOut;
+            }
+            catch (Exception ex) when (SealedRefusedException.In(ex) is { } refused)
+            {
+                await error.WriteLineAsync($"pilot: {refused.Message.TrimEnd('.')}{(refused.NamesAnother ? " (pilot connect <address>)" : $". To pair again: pilot connect {refused.At ?? client.SocketPath}")}");
+                return 3;
+            }
+            catch (Exception ex) when (NotPairedException.In(ex) is { } unpaired)
+            {
+                await error.WriteLineAsync($"pilot: {unpaired.Message}. To pair: pilot connect {client.SocketPath}");
+                return 3;
+            }
+            catch (Exception ex) when (ex is HttpRequestException or System.Net.Sockets.SocketException or IOException or System.Net.WebSockets.WebSocketException)
+            {
+                await error.WriteLineAsync($"pilot: no node answers on {client.SocketPath} ({ex.Message}); start it with pilot-gui or pilot-node");
+                return 3;
+            }
+        }
+
+        // A command about this machine only: an explicit --node that names another is refused before anything is done, and PILOT_NODE is not looked at.
+        Command ThisMachine(ThisMachineCommand command, Func<ParseResult, CancellationToken, Task<int>> run)
+        {
+            command.SetAction(async (parseResult, ct) =>
+            {
+                if (parseResult.GetValue(node) is { } named && !IsOwnName(named))
+                {
+                    var (target, here, unknown) = await NodeTargets.ResolveAsync(named, ct, socket: parseResult.GetValue(socket));
+                    if (unknown is not null)
+                    {
+                        await error.WriteLineAsync($"pilot: {unknown}");
+                        return 2;
+                    }
+                    if (!here)
+                    {
+                        await error.WriteLineAsync($"pilot: pilot {PathOf(command)} is about this machine only: run it on {CalledNode(named, target)}");
+                        return 2;
+                    }
+                }
                 hereSocket = parseResult.GetValue(socket);
-                resolvedHere = here;
-                // Card ids are per node: the reply lines' links carry ?node= when --node names another node, as card open's do.
-                replyNode = OtherNode(parseResult);
-                using var client = await NodeTargets.ConnectAsync(target, hereSocket, ct, here: here);
-                await SeeWhoSpeaksAsync(client, ct);
+                return await run(parseResult, ct);
+            });
+            return command;
+        }
+
+        // The same, for one that talks to this machine's node.
+        Command ThisMachine(ThisMachineCommand command, Func<ParseResult, NodeClient, CancellationToken, Task<int>> run) =>
+            ThisMachine(command, (parseResult, ct) => OnNodeAsync(parseResult, null, true, run, ct));
+
+        // A command that names its node in an argument (as --node takes it): a --node that names another node is refused before anything is sent.
+        Command NamedNode(NamedNodeCommand command, Argument<string> argument, Func<ParseResult, NodeClient, CancellationToken, Task<int>> run)
+        {
+            command.SetAction(async (parseResult, ct) =>
+            {
                 try
                 {
-                    // A refused connect is waited on with the same request id; the deadline of each attempt counts from its own start.
-                    return await nodeWait.RunAsync(client.SocketPath, client.IsRemote, token => run(parseResult, client, token), waitingSaid, ct);
+                    hereSocket = parseResult.GetValue(socket);
+                    var named = parseResult.GetRequiredValue(argument);
+                    if (parseResult.GetValue(node) is { } asked && !string.Equals(asked, named, StringComparison.OrdinalIgnoreCase))
+                    {
+                        var other = await NodeTargets.ResolveAsync(asked, ct, socket: hereSocket);
+                        var mine = other.Why is null ? await NodeTargets.ResolveAsync(named, ct, socket: hereSocket) : default;
+                        if ((other.Why ?? mine.Why) is { } unknown)
+                        {
+                            throw new UsageException(unknown);
+                        }
+                        if (!SameNode((other.Node, other.Here), (mine.Node, mine.Here)))
+                        {
+                            throw new UsageException($"pilot {PathOf(command)} names {PlainText.Line(named, 80)} and --node names {PlainText.Line(asked, 80)}, which is another node: name the node once");
+                        }
+                    }
+                    return await OnNamedNode(named, ct, client => run(parseResult, client, ct));
                 }
                 catch (UsageException ex)
                 {
                     await error.WriteLineAsync($"pilot: {ex.Message}");
                     return 2;
                 }
-                catch (CommandTimeoutException ex)
-                {
-                    await error.WriteLineAsync($"pilot: {ex.Message} (to retry it safely, set {RequestIdVariable}={requestId})");
-                    return ExitTimedOut;
-                }
-                catch (Exception ex) when (SealedRefusedException.In(ex) is { } refused)
-                {
-                    await error.WriteLineAsync($"pilot: {refused.Message.TrimEnd('.')}{(refused.NamesAnother ? " (pilot connect <address>)" : $". To pair again: pilot connect {refused.At ?? client.SocketPath}")}");
-                    return 3;
-                }
-                catch (Exception ex) when (NotPairedException.In(ex) is { } unpaired)
-                {
-                    await error.WriteLineAsync($"pilot: {unpaired.Message}. To pair: pilot connect {client.SocketPath}");
-                    return 3;
-                }
-                catch (Exception ex) when (ex is HttpRequestException or System.Net.Sockets.SocketException or IOException or System.Net.WebSockets.WebSocketException)
-                {
-                    await error.WriteLineAsync($"pilot: no node answers on {client.SocketPath} ({ex.Message}); start it with pilot-gui or pilot-node");
-                    return 3;
-                }
             });
             return command;
+        }
+
+        // Whether two resolved targets are one node: both this machine's, or one address, or one node's name (which a held address carries).
+        private static bool SameNode((string? Node, bool Here) a, (string? Node, bool Here) b)
+        {
+            if (a.Here || b.Here)
+            {
+                return a.Here && b.Here;
+            }
+            if (!NodeClient.IsEndpoint(a.Node ?? "", out var first, out var firstName) || !NodeClient.IsEndpoint(b.Node ?? "", out var second, out var secondName))
+            {
+                return false;
+            }
+            var held = NodeTargets.Held();
+            firstName ??= held.At(first)?.Name;
+            secondName ??= held.At(second)?.Name;
+            return string.Equals(first, second, StringComparison.OrdinalIgnoreCase)
+                || firstName is not null && string.Equals(firstName, secondName, StringComparison.OrdinalIgnoreCase);
+        }
+
+        // What the other node is called: its name where one is known, else --node as given.
+        private static string CalledNode(string named, string? target) =>
+            target is not null && NodeClient.IsEndpoint(target, out _, out var name) && name is not null ? name : PlainText.Line(named, 80);
+
+        // A command's words after pilot, as nodes add.
+        private static string PathOf(Command command)
+        {
+            var words = new Stack<string>();
+            for (Command? at = command; at is not null and not RootCommand; at = at.Parents.OfType<Command>().FirstOrDefault())
+            {
+                words.Push(at.Name);
+            }
+            return string.Join(' ', words);
         }
 
         // Whether the node named (--node, else PILOT_NODE) is this machine by the name it has with no node answering; a pairing held under that name comes first.
