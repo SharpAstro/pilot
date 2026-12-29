@@ -376,6 +376,11 @@ public sealed class NodeSettingsCommands(NodeOptions options, NodeState state, N
         var rest = (command.Args ?? []).Skip(1).Select(a => a.Trim()).ToList();
         var folder = rest.FirstOrDefault(a => a.Length > 0 && !a.StartsWith("--", StringComparison.Ordinal));
         var error = await setup.FixAsync(key, cancellationToken, processes: rest.Any(a => a.Equals("--processes", StringComparison.OrdinalIgnoreCase)), folder: folder);
+        // The watch would close its card at the next look; the press that started the watchdog says so at once.
+        if (error is null && key == NodeSetup.WatchdogKey)
+        {
+            state.CloseCardsAbout(Verbs.NodeTarget, "a watchdog was started", WatchdogWatch.Kind);
+        }
         await ChecksAsync(fresh: true, cancellationToken);
         return state.Complete(command, error, way: error is null ? $"{key}: done" : null);
     }

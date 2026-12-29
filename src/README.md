@@ -185,6 +185,10 @@ curl --unix-socket <path> http://localhost/api/v1/node
   its own successors do not inherit it): its run record says "restarted by the watchdog after N s", the "node was down N
   min" card names the gap, and `fast=3` or more rings "The node keeps dying and the watchdog keeps restarting it". A Run
   entry that starts the node with no watchdog is out of date: the setup check says so and Rewrite keeps its options.
+  A watchdog that is gone is said too (#2240): where the entry is current, the setup row **Node restarts when it dies** looks for a
+  watchdog of this socket in the process table and offers **Start the watchdog** (`setup node watchdog`, the entry's own node
+  and options), and the machine's own node on Windows looks every 5 min and, after two looks with none, raises one For you card that
+  closes once a watchdog lives or the entry is gone (a `pilot-node` process that cannot be read says nothing).
   The setup row **Crash dumps** (optional, Windows) says in words what it does, and its **Install** button asks Windows once for
   administrator rights, for one elevated script that sets both values: `HKLM\...\LocalDumps\pilot-node.exe`, `DumpFolder`
   `<data>\crash-dumps` and `DumpType` 1. The row is done when the registry reads so afterwards, never because the button was
