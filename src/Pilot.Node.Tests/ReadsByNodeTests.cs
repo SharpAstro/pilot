@@ -158,14 +158,14 @@ public sealed class ReadsByNodeTests : IAsyncLifetime
     {
         const string token = "shortcut-secret-4471";
         const string secret = "bench-secret-9082";
-        foreach (var (key, value) in new[] { (NodeSettings.ShortcutTokenKey, token), (NodeSettings.BenchSpSecretKey, secret), ("bench-region", "region-of-de1") })
+        foreach (var (key, value) in new[] { (NodeSettings.ShortcutTokenKey, token), (NodeSettings.BenchSpSecretKey, secret), ("bench-region", "norwayeast") })
         {
             var saved = await De1.Client.SendAsync(new CommandRequest { Verb = Verbs.Set, Target = Verbs.NodeTarget, Args = [key, value], Who = "gui" }, Ct);
             saved.Success.ShouldBeTrue(saved.Error);
         }
 
         var shown = await FromDe1Async("settings", "--all");
-        shown.ShouldContain("region-of-de1");
+        shown.ShouldContain("norwayeast");
         shown.ShouldNotContain(token);
         shown.ShouldNotContain(secret);
 

@@ -2772,7 +2772,14 @@ with LAN.Lib's beacon as `pilot-node`. **To see a node and to command it another
 port without one is told which node this is and how the two are paired, which the beacon says anyway, and nothing of
 what goes on here (`NodeLan.OpenInfo`, `NodeInfo.Unpaired`): no sessions, no events, no repos. A command from the LAN goes out
 under the name of the machine it comes from (`SE2/gui`), so it passes for nobody here, the watchtower least. Hooks and the list of
-grants stay this machine's, and so does answering or revoking a grant. A grant is given by **pairing** the two machines and in no other way,
+grants stay this machine's, and so does answering or revoking a grant.
+
+With `--node`, the reads of a paired machine answer for that node, and what they print names it where it would otherwise read as this
+machine's (#2023). `pilot spend`, `decisions`, `settings` and `job <id>` print the named node's own. The commands `job <id>` prints
+to copy, and the one `strays` (and the strays line of `status`) gives to end a process, carry `--node <name>`, since the same id on
+this machine is something else. `grants` says to run it on that node, and `grants revoke`, `settings set` and `settings setup` are
+refused there with the same advice (`settings set maintenance` excepted). A node too old to open one of these reads is an error that
+names it, its version and `pilot update --node <name>`; this machine never answers in its place. A grant is given by **pairing** the two machines and in no other way,
 over SSH too, and after that all they say to each other is encrypted (below).
 **Taking a grant back ends what that machine is reading at once** (`NodeLan.EndGrantAsync`), an event stream it has open too.
 
@@ -3140,8 +3147,8 @@ node's own state alone, so it answers at once: the settings rows, `Restart` and 
 checks run programs (`netsh`, `gh`), so they have their own route, `GET /api/v1/settings/checks`: `SetupChecks`, the
 checks as the node last measured them with `CheckedAt`, the time they were measured, and per check `Runs`, what reading it
 runs (`runs netsh`, `runs gh, which asks GitHub`) for a page's "checking…" line. They are cached for 10 seconds;
-`?refresh=true` runs them again, and `setup node <check>` refreshes them after its fix. Both routes are this machine's
-alone. `set node <key> …` answers with the changed setting's new row in `CommandResult.Setting` (a `SettingRow`, as the page
+`?refresh=true` runs them again, and `setup node <check>` refreshes them after its fix. A paired machine reads both routes
+too (a grant's on the LAN): a secret's row says only that it is set. Changing a setting stays this machine's. `set node <key> …` answers with the changed setting's new row in `CommandResult.Setting` (a `SettingRow`, as the page
 would show it after the change, on every path that saved it, the command-line-wins one included), so a page shows the new
 value from the answer and need not read the page again. `pilot settings` reads both routes and prints the checklist and
 the settings.
@@ -4001,7 +4008,7 @@ runs (in `devenv` and MSBuild `/nodemode` workers) is not seen; and a solution-w
 direct child, though other projects may still compile. A shared helper can so be ended under such a build. The node's own jobs are no
 clients of one (`BuildEnvironment` turns node reuse and shared compilation off). The strays also ride on the machine row (`MachineRow.Strays`, optional, so `NodeWire.Version`
 stays), which `pilot strays` lists with each one's why, command line and kill command, and the Machine part of `pilot status` shows
-as a `strays` line with one line under it for each. The sweep remembers a session's last process (pid and start, the first start seen for
+as a `strays` line with one line under it for each (with `--node`, both name the node and their commands carry `--node`). The sweep remembers a session's last process (pid and start, the first start seen for
 that pid) in memory only, so that a leftover of a session that ended can be tied to it by the lost parent's pid; a pid whose start
 changes while the session lives is forgotten, and a session that ends across a node restart is tied only by its folder or command line,
 so it is named on a card and never ended: a safe limitation.
@@ -4019,6 +4026,10 @@ A session the API stopped (its transcript's `apiError`, `usage_limit_reached` wi
 | (cards) | `answer card/<id> <choice>`, `dismiss card/<id> [why]`: verbs on `POST /api/v1/commands`. |
 | `GET /api/v1/sessions/<id>/transcript?after=<n>` | A session's transcript as entries after the n-th (its last 300 without one); a grant's on the LAN. |
 | `GET /api/v1/chat?after=<n>` | The watchtower's conversation as one feed across every watchtower there has been: a `ChatPage` of entries after the n-th (the last 300 without one) with a `divider` entry where a fresh watchtower began, whether it is working, its pending question and choices, and what is queued for it (see The chat); a grant's on the LAN. |
+| `GET /api/v1/jobs/<id>` | One job's row, live or kept on the node's disk after it left the live state; 404 when there is none; a grant's on the LAN. |
+| `GET /api/v1/spend?window=` | What the token ledger says was spent over `5h`, `today` or `week`; `/spend/waste`, `/spend/flight?code=` and `/spend/tokens` read the same ledger; a grant's on the LAN. |
+| `GET /api/v1/decisions?flight=&kind=&since=` | The black box's decisions, oldest first; a grant's on the LAN. |
+| `GET /api/v1/settings`, `/api/v1/settings/checks` | The node's settings and setup checks (see Settings); a grant's on the LAN, read only. |
 | `GET /api/v1/jobs/<id>/log` | The end of a job's output: its last 200 lines from its last 64 KiB, the log's length, and whether it was clipped; a grant's on the LAN. |
 | `GET /api/v1/repos` | The repos a flight can be made in, with their GitHub names; a grant's on the LAN. |
 | `GET /api/v1/repos/status` | Each repo's state, a `RepoStatus[]` from the node's cache (see Repo status); `?refresh=true` waits for a fresh read. A grant's on the LAN. |
