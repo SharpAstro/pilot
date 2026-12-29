@@ -29,10 +29,20 @@ public sealed class PackageCachePruneTests : IDisposable
         Directory.CreateDirectory(_cache);
         Directory.CreateDirectory(_repo);
         Directory.CreateDirectory(_plane);
+        Origin("https://github.com/fork/widget.git");
         _state = new NodeState(new InMemoryJournal(), _time);
     }
 
     public void Dispose() => TestDirs.DeleteTree(_root);
+
+    /// <summary>The repo's git config, with origin at <paramref name="url"/> and an upstream remote of another owner.</summary>
+    private void Origin(string url)
+    {
+        var git = Path.Combine(_repo, ".git");
+        Directory.CreateDirectory(git);
+        File.WriteAllText(Path.Combine(git, "config"),
+            $"[remote \"upstream\"]\n\turl = https://github.com/acme/widget.git\n[remote \"origin\"]\n\turl = {url}\n");
+    }
 
     /// <summary>A package version in the cache with a payload of <paramref name="size"/> bytes, last read <paramref name="daysAgo"/> days ago.</summary>
     private string Package(string id, string version, int daysAgo, int size = 1000)
@@ -311,7 +321,7 @@ public sealed class PackageCachePruneTests : IDisposable
 
         pins.Complete.ShouldBeTrue();
         pins.Pins.ShouldContain(("Pinned", "1.0.0"));
-        calls.Commands[0].ShouldBe("gh pr list --state open --limit 100 --json number,headRefName,isCrossRepository");
+        calls.Commands[0].ShouldBe("gh pr list --repo fork/widget --state open --limit 100 --json number,headRefName,isCrossRepository");
         calls.Commands.Skip(1).ShouldAllBe(c => c.StartsWith("git ", StringComparison.Ordinal));
         calls.Commands.ShouldContain("git fetch --quiet origin refs/heads/feature/x");
         calls.Commands.ShouldAllBe(c => !c.Contains("a-forks"), "a fork's branch is not in the repo");
@@ -325,6 +335,86 @@ public sealed class PackageCachePruneTests : IDisposable
 
         pins.Complete.ShouldBeFalse();
         pins.Why.ShouldNotBeNull().ShouldContain("no auth");
+    }
+
+    private const string PinsProps = "<Project><ItemGroup><PackageVersion Include=\"Solo\" Version=\"1.0.0\" /></ItemGroup></Project>";
+
+    /// <summary>Open PRs <paramref name="prs"/>, each with a good props file pinning Solo 1.0.0 and a targets file that is not XML.</summary>
+    private static MaintenanceProcess.Runner BrokenTargets(params int[] prs) => (file, args, _, _) => Task.FromResult(new MaintenanceProcess.Outcome(0, file switch
+    {
+        "gh" => "[" + string.Join(',', prs.Select(n => $"{{\"number\":{n},\"headRefName\":\"feature/{n}\"}}")) + "]",
+        _ when args[0] == "ls-tree" => "build/Broken.targets\nDirectory.Packages.props",
+        _ when args[0] == "show" && args[1].EndsWith(".targets", StringComparison.Ordinal) => "<Project><ItemGroup></Project>",
+        _ when args[0] == "show" => PinsProps,
+        _ => "",
+    }, ""));
+
+    [Fact]
+    public async Task AFileThatIsNotXmlIsPassedOverAndTheOtherFilesPinsStillCount()
+    {
+        var pins = await PackageCachePrune.PinsFromGit(BrokenTargets(7))(_repo, Ct);
+
+        pins.Complete.ShouldBeTrue();
+        pins.Pins.ShouldBe([("Solo", "1.0.0")]);
+        pins.PassedOver.ShouldBe([new PassedOverFile(7, "build/Broken.targets")]);
+    }
+
+    [Theory]
+    [InlineData(new[] { 7 }, "PR 7")]
+    [InlineData(new[] { 7, 8 }, "PR 7, 8")]
+    [InlineData(new[] { 7, 8, 9, 10, 11 }, "PR 7, 8, 9 and 2 more")]
+    public async Task ABrokenFileGetsOneNoteNamingItsPrsAndTheRunStillCleansUpAfterTheRepo(int[] prs, string named)
+    {
+        Package("Solo", "0.5.0", 60);
+        Package("Solo", "1.0.0", 60);
+        Package("Solo", "2.0.0", 60);
+        Assets(_repo, "Solo/2.0.0");
+
+        var result = await Step(PackageCachePrune.PinsFromGit(BrokenTargets(prs))).RunAsync(Ct);
+
+        Exists("solo", "0.5.0").ShouldBeFalse("old and pinned nowhere");
+        Exists("solo", "1.0.0").ShouldBeTrue("pinned by the good file");
+        result.Untouched.ShouldBe($"repo: build/Broken.targets is not valid XML, passed over ({named})");
+    }
+
+    [Theory]
+    [InlineData("show", 1, "fatal: bad object", "bad object")]
+    [InlineData("ls-tree", 128, "fatal: not a tree", "not a tree")]
+    [InlineData("show", 0, MaintenanceProcess.HeldOpenNote, "cut short")]
+    [InlineData("ls-tree", 0, MaintenanceProcess.HeldOpenNote, "cut short")]
+    public async Task AFailedOrCutShortGitReadLeavesTheRepoUnread(string verb, int exit, string error, string why)
+    {
+        var calls = new Calls();
+        var pins = await PackageCachePrune.PinsFromGit((file, args, folder, token) => args[0] == verb
+            ? Task.FromResult(new MaintenanceProcess.Outcome(exit, "<Project>", error))
+            : calls.Run(file, args, folder, token))(_repo, Ct);
+
+        pins.Complete.ShouldBeFalse();
+        pins.Why.ShouldNotBeNull().ShouldContain(why);
+    }
+
+    [Fact]
+    public async Task AFetchWhosePipeStayedOpenIsNoFailure()
+    {
+        var calls = new Calls();
+        var pins = await PackageCachePrune.PinsFromGit((file, args, folder, token) => args[0] == "fetch"
+            ? Task.FromResult(new MaintenanceProcess.Outcome(0, "", MaintenanceProcess.HeldOpenNote))
+            : calls.Run(file, args, folder, token))(_repo, Ct);
+
+        pins.Complete.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task ARepoWhoseOriginNamesNoGitHubRepoAsksGhNothingAndIsKept()
+    {
+        Origin("https://dev.azure.com/acme/_git/widget");
+        var calls = new Calls();
+
+        var pins = await PackageCachePrune.PinsFromGit(calls.Run)(_repo, Ct);
+
+        pins.Complete.ShouldBeFalse();
+        pins.Why.ShouldNotBeNull().ShouldContain("no GitHub repo");
+        calls.Commands.ShouldBeEmpty();
     }
 
     [Fact]

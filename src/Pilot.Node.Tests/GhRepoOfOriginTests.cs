@@ -1,0 +1,64 @@
+using System.Diagnostics;
+using Pilot.Node.Flights;
+using Shouldly;
+using Xunit;
+
+namespace Pilot.Node.Tests;
+
+/// <summary>gh is asked about origin's repo (PIL2247), on git folders written as files: no process is started.</summary>
+public sealed class GhRepoOfOriginTests : IDisposable
+{
+    private readonly string _root = Path.Combine(Path.GetTempPath(), "pilot-ghorigin-" + Guid.NewGuid().ToString("N"));
+
+    public void Dispose() => TestDirs.DeleteTree(_root);
+
+    private string Write(string relative, string text)
+    {
+        var path = Path.Combine(_root, relative);
+        Directory.CreateDirectory(Path.GetDirectoryName(path) ?? throw new InvalidOperationException("no folder for " + path));
+        File.WriteAllText(path, text);
+        return path;
+    }
+
+    private string Clone(string origin)
+    {
+        Write("clone/.git/HEAD", "ref: refs/heads/main\n");
+        Write("clone/.git/config",
+            $"[remote \"upstream\"]\n\turl = https://github.com/acme/widget.git\n[remote \"origin\"]\n\turl = {origin}\n");
+        return Path.Combine(_root, "clone");
+    }
+
+    private static string? GhRepo(string folder)
+    {
+        var start = new ProcessStartInfo("gh") { WorkingDirectory = folder };
+        GhCli.AskForRepoOfOrigin(start);
+        return start.Environment.TryGetValue("GH_REPO", out var repo) ? repo : null;
+    }
+
+    [Theory]
+    [InlineData("https://github.com/fork/widget.git")]
+    [InlineData("git@github.com:fork/widget.git")]
+    public void ACloneWithAnUpstreamRemoteAsksForOriginsRepo(string origin) => GhRepo(Clone(origin)).ShouldBe("fork/widget");
+
+    [Fact]
+    public void AWorktreeOfTheCloneAsksForOriginsRepo()
+    {
+        Clone("https://github.com/fork/widget.git");
+        Write("clone/.git/worktrees/plane/HEAD", "ref: refs/heads/flight/x\n");
+        Write("clone/.git/worktrees/plane/commondir", "../..\n");
+        Write("plane/.git", $"gitdir: {Path.Combine(_root, "clone", ".git", "worktrees", "plane")}\n");
+
+        GhRepo(Path.Combine(_root, "plane")).ShouldBe("fork/widget");
+    }
+
+    [Fact]
+    public void WithNoGitHubOriginTheEnvironmentIsLeftAsInherited()
+    {
+        var inherited = Environment.GetEnvironmentVariable("GH_REPO");
+        var plain = Path.Combine(_root, "plain");
+        Directory.CreateDirectory(plain);
+
+        GhRepo(plain).ShouldBe(inherited);
+        GhRepo(Clone("https://dev.azure.com/acme/_git/widget")).ShouldBe(inherited);
+    }
+}
