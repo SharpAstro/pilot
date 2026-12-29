@@ -23,6 +23,7 @@ public sealed partial class GhCli
             start.ArgumentList.Add(arg);
         }
         start.Environment["GH_PROMPT_DISABLED"] = "1";
+        AskForRepoOfOrigin(start);
         // While GitHub refuses, a call that spends points is answered as refused here, with no gh started (#1403). A background call
         // that spends points holds a slot for the whole run, so GitHub's secondary limit never sees a burst (#1503); the gate asks the
         // budget again once the slot is had, so a call that waited behind the cap never starts through a hold set meanwhile.
@@ -53,6 +54,19 @@ public sealed partial class GhCli
             await ReadBudgetAsync(cancellationToken);
         }
         return (process.ExitCode, await output, said);
+    }
+
+    /// <summary>
+    /// Sets <c>GH_REPO</c> for a gh start to the repo that origin of its working folder (a clone or a worktree) names. In a clone with an
+    /// upstream remote, gh with no terminal otherwise answers for upstream, <c>{owner}/{repo}</c> endpoints included. A call that passes
+    /// <c>-R</c> or <c>--repo</c> is unaffected, since the flag wins; with no GitHub origin the environment is left as inherited.
+    /// </summary>
+    internal static void AskForRepoOfOrigin(ProcessStartInfo start)
+    {
+        if (GitLayout.Of(start.WorkingDirectory)?.CommonDir is { } common && RepoCatalog.GitHubOf(common) is { } origin)
+        {
+            start.Environment["GH_REPO"] = origin;
+        }
     }
 
     /// <summary>

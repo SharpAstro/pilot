@@ -1431,7 +1431,9 @@ The steps:
 - **packages**: NuGet package versions in the global packages folder (`NUGET_PACKAGES`, else `~/.nuget/packages`) that nothing in use
   restores and that have not been read for `package-age-days` (default 14). In use is read from files: every package and version in each
   `project.assets.json` under the tracked repos, their sibling clones (one level under the same parent folders) and the planes of flights not landed, plus the pins read with git from the head of each
-  open PR's branch. The newest version of every package is always kept, and a branch that cannot be read keeps what it might need.
+  open PR's branch; the PRs are those of the repo origin names, never of an upstream remote. The newest version of every package is always
+  kept, and a branch that cannot be read keeps what it might need. A project or props file that is not valid XML is named in the note and
+  passed over, as MSBuild cannot load it either.
 - **jobs**: the Claude transcript folders under `~/.claude/projects` of archived flights' planes. A folder goes when its flight is
   archived, its newest write is older than `scratch-days`, no live session has a cwd inside the plane, and it holds no `memory/`
   folder. The folders under `~/.claude/jobs` are not this step's: the job sweep (`claude stop` and `claude rm`) owns them and
