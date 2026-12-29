@@ -177,8 +177,10 @@ curl --unix-socket <path> http://localhost/api/v1/node
   handle (never a poll of the node; a one-minute timer only looks at whether the Run entry is still there, so `autostart
   remove` ends it), and when the node ends gives a successor (an update, a restart, `--after`) 30 s to answer on the socket.
   If none does it starts the node again, outside its own job and process group (`CREATE_BREAKAWAY_FROM_JOB`; a job that
-  forbids breakaway gets a plain start), and logs the exit code seen in `node-start.log`. Exit codes 3 (another node holds the
-  socket) and 4 (the store is a newer node's) are not retried and end the watchdog. Three deaths within 5 min wait 5 min
+  forbids breakaway gets a plain start), and logs the exit code seen in `node-start.log`. Exit code 3 (another node holds the
+  socket) does not end it: it asks the socket for 30 s and follows the node that answers (one ask takes at most 5 s), and if none
+  does it tries a start again after 30 s, which is not counted as a death. Exit code 4 (the store is a newer node's) is not
+  retried and ends the watchdog. Three deaths within 5 min wait 5 min
   before the next start. The restarted node reads `PILOT_WATCHDOG` (`down=<s>;exit=<code>;fast=<n>`, cleared at start so
   its own successors do not inherit it): its run record says "restarted by the watchdog after N s", the "node was down N
   min" card names the gap, and `fast=3` or more rings "The node keeps dying and the watchdog keeps restarting it". A Run
