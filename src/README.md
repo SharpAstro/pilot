@@ -1564,7 +1564,7 @@ pilot git status|diff|log|commit|fetch|merge|sync [...]       # git in this plan
 pilot jobs                                     # the node's jobs, running first
 pilot job <id>                                 # one job: its output's path, and while it runs its pid and process tree (on Windows with its job object's members)
 pilot job <id> cancel [--force]                # stops it, running or waiting; its owner is told. --force kills the whole tree at once (see Jobs)
-pilot job <id> pause                           # freezes a running job's processes; it keeps its slot and its timeout stops
+pilot job <id> pause [--why <why>]             # freezes a running job's processes; it keeps its slot and its timeout stops
 pilot job <id> resume                          # lets a paused job run on
 pilot mcp                                      # these commands as an MCP server over stdio (see The MCP server)
 ```
@@ -1840,6 +1840,8 @@ runtime's processor count, a test host's default parallelism among it. It does n
 `-maxcpucount:4` or a `Directory.Build.rsp`, which edit the build.
 
 `pause-job job/<id>` freezes a running job's whole process tree (every process the node reads under it, on Windows the members of its job object too, which a walk by parent id misses under git-bash (#2093), and on Linux the job's process group; `pilot job <id> pause`, the `job_pause` MCP tool, **Pause** in the GUI) and `resume-job` thaws it (`pilot job <id> resume`, `job_resume`). A paused job stays Running, so it keeps its slot. Its row records `PausedAt` and `PausedFor` and is the truth: a restarted node finds a paused job still frozen and reading paused, and resume, cancel and the timeout reach it by pid as for any job. Its timeout does not count the time it is paused, and cancel or a timeout thaw the tree before they kill it, so nothing is left frozen behind.
+
+A pause keeps who paused and, with `pause --why`, why it waits and what would let it go on (`PausedBy`, `PausedWhy` on the row, one line); the `ok` line repeats the reason, so a node that dropped it shows. `pilot jobs` says `paused since Thu 17 Dec 09:03 by <who>: <why>` (the date only on another day, `LocalMoment`; the reason cut there and whole in `pilot job <id>`), and the Background tasks page and the flight page say the same beside `paused`. Resume, cancel and the job's end clear them. A job paused for 12 hours or more raises one For-you `job-paused` card, once per pause, offering Resume and Cancel; it closes when the job is resumed or ends.
 
 A worker that finishes its own leg is stopped after 90 s, once it has said its report. Claude Code tears down a worktree
 its `-w` session entered when that job ends by itself, keeping the branch; the node checks a plane out again from its

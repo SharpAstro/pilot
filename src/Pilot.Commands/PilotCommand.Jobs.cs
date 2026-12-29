@@ -40,9 +40,14 @@ public static partial class PilotCommand
         return current;
     }
 
-    /// <summary>A job in a line: <c>j3  running  dotnet test  (se1-tia1-parser, 4m)  [pwsh]</c>, the shell that ran it, then its step or how it ended.</summary>
-    internal static string JobLine(JobRow job, IEnumerable<LegRow>? legs = null)
+    /// <summary>
+    /// A job in a line: <c>j3  running  dotnet test  (se1-tia1-parser, 4m)  [pwsh]</c>, the shell that ran it, then its step or how it ended.
+    /// A pause says since when (<see cref="LocalMoment.Of"/> against <paramref name="now"/>, in <paramref name="zone"/>), who and why, the
+    /// reason whole only with <paramref name="whole"/>.
+    /// </summary>
+    internal static string JobLine(JobRow job, IEnumerable<LegRow>? legs = null, DateTimeOffset? now = null, TimeZoneInfo? zone = null, bool whole = false)
     {
+        var at = now ?? DateTimeOffset.UtcNow;
         var state = job.State.ToString().ToLowerInvariant();
         if (job.Kind == JobKind.Bench)
         {
@@ -62,17 +67,29 @@ public static partial class PilotCommand
         }
         if (job.State == JobState.Running && job.PausedAt is { } pausedAt)
         {
-            state = $"paused since {pausedAt.ToLocalTime():HH:mm}";
+            state = $"paused since {LocalMoment.Of(pausedAt, at, zone)}{job.PausedByWords(whole)}";
         }
         var end = job.Error is { } error ? $": {error}"
             : job.State == JobState.Running ? string.Concat(job.ProgressSoFar() is { } done ? $" · {done}" : "", job.FailuresSoFar() is { } failing ? $" · {failing}" : "")
             : "";
-        var took = job.RanWords(DateTimeOffset.UtcNow);
+        var took = job.RanWords(at);
         var told = job.EndedAt is not null && job.Owner is not null && !job.Told ? ", owner not told" : "";
         var vm = job.Kind == JobKind.Bench && BenchText.Vm(job.BenchVm) is { } where ? $"  · {where}" : "";
         var onNode = job.RunsOn is { } runsOn ? $"  {runsOn}" : "";
         return $"{job.Id}{onNode}  {state}{end}  {ScriptText.CutLine(job.Command)}  ({job.OwnerName ?? "terminal"}, {took}{told}){(job.Shell is { Length: > 0 } shell ? $"  [{shell}]" : "")}{(job.Step is { } step ? $"  · {step}" : "")}{vm}{(CheckSides.Words(job, legs ?? []) is { } side ? $"  · {side}" : "")}{(CheckSides.RunUrl(job) is { } runUrl ? $"  {runUrl}" : "")}";
     }
+
+    /// <summary>What <c>pilot job</c> says of a kept job's last wake: <c>; last woken at 09:14 for "done: 3"</c>, or that it was not woken.</summary>
+    internal static string WokeWords(KeptJob kept, DateTimeOffset now, TimeZoneInfo? zone = null) =>
+        kept.WokeLine is { } line ? $"; last woken at {(kept.WokeAt is { } at ? LocalMoment.Of(at, now, zone) : "")} for \"{line}\"" : "; not woken yet";
+
+    /// <summary><c>  stop asked by owner at 09:14: ...</c> for a kept job somebody asked to stop.</summary>
+    internal static string StopAskedWords(KeptJob kept, DateTimeOffset now, TimeZoneInfo? zone = null) =>
+        $"  stop asked by {kept.StopAskedBy}{(kept.StopAskedAt is { } at ? $" at {LocalMoment.Of(at, now, zone)}" : "")}: it ends at its safe point and is not restarted";
+
+    /// <summary>The progress line of <c>pilot job</c>: the reading, who read it and when it last moved.</summary>
+    internal static string ProgressLine(JobProgress reading, string words, DateTimeOffset now, TimeZoneInfo? zone = null) =>
+        $"  progress: {words} (read by {reading.Source ?? "the node"}{(reading.MovedAt is { } at ? $", last moved {LocalMoment.Of(at, now, zone)}" : "")})";
 
     /// <summary>
     /// A merge queue entry in a line: <c>TIA61  #63  tianwen  1  abc1234  checks  · merging when checks pass</c>: flight, PR, repo, place, head, state,
@@ -520,7 +537,7 @@ public static partial class PilotCommand
                 // The commands below are printed to be copied: with another node named, they name it, since the same id here is another job.
                 var other = OtherNode(p);
                 var there = other is null ? "" : $" --node {other}";
-                await output.WriteLineAsync(JobLine(job, asked.Legs));
+                await output.WriteLineAsync(JobLine(job, asked.Legs, whole: true));
                 // What the node's script review said before it ran (#224): verdict and source, the line, the reason, the evidence it relied on.
                 foreach (var review in ScriptReviewWords.Lines(job.Review))
                 {
@@ -548,20 +565,20 @@ public static partial class PilotCommand
                     if (job.Kept is { WakeWhen: { } wakeWhen })
                     {
                         await output.WriteLineAsync($"  wakes when the last line of {job.Kept.WakeFile ?? job.LogPath} matches {wakeWhen}"
-                            + (job.Kept.WokeLine is { } wokeLine ? $"; last woken at {job.Kept.WokeAt?.ToLocalTime():HH:mm} for \"{wokeLine}\"" : "; not woken yet"));
+                            + WokeWords(job.Kept, DateTimeOffset.UtcNow));
                     }
                     if (job.Kept is { StopFile: { } stopFile })
                     {
                         await output.WriteLineAsync($"  stop file {stopFile}");
                     }
-                    if (job.Kept is { StopAskedBy: { } stopBy })
+                    if (job.Kept is { StopAskedBy: not null })
                     {
-                        await output.WriteLineAsync($"  stop asked by {stopBy}{(job.Kept.StopAskedAt is { } stopAt ? $" at {stopAt.ToLocalTime():HH:mm}" : "")}: it ends at its safe point and is not restarted");
+                        await output.WriteLineAsync(StopAskedWords(job.Kept, DateTimeOffset.UtcNow));
                     }
                 }
                 if (job.Progress is { } reading && reading.Words() is { } readingWords)
                 {
-                    await output.WriteLineAsync($"  progress: {readingWords} (read by {reading.Source ?? "the node"}{(reading.MovedAt is { } movedAt ? $", last moved {movedAt.ToLocalTime():HH:mm:ss}" : "")})");
+                    await output.WriteLineAsync(ProgressLine(reading, readingWords, DateTimeOffset.UtcNow));
                     if (job.TimeLeftWords(DateTimeOffset.UtcNow) is { } leftWords)
                     {
                         await output.WriteLineAsync($"  {leftWords}");
@@ -624,8 +641,9 @@ public static partial class PilotCommand
                     return await Send(client, Verbs.FollowJob, Verbs.JobTarget(p.GetRequiredValue(jobId)), [owner.Id], owner.Name, ct);
                 });
             jobShow.Subcommands.Add(followJob);
-            var pauseJob = Action(new Command("pause", "Freeze a running job's processes; it keeps its slot and its timeout stops") { Arguments = { jobId } },
-                (p, client, ct) => Send(client, Verbs.PauseJob, Verbs.JobTarget(p.GetRequiredValue(jobId)), [], who, ct));
+            var pauseWhy = new Option<string?>("--why") { Description = "Why it waits and what would let it go on: kept on the job and shown beside \"paused\"" };
+            var pauseJob = Action(new Command("pause", "Freeze a running job's processes; it keeps its slot and its timeout stops") { Arguments = { jobId }, Options = { pauseWhy } },
+                (p, client, ct) => Send(client, Verbs.PauseJob, Verbs.JobTarget(p.GetRequiredValue(jobId)), [], who, ct, p.GetValue(pauseWhy)));
             jobShow.Subcommands.Add(pauseJob);
             var resumeJob = Action(new Command("resume", "Let a paused job run on") { Arguments = { jobId } },
                 (p, client, ct) => Send(client, Verbs.ResumeJob, Verbs.JobTarget(p.GetRequiredValue(jobId)), [], who, ct));

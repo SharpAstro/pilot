@@ -163,6 +163,25 @@ public sealed record JobRow
     /// <summary>The time it has spent paused so far, not counting the span that is running now (<see cref="PausedAt"/>); its timeout is pushed out by this much.</summary>
     public TimeSpan PausedFor { get; init; }
 
+    /// <summary>Who paused it (#2015): a session's name or a client. Null unless it is paused now, and on a pause from before this.</summary>
+    public string? PausedBy { get; init; }
+
+    /// <summary>Why it waits and what would let it go on (<c>pause --why</c>, #2015), on one line. Null unless it is paused now and a reason was given.</summary>
+    public string? PausedWhy { get; init; }
+
+    /// <summary>Whether this pause has had its job-paused card (#2015): set once it is raised, so a restart or a dismissal raises no second one. Cleared with the pause.</summary>
+    public bool? PauseCarded { get; init; }
+
+    /// <summary>
+    /// Who paused it and why, as said beside "paused": <c> by se1-x: waits for the GPU</c>, <c> by cli</c>, or empty with neither.
+    /// The reason is cut by <see cref="ScriptText.CutLine"/> unless <paramref name="whole"/>.
+    /// </summary>
+    public string PausedByWords(bool whole = false)
+    {
+        var why = PausedWhy is { Length: > 0 } reason ? whole ? ScriptText.Collapse(reason) : ScriptText.CutLine(reason) : null;
+        return PausedBy is { Length: > 0 } by ? why is null ? $" by {by}" : $" by {by}: {why}" : why is null ? "" : $": {why}";
+    }
+
     /// <summary>
     /// The time the machine slept while this job ran here (#1889), less any part it was paused: the node's own tick came late across it, and the job's
     /// process was frozen with the machine. Its timeout is pushed out by this much, as by <see cref="PausedFor"/>; no other run time counts it.

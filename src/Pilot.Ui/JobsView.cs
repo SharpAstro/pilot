@@ -76,6 +76,11 @@ internal sealed record JobLine
         {
             shown = $"{shown} ({detail})";
         }
+        else if (DetailIsClock && Row.PausedByWords() is { Length: > 0 } byWhom)
+        {
+            // Who and why are not the clock: they stay in the line without it.
+            shown = $"{shown} ({byWhom.TrimStart(':', ' ')})";
+        }
         return (Node is { } node ? $"{node.Name} | " : "") + string.Join(" | ", new[] { Id, Command, Row.RunsOn is { } runsOn ? $"{For} ({runsOn})" : For, shown }.Concat(clock ? [Started, Took.Length == 0 ? "-" : Took] : [])) + (Side is { } side ? $" | {side}" : "") + (Untold ? " | owner not told" : "");
     }
 
@@ -119,7 +124,7 @@ internal sealed record JobLine
         State = job.State == JobState.Running && job.PausedAt is not null ? "paused" : job.State.ToString().ToLowerInvariant(),
         StateDetail = job.State switch
         {
-            JobState.Running when job.PausedAt is { } pausedAt => $"since {SessionLine.Ago(now - pausedAt)}",
+            JobState.Running when job.PausedAt is { } pausedAt => $"since {SessionLine.Ago(now - pausedAt)}{job.PausedByWords()}",
             JobState.Succeeded => "exit 0",
             JobState.Failed => job.Error ?? (job.ExitCode is { } code ? $"exit {code}" : null),
             JobState.Cancelled => job.Error,
@@ -889,7 +894,7 @@ internal sealed class JobsView<TSurface>(Renderer<TSurface> renderer) : PilotWid
                         ? Layout.Builder.Text($"{line.State} · {failing}", 14f, Failed).Selectable().RowH(22f)
                         : Layout.Builder.Text(line.Untold ? $"{line.State} · owner not told" : line.State, 14f, line.Untold ? Queued : color).Selectable().RowH(22f),
                 // The state column can be narrower than the stuck line: it ends in an ellipsis and says the whole of it on hover.
-                (stuck is null ? Layout.Builder.Text(line.StateDetail ?? "", 11f, Dim).Selectable() : Layout.Builder.Text(stuck, 11f, Queued).Selectable().WithTooltip(stuck)).RowH(18f)),
+                (stuck is null ? Layout.Builder.Text(line.StateDetail ?? "", 11f, Dim).Selectable().Whole(line.StateDetail) :Layout.Builder.Text(stuck, 11f, Queued).Selectable().WithTooltip(stuck)).RowH(18f)),
             Top(Layout.Builder.Text(line.Started, 13f, Dim).Selectable()),
             Top(Layout.Builder.Text(line.Took, 13f, ended ? Dim : Body).Selectable().Whole(line.Took)),
         };
@@ -997,6 +1002,11 @@ internal sealed class JobsView<TSurface>(Renderer<TSurface> renderer) : PilotWid
         {
             // After the detail line, which stays under the "wakes" line it explains. A check on CI has no log here (PIL987).
             facts.Insert(5, Fact("log", job.LogPath, Dim));
+        }
+        // Since when, who paused it and why, wrapped: the reason is what the person came to read (#2015).
+        if (line.Paused && job.PausedAt is { } pausedAt)
+        {
+            facts.Add(WrappedFact("paused", $"since {PageTime.Text(pausedAt, "ddd d MMM HH:mm")}{job.PausedByWords(whole: true)}", Queued));
         }
         // A mirror row's job runs on another node: say where and how to read it there.
         if (job.RunsOn is { } runsOn)

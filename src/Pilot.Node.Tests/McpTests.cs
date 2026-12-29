@@ -118,6 +118,7 @@ public sealed class McpTests : IAsyncLifetime
         tools.Keys.ShouldContain("leg_validate");
         tools.Keys.ShouldContain("job_cancel");
         tools.Keys.ShouldContain("job_pause");
+        tools["job_pause"].GetProperty("inputSchema").GetProperty("properties").TryGetProperty("why", out _).ShouldBeTrue();
         tools.Keys.ShouldContain("job_stop");
         tools.Keys.ShouldContain("job_follow");
         tools.Keys.ShouldContain("job_resume");
