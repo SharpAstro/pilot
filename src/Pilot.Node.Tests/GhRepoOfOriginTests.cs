@@ -51,16 +51,25 @@ public sealed class GhRepoOfOriginTests : IDisposable
         GhRepo(Path.Combine(_root, "plane")).ShouldBe("fork/widget");
     }
 
-    // The tests above call AskForRepoOfOrigin themselves; this one goes through a GitHub call, so it fails if gh is started without it.
-    // RepoPublicAsync is a REST read, which a GraphQL budget hold never refuses before the start.
+    // The tests above call AskForRepoOfOrigin themselves; these two go through GhCli's two runners, so one fails if its runner starts
+    // gh without it. Both make a REST read, which a GraphQL budget hold never refuses before the start.
     [Fact]
-    public async Task GhCliStartsGhAskingForOriginsRepo()
+    public Task GhCliStartsGhAskingForOriginsRepo() =>
+        AssertStartsGhForOrigin((clone, ct) => new GhCli().RepoPublicAsync(clone, ct));
+
+    // The runner with bytes in and out, which writes a design's commit and branch: called itself, as every public way to it asks
+    // gh through the other runner first.
+    [Fact]
+    public Task GhCliStartsGhWithBytesAskingForOriginsRepo() =>
+        AssertStartsGhForOrigin((clone, ct) => GhCli.RunBytesAsync(["api", "repos/{owner}/{repo}/contents/x"], clone, null, ct));
+
+    private async Task AssertStartsGhForOrigin(Func<string, CancellationToken, Task> call)
     {
         var clone = Clone("https://github.com/fork/widget.git");
         var started = new List<ProcessStartInfo>();
         using var catching = TestEnvironment.CatchingStarts(started.Add);
 
-        await Should.ThrowAsync<ProcessStartCaughtException>(() => new GhCli().RepoPublicAsync(clone, TestContext.Current.CancellationToken));
+        await Should.ThrowAsync<ProcessStartCaughtException>(() => call(clone, TestContext.Current.CancellationToken));
 
         var start = started.ShouldHaveSingleItem();
         start.FileName.ShouldBe("gh");

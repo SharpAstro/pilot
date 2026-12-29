@@ -281,7 +281,7 @@ public sealed partial class GhCli
         exit == 0 ? true : error.Contains("(HTTP 404)", StringComparison.Ordinal) ? false : null;
 
     /// <summary>gh with bytes on stdin and bytes out: a design's file goes through a request body (too big for an argument) and comes back raw.</summary>
-    private static async Task<(int Exit, byte[] Output, string Error)> RunBytesAsync(IReadOnlyList<string> args, string cwd, byte[]? stdin, CancellationToken cancellationToken, [System.Runtime.CompilerServices.CallerMemberName] string? caller = null)
+    internal static async Task<(int Exit, byte[] Output, string Error)> RunBytesAsync(IReadOnlyList<string> args, string cwd, byte[]? stdin, CancellationToken cancellationToken, [System.Runtime.CompilerServices.CallerMemberName] string? caller = null)
     {
         var start = new ProcessStartInfo("gh")
         {
