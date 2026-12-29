@@ -51,6 +51,23 @@ public sealed class GhRepoOfOriginTests : IDisposable
         GhRepo(Path.Combine(_root, "plane")).ShouldBe("fork/widget");
     }
 
+    // The tests above call AskForRepoOfOrigin themselves; this one goes through a GitHub call, so it fails if gh is started without it.
+    // RepoPublicAsync is a REST read, which a GraphQL budget hold never refuses before the start.
+    [Fact]
+    public async Task GhCliStartsGhAskingForOriginsRepo()
+    {
+        var clone = Clone("https://github.com/fork/widget.git");
+        var started = new List<ProcessStartInfo>();
+        using var catching = TestEnvironment.CatchingStarts(started.Add);
+
+        await Should.ThrowAsync<ProcessStartCaughtException>(() => new GhCli().RepoPublicAsync(clone, TestContext.Current.CancellationToken));
+
+        var start = started.ShouldHaveSingleItem();
+        start.FileName.ShouldBe("gh");
+        start.WorkingDirectory.ShouldBe(clone);
+        start.Environment["GH_REPO"].ShouldBe("fork/widget");
+    }
+
     [Fact]
     public void WithNoGitHubOriginTheEnvironmentIsLeftAsInherited()
     {

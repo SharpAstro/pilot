@@ -40,6 +40,13 @@ internal static class TestEnvironment
         var mode = ProcessStartGuard.ModeFor(Environment.GetEnvironmentVariable("PILOT_TEST_PROCESS_GUARD"));
         ProcessStarts.Observer = (kind, start) =>
         {
+            // A test that only wants to see what would be started (CatchingStarts) is handed it here and the throw ends the start, in
+            // either mode: no process exists, so it is neither counted nor reported.
+            if (_catching.Value is { } caught)
+            {
+                caught(start);
+                throw new ProcessStartCaughtException();
+            }
             // Counted for the stall readings first: a start holds its thread until the process exists, and on Windows the runtime lets
             // one start run at a time (#794), so a burst of them can leave the pool no thread to run a probe on (#801).
             ProcessStall.NoteStart();
@@ -58,6 +65,23 @@ internal static class TestEnvironment
             ProcessStartGuard.Check(kind, ProcessStartGuard.Command(start), test, current?.Traits, mode);
         };
         AppDomain.CurrentDomain.ProcessExit += (_, _) => WriteProcessStartReport();
+    }
+
+    private static readonly AsyncLocal<Action<System.Diagnostics.ProcessStartInfo>?> _catching = new();
+
+    /// <summary>
+    /// While the returned scope is open on this flow, each start the node's code is about to make is given to <paramref name="caught"/> and
+    /// then ended by a <see cref="ProcessStartCaughtException"/>, so a test reads how the node starts a program with no process started.
+    /// </summary>
+    internal static IDisposable CatchingStarts(Action<System.Diagnostics.ProcessStartInfo> caught)
+    {
+        _catching.Value = caught;
+        return new CatchScope();
+    }
+
+    private sealed class CatchScope : IDisposable
+    {
+        public void Dispose() => _catching.Value = null;
     }
 
     private static readonly AsyncLocal<bool> _provoking = new();
@@ -200,3 +224,6 @@ internal static class TestEnvironment
         Environment.SetEnvironmentVariable("GIT_CONFIG_COUNT", count.ToString());
     }
 }
+
+/// <summary>A start ended before it was made, for a test that reads it (<see cref="TestEnvironment.CatchingStarts"/>).</summary>
+internal sealed class ProcessStartCaughtException : Exception;
