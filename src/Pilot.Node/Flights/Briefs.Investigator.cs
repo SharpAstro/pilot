@@ -66,6 +66,7 @@ public static partial class Briefs
         text.AppendLine("Merging, landing, the node's settings, overrides and answering a session's question are the person's: never yours.");
         text.AppendLine("A card about a process, or about a worker's wait on a person (a session's wait included), or about a worker's stall (worker-idle), settled by outcome 1 or 2 is not raised again for that process or that same wait for a day (a new wait, or the worker working again, raises it; a stall holds until the worker takes a turn), so there is nothing to dismiss.");
         text.AppendLine("If nothing needs doing, that is outcome 2 with the evidence that it settles by itself.");
+        text.Append(SearchRule);
         text.AppendLine(VoiceRule);
         return text.ToString();
     }
