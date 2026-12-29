@@ -203,17 +203,17 @@ public sealed class WatchdogMissingTests
         Cards().ShouldHaveSingleItem();
     }
 
-    // The timer loop on a clock the test moves. Each look reads the logon entry once, so that read says a look began, and the next one that the
-    // look before it is over.
+    // The timer loop on a clock the test moves. Each look reads the logon entry once, before it can raise anything, so that read says a look began
+    // and how many cards the looks before it left: asked from outside, a look already under way could have raised one.
     [Fact]
     public async Task TheLoopLooksAfterItsFirstDelayThenEveryIntervalAndAFailedLookEndsNothing()
     {
-        var looks = Channel.CreateUnbounded<bool>();
+        var looks = Channel.CreateUnbounded<int>();
         var fail = true;
         var time = new TimerTime(T0);
         var setup = Setup(entry: () =>
         {
-            looks.Writer.TryWrite(true);
+            looks.Writer.TryWrite(Cards().Count);
             if (fail)
             {
                 fail = false;
@@ -229,17 +229,16 @@ public sealed class WatchdogMissingTests
         time.Advance(WatchdogWatch.FirstAfter - TimeSpan.FromSeconds(1));
         looks.Reader.TryRead(out _).ShouldBeFalse("nothing is looked at before the first delay is over");
         time.Advance(TimeSpan.FromSeconds(1));
-        await looks.Reader.ReadAsync(Ct);
-        // The failed look, then two that find no watchdog, then one more so that the second of them is over.
+        var cards = new List<int> { await looks.Reader.ReadAsync(Ct) };
+        // The failed look, then two that find no watchdog, then one more that begins with what the second of them raised.
         for (var i = 0; i < 3; i++)
         {
-            Cards().ShouldBeEmpty();
             await time.WhenWaiting(1);
             time.Advance(WatchdogWatch.Interval);
-            await looks.Reader.ReadAsync(Ct);
+            cards.Add(await looks.Reader.ReadAsync(Ct));
         }
 
-        Cards().ShouldHaveSingleItem();
+        cards.ShouldBe([0, 0, 0, 1]);
         await watch.StopAsync(Ct);
         watch.ExecuteTask.ShouldNotBeNull().IsCompletedSuccessfully.ShouldBeTrue();
         error.ToString().ShouldContain("a time limit of the look's own");
