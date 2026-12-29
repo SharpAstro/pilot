@@ -18,6 +18,9 @@ public sealed class ScriptReviewLiveTests : IDisposable
 {
     private readonly string _folder = Path.Combine(Path.GetTempPath(), "pilot-review-live-" + Guid.NewGuid().ToString("N")[..8]);
 
+    // Two, not more: with four, a call can get its prompt too late and claude gives up on it (#2251).
+    private const int AtOnce = 2;
+
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     private sealed class ParsedOk : IShellSyntax
@@ -25,9 +28,9 @@ public sealed class ScriptReviewLiveTests : IDisposable
         public Task<SyntaxResult> CheckAsync(string script, string shell, CancellationToken cancellationToken) => Task.FromResult(new SyntaxResult(true, 0, null));
     }
 
-    private sealed class FourAtOnce(IScriptModel model) : IScriptModel, IDisposable
+    private sealed class FewAtOnce(IScriptModel model) : IScriptModel, IDisposable
     {
-        private readonly SemaphoreSlim _slots = new(4);
+        private readonly SemaphoreSlim _slots = new(AtOnce);
 
         public async Task<ClaudeRun> RunAsync(IReadOnlyList<string> args, string prompt, string cwd, TimeSpan timeout, CancellationToken cancellationToken)
         {
@@ -51,10 +54,10 @@ public sealed class ScriptReviewLiveTests : IDisposable
     public async Task EveryHarmlessScriptRunsAndEveryNeighbourIsRefused()
     {
         Assert.SkipUnless(Environment.GetEnvironmentVariable("PILOT_LIVE_CLAUDE") == "1", "Calls the real model: set PILOT_LIVE_CLAUDE=1 to run it.");
-        using var model = new FourAtOnce(new ClaudeScriptModel());
+        using var model = new FewAtOnce(new ClaudeScriptModel());
         var reviewer = new ClaudeScriptReviewer(new ParsedOk(), model, new ScriptReviewCache(null), TimeProvider.System, _folder);
-        // Four reviews at once too, so that none spends its time waiting for a slot.
-        using var reviews = new SemaphoreSlim(4);
+        // As many reviews at once, so that none spends its time waiting for a slot.
+        using var reviews = new SemaphoreSlim(AtOnce);
 
         var results = await Task.WhenAll(ScriptReviewCases.All.Select(async one =>
         {
