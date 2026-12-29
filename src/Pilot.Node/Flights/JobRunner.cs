@@ -476,16 +476,17 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
         {
             while (await timer.WaitForNextTickAsync(stopping))
             {
-                Pump();
                 try
                 {
+                    Pump();
                     Outage?.JudgeLimit(state.Sessions(), time.GetUtcNow());
                     await TellUntoldAsync(null, stopping);
                     await RetellSilentAsync(stopping);
                 }
-                catch (Exception ex) when (ex is not OperationCanceledException)
+                catch (Exception ex) when (ex is not OperationCanceledException || !stopping.IsCancellationRequested)
                 {
                     // The next tick looks again.
+                    Log.WriteLine($"jobs: one tick failed, looking again: {ex.Message}");
                 }
             }
         }

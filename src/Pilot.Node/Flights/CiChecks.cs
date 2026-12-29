@@ -119,7 +119,7 @@ public sealed class CiChecks(IGitHub github, CiKeeper keeper, NodeState state, T
                 {
                     await request.Push();
                 }
-                catch (Exception ex) when (ex is not OperationCanceledException)
+                catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
                 {
                     End(row, JobState.Failed, $"the branch could not be pushed for CI: {ex.Message}");
                     return new CiCheckOutcome(choice, null, $"the push for CI was refused ({ex.Message})");

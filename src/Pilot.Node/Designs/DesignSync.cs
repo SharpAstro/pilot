@@ -100,7 +100,7 @@ public sealed partial class DesignSync(DesignStore store, RepoCatalog repos, IGi
             {
                 await SyncAsync(design.Id, cancellationToken).ConfigureAwait(false);
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
             {
                 await Error.WriteLineAsync($"design: {design.Id} could not be sent: {ex.Message}").ConfigureAwait(false);
             }
@@ -122,7 +122,7 @@ public sealed partial class DesignSync(DesignStore store, RepoCatalog repos, IGi
             {
                 await MirrorAsync(cancellationToken).ConfigureAwait(false);
             }
-            catch (Exception ex) when (ex is not OperationCanceledException)
+            catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
             {
                 await Error.WriteLineAsync($"design: the designs on GitHub could not be read: {ex.Message}").ConfigureAwait(false);
             }
@@ -590,7 +590,7 @@ public sealed class DesignSyncSweep(DesignSync sync) : Microsoft.Extensions.Host
                 {
                     await sync.SweepAsync(stoppingToken).ConfigureAwait(false);
                 }
-                catch (Exception ex) when (ex is not OperationCanceledException)
+                catch (Exception ex) when (ex is not OperationCanceledException || !stoppingToken.IsCancellationRequested)
                 {
                     // An unexpected failure ends this round, not the node (the host stops on an exception out of a hosted service).
                     await sync.Error.WriteLineAsync($"design: the sync round failed: {ex.Message}").ConfigureAwait(false);
@@ -598,7 +598,7 @@ public sealed class DesignSyncSweep(DesignSync sync) : Microsoft.Extensions.Host
             }
             while (await timer.WaitForNextTickAsync(stoppingToken).ConfigureAwait(false));
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
         {
         }
     }

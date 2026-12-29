@@ -1199,7 +1199,7 @@ public sealed class InvestigatorSweep(Investigator investigator) : BackgroundSer
                 {
                     investigator.Look();
                 }
-                catch (Exception ex) when (ex is not (OutOfMemoryException or OperationCanceledException))
+                catch (Exception ex) when (ex is not OutOfMemoryException && (ex is not OperationCanceledException || !stoppingToken.IsCancellationRequested))
                 {
                     investigator.Log?.Invoke($"investigator: a look failed ({ex.Message})");
                 }

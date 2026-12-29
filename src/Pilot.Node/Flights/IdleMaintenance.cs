@@ -390,7 +390,7 @@ public sealed class IdleMaintenance(NodeState state, TimeProvider time, IEnumera
                         cancelled = true;
                         break;
                     }
-                    catch (Exception ex) when (ex is not OperationCanceledException)
+                    catch (Exception ex) when (ex is not OperationCanceledException || !work.IsCancellationRequested)
                     {
                         reports.Add(new MaintenanceStepReport(step.Name, 0, $"failed: {ex.Message}"));
                     }
