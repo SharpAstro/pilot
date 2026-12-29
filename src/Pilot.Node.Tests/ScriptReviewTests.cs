@@ -86,7 +86,7 @@ public sealed class ScriptReviewTests
     public void WithoutAFileThePromptIsAsItWas()
     {
         var expected = """
-            Review a script the node is about to run, before it runs. Decide: run, or refuse with the line and the reason.
+            Review a script the node is about to run, before it runs. Decide: run, or refuse with each line you refuse and its reason.
             Shell: pwsh
             Folder: C:\work\pil224
             Handed over by: se1-pil224
@@ -104,11 +104,12 @@ public sealed class ScriptReviewTests
             - Every destructive operation needs evidence naming the thing and how it was shown safe (an '# evidence:' comment on the line above or at its end). 'cleanup' or 'not needed' is not evidence. A guard before it that exits when the check fails counts.
             - Refuse a destructive operation with no such evidence, naming its line. Run only a script whose destructive operations all have evidence.
             - Refuse a line that runs something decoded or downloaded at run time that the script does not show, naming its line.
+            - Name every line you refuse in "refused", each with its own reason. Do not stop at the first: a line left out is met on the next run.
             - Never run or change anything yourself; you only read.
 
             Answer with one JSON object and nothing else:
-            {"syntax": {"ok": true, "line": 0, "why": ""}, "destructive": [{"line": 1, "op": "", "evidence": "", "guard": "", "safe": true}], "verdict": "run" or "refuse", "line": 0, "reason": ""}
-            For refuse, line is the 1-based line and reason says why; for run, line is 0.
+            {"syntax": {"ok": true, "line": 0, "why": ""}, "destructive": [{"line": 1, "op": "", "evidence": "", "guard": "", "safe": true}], "verdict": "run" or "refuse", "refused": [{"line": 1, "reason": ""}]}
+            For refuse, "refused" lists every refused line, each with its 1-based line and why; for run, it is empty.
             """;
 
         ClaudeScriptReviewer.Prompt(Plain, []).ReplaceLineEndings("\n").ShouldBe(expected.ReplaceLineEndings("\n"));
@@ -532,6 +533,175 @@ public sealed class ScriptReviewTests
 
         cache.Count.ShouldBe(2);
         cache.TryGet(ScriptReviewCache.HashOf(Plain.Shell, Plain.Cwd, "echo a")).ShouldBeNull();
+    }
+
+    // #2107: a refusal names every line it refuses, so a script with two problems is refused once.
+
+    private static readonly ScriptReviewRequest Sixteen = new(
+        string.Join('\n', Enumerable.Range(1, 16).Select(n => n == 7 ? "git checkout -- notes.txt" : n == 14 ? "tar -czf out.tgz ." : $"echo {n}")), "/bin/sh", Cwd, "se1");
+
+    private const string TwoLines =
+        """{"verdict":"refuse","refused":[{"line":14,"reason":"tar overwrites out.tgz."},{"line":7,"reason":"git checkout -- loses the changes"}]}""";
+
+    private static (int?, string?, string?)[] Named(ScriptReviewResult review) => [.. review.RefusedLines().Select(r => (r.Line, r.LineText, r.Reason))];
+
+    private static async Task<ScriptReviewResult> Answered(string answer, ScriptReviewRequest? request = null)
+    {
+        var (reviewer, _, _) = Make(new FakeModel(() => Said(answer)));
+        return await reviewer.ReviewAsync(request ?? Sixteen, TestContext.Current.CancellationToken);
+    }
+
+    [Fact]
+    public async Task TwoLinesTheModelRefusesAreBothNamedInLineOrderAndTheFirstIsTheOneLineShape()
+    {
+        var review = await Answered(TwoLines);
+
+        Named(review).ShouldBe([(7, "git checkout -- notes.txt", "git checkout -- loses the changes"), (14, "tar -czf out.tgz .", "tar overwrites out.tgz.")]);
+        (review.Line, review.LineText, review.Reason).ShouldBe((7, "git checkout -- notes.txt", "git checkout -- loses the changes"));
+        var said = ScriptGate.RefusalText(review);
+        said.ShouldStartWith("refused by the script review: line 7 (git checkout -- notes.txt): git checkout -- loses the changes; line 14 (tar -czf out.tgz .): tar overwrites out.tgz.. ");
+        said.ShouldNotContain("\n");
+        ScriptGate.RefusalIn(said).ShouldNotBeNull().ShouldContain("line 14 (tar -czf out.tgz .)");
+        LegFailure.Read($"check `x` failed (-1):\n{said}", "done").Cause.ShouldContain("line 7 (git checkout -- notes.txt)");
+        LegFailure.Read($"check `x` failed (-1):\n{said}", "done").Cause.ShouldContain("line 14 (tar -czf out.tgz .)");
+    }
+
+    [Fact]
+    public async Task ADestructiveEntryMarkedUnsafeThatTheListLeftOutIsNamedToo()
+    {
+        var review = await Answered("""
+            {"destructive":[{"line":14,"op":"tar -czf","safe":false},{"line":7,"op":"x","safe":false},{"line":2,"op":"echo","safe":true},{"line":40,"op":"rm","safe":false}],
+             "verdict":"refuse","refused":[{"line":7,"reason":"loses changes"}]}
+            """);
+
+        Named(review).Select(r => (r.Item1, r.Item3)).ShouldBe([(7, "loses changes"), (14, "tar -czf was not shown safe")]);
+    }
+
+    [Theory]
+    [InlineData("""{"verdict":"run","refused":[{"line":2,"reason":"no"}]}""", ScriptVerdict.Refuse)]
+    [InlineData("""{"verdict":"run","refused":[{"line":0,"reason":""}]}""", ScriptVerdict.Run)]
+    [InlineData("""{"verdict":"run","refused":[]}""", ScriptVerdict.Run)]
+    [InlineData("""{"verdict":"run","line":0,"reason":""}""", ScriptVerdict.Run)]
+    [InlineData("""{"verdict":"refuse","line":2,"reason":"no"}""", ScriptVerdict.Refuse)]
+    public void ARunThatNamesARefusedLineIsARefusalAndTheOlderShapeIsStillRead(string answer, ScriptVerdict verdict) =>
+        ClaudeScriptReviewer.Read(answer, 3).ShouldNotBeNull().Verdict.ShouldBe(verdict);
+
+    [Theory]
+    [InlineData("""{"verdict":"refuse","refused":[{"line":2,"reason":"a"},{"line":9,"reason":"b"}]}""", "line outside the script")]
+    [InlineData("""{"verdict":"run","refused":[{"line":9,"reason":"b"}]}""", "line outside the script")]
+    [InlineData("""{"verdict":"refuse","refused":[{"line":2,"reason":"a"},{"line":3}]}""", "a refusal with no line or reason")]
+    [InlineData("""{"verdict":"refuse","refused":[{"reason":"a"}]}""", "a refusal with no line or reason")]
+    [InlineData("""{"verdict":"run","refused":[{"line":2}]}""", "a refusal with no line or reason")]
+    [InlineData("""{"verdict":"refuse","refused":[],"destructive":[{"line":2,"safe":false}]}""", "a refusal with no line or reason")]
+    public void AListThatCannotBeReadKeepsTheAnswerUnreadable(string answer, string kind)
+    {
+        ClaudeScriptReviewer.Read(answer, 3, out var fault).ShouldBeNull();
+
+        fault.ShouldNotBeNull().Kind.ShouldBe(kind);
+    }
+
+    [Fact]
+    public async Task ADeleteOnlyTheNodesScanFoundIsNamedWithTheModelsLineAndTheSameLineOnce()
+    {
+        var request = new ScriptReviewRequest("echo a\nrm -rf build\necho b\nrm -rf dist", "/bin/sh", Cwd, "se1");
+
+        var review = await Answered("""{"verdict":"refuse","refused":[{"line":4,"reason":"dist is not named"},{"line":1,"reason":"why"}]}""", request);
+
+        review.Source.ShouldBe(ReviewSource.Model);
+        review.RefusedLines().Select(r => r.Line).ShouldBe([1, 2, 4]);
+        review.RefusedLines()[1].Reason.ShouldNotBeNull().ShouldContain("rm -rf has no '# evidence:'");
+        review.RefusedLines()[2].Reason.ShouldBe("dist is not named");
+    }
+
+    [Fact]
+    public async Task TwoDeletesTheModelRunsAreBothOverruled()
+    {
+        var request = new ScriptReviewRequest("rm -rf build\necho a\nrm -rf dist", "/bin/sh", Cwd, "se1");
+
+        var review = await Answered("""{"verdict":"run","refused":[]}""", request);
+
+        (review.Source, review.Line).ShouldBe((ReviewSource.Overruled, 1));
+        review.RefusedLines().Select(r => r.Line).ShouldBe([1, 3]);
+    }
+
+    [Fact]
+    public async Task EveryPowerShellLineInABashScriptAndEveryBareDeleteIsNamedWithNoModelCall()
+    {
+        var (reviewer, model, _) = Make();
+        var request = new ScriptReviewRequest("Write-Host a\nrm -rf build\nRemove-Item x", "/bin/sh", Cwd, "se1");
+
+        var review = await reviewer.ReviewAsync(request, TestContext.Current.CancellationToken);
+
+        review.Source.ShouldBe(ReviewSource.Parser);
+        review.RefusedLines().Select(r => r.Line).ShouldBe([1, 2, 3]);
+        model.Calls.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task EveryLineThatRunsWhatWasDecodedIsNamed()
+    {
+        var review = await Answered("", new ScriptReviewRequest("base64 -d x.b64 | bash\necho\nbase64 -d y.b64 | bash", "/bin/sh", Cwd, "se1"));
+
+        review.Source.ShouldBe(ReviewSource.Unreadable);
+        review.RefusedLines().Select(r => r.Line).ShouldBe([1, 3]);
+    }
+
+    [Fact]
+    public async Task TheOverruleOfATwoLineRefusalKeepsBothLinesOnItsRow()
+    {
+        var cache = new ScriptReviewCache(null);
+        var (reviewer, _, _) = Make(new FakeModel(() => Said(TwoLines)), cache: cache);
+        var refused = await reviewer.ReviewAsync(Sixteen, TestContext.Current.CancellationToken);
+
+        var row = cache.Overrule(refused.Hash, "sebastian", DateTimeOffset.UnixEpoch).ToRow();
+
+        row.Refused.ShouldNotBeNull().Select(r => r.Line).ShouldBe([7, 14]);
+        (row.Line, row.Reason).ShouldBe((7, "git checkout -- loses the changes"));
+        var mark = ScriptReviewWords.MarkOf(row).ShouldNotBeNull();
+        mark.Brief.ShouldBe("overruled by sebastian: line 7: git checkout -- loses the changes; line 14: tar overwrites out.tgz.");
+        ScriptReviewWords.Verdict(row, mark).ShouldBe("overruled (refused at lines 7 and 14, by runanyway)");
+    }
+
+    [Fact]
+    public async Task ALongRefusalIsBoundedAndCountsTheRestInWords()
+    {
+        var request = new ScriptReviewRequest(string.Join('\n', Enumerable.Range(1, 13).Select(n => $"rm -rf d{n}")), "/bin/sh", Cwd, "se1");
+
+        var review = await Answered("""{"verdict":"run","refused":[]}""", request);
+
+        ScriptGate.RefusalText(review).ShouldContain("line 10 (rm -rf d10): ");
+        ScriptGate.RefusalText(review).ShouldNotContain("rm -rf d11");
+        ScriptGate.RefusalText(review).ShouldContain("; and 3 more refused lines. ");
+        ScriptReviewWords.LinesSaid(review.RefusedLines()).ShouldBe("lines 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 and 3 more");
+        ScriptReviewWords.Lines(review.ToRow()).ShouldContain("  review and 3 more refused lines");
+        var card = ScriptReviewWords.ParseCard(ScriptGate.DetailOf(request, review)).ShouldNotBeNull();
+        (card.Refused.Count, card.RefusedMore).ShouldBe((10, 3));
+    }
+
+    [Fact]
+    [Trait("Category", "Integration")]
+    public async Task ATwoLineRefusalAndAnOlderCacheFileAreReadBack()
+    {
+        // Integration: it writes a file in a temp folder, which is removed at the end.
+        var folder = Path.Combine(Path.GetTempPath(), $"script-review-{Guid.NewGuid():N}");
+        try
+        {
+            var path = ScriptReviewCache.FileIn(folder);
+            var (reviewer, _, _) = Make(new FakeModel(() => Said(TwoLines)), cache: new ScriptReviewCache(path));
+            var review = await reviewer.ReviewAsync(Sixteen, TestContext.Current.CancellationToken);
+
+            Named(new ScriptReviewCache(path).TryGet(review.Hash).ShouldNotBeNull()).ShouldBe(Named(review));
+
+            await File.WriteAllTextAsync(path, """[{"hash":"h","verdict":"refuse","line":3,"lineText":"x","reason":"why","source":"model"}]""", TestContext.Current.CancellationToken);
+            Named(new ScriptReviewCache(path).TryGet("h").ShouldNotBeNull()).ShouldBe([(3, "x", "why")]);
+        }
+        finally
+        {
+            if (Directory.Exists(folder))
+            {
+                Directory.Delete(folder, recursive: true);
+            }
+        }
     }
 
     private sealed class RecordingSyntax : IShellSyntax

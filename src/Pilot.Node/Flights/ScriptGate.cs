@@ -111,7 +111,7 @@ public sealed class ScriptGate(NodeState state, IScriptReviewer reviewer, Script
                 return new GateOutcome(row, null);
             case ScriptVerdict.Refuse:
                 CloseOwn(CardKinds.ScriptRefused, subject, cwd, "refused again");
-                var refused = state.RaiseCard(CardBin.ForYou, CardKinds.ScriptRefused, subject, $"{handedBy}'s {named} in {FolderName(cwd)} was refused at line {result.Line}",
+                var refused = state.RaiseCard(CardBin.ForYou, CardKinds.ScriptRefused, subject, $"{handedBy}'s {named} in {FolderName(cwd)} was refused at {ScriptReviewWords.LinesSaid(result.RefusedLines())}",
                     DetailOf(request, result),
                     [new CardChoice { Label = "Mark it read", Verb = Verbs.Dismiss, Target = "" }]);
                 if (runArgs is not null)
@@ -183,14 +183,32 @@ public sealed class ScriptGate(NodeState state, IScriptReviewer reviewer, Script
         return (new CheckRun(NotRunExit, UnreviewedText(result)) { Review = row }, row);
     }
 
-    /// <summary>A refusal's text: the line, its text, the reason and what to do. A long line is cut, so a blob in it does not fill the reader.</summary>
-    public static string RefusalText(ScriptReviewResult result) =>
-        $"{RefusedWords}line {result.Line} ({ScriptText.CutLine(result.LineText)}): {ScriptText.Collapse(result.Reason)}. {result.Source switch
+    /// <summary>
+    /// A refusal's text, on one line: each refused line, its text and its reason, then what to do. A long line is cut, so a blob in it does not
+    /// fill the reader; lines past <see cref="ScriptReviewWords.MaxRefused"/> are counted.
+    /// </summary>
+    public static string RefusalText(ScriptReviewResult result)
+    {
+        var refused = result.RefusedLines();
+        var named = refused.Take(ScriptReviewWords.MaxRefused)
+            .Select((r, i) =>
+            {
+                var reason = OneLine(ScriptText.Collapse(r.Reason));
+                // The last one's full stop is the sentence's own; an earlier one would stand before the semicolon.
+                return $"line {r.Line} ({ScriptText.CutLine(r.LineText)}): {(i + 1 < refused.Count ? reason.TrimEnd('.') : reason)}";
+            })
+            .ToList();
+        if (refused.Count > ScriptReviewWords.MaxRefused)
+        {
+            named.Add(ScriptReviewWords.MoreRefused(refused.Count - ScriptReviewWords.MaxRefused));
+        }
+        return $"{RefusedWords}{string.Join("; ", named)}. {result.Source switch
         {
             ReviewSource.Unreadable => PlainTextWords,
             ReviewSource.Parser => ParserWords,
             _ => FixWords,
         }}";
+    }
 
     private static string UnreviewedText(ScriptReviewResult result) =>
         $"the script review could not be made: {ScriptText.Collapse(result.Reason)}. Nothing ran.";
@@ -217,15 +235,24 @@ public sealed class ScriptGate(NodeState state, IScriptReviewer reviewer, Script
     {
         // The header is read back by its lines (RequestOf, CloseOwn): a reason or line text the model wrote over several lines is made one,
         // so a line in it such as "Folder: ..." or a blank line then "Script:" cannot be read as the header's own.
-        var reason = OneLine(ScriptText.Collapse(result.Reason));
-        if (result.Source == ReviewSource.Unreadable)
-        {
-            reason = $"{reason}. {PlainTextWords}";
-        }
+        var plain = result.Source == ReviewSource.Unreadable ? $". {PlainTextWords}" : "";
         // The header is for reading: the script after it is kept exactly, since it is what Overrule and run reads back and runs.
-        var what = result.Verdict == ScriptVerdict.Refuse
-            ? $"Refused line {result.Line}: {ScriptText.CutLine(result.LineText)}\nReason: {reason}"
-            : $"Not reviewed: {reason}";
+        string what;
+        if (result.Verdict == ScriptVerdict.Refuse)
+        {
+            var refused = result.RefusedLines();
+            // A pair a line; the way out of an unreadable script is said once, with the first.
+            what = string.Join('\n', refused.Take(ScriptReviewWords.MaxRefused).Select((r, i) =>
+                $"Refused line {r.Line}: {ScriptText.CutLine(r.LineText)}\nReason: {OneLine(ScriptText.Collapse(r.Reason))}{(i == 0 ? plain : "")}"));
+            if (refused.Count > ScriptReviewWords.MaxRefused)
+            {
+                what += string.Create(System.Globalization.CultureInfo.InvariantCulture, $"\n{ScriptReviewWords.MoreRefusedLabel}{refused.Count - ScriptReviewWords.MaxRefused}");
+            }
+        }
+        else
+        {
+            what = $"Not reviewed: {OneLine(ScriptText.Collapse(result.Reason))}{plain}";
+        }
         // What the script's encoded text unpacks to (#2127): names and reasons only, never a file's text.
         var files = (result.Decoded ?? []).Where(f => f.Line > 0).Select(f => (f.Name, f.Size, f.Line, f.RunOn.Count > 0)).ToList();
         foreach (var line in ScriptReviewWords.DecodedHeader(files, result.NotRead))

@@ -947,11 +947,20 @@ internal sealed class JobsView<TSurface>(Renderer<TSurface> renderer) : PilotWid
                 .WStar()
                 .HAuto().HClamp(FactRowHeight);
         }
-        if (review.Line is { } line)
+        var refused = ScriptReviewWords.RefusedOf(review);
+        foreach (var one in refused.Take(ScriptReviewWords.MaxRefused))
         {
-            yield return WrappedFact("line", $"{line}: {ScriptText.CutLine(review.LineText)}", Body);
+            yield return WrappedFact("line", $"{one.Line}: {ScriptText.CutLine(one.LineText)}", Body);
+            if (one.Reason is { Length: > 0 } why)
+            {
+                yield return WrappedFact("reason", ScriptText.Collapse(why), Body);
+            }
         }
-        if (review.Reason is { Length: > 0 } reason)
+        if (refused.Count > ScriptReviewWords.MaxRefused)
+        {
+            yield return WrappedFact("lines", ScriptReviewWords.MoreRefused(refused.Count - ScriptReviewWords.MaxRefused), Body);
+        }
+        if (refused.Count == 0 && review.Reason is { Length: > 0 } reason)
         {
             yield return WrappedFact("reason", ScriptText.Collapse(reason), Body);
         }

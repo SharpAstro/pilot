@@ -92,6 +92,18 @@ public sealed record ScriptReviewResult(
     /// <summary>What of it was not read, and why.</summary>
     public IReadOnlyList<string>? NotRead { get; init; }
 
+    /// <summary>
+    /// Every refused line, in line order, when there is more than one (#2107); <see cref="Line"/>, <see cref="LineText"/> and <see cref="Reason"/>
+    /// are its first. Null for a single one.
+    /// </summary>
+    public IReadOnlyList<ScriptRefusedLine>? Refused { get; init; }
+
+    /// <summary>Every refused line, the single one too; empty for a result that names none.</summary>
+    public IReadOnlyList<ScriptRefusedLine> RefusedLines() =>
+        Refused is { Count: > 0 } refused ? refused
+        : Line is { } line ? [new ScriptRefusedLine { Line = line, LineText = LineText, Reason = Reason }]
+        : [];
+
     /// <summary>The row a job keeps of this review.</summary>
     public ScriptReviewRow ToRow() => new()
     {
@@ -107,6 +119,7 @@ public sealed record ScriptReviewResult(
         // The files the script runs first, each with its size where it is known.
         Decoded = Decoded is { } files ? [.. files.OrderBy(f => f.RunOn.Count == 0).Select(f => f.Said())] : null,
         NotRead = NotRead is { Count: > 0 } notRead ? [.. notRead] : null,
+        Refused = Refused is { Count: > 0 } refused ? [.. refused] : null,
     };
 }
 
@@ -416,7 +429,11 @@ public static partial class DestructiveScan
 }
 
 /// <summary>What the model answered, in the fixed shape; the verdict is run or refuse.</summary>
-public sealed record ScriptModelAnswer(ScriptVerdict Verdict, int? Line, string? Reason);
+public sealed record ScriptModelAnswer(ScriptVerdict Verdict, int? Line, string? Reason)
+{
+    /// <summary>Every line a refusal names, in line order, <see cref="Line"/> and <see cref="Reason"/> being the first; empty for a run.</summary>
+    public IReadOnlyList<(int Line, string Reason)> Refused { get; init; } = [];
+}
 
 /// <summary>Why an answer could not be read as a verdict (pilot #2101).</summary>
 /// <param name="Kind">One of this record's constants: the node's words, so node.log may hold it.</param>
@@ -493,6 +510,7 @@ public sealed class ScriptReviewCache(string? path, int limit = ScriptReviewCach
         {
             Decoded = earlier?.Decoded,
             NotRead = earlier?.NotRead,
+            Refused = earlier?.Refused,
         };
         Put(overruled);
         return overruled;
@@ -577,8 +595,19 @@ public sealed class ScriptReviewCache(string? path, int limit = ScriptReviewCach
             // Only the names are kept: the text is decoded again from the script, which the hash covers.
             Decoded = Strings(item, "decoded") is { } names ? [.. names.Select(n => new ScriptDecodedFile(n, 0, 0, [], null, null))] : null,
             NotRead = Strings(item, "notRead"),
+            Refused = ReadRefused(item),
         };
     }
+
+    private static ScriptRefusedLine[]? ReadRefused(JsonElement item) =>
+        item.TryGetProperty("refused", out var list) && list.ValueKind == JsonValueKind.Array
+            ? [.. list.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.Object).Select(x => new ScriptRefusedLine
+            {
+                Line = x.TryGetProperty("line", out var l) && l.ValueKind == JsonValueKind.Number && l.TryGetInt32(out var line) ? line : null,
+                LineText = Str(x, "lineText"),
+                Reason = Str(x, "reason"),
+            })]
+            : null;
 
     private static string[]? Strings(JsonElement item, string name) =>
         item.TryGetProperty(name, out var list) && list.ValueKind == JsonValueKind.Array
@@ -647,6 +676,22 @@ public sealed class ScriptReviewCache(string? path, int limit = ScriptReviewCach
                     if (r.NotRead is { } notRead)
                     {
                         WriteStrings(json, "notRead", notRead);
+                    }
+                    if (r.Refused is { } refused)
+                    {
+                        json.WriteStartArray("refused");
+                        foreach (var one in refused)
+                        {
+                            json.WriteStartObject();
+                            if (one.Line is { } at)
+                            {
+                                json.WriteNumber("line", at);
+                            }
+                            json.WriteString("lineText", one.LineText);
+                            json.WriteString("reason", one.Reason);
+                            json.WriteEndObject();
+                        }
+                        json.WriteEndArray();
                     }
                     json.WriteEndObject();
                 }
@@ -737,7 +782,7 @@ public sealed partial class ClaudeScriptReviewer(IShellSyntax syntax, IScriptMod
         {
             var what = review.Verdict switch
             {
-                ScriptVerdict.Refuse => string.Create(CultureInfo.InvariantCulture, $"refuse line {review.Line}"),
+                ScriptVerdict.Refuse => $"refuse {ScriptReviewWords.LinesSaid(review.RefusedLines())}",
                 _ => review.Verdict.ToString().ToLowerInvariant(),
             };
             var output = made.Tries.Sum(t => t.Answer?.Usage.Output ?? 0);
@@ -776,23 +821,23 @@ public sealed partial class ClaudeScriptReviewer(IShellSyntax syntax, IScriptMod
         }
         if (decoding.Refusal is { } refusal)
         {
-            return Keep(refusal);
+            return Keep(WithBare(refusal, request));
         }
         var unpacked = decoding.Unpacked;
         // A PowerShell command in a bash script fails with "command not found", which bash -n does not see (#2074).
-        PowerShellInBashFinding? foreign;
+        IReadOnlyList<PowerShellInBashFinding> foreign;
         try
         {
-            foreign = PowerShellInBashScan.Scan(request.Script, request.Shell) is [var first, ..] ? first : null;
+            foreign = PowerShellInBashScan.Scan(request.Script, request.Shell);
         }
         catch (Exception ex)
         {
             made.Why = $"the script could not be read for PowerShell commands: {ex.GetType().Name}";
             return Unreviewed($"the script could not be read for PowerShell commands: {ex.Message}", hash);
         }
-        if (foreign is not null)
+        if (foreign.Count > 0)
         {
-            return Keep(new ScriptReviewResult(ScriptVerdict.Refuse, foreign.Line, foreign.Text, foreign.Reason, [], 0, null, ReviewSource.Parser, hash, time.GetUtcNow()));
+            return Keep(WithBare(Refusing(foreign.Select(f => Named(f.Line, f.Text, f.Reason)), [], 0, null, ReviewSource.Parser, hash), request));
         }
         // A kept Unreadable or Parser refusal stands only while the scan or the parser still finds it: a later one may not.
         // A script with a blob also needs one made with the decoded files (#2127): an earlier one judged what it could not see.
@@ -825,7 +870,8 @@ public sealed partial class ClaudeScriptReviewer(IShellSyntax syntax, IScriptMod
             return Unreviewed($"the review could not be made: {ex.Message}", hash);
         }
         made.Prompt = prompt.Length;
-        made.Tries = await new ScriptReviewTries(model, time, answer => Book(request, answer)).RunAsync(prompt, folder, lines.Length, deadline, cancellationToken);
+        // With decoded files the model's "destructive" entries may count a file's lines, not the script's, so they name no line of the script.
+        made.Tries = await new ScriptReviewTries(model, time, answer => Book(request, answer), takeDestructive: unpacked is null).RunAsync(prompt, folder, lines.Length, deadline, cancellationToken);
         if (made.Tries.FirstOrDefault(t => t.End == ScriptTryEnd.Answered) is not { Said: { } said, Answer: { } answer })
         {
             made.Why = ScriptTry.WhyUnreviewed(made.Tries, forLog: true);
@@ -833,20 +879,18 @@ public sealed partial class ClaudeScriptReviewer(IShellSyntax syntax, IScriptMod
         }
 
         var relied = scan.Where(f => f.Supported).SelectMany(f => new[] { f.Evidence is { } e ? $"line {f.Line}: {e}" : null, f.Guard }).OfType<string>().Distinct().ToArray();
+        // The node's own lines with no evidence and no guard: the script's, one a line, and each of a decoded file's, which share the script's line.
+        var bare = BareLines(scan);
+        var inside = DecodedLines(unpacked);
         if (said.Verdict == ScriptVerdict.Refuse)
         {
-            var at = said.Line ?? 1;
-            return KeepRead(new ScriptReviewResult(ScriptVerdict.Refuse, at, lines[at - 1].Trim(), said.Reason, relied, answer.Tokens, ModelName, ReviewSource.Model, hash, time.GetUtcNow()));
+            var model = said.Refused.Select(r => Named(r.Line, lines[r.Line - 1].Trim(), r.Reason)).ToList();
+            var all = model.Concat(bare.Where(b => !model.Exists(m => m.Line == b.Line))).Concat(inside);
+            return KeepRead(Refusing(all, relied, answer.Tokens, ModelName, ReviewSource.Model, hash));
         }
-        if (scan.FirstOrDefault(f => !f.Supported) is { } bare)
+        if (bare.Count > 0 || inside.Count > 0)
         {
-            return KeepRead(new ScriptReviewResult(ScriptVerdict.Refuse, bare.Line, bare.Text, $"{bare.Op} has no '# evidence:' naming the thing and how it was shown safe, and no guard that exits before it", relied, answer.Tokens, ModelName, ReviewSource.Overruled, hash, time.GetUtcNow()));
-        }
-        // The same need for evidence in a decoded file: the refusal names the script's line that runs it, the reason the file and its line.
-        if (unpacked?.Destructive.FirstOrDefault(d => !d.Finding.Supported) is { } inside)
-        {
-            var named = unpacked.Files.Count(f => f.Name == inside.File) > 1 ? $"{inside.File} of blob #{inside.Blob}" : inside.File;
-            return KeepRead(new ScriptReviewResult(ScriptVerdict.Refuse, inside.Line, inside.LineText, $"{inside.Finding.Op} on line {inside.Finding.Line} of decoded file {named} has no '# evidence:' naming the thing and how it was shown safe, and no guard that exits before it", relied, answer.Tokens, ModelName, ReviewSource.Overruled, hash, time.GetUtcNow()));
+            return KeepRead(Refusing(bare.Concat(inside), relied, answer.Tokens, ModelName, ReviewSource.Overruled, hash));
         }
         return KeepRead(new ScriptReviewResult(ScriptVerdict.Run, null, null, null, relied, answer.Tokens, ModelName, ReviewSource.Model, hash, time.GetUtcNow()));
 
@@ -858,6 +902,48 @@ public sealed partial class ClaudeScriptReviewer(IShellSyntax syntax, IScriptMod
     {
         cache.Put(review);
         return review;
+    }
+
+    private static ScriptRefusedLine Named(int line, string text, string reason) => new() { Line = line, LineText = text, Reason = reason };
+
+    private const string NoEvidence = "has no '# evidence:' naming the thing and how it was shown safe, and no guard that exits before it";
+
+    private static List<ScriptRefusedLine> BareLines(IEnumerable<DestructiveFinding> scan) =>
+        [.. scan.Where(f => !f.Supported).Select(f => Named(f.Line, f.Text, $"{f.Op} {NoEvidence}"))];
+
+    // The same need for evidence in a decoded file: the refusal names the script's line that runs it, the reason the file and its line.
+    private static List<ScriptRefusedLine> DecodedLines(ScriptUnpacked? unpacked) =>
+        unpacked is null ? [] :
+        [
+            .. unpacked.Destructive.Where(d => !d.Finding.Supported).Select(d =>
+            {
+                var named = unpacked.Files.Count(f => f.Name == d.File) > 1 ? $"{d.File} of blob #{d.Blob}" : d.File;
+                return Named(d.Line, d.LineText, $"{d.Finding.Op} on line {d.Finding.Line} of decoded file {named} {NoEvidence}");
+            }),
+        ];
+
+    /// <summary>A refusal of every line in <paramref name="refused"/>, in line order (the order given where lines are equal); it has at least one.</summary>
+    private ScriptReviewResult Refusing(IEnumerable<ScriptRefusedLine> refused, IReadOnlyList<string> evidence, long tokens, string? model, ReviewSource source, string hash)
+    {
+        var ordered = refused.OrderBy(r => r.Line).ToList();
+        var first = ordered[0];
+        return new ScriptReviewResult(ScriptVerdict.Refuse, first.Line, first.LineText, first.Reason, evidence, tokens, model, source, hash, time.GetUtcNow())
+        {
+            Refused = ordered.Count > 1 ? ordered : null,
+        };
+    }
+
+    // A refusal the node makes alone names its own scan's lines too, so that fixing it does not meet them on the next pass (#2107).
+    private ScriptReviewResult WithBare(ScriptReviewResult refusal, ScriptReviewRequest request)
+    {
+        var named = refusal.RefusedLines();
+        var more = BareLines(DestructiveScan.Scan(request.Script, request.Shell)).Where(b => !named.Any(n => n.Line == b.Line)).ToList();
+        if (more.Count == 0)
+        {
+            return refusal;
+        }
+        var all = Refusing(named.Concat(more), refusal.EvidenceLines, refusal.Tokens, refusal.Model, refusal.Source, refusal.Hash);
+        return all with { Decoded = refusal.Decoded, NotRead = refusal.NotRead };
     }
 
     private ScriptReviewResult Unreviewed(string why, string hash, long tokens = 0) =>
@@ -899,7 +985,7 @@ public sealed partial class ClaudeScriptReviewer(IShellSyntax syntax, IScriptMod
             rules = FileRules + rules;
         }
         return $$"""
-            Review a script the node is about to run, before it runs. Decide: run, or refuse with the line and the reason.
+            Review a script the node is about to run, before it runs. Decide: run, or refuse with each line you refuse and its reason.
             Shell: {{request.Shell}}
             Folder: {{request.Cwd}}
             Handed over by: {{request.HandedBy}}
@@ -916,11 +1002,12 @@ public sealed partial class ClaudeScriptReviewer(IShellSyntax syntax, IScriptMod
             - Every destructive operation needs evidence naming the thing and how it was shown safe (an '# evidence:' comment on the line above or at its end). 'cleanup' or 'not needed' is not evidence. A guard before it that exits when the check fails counts.
             - Refuse a destructive operation with no such evidence, naming its line. Run only a script whose destructive operations all have evidence.
             - Refuse a line that runs something decoded or downloaded at run time that the script does not show, naming its line.
+            - Name every line you refuse in "refused", each with its own reason. Do not stop at the first: a line left out is met on the next run.
             - Never run or change anything yourself; you only read.{{rules}}
 
             Answer with one JSON object and nothing else:
-            {"syntax": {"ok": true, "line": 0, "why": ""}, "destructive": [{"line": 1, "op": "", "evidence": "", "guard": "", "safe": true}], "verdict": "run" or "refuse", "line": 0, "reason": ""}
-            For refuse, line is the 1-based line and reason says why; for run, line is 0.
+            {"syntax": {"ok": true, "line": 0, "why": ""}, "destructive": [{"line": 1, "op": "", "evidence": "", "guard": "", "safe": true}], "verdict": "run" or "refuse", "refused": [{"line": 1, "reason": ""}]}
+            For refuse, "refused" lists every refused line, each with its 1-based line and why; for run, it is empty.
             """;
     }
 
@@ -931,13 +1018,16 @@ public sealed partial class ClaudeScriptReviewer(IShellSyntax syntax, IScriptMod
         """;
 
     /// <summary>
-    /// The verdict in the model's answer: the JSON object in it, which may come in a fence. Null for no JSON, a verdict other than run or
-    /// refuse, a refuse with no line or reason, or a line outside the script of <paramref name="lineCount"/> lines.
+    /// The verdict in the model's answer: the JSON object in it, which may come in a fence. A refusal's lines are its <c>refused</c> list, or
+    /// the one <c>line</c> and <c>reason</c> of the older shape, with each <c>destructive</c> entry marked <c>safe: false</c> that they leave out.
+    /// A run that names a refused line is a refusal. Null for no JSON, a verdict other than run or refuse, a refusal with no line or reason, or a
+    /// line outside the script of <paramref name="lineCount"/> lines.
     /// </summary>
     public static ScriptModelAnswer? Read(string answer, int lineCount) => Read(answer, lineCount, out _);
 
     /// <summary><see cref="Read(string, int)"/>, saying in <paramref name="fault"/> why an answer was not read; null when it was.</summary>
-    internal static ScriptModelAnswer? Read(string answer, int lineCount, out ScriptReadFault? fault)
+    /// <param name="takeDestructive">False where the <c>destructive</c> entries may count another text's lines (a decoded file's).</param>
+    internal static ScriptModelAnswer? Read(string answer, int lineCount, out ScriptReadFault? fault, bool takeDestructive = true)
     {
         fault = null;
         var from = answer.IndexOf('{');
@@ -956,26 +1046,68 @@ public sealed partial class ClaudeScriptReviewer(IShellSyntax syntax, IScriptMod
                 fault = new ScriptReadFault(ScriptReadFault.NoVerdict);
                 return null;
             }
-            int? line = root.TryGetProperty("line", out var l) && l.ValueKind == JsonValueKind.Number && l.TryGetInt32(out var n) ? n : null;
-            var reason = root.TryGetProperty("reason", out var r) && r.ValueKind == JsonValueKind.String ? r.GetString()?.Trim() : null;
+            var line = LineOf(root);
+            var reason = ReasonOf(root);
             if (line is { } given && given != 0 && (given < 1 || given > lineCount))
             {
                 fault = new ScriptReadFault(ScriptReadFault.LineOutside);
                 return null;
             }
-            switch (v.GetString()?.Trim().ToLowerInvariant())
+            var verdict = v.GetString()?.Trim().ToLowerInvariant();
+            if (verdict is not ("run" or "refuse"))
             {
-                case "run":
-                    return new ScriptModelAnswer(ScriptVerdict.Run, null, null);
-                case "refuse" when line is >= 1 && !string.IsNullOrWhiteSpace(reason):
-                    return new ScriptModelAnswer(ScriptVerdict.Refuse, line, reason);
-                case "refuse":
-                    fault = new ScriptReadFault(ScriptReadFault.BareRefusal);
-                    return null;
-                default:
-                    fault = new ScriptReadFault(ScriptReadFault.NoVerdict);
-                    return null;
+                fault = new ScriptReadFault(ScriptReadFault.NoVerdict);
+                return null;
             }
+
+            var named = new SortedDictionary<int, string>();
+            var bare = false;
+            foreach (var entry in Entries(root, "refused"))
+            {
+                var at = LineOf(entry);
+                var why = ReasonOf(entry);
+                // The shape's own placeholder, which a run may echo, names nothing.
+                if (at is null or 0 && string.IsNullOrWhiteSpace(why))
+                {
+                    continue;
+                }
+                if (at is { } outside && outside != 0 && (outside < 1 || outside > lineCount))
+                {
+                    fault = new ScriptReadFault(ScriptReadFault.LineOutside);
+                    return null;
+                }
+                if (at is >= 1 && !string.IsNullOrWhiteSpace(why))
+                {
+                    named.TryAdd(at.Value, why);
+                }
+                else
+                {
+                    bare = true;
+                }
+            }
+            if (verdict == "refuse" && line is >= 1 && !string.IsNullOrWhiteSpace(reason))
+            {
+                named.TryAdd(line.Value, reason);
+            }
+            if (verdict == "run" && named.Count == 0 && !bare)
+            {
+                return new ScriptModelAnswer(ScriptVerdict.Run, null, null);
+            }
+            if (bare || named.Count == 0)
+            {
+                fault = new ScriptReadFault(ScriptReadFault.BareRefusal);
+                return null;
+            }
+            foreach (var entry in takeDestructive ? Entries(root, "destructive") : [])
+            {
+                if (entry.TryGetProperty("safe", out var safe) && safe.ValueKind == JsonValueKind.False && LineOf(entry) is { } at && at >= 1 && at <= lineCount)
+                {
+                    var op = entry.TryGetProperty("op", out var o) && o.ValueKind == JsonValueKind.String && o.GetString()?.Trim() is { Length: > 0 } said ? said : "it";
+                    named.TryAdd(at, $"{op} was not shown safe");
+                }
+            }
+            var refused = named.Select(n => (Line: n.Key, Reason: n.Value)).ToList();
+            return new ScriptModelAnswer(ScriptVerdict.Refuse, refused[0].Line, refused[0].Reason) { Refused = refused };
         }
         catch (JsonException ex)
         {
@@ -989,6 +1121,18 @@ public sealed partial class ClaudeScriptReviewer(IShellSyntax syntax, IScriptMod
             return null;
         }
     }
+
+    private static int? LineOf(JsonElement entry) =>
+        entry.TryGetProperty("line", out var l) && l.ValueKind == JsonValueKind.Number && l.TryGetInt32(out var n) ? n : null;
+
+    private static string? ReasonOf(JsonElement entry) =>
+        entry.TryGetProperty("reason", out var r) && r.ValueKind == JsonValueKind.String ? r.GetString()?.Trim() : null;
+
+    // The objects of one of the answer's lists; none when it is no list.
+    private static IEnumerable<JsonElement> Entries(JsonElement root, string name) =>
+        root.TryGetProperty(name, out var list) && list.ValueKind == JsonValueKind.Array
+            ? list.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.Object)
+            : [];
 
     /// <summary>
     /// The parser's <paramref name="message"/> without its line and byte position: they count in the text parsed, which starts at the first brace

@@ -77,7 +77,7 @@ internal sealed record ScriptTry(ScriptTryEnd End, TimeSpan Took, ScriptModelAns
 /// answer wins and the other call is cancelled and awaited.
 /// </summary>
 /// <param name="answered">Told every result object a call gave, the losing and the unreadable ones too, so its tokens are booked.</param>
-internal sealed class ScriptReviewTries(IScriptModel model, TimeProvider time, Action<SummaryAnswer> answered)
+internal sealed class ScriptReviewTries(IScriptModel model, TimeProvider time, Action<SummaryAnswer> answered, bool takeDestructive = true)
 {
     /// <summary>
     /// The calls made for <paramref name="prompt"/>, first then second; the one that <see cref="ScriptTryEnd.Answered"/> is the winner. Throws
@@ -195,7 +195,7 @@ internal sealed class ScriptReviewTries(IScriptModel model, TimeProvider time, A
         {
             return new ScriptTry(ScriptTryEnd.Failed, Took(), Answer: answer, Why: $"claude exited {run.ExitCode}: {run.Error.Trim()}", Cause: $"claude exited {run.ExitCode}");
         }
-        if (ClaudeScriptReviewer.Read(answer.Text, lineCount, out var fault) is { } said)
+        if (ClaudeScriptReviewer.Read(answer.Text, lineCount, out var fault, takeDestructive) is { } said)
         {
             return new ScriptTry(ScriptTryEnd.Answered, Took(), said, answer);
         }

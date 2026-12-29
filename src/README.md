@@ -3513,6 +3513,16 @@ result is taken over only when it read the same files with the same text. The fi
 - **Refuse:** nothing runs. A session's run is answered at once with the line and the reason, and a For-you card (`script-refused`) names the
   session, folder and line: one per session and folder, closed by a later reviewed run from it in that folder or by its end. A leg check becomes a
   failed `CheckRun` (its `Review` member set, its tail naming the line), which the finish does not retry; the leg-failed ring's cause names the line.
+- **Every refused line at once** (#2107), so a script with two problems is refused once. The model is asked for one list,
+  `"refused": [{"line": 7, "reason": "..."}]`; an answer of the older one `line` and `reason` is still read, a `destructive` entry it marked
+  `safe: false` and left out is taken too (not for a script with decoded files, whose entries may count a file's lines), and a `run` that names a
+  refused line is a refusal. The node adds its own lines: each destructive line with no evidence and no guard (those of decoded files too), and,
+  where it refuses with no model call, each PowerShell line in a bash script and each thing it cannot read. A syntax error stays one line, as what a
+  parser says after the first is not reliable. Lines are in order, one entry a line, except that several findings in a decoded file share the
+  script's line. The refusal's text stays one line (`refused by the script review: line 7 (...): why; line 14 (...): why. ...`), the card's title
+  names the lines, its detail holds a `Refused line N:` and `Reason:` pair for each, and a job's row keeps the list (`ScriptReviewRow.Refused`,
+  only for two or more; `Line`, `LineText` and `Reason` stay the first, so an older reader still sees it). Ten are written out
+  (`ScriptReviewWords.MaxRefused`) and the rest counted. node.log names the line numbers only.
 - **Skips:** the person's own CLI and the GUI (`Standing.Person`), the node's own steps, and the `plane-test` and `plane-build` lines the node
   composes from CI's commands. An `--on-node` hand-over is reviewed by the node that receives it.
 - **Cache:** run and refuse verdicts are kept by SHA-256 of shell, folder and text (for a script file also its path and command; `script-reviews.json`, at most 500), so a repeat of the same
