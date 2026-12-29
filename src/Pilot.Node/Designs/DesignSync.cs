@@ -579,9 +579,12 @@ public sealed class DesignSyncSweep(DesignSync sync) : Microsoft.Extensions.Host
 {
     public static readonly TimeSpan Every = TimeSpan.FromMinutes(2);
 
+    /// <summary>The clock of the round's timer; a test moves it.</summary>
+    public TimeProvider Time { get; init; } = TimeProvider.System;
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        using var timer = new PeriodicTimer(Every);
+        using var timer = new PeriodicTimer(Every, Time);
         try
         {
             do
