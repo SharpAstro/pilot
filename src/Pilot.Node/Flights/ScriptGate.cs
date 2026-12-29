@@ -1,4 +1,5 @@
 using Pilot.Contracts;
+using Pilot.Node.Sessions;
 
 namespace Pilot.Node.Flights;
 
@@ -20,13 +21,40 @@ public sealed record GateOutcome(ScriptReviewRow? Review, string? Stopped)
 /// (<see cref="StandingKind.Person"/>), the node's own steps (BuildSeed) and the plane-test and plane-build lines, which the node composes from
 /// CI's own commands rather than being handed them.
 /// </summary>
-public sealed class ScriptGate(NodeState state, IScriptReviewer reviewer, ScriptReviewCache? overruled = null)
+/// <param name="profile">Claude Code's profile folder, under whose <c>jobs</c> a session's scratch folder is (#2152); with none, no session has one.</param>
+public sealed class ScriptGate(NodeState state, IScriptReviewer reviewer, ScriptReviewCache? overruled = null, ClaudeProfile? profile = null)
 {
     /// <summary>The kept overrules (Run anyway, #224) the gate looks at before it asks for a review; a gate made with none keeps them in memory only.</summary>
     private readonly ScriptReviewCache _overruled = overruled ?? new ScriptReviewCache(null);
 
     /// <summary>The label of the choice that overrules a refused or unreviewed script (#224); the verb is <see cref="Verbs.RunAnyway"/>.</summary>
     public const string RunAnywayLabel = "Overrule and run";
+
+    /// <summary>
+    /// The <c>tmp</c> folder of each Claude Code job the session of <paramref name="sessionKey"/> runs or ran as (#2152), read from the node's own
+    /// row for it; null when there is no row here, or none of the folders is there.
+    /// </summary>
+    private string[]? ScratchOf(string? sessionKey)
+    {
+        if (profile is null || sessionKey is not { Length: > 0 })
+        {
+            return null;
+        }
+        var rows = state.Sessions().ToList();
+        var row = rows.FirstOrDefault(r => r.Id == sessionKey) ?? rows.FirstOrDefault(r => r.SessionId == sessionKey || r.EarlierSessionIds?.Contains(sessionKey) == true);
+        if (row is null)
+        {
+            return null;
+        }
+        var folders = (row.EarlierSessionIds ?? []).Select(id => id.Length > 8 ? id[..8] : id)
+            .Prepend(SessionJobs.CurrentJobOf(row))
+            .Where(ClaudeProfile.IsSafeId)
+            .Distinct(StringComparer.Ordinal)
+            .Select(job => Path.GetFullPath(Path.Combine(profile.Root, "jobs", job, "tmp")))
+            .Where(Directory.Exists)
+            .ToArray();
+        return folders.Length > 0 ? folders : null;
+    }
 
     /// <summary>The overrule kept for <paramref name="request"/>, as the review that lets it run; null when the person never overruled it.</summary>
     private ScriptReviewResult? OverruleOf(ScriptReviewRequest request) =>
@@ -79,7 +107,11 @@ public sealed class ScriptGate(NodeState state, IScriptReviewer reviewer, Script
     /// session's id (or name when it has no row), the subject of the cards; null for a sender that is no session.
     /// </summary>
     /// <param name="readFiles">False for a line whose script file is not the one a review would find from <paramref name="cwd"/> (a bench's).</param>
-    public async Task<GateOutcome> ForJobAsync(string line, string cwd, string handedBy, string? sessionKey, CancellationToken cancellationToken, string[]? runArgs = null, bool readFiles = true)
+    /// <param name="ownScratch">
+    /// False for a sender <paramref name="sessionKey"/> does not surely name a session of this node (another node's session, or one known by its name
+    /// only): the review is then told of no scratch folder.
+    /// </param>
+    public async Task<GateOutcome> ForJobAsync(string line, string cwd, string handedBy, string? sessionKey, CancellationToken cancellationToken, string[]? runArgs = null, bool readFiles = true, bool ownScratch = true)
     {
         var (request, unshown) = Handed(line, cwd, handedBy, readFiles);
         if (unshown is not null)
@@ -97,6 +129,7 @@ public sealed class ScriptGate(NodeState state, IScriptReviewer reviewer, Script
         {
             return new GateOutcome(RowOf(overruledReview, request), null);
         }
+        request = request with { Scratch = ownScratch ? ScratchOf(sessionKey) : null };
         var result = await reviewer.ReviewAsync(request, cancellationToken);
         var row = RowOf(result, request);
         var named = request.File is { } read ? $"script {Path.GetFileName(read.Path)}" : "script";

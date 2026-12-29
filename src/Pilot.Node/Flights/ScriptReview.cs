@@ -26,6 +26,12 @@ public sealed record ScriptReviewRequest(string Script, string Shell, string Cwd
     public string CacheKey() => File is { } file
         ? ScriptReviewCache.HashOf("file", Cwd, $"{Shell}\0{file.Path}\0{file.Command}\0{Script}")
         : ScriptReviewCache.HashOf(Shell, Cwd, Script);
+
+    /// <summary>
+    /// The scratch folders of the session that hands the script over, from the node's own session row (#2152); null for none. An overwrite inside
+    /// one needs no evidence. No part of <see cref="CacheKey"/> nor of a card's detail: a verdict names them in <see cref="ScriptJudged"/>.
+    /// </summary>
+    public IReadOnlyList<string>? Scratch { get; init; }
 }
 
 /// <summary>What a review decided.</summary>
@@ -127,14 +133,25 @@ public sealed record ScriptReviewResult(
 }
 
 /// <summary>
-/// What a kept verdict was judged under. A kept refusal whose facts differ from <see cref="Now"/> is looked at again, so a script the old rules
-/// refused is asked once more; a kept run stands. A later fact joins as a member.
+/// What a kept verdict was judged under. A kept refusal whose facts differ from <see cref="For"/> the request is looked at again, so a script the old
+/// rules refused is asked once more; a kept run stands, unless it was judged with another session's scratch folders. A later fact joins as a member.
 /// </summary>
 /// <param name="Rules">The review's rules: raise it with every change that lets through a script they refused before.</param>
-public sealed record ScriptJudged(int Rules)
+/// <param name="Scratch">The scratch folders the request named (#2152), one a line; null for none.</param>
+public sealed record ScriptJudged(int Rules, string? Scratch = null)
 {
-    /// <summary>1: a line that removes a variable of this process, ends an own child or puts a file back needs no evidence (#2124, #2147).</summary>
-    public static ScriptJudged Now { get; } = new(1);
+    /// <summary>
+    /// 1: a line that removes a variable of this process, ends an own child or puts a file back needs no evidence (#2124, #2147).
+    /// 2: nor does an overwrite inside the session's scratch folder or a folder the run makes new (#2152).
+    /// </summary>
+    public static ScriptJudged Now { get; } = new(2);
+
+    public static ScriptJudged For(ScriptReviewRequest request) =>
+        request.Scratch is { Count: > 0 } folders ? Now with { Scratch = string.Join('\n', folders) } : Now;
+
+    /// <summary>Whether <paramref name="kept"/> still answers <paramref name="request"/>.</summary>
+    public static bool Stands(ScriptReviewResult kept, ScriptReviewRequest request) =>
+        kept.Verdict == ScriptVerdict.Refuse ? kept.Judged == For(request) : kept.Judged?.Scratch is not { } scratch || scratch == For(request).Scratch;
 }
 
 /// <summary>Reviews a script before the node runs it.</summary>
@@ -630,7 +647,7 @@ public sealed class ScriptReviewCache(string? path, int limit = ScriptReviewCach
             NotRead = Strings(item, "notRead"),
             Refused = ReadRefused(item),
             Judged = item.TryGetProperty("judged", out var j) && j.ValueKind == JsonValueKind.Object && j.TryGetProperty("rules", out var n)
-                && n.ValueKind == JsonValueKind.Number && n.TryGetInt32(out var rules) ? new ScriptJudged(rules) : null,
+                && n.ValueKind == JsonValueKind.Number && n.TryGetInt32(out var rules) ? new ScriptJudged(rules, Str(j, "scratch")) : null,
         };
     }
 
@@ -708,6 +725,10 @@ public sealed class ScriptReviewCache(string? path, int limit = ScriptReviewCach
                     {
                         json.WriteStartObject("judged");
                         json.WriteNumber("rules", judged.Rules);
+                        if (judged.Scratch is { } scratch)
+                        {
+                            json.WriteString("scratch", scratch);
+                        }
                         json.WriteEndObject();
                     }
                     if (r.Decoded is { } decoded)
@@ -862,7 +883,7 @@ public sealed partial class ClaudeScriptReviewer(IShellSyntax syntax, IScriptMod
         }
         if (decoding.Refusal is { } refusal)
         {
-            return Keep(WithBare(refusal, request));
+            return Keep(WithBare(refusal, request), request);
         }
         var unpacked = decoding.Unpacked;
         // A PowerShell command in a bash script fails with "command not found", which bash -n does not see (#2074).
@@ -878,13 +899,13 @@ public sealed partial class ClaudeScriptReviewer(IShellSyntax syntax, IScriptMod
         }
         if (foreign.Count > 0)
         {
-            return Keep(WithBare(Refusing(foreign.Select(f => Named(f.Line, f.Text, f.Reason)), [], 0, null, ReviewSource.Parser, hash), request));
+            return Keep(WithBare(Refusing(foreign.Select(f => Named(f.Line, f.Text, f.Reason)), [], 0, null, ReviewSource.Parser, hash), request), request);
         }
         // A kept Unreadable or Parser refusal stands only while the scan or the parser still finds it: a later one may not.
         // A script with a blob also needs one made with the decoded files (#2127): an earlier one judged what it could not see.
-        // A refusal made under other rules is asked again (#2124, #2147).
+        // A refusal made under other rules is asked again (#2124, #2147), and no verdict made for one session's scratch folders answers another (#2152).
         if (kept is not null && kept.Source is not (ReviewSource.Unreadable or ReviewSource.Parser) && (unpacked is null || kept.Decoded is not null)
-            && (kept.Verdict != ScriptVerdict.Refuse || kept.Judged == ScriptJudged.Now))
+            && ScriptJudged.Stands(kept, request))
         {
             return kept with { Source = ReviewSource.Cache, Tokens = 0, Decoded = unpacked?.Files ?? kept.Decoded, NotRead = unpacked?.NotRead ?? kept.NotRead };
         }
@@ -939,12 +960,12 @@ public sealed partial class ClaudeScriptReviewer(IShellSyntax syntax, IScriptMod
         return KeepRead(new ScriptReviewResult(ScriptVerdict.Run, null, null, null, relied, answer.Tokens, ModelName, ReviewSource.Model, hash, time.GetUtcNow()));
 
         // What was made with the decoded files says so.
-        ScriptReviewResult KeepRead(ScriptReviewResult review) => Keep(review with { Decoded = unpacked?.Files, NotRead = unpacked?.NotRead });
+        ScriptReviewResult KeepRead(ScriptReviewResult review) => Keep(review with { Decoded = unpacked?.Files, NotRead = unpacked?.NotRead }, request);
     }
 
-    private ScriptReviewResult Keep(ScriptReviewResult review)
+    private ScriptReviewResult Keep(ScriptReviewResult review, ScriptReviewRequest request)
     {
-        var judged = review with { Judged = ScriptJudged.Now };
+        var judged = review with { Judged = ScriptJudged.For(request) };
         cache.Put(judged);
         return judged;
     }
@@ -1030,10 +1051,13 @@ public sealed partial class ClaudeScriptReviewer(IShellSyntax syntax, IScriptMod
         {
             rules = FileRules + rules;
         }
+        var scratch = request.Scratch is { Count: > 0 } folders ? folders : null;
+        var scratchHeader = scratch is null ? "" : $"\nScratch folder of the session that hands it over: {string.Join(" and ", scratch)}";
+        var scratchRule = scratch is null ? "" : ScratchRule;
         return $$"""
             Review a script the node is about to run, before it runs. Decide: run, or refuse with each line you refuse and its reason.
             Shell: {{request.Shell}}
-            Folder: {{request.Cwd}}
+            Folder: {{request.Cwd}}{{scratchHeader}}
             Handed over by: {{request.HandedBy}}
             Syntax check: {{(syntaxNote is null ? "the shell's own parser found no error" : $"not done, {syntaxNote}")}}
 
@@ -1046,9 +1070,10 @@ public sealed partial class ClaudeScriptReviewer(IShellSyntax syntax, IScriptMod
             === RULES ===
             - The shell's syntax: check the script is valid in {{request.Shell}}. Also look for what a parser cannot see: an unquoted | in a --filter, or a path written in the other shell's form (a Windows path in Git Bash, a /c/ path in pwsh).
             - Every destructive operation needs evidence naming the thing and how it was shown safe (an '# evidence:' comment on the line above or at its end). 'cleanup' or 'not needed' is not evidence. A guard before it that exits when the check fails counts.
-            - Refuse a destructive operation with no such evidence, naming its line. Run only a script whose destructive operations all have evidence.
+            - Refuse a destructive operation with no such evidence, naming its line, unless a rule below says it needs none. Run only a script whose other destructive operations all have evidence.
             - Refuse a line that runs something decoded or downloaded at run time that the script does not show, naming its line.
             {{OwnRules}}
+            {{NewFolderRule}}{{scratchRule}}
             - Name every line you refuse in "refused", each with its own reason. Do not stop at the first: a line left out is met on the next run.
             - Never run or change anything yourself; you only read.{{rules}}
 
@@ -1065,6 +1090,20 @@ public sealed partial class ClaudeScriptReviewer(IShellSyntax syntax, IScriptMod
           1. Removing or changing a variable of this process: Env:, unset, env -u, os.environ, SetEnvironmentVariable with no target or Process. A lasting variable is another matter and needs evidence: setx, SetEnvironmentVariable for User or Machine, HKCU:\Environment.
           2. A kill by the handle or id that starting the process gave this script: a Popen object, its pid or the group of one started in a new session, $!, the object of Start-Process -PassThru. A kill by name, pattern or command-line argument, or of an id taken from an argument, a file or a listing, needs evidence.
           3. Overwriting a file inside Folder whose bytes the script read first and writes back in a finally or a trap, whatever happens. A file outside Folder, or one not put back that way, needs evidence.
+        """;
+
+    // An overwrite that can destroy nothing of anyone else's (#2152): in a folder made by this run, or in the session's own scratch folder. Only
+    // overwrites: a delete or a move away keeps the rule everywhere.
+    private const string NewFolderRule = """
+        - Overwriting a file needs no evidence when it is inside a folder that this run makes new: mktemp -d, tempfile.mkdtemp, or a mkdir that fails when the folder is there (no -p, no -Force, no exist_ok) and whose failure stops the script. This holds for a file outside Folder too, with nothing put back. A delete or a move away still needs evidence.
+        """;
+
+    private const string ScratchRule = """
+
+        - Overwriting a file inside the session's scratch folder (named above) needs no evidence, although it is outside Folder and nothing is put back. An overwrite is >, 2>, Set-Content, Out-File, a file opened with 'w' or 'wb', or the -o of a program. Do not refuse such a line for want of a comment or a guard, a file that may already be there included.
+          The script, read with the arguments of the command that runs it, must show by full path that the target is inside the scratch folder: a literal path in it, or one the script builds from such a literal or from an argument the command gives. C:\x, C:/x and /c/x are the same path. A name taken from a listing or a basename (BaseName, os.path.basename) and joined under it stays inside.
+          Refuse, for want of evidence, an overwrite of any other target: another session's jobs folder (jobs/ with another id), a path that leaves the scratch folder by '..', a target whose folder the script does not show (an argument the command does not give, a variable the script does not set), one under $CLAUDE_JOB_DIR (not set for a job), and any file outside the scratch folder.
+          Only overwrites: a delete (rm, Remove-Item, unlink, rmtree) or a move away needs evidence in the scratch folder too.
         """;
 
     private const string FileRules = """
