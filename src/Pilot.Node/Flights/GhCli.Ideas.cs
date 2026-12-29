@@ -281,7 +281,7 @@ public sealed partial class GhCli
         exit == 0 ? true : error.Contains("(HTTP 404)", StringComparison.Ordinal) ? false : null;
 
     /// <summary>gh with bytes on stdin and bytes out: a design's file goes through a request body (too big for an argument) and comes back raw.</summary>
-    private static async Task<(int Exit, byte[] Output, string Error)> RunBytesAsync(IReadOnlyList<string> args, string cwd, byte[]? stdin, CancellationToken cancellationToken, [System.Runtime.CompilerServices.CallerMemberName] string? caller = null)
+    internal static async Task<(int Exit, byte[] Output, string Error)> RunBytesAsync(IReadOnlyList<string> args, string cwd, byte[]? stdin, CancellationToken cancellationToken, [System.Runtime.CompilerServices.CallerMemberName] string? caller = null)
     {
         var start = new ProcessStartInfo("gh")
         {
@@ -298,6 +298,7 @@ public sealed partial class GhCli
             start.ArgumentList.Add(arg);
         }
         start.Environment["GH_PROMPT_DISABLED"] = "1";
+        AskForRepoOfOrigin(start);
         // While GitHub refuses, a call that spends points is answered as refused here, with no gh started (#1403). A background call
         // that spends points holds a slot for the whole run, so GitHub's secondary limit never sees a burst (#1503); the gate asks the
         // budget again once the slot is had, so a call that waited behind the cap never starts through a hold set meanwhile.
