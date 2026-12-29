@@ -205,6 +205,70 @@ public sealed class ScriptReviewViewTests
         };
     }
 
+    private const string SecondReason = "git checkout -- . loses the changes in the worktree, and no line shows they were kept";
+
+    private static readonly ScriptReviewRow TwoRefused = Refused with
+    {
+        Line = 2,
+        LineText = "git checkout -- .",
+        Reason = SecondReason,
+        Refused =
+        [
+            new ScriptRefusedLine { Line = 2, LineText = "git checkout -- .", Reason = SecondReason },
+            new ScriptRefusedLine { Line = 3, LineText = "rm -rf $HOME/*", Reason = LongReason },
+        ],
+    };
+
+    /// <summary>A card refusing two lines (#2107).</summary>
+    private static CardRow TwoLineCard()
+    {
+        const string script = "set -e\ngit checkout -- .\nrm -rf $HOME/*\necho done";
+        return ScriptCard(script: script) with
+        {
+            Id = "c804",
+            Title = "xy1-orb204-parser's script in orbit was refused at lines 2 and 3",
+            Detail = $"Refused line 2: git checkout -- .\nReason: {SecondReason}\nRefused line 3: rm -rf $HOME/*\nReason: {LongReason}\n\nHanded over by: xy1-orb204-parser\nShell: bash\nFolder: /r/orbit\n\nScript:\n{script}",
+        };
+    }
+
+    [Theory]
+    [InlineData(420f, true)]
+    [InlineData(1280f, true)]
+    [InlineData(420f, false)]
+    [InlineData(1280f, false)]
+    public void ACardRefusingTwoLinesSaysBothReasonsAndMarksBothRows(float width, bool dark)
+    {
+        using var theme = Theme(dark);
+        using var renderer = new RgbaImageRenderer(1, 1);
+        var arranged = ArrangeCard(TwoLineCard(), width, renderer);
+        var texts = Texts(arranged);
+
+        texts.Count(t => t == ScriptCodeView.Marker).ShouldBe(2);
+        var said = NoSpaces(texts);
+        said.ShouldContain(NoSpaces(["Refused line 2: git checkout -- ."]));
+        said.ShouldContain(NoSpaces(["Refused line 3: rm -rf $HOME/*"]));
+        said.ShouldContain(NoSpaces([SecondReason]));
+        said.ShouldContain(NoSpaces([LongReason]));
+        TextOverlap.Faults(arranged).Select(f => f.Line).ShouldBeEmpty();
+        arranged.Where(a => a.Node is Layout.Node.Leaf { Content: Layout.Content.Text }).ShouldAllBe(a => a.Bounds.X + a.Bounds.Width <= width + 0.5f);
+    }
+
+    [Fact]
+    public void ATwoLineRefusalsJobDetailShowsEachLineAndReason()
+    {
+        using var renderer = new RgbaImageRenderer(1, 1);
+        var (_, jobs) = Chrome(renderer);
+        var screen = Screen(Job("j2", TwoRefused));
+        jobs.Select(screen, screen.Lines[0]);
+
+        var text = NoSpaces(Texts(Arrange(jobs, renderer, screen, 1280f)));
+
+        text.ShouldContain(NoSpaces(["2: git checkout -- ."]));
+        text.ShouldContain(NoSpaces(["3: rm -rf $HOME/*"]));
+        text.ShouldContain(NoSpaces([SecondReason]));
+        text.ShouldContain(NoSpaces([LongReason]));
+    }
+
     private static System.Collections.Immutable.ImmutableArray<Layout.ArrangedNode<float>> ArrangeCard(CardRow card, float width, RgbaImageRenderer renderer)
     {
         var view = new CardsView<RgbaImage>(renderer) { FontPath = SessionsCapture.FontPath, Clock = () => Live.At.AddMinutes(1) };
@@ -550,6 +614,19 @@ public sealed class ScriptReviewViewTests
                 fileJobs.Select(fileScreen, fileScreen.Lines[0]);
                 fileJobs.Render(fileScreen, new RectF32(0, 0, width, tall));
                 File.WriteAllBytes(Path.Combine(folder, $"script-review-filejob-{(dark ? "dark" : "light")}-{width}.png"), PngWriter.Encode(fileJobShot.Surface.Pixels, (int)width, tall));
+
+                using var twoShot = new RgbaImageRenderer(width, tall);
+                var twoView = new CardsView<RgbaImage>(twoShot) { FontPath = SessionsCapture.FontPath, Clock = () => Live.At.AddMinutes(1) };
+                twoView.ToggleDetail("c804");
+                twoView.Render(CardsScreen.From([TwoLineCard()]), new RectF32(0, 0, width, tall));
+                File.WriteAllBytes(Path.Combine(folder, $"script-review-two-{(dark ? "dark" : "light")}-{width}.png"), PngWriter.Encode(twoShot.Surface.Pixels, (int)width, tall));
+
+                using var twoJobShot = new RgbaImageRenderer(width, tall);
+                var (_, twoJobs) = Chrome(twoJobShot);
+                var twoScreen = Screen(Job("j6", TwoRefused));
+                twoJobs.Select(twoScreen, twoScreen.Lines[0]);
+                twoJobs.Render(twoScreen, new RectF32(0, 0, width, tall));
+                File.WriteAllBytes(Path.Combine(folder, $"script-review-twojob-{(dark ? "dark" : "light")}-{width}.png"), PngWriter.Encode(twoJobShot.Surface.Pixels, (int)width, tall));
             }
         }
     }
