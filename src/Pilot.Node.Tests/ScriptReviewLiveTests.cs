@@ -9,9 +9,11 @@ namespace Pilot.Node.Tests;
 /// <summary>
 /// The review's rules against the real model (#2124, #2147): every case of <see cref="ScriptReviewCases"/> through
 /// <see cref="ClaudeScriptReviewer"/> and <see cref="ClaudeScriptModel"/>, with a cache in memory. Not a unit test: it talks to the API, so it
-/// is out of every default run (category Live) and runs only with <c>PILOT_LIVE_CLAUDE=1</c>. The shell's parser is not part of what is asked.
+/// runs only with <c>PILOT_LIVE_CLAUDE=1</c> (category Live; Slow too, because the model is a real <c>claude</c> process and
+/// <see cref="ProcessStartGuard"/> lets only such a test start one). The shell's parser is not part of what is asked.
 /// </summary>
 [Trait("Category", "Live")]
+[Trait("Category", "Slow")]
 public sealed class ScriptReviewLiveTests : IDisposable
 {
     private readonly string _folder = Path.Combine(Path.GetTempPath(), "pilot-review-live-" + Guid.NewGuid().ToString("N")[..8]);
