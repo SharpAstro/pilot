@@ -349,14 +349,16 @@ public static partial class OpaqueScan
         {
             var changed = new HashSet<string>(_touched, StringComparer.Ordinal);
             changed.UnionWith(_assigned.Where(a => a.Value.Count > 1).Select(a => VariableSlot(a.Key)));
-            var tracked = _files.Where(f => f.Value is not null).Select(f => f.Key).ToList();
+            var tracked = _files.Where(f => f.Value is not null).Select(f => Filed.Of(f.Key)).ToList();
+            var entries = _entries.Keys.Select(Filed.Of).ToList();
+            var written = _written.Select(w => (Word: Worded.Of(w.Key), Contents: w.Value)).ToList();
             // One name, one content: which folder a write went to is not known well enough to say that it left a file of that name alone.
-            changed.UnionWith(tracked.Where(path => _written.Where(w => SameName(w.Key, path)).SelectMany(w => w.Value).Distinct().Skip(1).Any()
-                || _entries.Keys.Any(entry => SameFile(entry, path))).Select(FileSlot));
-            foreach (var mention in _mentions)
+            changed.UnionWith(tracked.Where(file => written.Where(w => SameName(w.Word, file)).SelectMany(w => w.Contents).Distinct().Skip(1).Any()
+                || _entries.Keys.Any(entry => SameFile(entry, file.Path))).Select(file => FileSlot(file.Path)));
+            foreach (var mention in _mentions.Select(Worded.Of))
             {
-                changed.UnionWith(tracked.Where(path => Names(mention, path)).Select(FileSlot));
-                changed.UnionWith(_entries.Keys.Where(entry => Names(mention, entry)).Select(FileSlot));
+                changed.UnionWith(tracked.Where(file => Names(mention, file)).Select(file => FileSlot(file.Path)));
+                changed.UnionWith(entries.Where(entry => Names(mention, entry)).Select(entry => FileSlot(entry.Path)));
             }
             // Where a line stands says nothing in a loop or a function.
             if (_unordered && _disturbed)
@@ -364,7 +366,7 @@ public static partial class OpaqueScan
                 changed.UnionWith(_files.Keys.Concat(_entries.Keys).Select(FileSlot));
             }
             // Writing over an unpacked entry changes it, whatever else was ever written there.
-            changed.UnionWith(_entries.Keys.Where(entry => _written.Keys.Any(path => Names(path, entry))).Select(FileSlot));
+            changed.UnionWith(entries.Where(entry => written.Exists(w => Names(w.Word, entry))).Select(entry => FileSlot(entry.Path)));
             return changed;
         }
 
