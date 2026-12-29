@@ -1006,7 +1006,7 @@ internal sealed class JobsView<TSurface>(Renderer<TSurface> renderer) : PilotWid
         // Since when, who paused it and why, wrapped: the reason is what the person came to read (#2015).
         if (line.Paused && job.PausedAt is { } pausedAt)
         {
-            facts.Add(WrappedFact("paused", $"since {PageTime.Text(pausedAt, "ddd d MMM HH:mm")}{job.PausedByWords(whole: true)}", Queued));
+            facts.Insert(1, WrappedFact("paused", $"since {PageTime.Text(pausedAt, "ddd d MMM HH:mm")}{job.PausedByWords(whole: true)}", Queued));
         }
         // A mirror row's job runs on another node: say where and how to read it there.
         if (job.RunsOn is { } runsOn)
