@@ -3478,6 +3478,18 @@ Every job a session, an assistant, the lookout or the watchtower hands the node 
 command) and every leg check is reviewed before it runs (#224). `ScriptGate` asks `IScriptReviewer`: the shell's own parser first, then one Haiku
 call with a fixed prompt. A destructive line (`rm -rf`, `Remove-Item -Recurse`, `git branch -D`, a force push, `git reset --hard`, `gh pr close`, a
 kill) needs an `# evidence:` comment naming the thing and how it was shown safe, or a guard that exits before it.
+Three things need no evidence (#2124, #2147). Each is judged by what the text does, never by where it came from: a committed file is not trusted,
+since a worker can commit anything to its plane.
+- **A variable of the job's own process** removed or changed (`Env:`, `unset`, `env -u`, `os.environ`, `SetEnvironmentVariable` with no target or
+  `Process`). The node's scan takes a `Remove-Item` whose every path is on the `Env:` drive for no delete (one more path elsewhere makes it one),
+  reads the program behind a wrapper (`env -u NAME rm -rf build` is an `rm -rf`), and names each such line to the model. A lasting variable
+  (`setx`, `SetEnvironmentVariable` for User or Machine, `HKCU:\Environment`) needs evidence.
+- **A child the script started.** The node's scan accepts `kill $!`, or `kill` with signal switches and one variable set nowhere but by `=$!`, and
+  `Stop-Process` or `taskkill` on the `Id` of a variable set nowhere but by `Start-Process -PassThru`. Anything else on the line, another target or
+  a variable also set some other way is refused. For what it cannot read (a Python `Popen`) the model has the same rule: a kill by the handle or id
+  that starting the process gave is fine, one by name, pattern, argument, file or listing is not.
+- **A file put back.** An overwrite of a file inside the job's folder whose bytes the script read first and writes back in a `finally` or `trap`.
+  Only the model judges this.
 A line that runs something the script decoded (`base64 -d | bash`, `pwsh -EncodedCommand`) goes to the model only when the review can read what
 runs (#2127, below). Else it is refused with no model call, whatever a kept run said, since nobody can read what runs (#2073), and the reason says
 what was not read: write the script out as plain text, or press Overrule and run on the card. Decoded data that is never run is not held.
@@ -3533,6 +3545,9 @@ result is taken over only when it read the same files with the same text. The fi
   composes from CI's commands. An `--on-node` hand-over is reviewed by the node that receives it.
 - **Cache:** run and refuse verdicts are kept by SHA-256 of shell, folder and text (for a script file also its path and command; `script-reviews.json`, at most 500), so a repeat of the same
   text in the same folder makes no call. A kept refusal of a parser or of one of the node's scans is looked at again, so a fix to them frees a script.
+  Beside each verdict is what it was judged under (`judged`, today a rules number, `ScriptJudged`): a kept refusal judged under other rules is
+  asked again once. A kept run and an overrule stand. Raise the number when the rules loosen.
+  `ScriptReviewLiveTests` asks the real model the rules' pairs (`PILOT_LIVE_CLAUDE=1`).
 - **Two tries:** how long the model thinks varies several-fold between runs of the same prompt, so a slow review gets a second call before any card
   (#2092). A second call starts beside the first once it has run 35 s, or at once when it ends sooner with an answer that cannot be read (#2101), if
   any time is left. There are never more than two, and the first readable verdict of either decides while the other call is cancelled. Both end 80 s
