@@ -323,6 +323,9 @@ public sealed class NodeClient : IDisposable
     /// <summary>Whether this client talks to a node on another machine, over TCP.</summary>
     public bool IsRemote { get; }
 
+    /// <summary>Whether the node is on another machine that nothing is held for, so only who it is and the pairing are said to it.</summary>
+    public bool IsUnpaired => IsAnybody;
+
     /// <summary><c>POST /api/v1/grants</c>: asks a node to be paired with this machine, called <paramref name="name"/>; its ticket has the node's first message.</summary>
     /// <param name="bothWays">Whether that node is to be let in here as well (<see cref="GrantRequest.BothWays"/>).</param>
     public async Task<ResponseEnvelope<GrantTicket>> AskPairingAsync(string name, bool bothWays, CancellationToken cancellationToken)
@@ -512,12 +515,12 @@ public sealed class NodeClient : IDisposable
     public Task<ResponseEnvelope<SpendFlightReport>> GetSpendFlightAsync(string code, CancellationToken cancellationToken) =>
         GetEnvelopeAsync($"{NodeWire.SpendFlightRoute}?code={Uri.EscapeDataString(code)}", PilotJsonContext.Default.ResponseEnvelopeSpendFlightReport, cancellationToken);
 
-    /// <summary>The decisions in the black box, oldest first, narrowed by flight, kind and a time they were made at or after.</summary>
     /// <summary><c>GET /api/v1/logs</c>: the last <paramref name="tail"/> lines of the node's log named <paramref name="which"/> (<c>gui</c> or <c>node</c>), or of both when null. A node from before the route refuses it (403 or 404).</summary>
     public Task<ResponseEnvelope<NodeLogs>> GetLogsAsync(string? which, int tail, CancellationToken cancellationToken) =>
         GetEnvelopeAsync($"{NodeWire.LogsRoute}?tail={tail.ToString(System.Globalization.CultureInfo.InvariantCulture)}{(which is null ? "" : $"&which={Uri.EscapeDataString(which)}")}",
             PilotJsonContext.Default.ResponseEnvelopeNodeLogs, cancellationToken);
 
+    /// <summary>The decisions in the black box, oldest first, narrowed by flight, kind and a time they were made at or after.</summary>
     public Task<ResponseEnvelope<DecisionReport>> GetDecisionsAsync(string? flight, string? kind, DateTimeOffset? since, CancellationToken cancellationToken)
     {
         List<string> query = [];

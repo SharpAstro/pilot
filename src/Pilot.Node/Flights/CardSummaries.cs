@@ -321,7 +321,7 @@ public static partial class CardSummaries
             RemovalQueueStart.Kind => "Folders of landed flights or closed reviews are still held open by Windows. The node removes them once they are let go; close whatever holds them.",
             JobRunner.IdleKind => "A job holds the machine's slot but uses almost no CPU. Cancel it if it is only waiting; its owner can wait with pilot leg wait.",
             JobRunner.PausedKind => "A job has been paused for over 12 hours. Resume it, or cancel it if it is no longer wanted.",
-            JobRunner.LongJobKind =>"A job has held the machine's slot for over 20 minutes while a job it holds back has waited over 20 minutes. The card's choice cancels it; leave it if the run is worth the wait.",
+            JobRunner.LongJobKind => "A job has held the machine's slot for over 20 minutes while a job it holds back has waited over 20 minutes. The card's choice cancels it; leave it if the run is worth the wait.",
             CardKinds.ScriptRefused => "A script a session handed the node was refused by the script review and nothing ran. The card names the line and the reason; the session fixes the script or adds an evidence comment.",
             CardKinds.ScriptUnreviewed => "The script review could not be made (no claude, or no readable answer in the time a review has), so the script did not run. The card says why; it runs once a review can be made.",
             BenchRun.CardKind => "A benchmark ended and its tables are on the card, per ref. Read them, then dismiss it; nothing is waiting on you.",

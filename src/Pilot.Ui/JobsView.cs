@@ -894,7 +894,7 @@ internal sealed class JobsView<TSurface>(Renderer<TSurface> renderer) : PilotWid
                         ? Layout.Builder.Text($"{line.State} · {failing}", 14f, Failed).Selectable().RowH(22f)
                         : Layout.Builder.Text(line.Untold ? $"{line.State} · owner not told" : line.State, 14f, line.Untold ? Queued : color).Selectable().RowH(22f),
                 // The state column can be narrower than the stuck line: it ends in an ellipsis and says the whole of it on hover.
-                (stuck is null ? Layout.Builder.Text(line.StateDetail ?? "", 11f, Dim).Selectable().Whole(line.StateDetail) :Layout.Builder.Text(stuck, 11f, Queued).Selectable().WithTooltip(stuck)).RowH(18f)),
+                (stuck is null ? Layout.Builder.Text(line.StateDetail ?? "", 11f, Dim).Selectable().Whole(line.StateDetail) : Layout.Builder.Text(stuck, 11f, Queued).Selectable().WithTooltip(stuck)).RowH(18f)),
             Top(Layout.Builder.Text(line.Started, 13f, Dim).Selectable()),
             Top(Layout.Builder.Text(line.Took, 13f, ended ? Dim : Body).Selectable().Whole(line.Took)),
         };

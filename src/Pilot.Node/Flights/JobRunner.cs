@@ -4436,7 +4436,7 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
             }
             if (kept.StopAskedBy is { } earlier)
             {
-                return state.Complete(command, null, way: $"a stop was asked of job {id} by {earlier} at {kept.StopAskedAt:HH:mm:ss}; it ends at its safe point and is not restarted");
+                return state.Complete(command, null, way: $"a stop was asked of job {id} by {earlier} at {(kept.StopAskedAt is { } asked ? LocalMoment.Of(asked, time.GetUtcNow(), time.LocalTimeZone) : "an unknown time")}; it ends at its safe point and is not restarted");
             }
             var by = command.Who;
             var at = time.GetUtcNow();

@@ -45,6 +45,14 @@ public sealed class McpTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task JobPauseWithWhySendsTheReasonToTheNode()
+    {
+        await Serve(Server(), Initialize, Call(2, "job_pause", """{"job":"j1","why":"waits for the GPU"}"""));
+
+        _node.Sent.All.Single(c => c.Verb == Verbs.PauseJob).Why.ShouldBe("waits for the GPU");
+    }
+
+    [Fact]
     public async Task InitializeAnswersWithTheProtocolAndANotificationGetsNoReply()
     {
         var server = Server();

@@ -819,6 +819,16 @@ public sealed partial class CliTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task JobPauseSendsTheReasonGivenWithWhy()
+    {
+        const string Why = "waits for the GPU; resume once the training job ends";
+
+        await Pilot(_root, "job", "j1", "pause", "--why", Why);
+
+        _node.Sent.All.Single(c => c.Verb == Verbs.PauseJob).Why.ShouldBe(Why);
+    }
+
+    [Fact]
     public async Task Leg_finish_accepts_verified_and_the_node_refuses_it_on_a_leg_that_is_not_failed()
     {
         var plane = await FlightWithAValidatorFlying("1612");

@@ -2781,15 +2781,15 @@ with LAN.Lib's beacon as `pilot-node`. **To see a node and to command it another
 port without one is told which node this is and how the two are paired, which the beacon says anyway, and nothing of
 what goes on here (`NodeLan.OpenInfo`, `NodeInfo.Unpaired`): no sessions, no events, no repos. A command from the LAN goes out
 under the name of the machine it comes from (`SE2/gui`), so it passes for nobody here, the watchtower least. Hooks and the list of
-grants stay this machine's, and so does answering or revoking a grant.
+grants stay this machine's, and so does answering or revoking a grant. A grant is given by **pairing** the two machines and in no other way,
+over SSH too, and after that all they say to each other is encrypted (below).
 
 With `--node`, the reads of a paired machine answer for that node, and what they print names it where it would otherwise read as this
 machine's (#2023). `pilot spend`, `decisions`, `settings` and `job <id>` print the named node's own. The commands `job <id>` prints
 to copy, and the one `strays` (and the strays line of `status`) gives to end a process, carry `--node <name>`, since the same id on
 this machine is something else. `grants` says to run it on that node, and `grants revoke`, `settings set` and `settings setup` are
 refused there with the same advice (`settings set maintenance` excepted). A node too old to open one of these reads is an error that
-names it, its version and `pilot update --node <name>`; this machine never answers in its place. A grant is given by **pairing** the two machines and in no other way,
-over SSH too, and after that all they say to each other is encrypted (below).
+names it, its version and `pilot update --node <name>`; this machine never answers in its place.
 No command takes `--node` and ignores it. `pilot connect`, `nodes`, `nodes add`, `nodes remove` and `gui overlaps` are about
 this machine only: a `--node` naming another machine is refused, saying to run the command there, before anything is done
 (looking up a name it does not know may listen on the LAN). `PILOT_NODE` does not stop them, so they run here with it set.

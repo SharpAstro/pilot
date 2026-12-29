@@ -148,6 +148,35 @@ public sealed class NodeOptionTestsOfTwoNodes : IAsyncLifetime
     }
 
     [Theory]
+    [InlineData("label", "gpu=rtx4090")]
+    [InlineData("taint", "gpu=1:NoSchedule")]
+    public async Task ALabelOrTaintOnANodeThatDoesNotAnswerSaysSoAsEveryCommandDoes(string verb, string text)
+    {
+        var dead = $"127.0.0.1:{PairedTestMachine.FreePort()}";
+        var output = new StringWriter();
+        var error = new StringWriter();
+
+        var exit = await PilotCommand.RunAsync(["--node-socket", Se1.SocketPath, "node", verb, dead, text], Se1.Folder, output, error, Ct, agent: false, nodeWait: TimeSpan.Zero);
+
+        exit.ShouldBe(3, $"{output}{error}");
+        error.ToString().ShouldContain("no node answers");
+    }
+
+    [Theory]
+    [InlineData("label", "gpu=rtx4090")]
+    [InlineData("taint", "gpu=1:NoSchedule")]
+    public async Task ALabelOrTaintOnANodeThisMachineIsNotPairedWithSaysToPair(string verb, string text)
+    {
+        Set("PILOT_CLIENT_GRANTS", Path.Combine(Se1.Folder, "no-grants.json"));
+
+        var (exit, output, error) = await RunAsync("node", verb, $"127.0.0.1:{_port}", text);
+
+        exit.ShouldBe(3, output + error);
+        error.ShouldContain("To pair: pilot connect");
+        De1.Sent.All.ShouldNotContain(c => c.Verb == Verbs.LabelNode || c.Verb == Verbs.TaintNode);
+    }
+
+    [Theory]
     [InlineData("DE1")]
     [InlineData("127.0.0.1")]
     public async Task TheSameNodeNamedTwiceByNameOrAddressIsFine(string asked)

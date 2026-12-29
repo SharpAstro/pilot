@@ -32,23 +32,6 @@ public static partial class PilotCommand
             }
         }
 
-        // Runs run on the node a named argument names (as --node takes it), refusing in words one below the wire that has the verbs.
-        private async Task<int> OnNamedNode(string named, CancellationToken ct, Func<NodeClient, Task<int>> run)
-        {
-            var (target, here, unknown) = await NodeTargets.ResolveAsync(named, ct, socket: hereSocket);
-            if (unknown is not null)
-            {
-                throw new UsageException(unknown);
-            }
-            using var client = await NodeTargets.ConnectAsync(target, hereSocket, ct, here: here);
-            await SeeWhoSpeaksAsync(client, ct);
-            if (NodeLabelsWire.WireProblem(await client.GetNodeAsync(ct)) is { } old)
-            {
-                throw new UsageException(old);
-            }
-            return await run(client);
-        }
-
         /// <summary>
         /// Pairs this machine with the node at <paramref name="target"/>, as pilot connect does: this machine's own node asks (<see cref="Verbs.Pair"/>). The code to type over there is said here, and the one that the other
         /// machine then shows is taken at the terminal the command runs in, else in the pairing's window on this machine; the command waits for that.

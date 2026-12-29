@@ -195,34 +195,50 @@ public static partial class PilotCommand
             ThisMachine(command, (parseResult, ct) => OnNodeAsync(parseResult, null, true, run, ct));
 
         // A command that names its node in an argument (as --node takes it): a --node that names another node is refused before anything is sent.
+        // It then runs on that node as every command does (OnNodeAsync), so it waits out a restart and says what every command says of a node
+        // that does not answer. A node below the wire that has these verbs is refused in words.
         Command NamedNode(NamedNodeCommand command, Argument<string> argument, Func<ParseResult, NodeClient, CancellationToken, Task<int>> run)
         {
             command.SetAction(async (parseResult, ct) =>
             {
-                try
+                hereSocket = parseResult.GetValue(socket);
+                var named = parseResult.GetRequiredValue(argument);
+                // --node first, as every command looks at it before anything else: one that is no node's address is refused with no LAN listen.
+                var asked = parseResult.GetValue(node) is { } given && !string.Equals(given, named, StringComparison.OrdinalIgnoreCase) ? given : null;
+                (string? Node, bool Here, string? Why) other = default;
+                if (asked is not null)
                 {
-                    hereSocket = parseResult.GetValue(socket);
-                    var named = parseResult.GetRequiredValue(argument);
-                    if (parseResult.GetValue(node) is { } asked && !string.Equals(asked, named, StringComparison.OrdinalIgnoreCase))
+                    other = await NodeTargets.ResolveAsync(asked, ct, socket: hereSocket);
+                    if (other.Why is not null)
                     {
-                        var other = await NodeTargets.ResolveAsync(asked, ct, socket: hereSocket);
-                        var mine = other.Why is null ? await NodeTargets.ResolveAsync(named, ct, socket: hereSocket) : default;
-                        if ((other.Why ?? mine.Why) is { } unknown)
-                        {
-                            throw new UsageException(unknown);
-                        }
-                        if (!SameNode((other.Node, other.Here), (mine.Node, mine.Here)))
-                        {
-                            throw new UsageException($"pilot {PathOf(command)} names {PlainText.Line(named, 80)} and --node names {PlainText.Line(asked, 80)}, which is another node: name the node once");
-                        }
+                        await error.WriteLineAsync($"pilot: {other.Why}");
+                        return 2;
                     }
-                    return await OnNamedNode(named, ct, client => run(parseResult, client, ct));
                 }
-                catch (UsageException ex)
+                var (target, here, unknown) = await NodeTargets.ResolveAsync(named, ct, socket: hereSocket);
+                if (unknown is null && asked is not null && !SameNode((other.Node, other.Here), (target, here)))
                 {
-                    await error.WriteLineAsync($"pilot: {ex.Message}");
+                    unknown = $"pilot {PathOf(command)} names {PlainText.Line(named, 80)} and --node names {PlainText.Line(asked, 80)}, which is another node: name the node once";
+                }
+                if (unknown is not null)
+                {
+                    await error.WriteLineAsync($"pilot: {unknown}");
                     return 2;
                 }
+                return await OnNodeAsync(parseResult, target, here, async (p, client, token) =>
+                {
+                    var about = await client.GetNodeAsync(token);
+                    // An unpaired node answers who it is, so it is said here what a read of it says, before the write is refused.
+                    if (client.IsUnpaired)
+                    {
+                        throw new NotPairedException($"this machine is not paired with the node at {client.SocketPath}");
+                    }
+                    if (NodeLabelsWire.WireProblem(about) is { } old)
+                    {
+                        throw new UsageException(old);
+                    }
+                    return await run(p, client, token);
+                }, ct);
             });
             return command;
         }
