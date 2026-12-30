@@ -255,7 +255,8 @@ public static partial class DestructiveScan
         {
             bare + @"(?!\w)\s*(?:[-+*/%&|^]|<<|>>)?=(?!=|""?\$!""?(?=[\s;&|)]|$))",
             bare + @"(?!\w)\s*(?:\+\+|--|\[)",
-            @"(?:\+\+|--)\s*" + name + @"(?!\w)",
+            // Not an option: tail --pid=$pid.
+            @"(?:\+\+|--)\s*" + name + @"(?![\w=])",
             @"(?<![\w-])-[va]\s*[""']?" + name + @"(?!\w)",
         };
         if (bindings.Any(pattern => Regex.IsMatch(code, pattern, RegexOptions.Multiline)))
