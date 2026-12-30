@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Pilot.Contracts;
 using Pilot.Node.Sessions;
@@ -102,15 +103,47 @@ public sealed partial class ClaudeWorkerLauncher(
         return args;
     }
 
+    /// <summary>The Claude Code setting that has a session offer Remote Control, and so show in the Claude app's list, when it starts.</summary>
+    public const string RemoteControlSetting = "remoteControlAtStartup";
+
+    /// <summary>The <c>--settings</c> of a session that asked for no Remote Control: off whatever the person's own setting says (#2242).</summary>
+    public const string NoRemoteControlSettings = $"{{\"{RemoteControlSetting}\":false}}";
+
+    /// <summary>
+    /// The one <c>--settings</c> value of a start (given twice, only one counts). A start that asked for Remote Control keeps its own, if any. Every
+    /// other one has <see cref="RemoteControlSetting"/> off: alone, or added to its inline JSON. A path is passed as it is, and the file it names holds
+    /// the key itself (<see cref="HookCommands.DesignerSettings"/>).
+    /// </summary>
+    private static string? SettingsArgument(WorkerStart start)
+    {
+        var own = start.Settings is { Length: > 0 } given ? given : null;
+        if (start.RemoteControl)
+        {
+            return own;
+        }
+        if (own is null)
+        {
+            return NoRemoteControlSettings;
+        }
+        if (!own.StartsWith('{') || JsonNode.Parse(own) is not JsonObject json)
+        {
+            return own;
+        }
+        json[RemoteControlSetting] = false;
+        return json.ToJsonString();
+    }
+
     /// <summary>
     /// The options a session keeps for its life: Remote Control, name, permission mode, <c>--strict-mcp-config</c>, model,
-    /// effort, disallowed tools and allowed tools. A start passes them, and a resume of a session Claude Code no longer has them on file
+    /// effort, settings, disallowed tools and allowed tools. A start passes them, and a resume of a session Claude Code no longer has them on file
     /// for passes them again (<see cref="ClaudeCliDelivery.ResumeArguments"/>).
     /// </summary>
-    public static IReadOnlyList<string> SessionArguments(WorkerStart start)
+    /// <param name="start">What the session is started with.</param>
+    /// <param name="remoteControlFlag">False for a print-mode session, which asks for Remote Control on its stream instead of by the flag.</param>
+    public static IReadOnlyList<string> SessionArguments(WorkerStart start, bool remoteControlFlag = true)
     {
         var args = new List<string>();
-        if (start.RemoteControl)
+        if (start.RemoteControl && remoteControlFlag)
         {
             // Documented for interactive sessions; a background one takes it too (its record gains a bridgeSessionId).
             args.Add("--remote-control");
@@ -137,9 +170,9 @@ public sealed partial class ClaudeWorkerLauncher(
         {
             args.AddRange(["--effort", effort]);
         }
-        if (start.Settings is { Length: > 0 } settings)
+        if (SettingsArgument(start) is { } settings)
         {
-            // Session-scoped settings (a designer's synchronous write guard): kept on resume with the rest.
+            // Session-scoped settings (Remote Control off, a designer's synchronous write guard): kept on resume with the rest.
             args.AddRange(["--settings", settings]);
         }
         if (start.DisallowedTools is { Length: > 0 } denied)

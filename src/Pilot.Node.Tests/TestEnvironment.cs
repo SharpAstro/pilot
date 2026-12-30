@@ -13,6 +13,10 @@ internal static class TestEnvironment
     [ModuleInitializer]
     internal static void ClearClaudeCode() => Environment.SetEnvironmentVariable("CLAUDECODE", null);
 
+    /// <summary>No test reads the machine's own claude.ai login: <see cref="Pilot.Node.Sessions.ClaudeCli.StartInfo"/> reads it only when the key is set.</summary>
+    [ModuleInitializer]
+    internal static void ClearApiKey() => Environment.SetEnvironmentVariable(Pilot.Node.Sessions.ClaudeLogin.ApiKeyVariable, null);
+
     /// <summary>
     /// No test asks the node that runs on this machine: a command to another node asks this machine's own who is speaking (<c>pilot --node ...</c>), and without <c>--node-socket</c> that would be the developer's.
     /// </summary>

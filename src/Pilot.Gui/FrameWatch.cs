@@ -376,6 +376,7 @@ internal sealed class FrameWatch(ILogger logger, TimeSpan? slowFrame = null, Tim
             hash.Add(tower.ApiError, StringComparer.Ordinal);
             hash.Add(tower.ContextWindow > 0 ? $"{100.0 * tower.ContextTokens / tower.ContextWindow:0}" : null, StringComparer.Ordinal);
             hash.Add(tower.RemoteControlUrl, StringComparer.Ordinal);
+            hash.Add(tower.RemoteControlRefused, StringComparer.Ordinal);
         }
         hash.Add(cards.Summary, StringComparer.Ordinal);
         foreach (var card in cards.Open.Concat(cards.Merged).Concat(cards.Handled))

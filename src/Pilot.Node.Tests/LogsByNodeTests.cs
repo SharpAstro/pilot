@@ -118,6 +118,14 @@ public sealed class LogsByNodeTests : IAsyncLifetime
         output.ShouldNotContain("SE1");
     }
 
+    // Said by what only DE1's logs hold, never by the bare name: "de1" is also hex, and this machine's own lines name a commit hash (the version) and a random folder.
+    private static void ShouldHoldNothingOfDe1s(string output)
+    {
+        output.ShouldNotContain("== DE1 ");
+        output.ShouldNotContain("DE1 window line");
+        output.ShouldNotContain("marker of DE1's node");
+    }
+
     [Fact]
     public async Task AnotherNodesLogsAreItsOwnAndHeadedWithItsName()
     {
@@ -164,7 +172,7 @@ public sealed class LogsByNodeTests : IAsyncLifetime
 
         var (_, here, _) = await OnAsync(null);
         here.ShouldContain("== SE1 node: ");
-        here.ShouldNotContain("DE1");
+        ShouldHoldNothingOfDe1s(here);
     }
 
     [Theory]
@@ -177,7 +185,7 @@ public sealed class LogsByNodeTests : IAsyncLifetime
         exit.ShouldBe(0, output + error);
         output.ShouldContain($"== SE1 gui: {Path.Combine(Logs(Se1), "gui.log")} ==");
         output.ShouldContain("marker of SE1's node");
-        output.ShouldNotContain("DE1");
+        ShouldHoldNothingOfDe1s(output);
     }
 
     [Theory]

@@ -306,7 +306,7 @@ public sealed class StreamSession : IAsyncDisposable
         resume ? "--resume" : "--session-id", sessionId,
         // Never --remote-control: print mode takes the flag and does nothing with it (probed on Claude Code 2.1.348: no bridge id on the init
         // line or in the session's record). Remote Control is a control request on stdin, written once the process is up (RequestRemoteControlAsync).
-        .. ClaudeWorkerLauncher.SessionArguments(start with { RemoteControl = false }),
+        .. ClaudeWorkerLauncher.SessionArguments(start, remoteControlFlag: false),
         // Every permission prompt and every question arrives on stdout as a can_use_tool control request, answered by AnswerAsync.
         "--permission-prompt-tool", PermissionPromptTool,
     ];
