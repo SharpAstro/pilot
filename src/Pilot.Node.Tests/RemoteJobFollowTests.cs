@@ -102,6 +102,11 @@ public sealed class RemoteJobFollowTests : IDisposable
 
         public int Opened { get; private set; }
 
+        /// <summary>The position each open was given, in order.</summary>
+        public List<PeerStreamPoint?> Positions { get; } = [];
+
+        public Exception? FindThrows { get; set; }
+
         public int Open { get; private set; }
 
         public bool Down { get; set; }
@@ -148,6 +153,7 @@ public sealed class RemoteJobFollowTests : IDisposable
             lock (_gate)
             {
                 Opened++;
+                Positions.Add(after);
                 if (Down)
                 {
                     Release();
@@ -195,8 +201,9 @@ public sealed class RemoteJobFollowTests : IDisposable
             lock (_gate)
             {
                 FindCalls++;
+                Release();
             }
-            return Task.FromResult(History.GetValueOrDefault(remoteId));
+            return FindThrows is { } thrown ? Task.FromException<JobRow?>(thrown) : Task.FromResult(History.GetValueOrDefault(remoteId));
         }
 
         public Task<CommandResult> CancelJobAsync(string remoteId, string who, CancellationToken cancellationToken)
@@ -220,6 +227,16 @@ public sealed class RemoteJobFollowTests : IDisposable
         public void Snapshot(params JobRow[] rows) => Stream.Writer.TryWrite(new PeerJobRows(rows, Snapshot: true));
 
         public void Drop() => Stream.Writer.TryComplete(new IOException("connection reset"));
+
+        /// <summary>Ends the open stream with <paramref name="thrown"/>, or closes it from the peer's side when null.</summary>
+        public void End(Exception? thrown) => Stream.Writer.TryComplete(thrown);
+
+        /// <summary>The changed rows of the event numbered <paramref name="seq"/>; none for an event about no job, or a quiet stream.</summary>
+        public void PushAt(long seq, params JobRow[] rows) => Stream.Writer.TryWrite(new PeerJobRows(rows, Snapshot: false, At(seq)));
+
+        public void SnapshotAt(long seq, params JobRow[] rows) => Stream.Writer.TryWrite(new PeerJobRows(rows, Snapshot: true, At(seq)));
+
+        public static PeerStreamPoint At(long seq) => new("run-1", seq);
 
         /// <summary>Completes once <paramref name="condition"/> holds of the peer, looked at each change of it.</summary>
         public Task When(Func<bool> condition)
@@ -283,6 +300,19 @@ public sealed class RemoteJobFollowTests : IDisposable
     }
 
     private static string TextOf(CommandRequest say) => (say.Args ?? []).Single();
+
+    private static string Silent(DateTimeOffset since) => $"BB1 not answering since {since.ToLocalTime():HH:mm}";
+
+    /// <summary>The open stream ends, the backoff passes and the stream opened again is waited for.</summary>
+    private async Task ReopenAsync(RemoteJobs follow, Exception? ending)
+    {
+        var next = _peer.Opened + 1;
+        _peer.End(ending);
+        // The rescan's timer and the backoff's.
+        await _clock.WhenWaiting(2).WaitAsync(Ceiling, Ct);
+        _clock.Advance(follow.Backoff);
+        await _peer.When(() => _peer.Opened == next && _peer.Open == 1).WaitAsync(Ceiling, Ct);
+    }
 
     [Fact]
     public async Task AJobThatRunsThenEndsOnThePeerMovesTheMirrorRowAndTellsItsOwnerOnceWithItsLastLinesAndTheCommandToReadAllOfThem()
@@ -707,5 +737,220 @@ public sealed class RemoteJobFollowTests : IDisposable
         _jobs.CancelOwnedBy([OwnerId], "the owner ended").ShouldBe(1);
         await _jobs.MirrorCancelsSent();
         _peer.Cancels.ShouldBe(["j9", "j9"]);
+    }
+
+    [Fact]
+    public async Task ADroppedStreamIsOpenedAfterTheLastEventAppliedAndAnEndThatCameWhileItWasDownTellsTheOwnerOnce()
+    {
+        _state.PutJob(Mirror());
+        var follow = Follow();
+        await StartedAndOpenAsync(follow);
+        _peer.SnapshotAt(5, There(JobState.Running, step: "compiling"));
+        await Until(() => Row().Step == "compiling", "the running step");
+        _peer.PushAt(8, There(JobState.Running, step: "Passed 5 of 20"));
+        await Until(() => Row().Step == "Passed 5 of 20", "the later step");
+
+        // The drop, and one try that does not reach the peer: neither moves the position.
+        _peer.Down = true;
+        _peer.Drop();
+        await _clock.WhenWaiting(2).WaitAsync(Ceiling, Ct);
+        _clock.Advance(follow.Backoff);
+        await _peer.When(() => _peer.Opened == 2).WaitAsync(Ceiling, Ct);
+        await _clock.WhenWaiting(2).WaitAsync(Ceiling, Ct);
+        _peer.Down = false;
+        _clock.Advance(follow.Backoff * 2);
+        await _peer.When(() => _peer.Opened == 3 && _peer.Open == 1).WaitAsync(Ceiling, Ct);
+        _peer.Positions.ShouldBe([null, FakePeer.At(8), FakePeer.At(8)]);
+
+        // No snapshot: the end comes as a change since.
+        _peer.Lines = ["end came while down"];
+        _peer.PushAt(9, There(JobState.Succeeded, exit: 0));
+        await Told();
+
+        Row().State.ShouldBe(JobState.Succeeded);
+        TextOf(_said.ShouldHaveSingleItem()).ShouldContain("end came while down");
+    }
+
+    [Theory]
+    [InlineData("reset", true)]
+    [InlineData("refused", true)]
+    [InlineData("late", true)]
+    [InlineData("socket", true)]
+    [InlineData("closed", true)]
+    [InlineData("skipped", false)]
+    [InlineData("unreadable", false)]
+    public async Task ThePositionIsKeptOnlyOverALostConnectionOrAClosedStream(string ending, bool kept)
+    {
+        _state.PutJob(Mirror());
+        var follow = Follow();
+        await StartedAndOpenAsync(follow);
+        _peer.SnapshotAt(5, There(JobState.Running, step: "compiling"));
+        await Until(() => Row().Step == "compiling", "the running step");
+
+        await ReopenAsync(follow, ending switch
+        {
+            "reset" => new IOException("connection reset"),
+            "refused" => new HttpRequestException("connection refused"),
+            "late" => new TimeoutException("no answer"),
+            "socket" => new System.Net.WebSockets.WebSocketException("aborted"),
+            "skipped" => new InvalidDataException("out of order"),
+            "unreadable" => new System.Text.Json.JsonException("not a message"),
+            _ => null,
+        });
+
+        _peer.Positions.ShouldBe([null, kept ? FakePeer.At(5) : null]);
+    }
+
+    [Fact]
+    public async Task RowsWhoseApplyThrewLeaveNoPositionSoTheNextOpenTakesASnapshot()
+    {
+        _state.PutJob(Mirror());
+        var follow = Follow();
+        await StartedAndOpenAsync(follow);
+        _peer.SnapshotAt(5, There(JobState.Running, step: "compiling"));
+        await Until(() => Row().Step == "compiling", "the running step");
+
+        // A snapshot without the job, whose history read throws what no read is excused for.
+        _peer.FindThrows = new InvalidOperationException("a row that does not read");
+        _peer.SnapshotAt(9);
+        await _clock.WhenWaiting(2).WaitAsync(Ceiling, Ct);
+        _clock.Advance(follow.Backoff);
+        await _peer.When(() => _peer.Opened == 2 && _peer.Open == 1).WaitAsync(Ceiling, Ct);
+
+        _peer.Positions.ShouldBe([null, null]);
+    }
+
+    [Theory]
+    [InlineData("handed over")]
+    [InlineData("paired anew")]
+    [InlineData("back from away")]
+    public async Task AStreamOfANewRunIsOpenedWithNoPosition(string how)
+    {
+        _state.PutJob(Mirror());
+        var away = false;
+        var follow = Follow(_ => Volatile.Read(ref away));
+        await StartedAndOpenAsync(follow);
+        _peer.SnapshotAt(5, There(JobState.Running, step: "compiling"));
+        await Until(() => Row().Step == "compiling", "the running step");
+
+        switch (how)
+        {
+            case "handed over":
+                follow.HandedOver("BB1");
+                break;
+            case "paired anew":
+                _peer.HeldAs = "a-pairing";
+                await follow.LookAsync(Ct);
+                break;
+            default:
+                Volatile.Write(ref away, true);
+                await follow.LookAsync(Ct);
+                await _peer.When(() => _peer.Open == 0).WaitAsync(Ceiling, Ct);
+                Volatile.Write(ref away, false);
+                await follow.LookAsync(Ct);
+                break;
+        }
+        await _peer.When(() => _peer.Opened == 2 && _peer.Open == 1).WaitAsync(Ceiling, Ct);
+
+        _peer.Positions.ShouldBe([null, null]);
+    }
+
+    [Fact]
+    public async Task APeerHeardAgainAfterADropGivesTheRowItsStepFromBeforeTheSilenceWithNoNewRowOfTheJob()
+    {
+        _state.PutJob(Mirror());
+        var follow = Follow();
+        await StartedAndOpenAsync(follow);
+        _peer.SnapshotAt(5, There(JobState.Running, step: "compiling"));
+        await Until(() => Row().Step == "compiling", "the running step");
+
+        await ReopenAsync(follow, new IOException("connection reset"));
+        // The open alone hears nobody.
+        await Until(() => Row().Step == Silent(Noon), "the row saying the peer is silent");
+        _peer.PushAt(6);
+
+        await Until(() => Row().Step == "compiling", "the step from before the silence");
+        Row().State.ShouldBe(JobState.Running);
+    }
+
+    [Fact]
+    public async Task ARowStoredSilentWithNoStepKeptSaysTheHandOverOnceThePeerIsHeard()
+    {
+        _state.PutJob(Mirror() with { Step = "BB1 not answering since 09:00" });
+        _peer.Down = true;
+        var follow = Follow();
+        await follow.StartAsync(Ct);
+        await Until(() => Row().Step == Silent(Noon), "the row saying the peer is silent");
+        await _clock.WhenWaiting(2).WaitAsync(Ceiling, Ct);
+
+        _peer.Down = false;
+        _clock.Advance(follow.Backoff);
+        await _peer.When(() => _peer.Open == 1).WaitAsync(Ceiling, Ct);
+        _peer.PushAt(6);
+
+        await Until(() => Row().Step == "handed to BB1, which runs it as j9", "the hand-over step");
+    }
+
+    [Fact]
+    public async Task AHistoryReadThatFailedIsAskedAgainWhileTheStreamStaysUp()
+    {
+        _state.PutJob(Mirror());
+        _peer.FindThrows = new HttpRequestException("connection refused");
+        _peer.History["j9"] = There(JobState.Failed, exit: 3, error: "exit 3");
+        var follow = Follow();
+        await StartedAndOpenAsync(follow);
+        _peer.SnapshotAt(5);
+
+        // The rescan's timer and the asking's; a read that fails again is asked once more.
+        foreach (var call in Enumerable.Range(1, 2))
+        {
+            await _peer.When(() => _peer.FindCalls == call).WaitAsync(Ceiling, Ct);
+            await _clock.WhenWaiting(2).WaitAsync(Ceiling, Ct);
+            Row().EndedAt.ShouldBeNull();
+            if (call == 2)
+            {
+                _peer.FindThrows = null;
+            }
+            _clock.Advance(follow.Rescan);
+        }
+        await Told();
+
+        (Row().State, Row().ExitCode).ShouldBe((JobState.Failed, 3));
+        _said.Count.ShouldBe(1);
+        (_peer.FindCalls, _peer.Opened).ShouldBe((3, 1));
+    }
+
+    [Fact]
+    public async Task APeerThatTakesTheConnectionAndSaysNothingEndsTheRowWithLostTouch()
+    {
+        _state.PutJob(Mirror(timeout: TimeSpan.FromMinutes(10)));
+        var follow = Follow();
+        await StartedAndOpenAsync(follow);
+        _peer.SnapshotAt(5, There(JobState.Running, step: "compiling"));
+        await Until(() => Row().Step == "compiling", "the running step");
+
+        await ReopenAsync(follow, new TimeoutException("no pong"));
+        await Until(() => Row().Step == Silent(Noon), "the row saying the peer is silent");
+        _clock.Advance(TimeSpan.FromMinutes(11) + RemoteJobs.LostMargin);
+        await Told();
+
+        Row().Error.ShouldBe($"lost touch with BB1 since {Noon.ToLocalTime():HH:mm}");
+    }
+
+    [Fact]
+    public async Task AStreamThatWasUpAndQuietLongerThanTheTimeoutDoesNotLoseTheRowWhenItDrops()
+    {
+        _state.PutJob(Mirror(timeout: TimeSpan.FromMinutes(10)));
+        var follow = Follow();
+        await StartedAndOpenAsync(follow);
+        _peer.SnapshotAt(5, There(JobState.Running, step: "compiling"));
+        await Until(() => Row().Step == "compiling", "the running step");
+
+        _clock.Advance(TimeSpan.FromHours(1));
+        _peer.Down = true;
+        _peer.Drop();
+
+        await Until(() => Row().Step == Silent(Noon.AddHours(1)), "the row silent since the drop");
+        Row().EndedAt.ShouldBeNull();
     }
 }

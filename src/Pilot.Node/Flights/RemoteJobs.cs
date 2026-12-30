@@ -1,3 +1,5 @@
+using System.Collections.Concurrent;
+using System.Net.WebSockets;
 using System.Threading.Channels;
 using Microsoft.Extensions.Hosting;
 using Pilot.Contracts;
@@ -9,7 +11,7 @@ namespace Pilot.Node.Flights;
 /// as X says its job stands (state, step, counts, end) and wakes its owner once when the job ends there, with the last lines read from X, as the node tells its own jobs
 /// (<see cref="JobRunner.TellAsync"/>; the retell applies). One stream of X's job rows is open while any mirror row of X is queued or running, and none otherwise; it is opened at
 /// once when a hand-over puts a row (a signal, not a poll) and at start for the rows the store kept, and opened again after a drop on the <see cref="Backoff"/> that doubles. A peer
-/// that is away gets no stream. While X does not answer the row's step says since when; past the row's timeout and <see cref="LostMargin"/> since X was last heard the row ends failed
+/// that is away gets no stream. A stream that broke with its connection is opened after the last change applied, so a drop costs the changes since and not X's whole copy. While X does not answer the row's step says since when; past the row's timeout and <see cref="LostMargin"/> since X was last heard the row ends failed
 /// and its owner is told, so no worker waits forever. Every wait is on <see cref="TimeProvider"/> and has an end.
 /// </summary>
 /// <param name="state">The node's state: the mirror rows.</param>
@@ -39,6 +41,11 @@ public sealed class RemoteJobs(NodeState state, JobRunner jobs, Func<IFleet?> fl
 
         // What was held for the peer when its stream was opened (IFleetPeer.HeldAs).
         public string? HeldAs { get; } = heldAs;
+
+        // Under the gate: the mirror rows (row id, the job's id there) a snapshot did not list and whose history read failed, and the task asking again.
+        public Dictionary<string, string> Unread { get; } = new(StringComparer.Ordinal);
+
+        public Task? Rereading { get; set; }
     }
 
     private readonly object _gate = new();
@@ -49,6 +56,8 @@ public sealed class RemoteJobs(NodeState state, JobRunner jobs, Func<IFleet?> fl
     // The peers whose stream is delivering now, and those whose stream was found down.
     private readonly HashSet<string> _up = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _down = new(StringComparer.OrdinalIgnoreCase);
+    // The step each row had before it was marked silent, by row id. Read and written under the runner's row lock (UpdateMirror).
+    private readonly ConcurrentDictionary<string, string?> _stepBefore = new(StringComparer.Ordinal);
     // At most one signal waits: a hand-over (or a test) wakes the look at once.
     private readonly Channel<bool> _wake = Channel.CreateBounded<bool>(new BoundedChannelOptions(1) { FullMode = BoundedChannelFullMode.DropWrite, SingleReader = true });
 
@@ -58,7 +67,8 @@ public sealed class RemoteJobs(NodeState state, JobRunner jobs, Func<IFleet?> fl
     /// <summary>
     /// A hand-over to <paramref name="peer"/> has put a mirror row. A stream of that peer already open may have delivered the new job's rows (its whole run, for a short one)
     /// before the row was put, and those were dropped, as rows of no mirror; so that stream is let go and the look now opens a fresh one, whose snapshot settles the row
-    /// (from the peer's in-play list, or from its history once it has ended).
+    /// (from the peer's in-play list, or from its history once it has ended). The stream's position goes with the run let go, so the fresh one opens with none: a resume
+    /// would not bring the dropped rows again, and only a snapshot settles them.
     /// </summary>
     internal void HandedOver(string peer)
     {
@@ -247,55 +257,113 @@ public sealed class RemoteJobs(NodeState state, JobRunner jobs, Func<IFleet?> fl
         _tasks.Add(task);
     }
 
+    // Keeps the peer's stream open for one run. `after` is this run's position: the place after the last rows applied, never of rows only read, so rows whose apply was cut or
+    // threw come again. It is kept only over a lost connection or a stream the peer closed, so a bad event cannot come back for ever. It goes with the run: a hand-over, a
+    // changed pairing and a peer back from away get a new run, which opens with none, since rows that came before a mirror row was put were dropped and only a snapshot
+    // settles them.
     private async Task KeepAsync(IFleetPeer peer, Run run, CancellationToken stopping)
     {
         var wait = Backoff;
-        while (!stopping.IsCancellationRequested)
+        PeerStreamPoint? after = null;
+        try
         {
-            try
+            while (!stopping.IsCancellationRequested)
             {
-                await foreach (var rows in peer.JobsAsync(after: null, stopping).ConfigureAwait(false))
+                var heard = false;
+                try
                 {
-                    lock (_gate)
+                    await foreach (var rows in peer.JobsAsync(after, stopping).ConfigureAwait(false))
+                    {
+                        bool wasDown;
+                        lock (_gate)
+                        {
+                            _heard[peer.Name] = time.GetUtcNow();
+                            _up.Add(peer.Name);
+                            wasDown = _down.Remove(peer.Name);
+                        }
+                        heard = true;
+                        wait = Backoff;
+                        // None while the rows are applied: an apply that is cut or throws leaves no position, and the next open takes a snapshot.
+                        after = null;
+                        if (wasDown)
+                        {
+                            RestoreSteps(peer.Name, rows);
+                        }
+                        await ApplyAsync(peer, run, rows, stopping).ConfigureAwait(false);
+                        after = rows.At;
+                    }
+                }
+                catch (OperationCanceledException) when (stopping.IsCancellationRequested)
+                {
+                    return;
+                }
+                catch (PeerAwayException)
+                {
+                    // Skipped, not failed: the peer is away, and the next look lets this stream go.
+                    after = null;
+                }
+                catch (Exception ex) when (ex is not OutOfMemoryException)
+                {
+                    if (ex is not (WebSocketException or HttpRequestException or TimeoutException or IOException))
+                    {
+                        after = null;
+                    }
+                    await Error.WriteLineAsync($"remote jobs: {peer.Name}'s job stream failed, opening it again in {(wait.TotalSeconds < 120 ? $"{wait.TotalSeconds:0} s" : $"{wait.TotalMinutes:0} min")}: {ex.Message}").ConfigureAwait(false);
+                }
+                lock (_gate)
+                {
+                    // A stream that gave something was heard until it ended, however long it had been quiet.
+                    if (heard)
                     {
                         _heard[peer.Name] = time.GetUtcNow();
-                        _up.Add(peer.Name);
-                        _down.Remove(peer.Name);
                     }
-                    wait = Backoff;
-                    await ApplyAsync(peer, rows, stopping).ConfigureAwait(false);
+                    _up.Remove(peer.Name);
+                    _down.Add(peer.Name);
                 }
+                // The backoff timer is set before the silence is judged, so what judges it sees the wait begun.
+                var backoff = Task.Delay(wait, time, stopping);
+                try
+                {
+                    var open = state.Jobs().Where(j => IsOpen(j) && string.Equals(j.Node, peer.Name, StringComparison.OrdinalIgnoreCase)).ToList();
+                    await JudgeSilenceAsync(peer.Name, open, stopping).ConfigureAwait(false);
+                    await backoff.ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) when (stopping.IsCancellationRequested)
+                {
+                    return;
+                }
+                wait = TimeSpan.FromTicks(Math.Min(wait.Ticks * 2, MaxBackoff.Ticks));
             }
-            catch (OperationCanceledException) when (stopping.IsCancellationRequested)
-            {
-                return;
-            }
-            catch (PeerAwayException)
-            {
-                // Skipped, not failed: the peer is away, and the next look lets this stream go.
-            }
-            catch (Exception ex) when (ex is not OutOfMemoryException)
-            {
-                await Error.WriteLineAsync($"remote jobs: {peer.Name}'s job stream failed, opening it again in {(wait.TotalSeconds < 120 ? $"{wait.TotalSeconds:0} s" : $"{wait.TotalMinutes:0} min")}: {ex.Message}").ConfigureAwait(false);
-            }
+        }
+        finally
+        {
+            // The asking again ends with the run.
+            StopQuietly(run.Stop);
+            Task? rereading;
             lock (_gate)
             {
-                _up.Remove(peer.Name);
-                _down.Add(peer.Name);
+                rereading = run.Rereading;
             }
-            // The backoff timer is set before the silence is judged, so what judges it sees the wait begun.
-            var backoff = Task.Delay(wait, time, stopping);
-            try
+            if (rereading is not null)
             {
-                var open = state.Jobs().Where(j => IsOpen(j) && string.Equals(j.Node, peer.Name, StringComparison.OrdinalIgnoreCase)).ToList();
-                await JudgeSilenceAsync(peer.Name, open, stopping).ConfigureAwait(false);
-                await backoff.ConfigureAwait(false);
+                await rereading.ConfigureAwait(false);
             }
-            catch (OperationCanceledException) when (stopping.IsCancellationRequested)
+        }
+    }
+
+    // The peer is heard again after a drop. A resume brings no snapshot, so a row these rows do not name gets back the step it had before the silence here.
+    private void RestoreSteps(string name, PeerJobRows rows)
+    {
+        foreach (var row in state.Jobs().Where(j => IsOpen(j) && string.Equals(j.Node, name, StringComparison.OrdinalIgnoreCase)).ToList())
+        {
+            if (rows.Rows.Any(r => r.Id == row.RemoteId))
             {
-                return;
+                // Merge says this one.
+                continue;
             }
-            wait = TimeSpan.FromTicks(Math.Min(wait.Ticks * 2, MaxBackoff.Ticks));
+            jobs.UpdateMirror(row.Id, current => IsSilentStep(current) && current is { Node: { } node, RemoteId: { } remoteId }
+                ? current with { Step = _stepBefore.TryRemove(current.Id, out var before) ? before : JobRunner.HandedStep(node, remoteId) }
+                : current);
         }
     }
 
@@ -306,7 +374,7 @@ public sealed class RemoteJobs(NodeState state, JobRunner jobs, Func<IFleet?> fl
         bool silent;
         lock (_gate)
         {
-            silent = !_up.Contains(name) && _down.Contains(name);
+            silent = IsSilent(name);
             since = _heard.TryGetValue(name, out var heard) ? heard : time.GetUtcNow();
         }
         if (!silent)
@@ -321,16 +389,35 @@ public sealed class RemoteJobs(NodeState state, JobRunner jobs, Func<IFleet?> fl
             {
                 var lost = $"lost touch with {name} since {since.ToLocalTime():HH:mm}";
                 await jobs.EndMirrorAsync(row.Id, current => current with { State = JobState.Failed, Error = lost, Step = lost, EndedAt = now }, _ => Task.FromResult<string[]>([]), stopping).ConfigureAwait(false);
+                _stepBefore.TryRemove(row.Id, out _);
             }
             else if (row.Step != said)
             {
-                jobs.UpdateMirror(row.Id, current => current with { Step = said });
+                jobs.UpdateMirror(row.Id, current =>
+                {
+                    // Looked at again under the row lock: a peer heard since puts the steps back under the same lock, so no silence is written over that.
+                    lock (_gate)
+                    {
+                        if (!IsSilent(name))
+                        {
+                            return current;
+                        }
+                    }
+                    if (!IsSilentStep(current))
+                    {
+                        _stepBefore[current.Id] = current.Step;
+                    }
+                    return current with { Step = said };
+                });
             }
         }
     }
 
+    // Under the gate.
+    private bool IsSilent(string name) => !_up.Contains(name) && _down.Contains(name);
+
     // What a peer's job stream said: each row that is a mirror's job moves the mirror; a snapshot also settles the jobs it does not list.
-    private async Task ApplyAsync(IFleetPeer peer, PeerJobRows rows, CancellationToken stopping)
+    private async Task ApplyAsync(IFleetPeer peer, Run run, PeerJobRows rows, CancellationToken stopping)
     {
         // Only the stream's place moved: nothing to apply.
         if (rows is { Snapshot: false, Rows.Length: 0 })
@@ -350,7 +437,7 @@ public sealed class RemoteJobs(NodeState state, JobRunner jobs, Func<IFleet?> fl
             }
             else if (rows.Snapshot)
             {
-                await SettleMissingAsync(peer, mirror, remoteId, stopping).ConfigureAwait(false);
+                await SettleMissingAsync(peer, run, mirror, remoteId, stopping).ConfigureAwait(false);
             }
         }
     }
@@ -370,18 +457,29 @@ public sealed class RemoteJobs(NodeState state, JobRunner jobs, Func<IFleet?> fl
         }
     }
 
-    // A job the peer's in-play list does not hold: looked for in its history once, then called lost. A peer that does not answer the history read leaves it for the next snapshot.
-    private async Task SettleMissingAsync(IFleetPeer peer, JobRow mirror, string remoteId, CancellationToken stopping)
+    // A job the peer's in-play list does not hold: looked for in its history once, then called lost. A peer that does not answer the history read is asked again (RereadAsync),
+    // since a stream that stays up or resumes brings no next snapshot.
+    private async Task SettleMissingAsync(IFleetPeer peer, Run run, JobRow mirror, string remoteId, CancellationToken stopping)
     {
         JobRow? found;
         try
         {
             found = await peer.FindJobAsync(remoteId, stopping).ConfigureAwait(false);
         }
-        catch (Exception ex) when (ex is HttpRequestException or TimeoutException or IOException or System.Net.WebSockets.WebSocketException)
+        catch (Exception ex) when (ex is HttpRequestException or TimeoutException or IOException or WebSocketException)
         {
             await Error.WriteLineAsync($"remote jobs: {peer.Name}'s history was not read for {remoteId}: {ex.Message}").ConfigureAwait(false);
+            lock (_gate)
+            {
+                run.Unread[mirror.Id] = remoteId;
+                // Under the gate, which the asking takes to say it is over, so a row is never added to one that has ended.
+                run.Rereading ??= RereadAsync(peer, run, stopping);
+            }
             return;
+        }
+        lock (_gate)
+        {
+            run.Unread.Remove(mirror.Id);
         }
         if (found is not null)
         {
@@ -391,6 +489,48 @@ public sealed class RemoteJobs(NodeState state, JobRunner jobs, Func<IFleet?> fl
         var at = time.GetUtcNow();
         var gone = $"{remoteId} is no longer on {peer.Name}: it is in neither its in-play list nor its history";
         await jobs.EndMirrorAsync(mirror.Id, current => current with { State = JobState.Failed, Error = gone, Step = gone, EndedAt = at }, _ => Task.FromResult<string[]>([]), stopping).ConfigureAwait(false);
+    }
+
+    // Asks the history again for the run's unread rows, at the pace of Rescan while the stream is up, one read at a time, until each is settled or ended. It is over once none
+    // is left, and ends with the run.
+    private async Task RereadAsync(IFleetPeer peer, Run run, CancellationToken stopping)
+    {
+        try
+        {
+            while (true)
+            {
+                await Task.Delay(Rescan, time, stopping).ConfigureAwait(false);
+                var open = state.Jobs().Where(IsOpen).ToDictionary(j => j.Id);
+                KeyValuePair<string, string>[] due;
+                lock (_gate)
+                {
+                    foreach (var ended in run.Unread.Keys.Where(id => !open.ContainsKey(id)).ToList())
+                    {
+                        run.Unread.Remove(ended);
+                    }
+                    if (run.Unread.Count == 0)
+                    {
+                        run.Rereading = null;
+                        return;
+                    }
+                    due = _up.Contains(peer.Name) ? [.. run.Unread] : [];
+                }
+                foreach (var (id, remoteId) in due)
+                {
+                    try
+                    {
+                        await SettleMissingAsync(peer, run, open[id], remoteId, stopping).ConfigureAwait(false);
+                    }
+                    catch (Exception ex) when (ex is not (OperationCanceledException or OutOfMemoryException))
+                    {
+                        await Error.WriteLineAsync($"remote jobs: job {id} was not settled from {peer.Name}'s history, asking again: {ex.Message}").ConfigureAwait(false);
+                    }
+                }
+            }
+        }
+        catch (OperationCanceledException) when (stopping.IsCancellationRequested)
+        {
+        }
     }
 
     /// <summary>
