@@ -21,8 +21,8 @@ public static partial class MergeGuard
     /// <summary>
     /// Why the line <paramref name="command"/>, run in <paramref name="folder"/>, is refused to a node session, or null when it is not: what <see cref="Decide"/> asks about a shell call, once it knows whose it is.
     /// </summary>
-    private static string? Reason(string command, string folder, bool powershell, GitQuery? git, Func<string, string?>? ghAlias, string? machine, string? jobFolder = null) =>
-        new Reader(git ?? RunGit, ghAlias ?? GhAliases(), new Lazy<string>(() => machine ?? Machine()), jobFolder).Read(command, folder, powershell);
+    private static string? Reason(string command, string folder, bool powershell, GitQuery? git, Func<string, string?>? ghAlias, string? machine, string? jobFolder = null, bool merges = true, SearchPlaces? places = null) =>
+        new Reader(git ?? RunGit, ghAlias ?? GhAliases(), new Lazy<string>(() => machine ?? Machine()), jobFolder, merges, places).Read(command, folder, powershell);
 
     /// <summary>
     /// <see cref="Decide"/> for a line that a node session hands the node to run (<c>pilot run</c>, a bench, a leg's check), which runs in the shell that <see cref="Flights.ShellScript"/> picks for it and in
@@ -49,7 +49,7 @@ public static partial class MergeGuard
     /// One line, read command by command as its shell runs them: where each one runs (<c>cd</c>, <c>pushd</c>, a subshell), what the line itself sets and writes before a command uses it, and what a command
     /// runs in a shell of its own. Made for one line and used once.
     /// </summary>
-    private sealed partial class Reader(GitQuery git, Func<string, string?> ghAlias, Lazy<string> machine, string? jobFolder)
+    private sealed partial class Reader(GitQuery git, Func<string, string?> ghAlias, Lazy<string> machine, string? jobFolder, bool merges, SearchPlaces? places)
     {
         /// <summary>A word as its program gets it, with the variables that this line sets put in; what a substitution in it prints is left out of <paramref name="Text"/>.</summary>
         private sealed record Arg(string Text, ShellWord Word)
@@ -78,7 +78,7 @@ public static partial class MergeGuard
         private readonly Dictionary<string, string?> _answers = new(StringComparer.Ordinal);
         private readonly Stopwatch _asking = new();
 
-        /// <summary>Why the first command of <paramref name="text"/> that merges or writes to a default branch is refused; null when none does.</summary>
+        /// <summary>Why the first command of <paramref name="text"/> is refused, by the merge rule (where it is asked for) or the search rule (where there are places); null when none is.</summary>
         public string? Read(string text, string folder, bool powershell, int depth = 0) => Walk(Trace(text, powershell, n => n), folder, [], powershell, depth);
 
         private string? Walk(List<ShellPart> parts, string folder, List<string> pushed, bool powershell, int depth)
@@ -142,23 +142,30 @@ public static partial class MergeGuard
         private string? Judge(Command command, int depth)
         {
             var args = command.Args.ConvertAll(a => a.Text);
-            switch (command.Program)
+            if (places is not null && SearchReason(command, places) is { } wide)
             {
-                case "gh":
-                    return GhReason(command, command.Args, depth);
-                case "git":
-                    return GitReason(command.Given("GIT_DIR") is { } place ? ["--git-dir", place, .. args] : args, command.Folder, depth);
-                case "curl" or "invoke-restmethod" or "irm" or "invoke-webrequest" or "iwr":
-                    return ApiReason(command, ApiCall.OfWeb(command.Program, command.Args, text => Known(text, command), file => Taken(file, command)));
-                case "claude":
-                    return ClaudeReason(args, machine);
-                // git's own programs by their full names: git-push is git push.
-                case var program when program.StartsWith("git-", StringComparison.Ordinal):
-                    return GitReason([program["git-".Length..], .. args], command.Folder, depth);
+                return wide;
             }
-            if (QueueScript(command, args) is ["enqueue" or "ready", ..] queued)
+            if (merges)
             {
-                return Merge($"`mq.sh {queued[0]}`");
+                switch (command.Program)
+                {
+                    case "gh":
+                        return GhReason(command, command.Args, depth);
+                    case "git":
+                        return GitReason(command.Given("GIT_DIR") is { } place ? ["--git-dir", place, .. args] : args, command.Folder, depth);
+                    case "curl" or "invoke-restmethod" or "irm" or "invoke-webrequest" or "iwr":
+                        return ApiReason(command, ApiCall.OfWeb(command.Program, command.Args, text => Known(text, command), file => Taken(file, command)));
+                    case "claude":
+                        return ClaudeReason(args, machine);
+                    // git's own programs by their full names: git-push is git push.
+                    case var program when program.StartsWith("git-", StringComparison.Ordinal):
+                        return GitReason([program["git-".Length..], .. args], command.Folder, depth);
+                }
+                if (QueueScript(command, args) is ["enqueue" or "ready", ..] queued)
+                {
+                    return Merge($"`mq.sh {queued[0]}`");
+                }
             }
             return depth < Deepest && ScriptOf(command, args) is var (script, powershell) ? Read(script, command.Folder, powershell, depth + 1) : null;
         }
@@ -219,9 +226,16 @@ public static partial class MergeGuard
             }
         }
 
-        private static void Move(Command command, List<string> dirs, ref string folder)
+        private void Move(Command command, List<string> dirs, ref string folder)
         {
-            var to = command.Args.Select(a => a.Text).FirstOrDefault(a => !a.StartsWith('-'));
+            // cmd's cd /d takes its switch for no folder.
+            var to = command.Args.Select(a => a.Text).FirstOrDefault(a => !a.StartsWith('-') && !(command.PowerShell && a.Equals("/d", StringComparison.OrdinalIgnoreCase)));
+            // bash's cd with nothing after it goes home.
+            if (places is not null && !command.PowerShell && command is { Program: "cd", Args.Count: 0 })
+            {
+                to = places.Home;
+            }
+            string Go(string from, string path) => places?.Resolve(from, path) ?? Resolve(from, path);
             switch (command.Program)
             {
                 case "popd" or "pop-location" when dirs.Count > 0:
@@ -230,10 +244,10 @@ public static partial class MergeGuard
                     break;
                 case "pushd" or "push-location" when to is not null:
                     dirs.Add(folder);
-                    folder = Resolve(folder, to);
+                    folder = Go(folder, to);
                     break;
                 case "cd" or "chdir" or "set-location" or "sl" when to is not null:
-                    folder = Resolve(folder, to);
+                    folder = Go(folder, to);
                     break;
             }
         }
@@ -372,6 +386,11 @@ public static partial class MergeGuard
         {
             var path = PathOf(file.Text, command);
             if (file.Word.Subs.Count > 0 || _files.TryGetValue(path, out var written) && written is null)
+            {
+                return null;
+            }
+            // Reading a file that is online only downloads it, and the guard is not the one to do that.
+            if (written is null && places?.UnderOneDrive(path) == true)
             {
                 return null;
             }

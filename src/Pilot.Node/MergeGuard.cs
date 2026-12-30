@@ -70,19 +70,20 @@ public static partial class MergeGuard
     internal static readonly string[] Shells = ["bash", "sh", "zsh", "dash"];
 
     /// <summary>
-    /// The hook's whole run: stdin in, the answer (if any) on <paramref name="stdout"/>, and 0. It holds two rules behind the one
-    /// installed handler: the merge rule (<see cref="Decide"/>) and the test rule (<see cref="TestGuard"/>, which refuses a direct
-    /// <c>dotnet test</c> in a session the node started), so setup installs and checks one entry, not two.
+    /// The hook's whole run: stdin in, the answer (if any) on <paramref name="stdout"/>, and 0. It holds three rules behind the one
+    /// installed handler: the merge rule and the search rule (<see cref="Decide"/>) and the test rule (<see cref="TestGuard"/>, which refuses a direct
+    /// <c>dotnet test</c> in a session the node started), so setup installs and checks one entry, not three.
     /// </summary>
     /// <param name="roster">The roster of node-started sessions; null takes the default data folder's.</param>
-    public static async Task<int> RunAsync(Stream stdin, TextWriter stdout, GitQuery? git = null, string? roster = null)
+    /// <param name="places">The places of the search rule; null takes this machine's.</param>
+    public static async Task<int> RunAsync(Stream stdin, TextWriter stdout, GitQuery? git = null, string? roster = null, SearchPlaces? places = null)
     {
         try
         {
             using var reader = new StreamReader(stdin, Encoding.UTF8);
             var json = await reader.ReadToEndAsync();
             bool OfTheNode() => TestGuard.IsNodeSession(json, rosterFile: roster);
-            if ((Decide(json, git, isNodeSession: OfTheNode) ?? TestGuard.Decide(json, OfTheNode)) is { } reason)
+            if ((Decide(json, git, isNodeSession: OfTheNode, places: places ?? SearchPlaces.Real()) ?? TestGuard.Decide(json, OfTheNode)) is { } reason)
             {
                 await stdout.WriteAsync(Answer(reason));
                 await stdout.FlushAsync();
@@ -132,13 +133,13 @@ public static partial class MergeGuard
 
     /// <summary>
     /// Why the PreToolUse input <paramref name="hookJson"/> is refused, or null to let it through: only a shell call
-    /// (<see cref="ShellCall"/>) of a node session whose command line has a part that merges, or writes to a default branch. A line that is not JSON, or any other tool's
-    /// call, passes.
+    /// (<see cref="ShellCall"/>) of a node session whose command line has a part that merges, or writes to a default branch, or, given <paramref name="places"/>, a call of
+    /// any session with a part that searches too widely (<c>MergeGuard.Search.cs</c>). A line that is not JSON, or any other tool's call, passes.
     /// </summary>
     /// <param name="machine">The machine's prefix, when the caller knows it (a test); else it is resolved only if a <c>claude --bg</c> start needs it.</param>
     /// <param name="isNodeSession">Whether the node started the session, whatever folder it is in now; asked when its folder does not say so (<see cref="Guarded"/>).</param>
     /// <param name="ghAlias">What one of gh's aliases stands for; null reads gh's own settings (<see cref="GhAliases"/>).</param>
-    public static string? Decide(string hookJson, GitQuery? git = null, string? machine = null, string? watchtowerFolder = null, Func<bool>? isNodeSession = null, Func<string, string?>? ghAlias = null)
+    public static string? Decide(string hookJson, GitQuery? git = null, string? machine = null, string? watchtowerFolder = null, Func<bool>? isNodeSession = null, Func<string, string?>? ghAlias = null, SearchPlaces? places = null)
     {
         try
         {
@@ -147,7 +148,8 @@ public static partial class MergeGuard
                 return null;
             }
             var folder = cwd ?? Environment.CurrentDirectory;
-            return Guarded(folder, watchtowerFolder) || isNodeSession?.Invoke() == true ? Reason(command, folder, powershell, git, ghAlias, machine, JobFolder(hookJson)) : null;
+            var merges = Guarded(folder, watchtowerFolder) || isNodeSession?.Invoke() == true;
+            return merges || places is not null ? Reason(command, folder, powershell, git, ghAlias, machine, JobFolder(hookJson), merges, places) : null;
         }
         catch (JsonException)
         {
