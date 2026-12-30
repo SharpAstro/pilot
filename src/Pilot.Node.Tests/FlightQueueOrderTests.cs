@@ -1,4 +1,5 @@
 using Pilot.Contracts;
+using Pilot.Node.Flights;
 using Shouldly;
 using Xunit;
 
@@ -240,5 +241,48 @@ public sealed class FlightQueueOrderTests
         QueueOrder.WaitsFor(items, ("DE1", "a"), ("de1", "C")).ShouldBeTrue();
         QueueOrder.WaitsFor(items, ("DE1", "A"), ("DE1", "D")).ShouldBeFalse();
         QueueOrder.WaitsFor(items, ("DE1", "D"), ("DE1", "A")).ShouldBeFalse();
+    }
+
+    // A flight of one repo as admission hands it to the order: High, with a rank when it was numbered.
+    private static FleetFlight Of(string code, string repo, int age, int rank, bool given = false, string? waits = null) =>
+        new("DE1", code, repo, waits is null ? AdmissionPhase.Ready : AdmissionPhase.Held)
+        {
+            Level = IssuePriority.High, Since = T0.AddMinutes(age), Place = rank, Given = given,
+            Waits = waits is null ? [] : [new FlightWait("DE1", waits, WaitKind.Connection)],
+        };
+
+    private static string[] CodesOf(IEnumerable<FleetFlight> flights, string repo)
+    {
+        var mine = flights.Where(f => f.Repo == repo).Select(f => f.Code).ToHashSet(StringComparer.Ordinal);
+        return [.. QueueOrder.Of(flights.Select(Admission.ItemOf)).Select(s => s.Code).Where(mine.Contains)];
+    }
+
+    [Fact]
+    public void AGivenPlaceHoldsInItsReposLineWhateverOtherReposAreNumberedAheadOfIt()
+    {
+        // Y1 to Y3 are older flights of another repo, numbered ahead of the given A. B, numbered behind A, gets a dependent (W).
+        FleetFlight[] flights =
+        [
+            Of("Y1", "y", 0, 0), Of("Y2", "y", 1, 1), Of("Y3", "y", 2, 2),
+            Of("A", "x", 3, 3, given: true), Of("B", "x", 4, 4), Of("W", "x", 5, 5, waits: "B"),
+        ];
+
+        CodesOf(flights, "x").ShouldBe(["A", "B", "W"]);
+    }
+
+    [Fact]
+    public void FlightsGivenInAnOrderKeepItBehindOlderFlightsOfOtherRepos()
+    {
+        string[] given = ["PIL2240", "PIL2023", "PIL2242", "PIL2243"];
+        FleetFlight[] flights =
+        [
+            .. Enumerable.Range(0, 20).Select(i => Of("OTHER" + i.ToString("00"), i % 2 == 0 ? "tianwen" : "dir", i, i)),
+            .. given.Select((code, i) => Of(code, "pilot", 100 + i, 20 + i, given: true)),
+            Of("PIL2152", "pilot", 110, 24), Of("PIL2246", "pilot", 111, 25, waits: "PIL2152"),
+        ];
+        string[] expected = [.. given, "PIL2152", "PIL2246"];
+
+        CodesOf(flights, "pilot").ShouldBe(expected);
+        CodesOf([.. flights.Where(f => f.Repo == "pilot")], "pilot").ShouldBe(expected);
     }
 }

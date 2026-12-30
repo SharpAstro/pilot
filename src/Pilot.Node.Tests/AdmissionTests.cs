@@ -153,6 +153,20 @@ public sealed class AdmissionTests
     }
 
     [Fact]
+    public void TheReposTurnGoesToItsGivenFlightWhateverOtherReposAreNumberedAheadOfIt()
+    {
+        FleetFlight Placed(string code, string repo, int age, int rank, bool given = false) =>
+            Flight(code, repo, AdmissionPhase.Ready, age: age) with { Level = IssuePriority.High, Place = rank, Given = given };
+        var input = Repo(
+            Placed("DIR1", "dir", 0, 0), Placed("DIR2", "dir", 1, 1), Placed("DIR3", "dir", 2, 2),
+            Placed("TIA1", "tianwen", 3, 3, given: true), Placed("TIA2", "tianwen", 4, 4),
+            Flight("TIA3", "tianwen", AdmissionPhase.Held, age: 5, waits: new FlightWait("DE1", "TIA2", WaitKind.Connection)) with { Level = IssuePriority.High });
+
+        Admission.Decide(input, Start("TIA1")).ShouldBeOfType<AdmissionDecision.Admit>();
+        Admission.Decide(input, Start("TIA2")).ShouldBeOfType<AdmissionDecision.Wait>().Why.ShouldContain("TIA1 goes first");
+    }
+
+    [Fact]
     public void APlaceNeverLiftsAFlightAboveAHigherLevel()
     {
         var input = Repo(
