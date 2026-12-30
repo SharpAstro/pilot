@@ -330,14 +330,31 @@ public static partial class NodeApp
         toGranted.MapGet(NodeWire.ChatRoute, (int? after, WatchtowerChat chat) =>
             Results.Json(ResponseEnvelope<ChatPage>.Ok(chat.Page(after ?? -1)), PilotJsonContext.Default.ResponseEnvelopeChatPage));
 
-        // What the token ledger says was spent over a window (5h, today, week): pilot spend. This machine only.
-        app.MapGet(NodeWire.SpendRoute, (string? window, SpendLedger ledger, NodeState state, TimeProvider time, NodeOptions options) =>
+        // What the token ledger says was spent over a window (5h, today, week): pilot spend, here and from a paired machine (#2023). The four spend routes read one
+        // ledger, so a window on another node is not left half filled.
+        toGranted.MapGet(NodeWire.SpendRoute, (string? window, SpendLedger ledger, NodeState state, TimeProvider time, NodeOptions options) =>
             ledger.Report(window ?? "today", time.GetUtcNow(), time.LocalTimeZone, state.Usage()) is { } report
                 ? Results.Json(ResponseEnvelope<SpendReport>.Ok(report with { Bench = Flights.BenchSpend.For(state.Jobs(), NodeSettings.Read(options.SettingsFile), time.GetUtcNow()) }), PilotJsonContext.Default.ResponseEnvelopeSpendReport)
                 : Results.Json(ResponseEnvelope<SpendReport>.Fail($"There is no window {window}; use {string.Join(", ", SpendWindows.Names)}", 400), PilotJsonContext.Default.ResponseEnvelopeSpendReport, statusCode: 400));
 
-        // The black box's decisions, oldest first: pilot decisions. This machine only, as spend is.
-        app.MapGet(NodeWire.DecisionsRoute, (string? flight, string? kind, string? since, NodeState state) =>
+        // The end of this node's own rolling logs, read from its data folder: pilot logs, here and from a paired machine (#2023). Only in this answer, never in the snapshot.
+        toGranted.MapGet(NodeWire.LogsRoute, async (string? which, string? tail, NodeOptions options, CancellationToken cancellationToken) =>
+        {
+            var lines = NodeLogs.DefaultTail;
+            var wrong = which is not null && !NodeLogs.Names.Contains(which) ? $"which is {string.Join(" or ", NodeLogs.Names)}, not {which}"
+                : tail is not null && !(int.TryParse(tail, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out lines) && lines >= 1) ? $"tail is a number of lines, 1 or more, not {tail}"
+                : null;
+            return wrong is not null
+                ? Results.Json(ResponseEnvelope<NodeLogs>.Fail(wrong, 400), PilotJsonContext.Default.ResponseEnvelopeNodeLogs, statusCode: 400)
+                : Results.Json(ResponseEnvelope<NodeLogs>.Ok(new NodeLogs
+                {
+                    Machine = options.Machine,
+                    Logs = await LogTail.ReadAsync(which is null ? NodeLogs.Names : [which], lines, Path.Combine(options.DataFolder, "logs"), cancellationToken),
+                }), PilotJsonContext.Default.ResponseEnvelopeNodeLogs);
+        });
+
+        // The black box's decisions, oldest first: pilot decisions, open to a paired machine as spend is.
+        toGranted.MapGet(NodeWire.DecisionsRoute, (string? flight, string? kind, string? since, NodeState state) =>
             since is { Length: > 0 } && !DateTimeOffset.TryParse(since, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AssumeLocal, out _)
                 ? Results.Json(ResponseEnvelope<DecisionReport>.Fail($"since is a time, not {since}", 400), PilotJsonContext.Default.ResponseEnvelopeDecisionReport, statusCode: 400)
                 : Results.Json(ResponseEnvelope<DecisionReport>.Ok(new DecisionReport
@@ -346,26 +363,26 @@ public static partial class NodeApp
                 }), PilotJsonContext.Default.ResponseEnvelopeDecisionReport));
 
         // What of that was spent for nothing kept: pilot spend --waste.
-        app.MapGet(NodeWire.SpendWasteRoute, (string? window, SpendLedger ledger, NodeState state, TimeProvider time) =>
+        toGranted.MapGet(NodeWire.SpendWasteRoute, (string? window, SpendLedger ledger, NodeState state, TimeProvider time) =>
             ledger.Waste(window ?? "today", time.GetUtcNow(), time.LocalTimeZone, state.Usage()) is { } waste
                 ? Results.Json(ResponseEnvelope<SpendWasteReport>.Ok(waste), PilotJsonContext.Default.ResponseEnvelopeSpendWasteReport)
                 : Results.Json(ResponseEnvelope<SpendWasteReport>.Fail($"There is no window {window}; use {string.Join(", ", SpendWindows.Names)}", 400), PilotJsonContext.Default.ResponseEnvelopeSpendWasteReport, statusCode: 400));
 
         // One flight's spend so far, per leg and round: the flight's page.
-        app.MapGet(NodeWire.SpendFlightRoute, (string? code, SpendLedger ledger, TimeProvider time) =>
+        toGranted.MapGet(NodeWire.SpendFlightRoute, (string? code, SpendLedger ledger, TimeProvider time) =>
             !string.IsNullOrWhiteSpace(code)
                 ? Results.Json(ResponseEnvelope<SpendFlightReport>.Ok(ledger.FlightReport(code, time.GetUtcNow()) ?? new SpendFlightReport { Flight = code, From = time.GetUtcNow(), To = time.GetUtcNow(), Messages = 0, Tokens = 0, Weighted = 0, Legs = [] }), PilotJsonContext.Default.ResponseEnvelopeSpendFlightReport)
                 : Results.Json(ResponseEnvelope<SpendFlightReport>.Fail("Give a flight code: ?code=PIL515", 400), PilotJsonContext.Default.ResponseEnvelopeSpendFlightReport, statusCode: 400));
 
         // Every flight's tokens so far in one read: the Flights page's rows, kept current between snapshots.
-        app.MapGet(NodeWire.SpendTokensRoute, (SpendLedger ledger) =>
+        toGranted.MapGet(NodeWire.SpendTokensRoute, (SpendLedger ledger) =>
             Results.Json(ResponseEnvelope<Dictionary<string, long>>.Ok(new Dictionary<string, long>(ledger.TokensByFlight(), StringComparer.OrdinalIgnoreCase)), PilotJsonContext.Default.ResponseEnvelopeDictionaryStringInt64));
 
         // A job's output, its end, for the Background tasks page; the whole is in its log, on this machine.
         // With its pid, the process tree under it and, when its wrapper has exited while a process it started holds it, that fact.
         // With ?all=1 its whole output instead (bounded), optionally only the lines matching ?grep=<regex> with ?context=<n> around each.
         // A job the node took out of its live state (#2038) is found here too: FindJob reads its row from the disk, where its log is.
-        app.MapGet(NodeWire.JobPattern, (string id, NodeState state) =>
+        toGranted.MapGet(NodeWire.JobPattern, (string id, NodeState state) =>
             state.FindJob(id) is { } job
                 ? Results.Json(ResponseEnvelope<JobRow>.Ok(job), PilotJsonContext.Default.ResponseEnvelopeJobRow)
                 : Results.Json(ResponseEnvelope<JobRow>.Fail($"There is no job {id}", 404), PilotJsonContext.Default.ResponseEnvelopeJobRow, statusCode: 404));
@@ -418,11 +435,12 @@ public static partial class NodeApp
                 : Results.BadRequest();
         });
 
-        // The new-flight wizard's reads: the repos a flight can be made in, and a repo's open issues (through gh). The settings are this machine's only.
-        app.MapGet(NodeWire.SettingsRoute, async (NodeSettingsCommands settings, CancellationToken cancellationToken) =>
+        // The settings and setup checks are read by a paired machine too (#2023): a secret's row says only that it is set. Changing them stays this machine's (Standing).
+        // Then the new-flight wizard's reads: the repos a flight can be made in, and a repo's open issues (through gh).
+        toGranted.MapGet(NodeWire.SettingsRoute, async (NodeSettingsCommands settings, CancellationToken cancellationToken) =>
             Results.Json(ResponseEnvelope<SettingsPage>.Ok(await settings.PageAsync(cancellationToken)), PilotJsonContext.Default.ResponseEnvelopeSettingsPage));
         // The setup checks run programs (netsh, gh): their own route, cached with the time they were measured.
-        app.MapGet(NodeWire.SettingsChecksRoute, async (NodeSettingsCommands settings, bool? refresh, CancellationToken cancellationToken) =>
+        toGranted.MapGet(NodeWire.SettingsChecksRoute, async (NodeSettingsCommands settings, bool? refresh, CancellationToken cancellationToken) =>
             Results.Json(ResponseEnvelope<SetupChecks>.Ok(await settings.SetupChecksAsync(refresh ?? false, cancellationToken)), PilotJsonContext.Default.ResponseEnvelopeSetupChecks));
         toGranted.MapGet(NodeWire.ReposRoute, (RepoCatalog repos) =>
             Results.Json(ResponseEnvelope<RepoInfo[]>.Ok(repos.Repos()), PilotJsonContext.Default.ResponseEnvelopeRepoInfoArray));

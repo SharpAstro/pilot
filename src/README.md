@@ -133,7 +133,9 @@ curl --unix-socket <path> http://localhost/api/v1/node
   each rolled to `<name>.1.log` at 4 MB (one old file is kept). Neither writes to stderr; only a catastrophic error the
   log cannot take (the log cannot be opened, or the process dies before it can write) goes there. `pilot logs [gui|node]
   [--tail N]` prints the last 50 lines (or N, taking the rest from the rolled file when the current one is short) of
-  each, under a heading with its path; it reads the files locally and needs no node.
+  each, under a heading with the machine's name and its path. This machine's are read from the files and need no node;
+  with `--node` (or `PILOT_NODE`) another node's are read through its `GET /api/v1/logs`, and a node too old to have it
+  is an error saying so.
 - **Every end leaves evidence (#1377):** `node-run.json` in the data folder is the run record: written at start (pid, start,
   version, parent, how it was started, whether it sits in a kill-on-close job) and given an exit reason by each planned way
   out (the stop, a restart, an update swap, a rollback, a store too new, a signal, an unhandled exception). `node.log` also
@@ -1573,7 +1575,7 @@ pilot git status|diff|log|commit|fetch|merge|sync [...]       # git in this plan
 pilot jobs                                     # the node's jobs, running first
 pilot job <id>                                 # one job: its output's path, and while it runs its pid and process tree (on Windows with its job object's members)
 pilot job <id> cancel [--force]                # stops it, running or waiting; its owner is told. --force kills the whole tree at once (see Jobs)
-pilot job <id> pause                           # freezes a running job's processes; it keeps its slot and its timeout stops
+pilot job <id> pause [--why <why>]             # freezes a running job's processes; it keeps its slot and its timeout stops
 pilot job <id> resume                          # lets a paused job run on
 pilot mcp                                      # these commands as an MCP server over stdio (see The MCP server)
 ```
@@ -1850,6 +1852,8 @@ runtime's processor count, a test host's default parallelism among it. It does n
 
 `pause-job job/<id>` freezes a running job's whole process tree (every process the node reads under it, on Windows the members of its job object too, which a walk by parent id misses under git-bash (#2093), and on Linux the job's process group; `pilot job <id> pause`, the `job_pause` MCP tool, **Pause** in the GUI) and `resume-job` thaws it (`pilot job <id> resume`, `job_resume`). A paused job stays Running, so it keeps its slot. Its row records `PausedAt` and `PausedFor` and is the truth: a restarted node finds a paused job still frozen and reading paused, and resume, cancel and the timeout reach it by pid as for any job. Its timeout does not count the time it is paused, and cancel or a timeout thaw the tree before they kill it, so nothing is left frozen behind.
 
+A pause keeps who paused and, with `pause --why`, why it waits and what would let it go on (`PausedBy`, `PausedWhy` on the row, one line); the `ok` line repeats the reason, so a node that dropped it shows. `pilot jobs` says `paused since Thu 17 Dec 09:03 by <who>: <why>` (the date only on another day, `LocalMoment`; the reason cut there and whole in `pilot job <id>`), and the Background tasks page and the flight page say the same beside `paused`. Resume, cancel and the job's end clear them. A job paused for 12 hours or more raises one For-you `job-paused` card, once per pause, offering Resume and Cancel; it closes when the job is resumed or ends.
+
 A worker that finishes its own leg is stopped after 90 s, once it has said its report. Claude Code tears down a worktree
 its `-w` session entered when that job ends by itself, keeping the branch; the node checks a plane out again from its
 branch before any worker goes in, and lands one that is already gone.
@@ -2056,6 +2060,9 @@ claude mcp add --scope user pilot-desk -- pilot mcp --node desk:7700   # a node 
 
 Every tool also takes an optional `node` argument (a name such as `DE1`, a host, or `host:port`, as `pilot nodes` lists
 them): a call with it runs on that node, a call without it on the server's own node. Resources stay on the server's node.
+The exceptions offer no `node` and refuse one: `nodes`, `nodes_add`, `nodes_remove` and `gui_overlaps` are about the
+server's own machine and run there even when the server was started with `--node`, and `node_label` and `node_taint`
+name their node in their first argument. `connect` keeps its own `node` argument, the node to pair with.
 A command that needs a path on the target machine (`--repo` of `flight_create` and the issue tools) says in its schema
 that on another node it is required and is that machine's checkout path; the refusal for a missing one names the node and
 points to the `repos` tool (`pilot repos --node <node>`) to learn it.
@@ -2785,6 +2792,17 @@ what goes on here (`NodeLan.OpenInfo`, `NodeInfo.Unpaired`): no sessions, no eve
 under the name of the machine it comes from (`SE2/gui`), so it passes for nobody here, the watchtower least. Hooks and the list of
 grants stay this machine's, and so does answering or revoking a grant. A grant is given by **pairing** the two machines and in no other way,
 over SSH too, and after that all they say to each other is encrypted (below).
+
+With `--node`, the reads of a paired machine answer for that node, and what they print names it where it would otherwise read as this
+machine's (#2023). `pilot spend`, `decisions`, `settings` and `job <id>` print the named node's own. The commands `job <id>` prints
+to copy, and the one `strays` (and the strays line of `status`) gives to end a process, carry `--node <name>`, since the same id on
+this machine is something else. `grants` says to run it on that node, and `grants revoke`, `settings set` and `settings setup` are
+refused there with the same advice (`settings set maintenance` excepted). A node too old to open one of these reads is an error that
+names it, its version and `pilot update --node <name>`; this machine never answers in its place.
+No command takes `--node` and ignores it. `pilot connect`, `nodes`, `nodes add`, `nodes remove` and `gui overlaps` are about
+this machine only: a `--node` naming another machine is refused, saying to run the command there, before anything is done
+(looking up a name it does not know may listen on the LAN). `PILOT_NODE` does not stop them, so they run here with it set.
+`node label` and `node taint` name their node first, and a `--node` naming another one is refused.
 **Taking a grant back ends what that machine is reading at once** (`NodeLan.EndGrantAsync`), an event stream it has open too.
 
 **A card's button gives another machine no more than the command behind it.** The person there answers this node's cards from their window,
@@ -3014,7 +3032,7 @@ beacon too; the address route works either way.
 pilot nodes                                    # the nodes announcing themselves on the LAN, by host:port; a paired one where it was proved, or that it was not reached
 pilot connect 192.168.1.20:47731               # pairs this machine with that node: each shows a code to type on the other
 pilot connect --code 123456                    # on the machine that was asked: types the code the other one shows
-pilot --node 192.168.1.20:47731 status         # any command, against that node (or PILOT_NODE=...)
+pilot --node 192.168.1.20:47731 status         # a command against that node (or PILOT_NODE=...); connect and nodes stay here
 pilot-gui --node 192.168.1.20:47731            # the whole window, its buttons and chat, on that node
 pilot grants / pilot grants revoke <id>        # on the node: which machines may command it, and taking that back
 ```
@@ -3151,8 +3169,8 @@ node's own state alone, so it answers at once: the settings rows, `Restart` and 
 checks run programs (`netsh`, `gh`), so they have their own route, `GET /api/v1/settings/checks`: `SetupChecks`, the
 checks as the node last measured them with `CheckedAt`, the time they were measured, and per check `Runs`, what reading it
 runs (`runs netsh`, `runs gh, which asks GitHub`) for a page's "checking…" line. They are cached for 10 seconds;
-`?refresh=true` runs them again, and `setup node <check>` refreshes them after its fix. Both routes are this machine's
-alone. `set node <key> …` answers with the changed setting's new row in `CommandResult.Setting` (a `SettingRow`, as the page
+`?refresh=true` runs them again, and `setup node <check>` refreshes them after its fix. A paired machine reads both routes
+too (a grant's on the LAN): a secret's row says only that it is set. Changing a setting stays this machine's. `set node <key> …` answers with the changed setting's new row in `CommandResult.Setting` (a `SettingRow`, as the page
 would show it after the change, on every path that saved it, the command-line-wins one included), so a page shows the new
 value from the answer and need not read the page again. `pilot settings` reads both routes and prints the checklist and
 the settings.
@@ -4012,7 +4030,7 @@ runs (in `devenv` and MSBuild `/nodemode` workers) is not seen; and a solution-w
 direct child, though other projects may still compile. A shared helper can so be ended under such a build. The node's own jobs are no
 clients of one (`BuildEnvironment` turns node reuse and shared compilation off). The strays also ride on the machine row (`MachineRow.Strays`, optional, so `NodeWire.Version`
 stays), which `pilot strays` lists with each one's why, command line and kill command, and the Machine part of `pilot status` shows
-as a `strays` line with one line under it for each. The sweep remembers a session's last process (pid and start, the first start seen for
+as a `strays` line with one line under it for each (with `--node`, both name the node and their commands carry `--node`). The sweep remembers a session's last process (pid and start, the first start seen for
 that pid) in memory only, so that a leftover of a session that ended can be tied to it by the lost parent's pid; a pid whose start
 changes while the session lives is forgotten, and a session that ends across a node restart is tied only by its folder or command line,
 so it is named on a card and never ended: a safe limitation.
@@ -4030,6 +4048,11 @@ A session the API stopped (its transcript's `apiError`, `usage_limit_reached` wi
 | (cards) | `answer card/<id> <choice>`, `dismiss card/<id> [why]`: verbs on `POST /api/v1/commands`. |
 | `GET /api/v1/sessions/<id>/transcript?after=<n>` | A session's transcript as entries after the n-th (its last 300 without one); a grant's on the LAN. |
 | `GET /api/v1/chat?after=<n>` | The watchtower's conversation as one feed across every watchtower there has been: a `ChatPage` of entries after the n-th (the last 300 without one) with a `divider` entry where a fresh watchtower began, whether it is working, its pending question and choices, and what is queued for it (see The chat); a grant's on the LAN. |
+| `GET /api/v1/jobs/<id>` | One job's row, live or kept on the node's disk after it left the live state; 404 when there is none; a grant's on the LAN. |
+| `GET /api/v1/spend?window=` | What the token ledger says was spent over `5h`, `today` or `week`; `/spend/waste`, `/spend/flight?code=` and `/spend/tokens` read the same ledger; a grant's on the LAN. |
+| `GET /api/v1/logs?which=gui\|node&tail=` | The end of the node's `logs/gui.log` and `logs/node.log` (both without `which`, 50 lines without `tail`), with the machine's name; a grant's on the LAN. |
+| `GET /api/v1/decisions?flight=&kind=&since=` | The black box's decisions, oldest first; a grant's on the LAN. |
+| `GET /api/v1/settings`, `/api/v1/settings/checks` | The node's settings and setup checks (see Settings); a grant's on the LAN, read only. |
 | `GET /api/v1/jobs/<id>/log` | The end of a job's output: its last 200 lines from its last 64 KiB, the log's length, and whether it was clipped; a grant's on the LAN. |
 | `GET /api/v1/repos` | The repos a flight can be made in, with their GitHub names; a grant's on the LAN. |
 | `GET /api/v1/repos/status` | Each repo's state, a `RepoStatus[]` from the node's cache (see Repo status); `?refresh=true` waits for a fresh read. A grant's on the LAN. |

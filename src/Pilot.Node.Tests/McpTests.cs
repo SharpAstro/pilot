@@ -45,6 +45,14 @@ public sealed class McpTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task JobPauseWithWhySendsTheReasonToTheNode()
+    {
+        await Serve(Server(), Initialize, Call(2, "job_pause", """{"job":"j1","why":"waits for the GPU"}"""));
+
+        _node.Sent.All.Single(c => c.Verb == Verbs.PauseJob).Why.ShouldBe("waits for the GPU");
+    }
+
+    [Fact]
     public async Task InitializeAnswersWithTheProtocolAndANotificationGetsNoReply()
     {
         var server = Server();
@@ -118,6 +126,7 @@ public sealed class McpTests : IAsyncLifetime
         tools.Keys.ShouldContain("leg_validate");
         tools.Keys.ShouldContain("job_cancel");
         tools.Keys.ShouldContain("job_pause");
+        tools["job_pause"].GetProperty("inputSchema").GetProperty("properties").TryGetProperty("why", out _).ShouldBeTrue();
         tools.Keys.ShouldContain("job_stop");
         tools.Keys.ShouldContain("job_follow");
         tools.Keys.ShouldContain("job_resume");
@@ -939,15 +948,22 @@ public sealed class McpTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task EveryToolTakesAnOptionalNode_ConnectKeepsItsOwn()
+    public async Task EveryToolTakesAnOptionalNode_SaveThoseAboutTheirOwnNode_ConnectKeepsItsOwn()
     {
         var replies = await Serve(Server(), Initialize, """{"jsonrpc":"2.0","id":2,"method":"tools/list"}""");
         var tools = replies[1].GetProperty("result").GetProperty("tools").EnumerateArray().ToList();
         tools.ShouldNotBeEmpty();
+        string[] noNode = ["nodes", "nodes_add", "nodes_remove", "gui_overlaps", "node_label", "node_taint"];
+        tools.Select(t => t.GetProperty("name").GetString()).ShouldContain("node_label");
         foreach (var tool in tools)
         {
             var schema = tool.GetProperty("inputSchema");
             var name = tool.GetProperty("name").GetString().ShouldNotBeNull();
+            if (noNode.Contains(name))
+            {
+                schema.GetProperty("properties").TryGetProperty("node", out _).ShouldBeFalse(name);
+                continue;
+            }
             schema.GetProperty("properties").TryGetProperty("node", out var node).ShouldBeTrue(name);
             node.GetProperty("type").GetString().ShouldBe("string", name);
             if (name != "connect")

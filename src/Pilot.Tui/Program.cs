@@ -508,7 +508,7 @@ Task<string?> Connect(string where, string machine)
         fleet.Said = FleetCommands.Pairing(machine, where);
         sessions.SayStatus = fleet.Said;
         Redraw();
-        var (granted, said) = await DashboardCommands.TryRunAsync($"connect {where}", nodeArgs, Who, stop.Token);
+        var (granted, said) = await DashboardCommands.TryRunAsync($"connect {where}", DashboardCommands.ConnectArgs(NodeSocket.Resolve(parsed.GetValue(socketOption))), Who, stop.Token);
         fleet.Said = FleetCommands.Paired(said);
         sessions.SayStatus = fleet.Said;
         Redraw();
@@ -569,7 +569,7 @@ home.OnReboot = flights.OnReboot = verb => Task.Run<string?>(async () =>
     Redraw();
     return refused;
 });
-// The Settings page: this machine's node only, as its route is.
+// The Settings page: this machine's node only, as its switches would be refused by another.
 if (remote is null)
 {
     // Take another node's range for a role, on this window's own node.

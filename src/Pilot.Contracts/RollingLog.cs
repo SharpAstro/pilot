@@ -48,6 +48,44 @@ public sealed class RollingLog
         _clock = clock ?? (() => DateTimeOffset.Now);
     }
 
+    /// <summary>
+    /// The log's last <paramref name="tail"/> lines, the rest taken from the rolled file when the current one is short of them; null when there is no current file.
+    /// Read alongside a writer that still has the files open, as the log is being appended to.
+    /// </summary>
+    public async Task<List<string>?> ReadTailAsync(int tail, CancellationToken cancellationToken)
+    {
+        if (await ReadLinesAsync(Path, cancellationToken).ConfigureAwait(false) is not { } lines)
+        {
+            return null;
+        }
+        if (lines.Count < tail && await ReadLinesAsync(RolledPath, cancellationToken).ConfigureAwait(false) is { } rolled)
+        {
+            lines.InsertRange(0, rolled.Skip(Math.Max(0, rolled.Count - (tail - lines.Count))));
+        }
+        lines.RemoveRange(0, Math.Max(0, lines.Count - tail));
+        return lines;
+    }
+
+    // A file's lines, or null when there is none (it may roll away between a look and the open).
+    private static async Task<List<string>?> ReadLinesAsync(string path, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using var reader = new StreamReader(stream);
+            var lines = new List<string>();
+            while (await reader.ReadLineAsync(cancellationToken).ConfigureAwait(false) is { } line)
+            {
+                lines.Add(line);
+            }
+            return lines;
+        }
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+        {
+            return null;
+        }
+    }
+
     /// <summary>Appends <paramref name="text"/>, one stamped line for each of its lines.</summary>
     /// <returns>False when the log could not be written (a caller with a catastrophic error says it elsewhere); true when it was, or there was nothing to write.</returns>
     public bool Write(string text)

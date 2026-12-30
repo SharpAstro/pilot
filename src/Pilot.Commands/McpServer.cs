@@ -25,8 +25,9 @@ namespace Pilot.Commands;
 /// <para>Every tool also takes an optional <c>node</c> (a name, a host or <c>host:port</c>): that call runs on that node,
 /// resolved as the server's own is (kept per name, a name not heard tried again, an unknown one a tool error pointing to the
 /// <c>nodes</c> tool); without it a call runs on the node the server started with. Resources stay on the server's node.
-/// The one command with its own <c>node</c> argument, <c>connect</c>, keeps its meaning: there the key is connect's host:port
-/// and the call itself stays on the server's node.</para>
+/// The one command with its own <c>node</c> argument, <c>connect</c>, keeps its meaning: there the key is connect's host:port.
+/// A command that is about its own node (<see cref="PilotCommand.OwnNodeCommand"/>: <c>nodes</c> and its two, <c>connect</c>,
+/// <c>gui overlaps</c>, <c>node label</c> and <c>node taint</c>) offers no node and is handed this machine's socket, whatever node the server started with.</para>
 /// <para>A server lives as long as its host session, so it outlives an update, and a host never restarts a stdio server
 /// it lost (Claude Code does not), so ending on an update would drop pilot's tools from the session until it is
 /// restarted by hand. The server the client started therefore watches the version installed beside it, after each message
@@ -493,7 +494,8 @@ internal sealed partial class McpServer(string cwd, string? node, string? socket
             "pilot's node. The tools are pilot's commands, named by their path (flight_create, leg_plan, check, cards, answer), and do what "
             + "the CLI does: a refusal says why. Inside a flight's plane a leg's tools need no leg named. The resources are the node's flights, "
             + "legs, cards and sessions as JSON; the designs are resources too (pilot://designs, and per design its record, DESIGN.md, screen renders as PNG and chat; resources/templates/list has the URIs; " + (notices ? "resources/subscribe on any of a design's URIs gets notifications/resources/updated when a version is published, the draft changes or its chat gets an entry, and notifications/resources/list_changed when a design is added or removed" : "read them again to see a change; there is no subscribing here") + "). Every tool takes an optional node (a name like DE1, a host, or host:port, as the nodes tool lists "
-            + "them) to run that call on another node; without it a call runs on the node this server started with, and the resources are always that node's.");
+            + "them) to run that call on another node; without it a call runs on the node this server started with, and the resources are always that node's. "
+            + "The exceptions take no node: nodes, nodes_add, nodes_remove and gui_overlaps are about the machine this server runs on, connect's node argument is the node to pair with, and node_label and node_taint name their node in their target argument.");
     }
 
     /// <summary>Runs the tool's command through the CLI's own handler, with what it printed as the result.</summary>
@@ -505,7 +507,7 @@ internal sealed partial class McpServer(string cwd, string? node, string? socket
         }
         var given = call.Arguments;
         string? named = null;
-        if (!OwnsNode(tool.Chain) && given is not null && given.TryGetValue(NodeKey, out var nodeValue))
+        if (!TakesNoNode(tool.Chain) && !OwnsNode(tool.Chain) && given is not null && given.TryGetValue(NodeKey, out var nodeValue))
         {
             given = new Dictionary<string, JsonElement>(given);
             given.Remove(NodeKey);
@@ -531,7 +533,9 @@ internal sealed partial class McpServer(string cwd, string? node, string? socket
         var error = new StringWriter();
         // The node wait's "waiting for it" line, kept apart from the command's stderr (#1470).
         var waited = new StringWriter();
-        var (target, here, unknown) = named is null ? await ResolvedAsync(cancellationToken) : await ResolvedNamedAsync(named, cancellationToken);
+        // A command that is about its own node is handed this machine's socket alone, never the node the server started with.
+        var (target, here, unknown) = TakesNoNode(tool.Chain) ? (null, true, null)
+            : named is null ? await ResolvedAsync(cancellationToken) : await ResolvedNamedAsync(named, cancellationToken);
         if (unknown is not null)
         {
             return new ToolCallResult([McpContent.OfText($"pilot: {unknown}")], IsError: true);
@@ -684,6 +688,9 @@ internal sealed partial class McpServer(string cwd, string? node, string? socket
     private static bool OwnsNode(Command[] chain) =>
         chain.Any(command => command.Arguments.Any(a => !a.Hidden && a.Name == NodeKey) || OwnOptions(command).Any(o => Key(o) == NodeKey));
 
+    /// <summary>Whether the command does not go where a node key would send it (<see cref="PilotCommand.OwnNodeCommand"/>): its tool offers none.</summary>
+    private static bool TakesNoNode(Command[] chain) => chain[^1] is PilotCommand.OwnNodeCommand;
+
     /// <summary>Every command with an action, by its tool name: its path from the root, joined with <c>_</c>, and the chain of commands along it (root excluded, the command itself last).</summary>
     internal static Dictionary<string, (string[] Path, Command[] Chain)> Tools(RootCommand root)
     {
@@ -758,7 +765,7 @@ internal sealed partial class McpServer(string cwd, string? node, string? socket
                 }
             }
         }
-        if (!OwnsNode(chain))
+        if (!TakesNoNode(chain) && !OwnsNode(chain))
         {
             properties[NodeKey] = new PropertySchema("string", "The node to run on: a name like DE1, a host, or host:port, as the nodes tool lists them (default: the node pilot mcp started with)");
         }

@@ -1,7 +1,7 @@
 namespace Pilot.Contracts;
 
 /// <summary>
-/// The Settings page (<c>GET /api/v1/settings</c>, this machine only): the node's settings, each with where its value
+/// The Settings page (<c>GET /api/v1/settings</c>, read by a paired machine too): the node's settings, each with where its value
 /// comes from. It is read from <c>settings.json</c> alone, so it answers at once; the setup checklist is apart, in
 /// <see cref="SetupChecks"/> (<c>GET /api/v1/settings/checks</c>), as it runs programs.
 /// </summary>
@@ -215,7 +215,7 @@ public static class SettingSources
 }
 
 /// <summary>
-/// The setup checklist (<c>GET /api/v1/settings/checks</c>, this machine only): the node's cache of the checks, with
+/// The setup checklist (<c>GET /api/v1/settings/checks</c>, read by a paired machine too): the node's cache of the checks, with
 /// when they were measured; <c>?refresh=true</c> runs them again.
 /// </summary>
 public sealed record SetupChecks

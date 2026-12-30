@@ -142,6 +142,7 @@ namespace Pilot.Contracts;
 [JsonSerializable(typeof(DecisionRow))]
 [JsonSerializable(typeof(DecisionReport))]
 [JsonSerializable(typeof(ResponseEnvelope<DecisionReport>))]
+[JsonSerializable(typeof(ResponseEnvelope<NodeLogs>))]
 [JsonSerializable(typeof(NodeInfo))]
 [JsonSerializable(typeof(WatchtowerHealth))]
 [JsonSerializable(typeof(NodeTrafficRow))]
