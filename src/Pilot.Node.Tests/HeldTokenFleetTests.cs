@@ -148,7 +148,7 @@ public sealed class HeldTokenFleetTests : IDisposable
         (await peer.ReposAsync(Ct)).ShouldBeNull();
         // Said by every read as what it is, so that nothing waits for the node as for one that is down.
         (await Should.ThrowAsync<NotPairedException>(() => peer.LoadAsync(Ct))).Message.ShouldBe("SE7 no longer lets this machine in: pair the two again");
-        await Should.ThrowAsync<NotPairedException>(async () => await peer.JobsAsync(Ct).GetAsyncEnumerator(Ct).MoveNextAsync());
+        await Should.ThrowAsync<NotPairedException>(async () => await peer.JobsAsync(after: null, Ct).GetAsyncEnumerator(Ct).MoveNextAsync());
         await Should.ThrowAsync<NotPairedException>(async () => await peer.PullRequestsAsync(Ct).GetAsyncEnumerator(Ct).MoveNextAsync());
         var refused = await peer.SendAsync(Note(), Ct);
         refused.Ok.ShouldBeFalse();

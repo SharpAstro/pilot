@@ -927,7 +927,7 @@ public sealed partial class PairingTests : IAsyncLifetime
         var fleet = new HeldTokenFleet(NodeTargets.TokenFile);
         var before = fleet.Peers().ShouldHaveSingleItem();
         await using var prs = before.PullRequestsAsync(Ct).GetAsyncEnumerator(Ct);
-        await using var jobs = before.JobsAsync(Ct).GetAsyncEnumerator(Ct);
+        await using var jobs = before.JobsAsync(after: null, Ct).GetAsyncEnumerator(Ct);
         // The job stream says its snapshot at once: it is up. The PR stream says nothing before SE1 has read.
         (await jobs.MoveNextAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(20), Ct)).ShouldBeTrue();
         var (nextRow, nextJobs) = (prs.MoveNextAsync().AsTask(), jobs.MoveNextAsync().AsTask());
@@ -940,7 +940,7 @@ public sealed partial class PairingTests : IAsyncLifetime
 
         (await nextJobs.WaitAsync(TimeSpan.FromSeconds(20), Ct)).ShouldBeFalse("what comes over the old stream is not taken");
         (await nextRow.WaitAsync(TimeSpan.FromSeconds(20), Ct)).ShouldBeFalse();
-        (await before.JobsAsync(Ct).GetAsyncEnumerator(Ct).MoveNextAsync()).ShouldBeFalse("nor is it opened again as it was");
+        (await before.JobsAsync(after: null, Ct).GetAsyncEnumerator(Ct).MoveNextAsync()).ShouldBeFalse("nor is it opened again as it was");
 
         // A relay stands where SE1 answers from here on, to read what the new stream puts on the wire.
         await using var relay = new RecordingRelay(Se1.Options.LanPort);
@@ -950,7 +950,7 @@ public sealed partial class PairingTests : IAsyncLifetime
         var after = fleet.Peers().ShouldHaveSingleItem();
         after.Endpoint.ShouldBe(relay.Endpoint);
         after.HeldAs.ShouldNotBe(before.HeldAs);
-        await using var again = after.JobsAsync(Ct).GetAsyncEnumerator(Ct);
+        await using var again = after.JobsAsync(after: null, Ct).GetAsyncEnumerator(Ct);
         (await again.MoveNextAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(20), Ct)).ShouldBeTrue();
         again.Current.Rows.ShouldHaveSingleItem().Id.ShouldBe("j1");
         relay.Passed.ShouldNotBeEmpty();

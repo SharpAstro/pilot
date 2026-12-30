@@ -142,7 +142,7 @@ public sealed class RemoteJobFollowTests : IDisposable
             return Task.FromResult(new CommandResult { Verb = command.Verb, Target = command.Target, Who = command.Who, Seq = 0, Ok = true, Made = Makes });
         }
 
-        public async IAsyncEnumerable<PeerJobRows> JobsAsync([System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken)
+        public async IAsyncEnumerable<PeerJobRows> JobsAsync(PeerStreamPoint? after, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken)
         {
             Channel<PeerJobRows> channel;
             lock (_gate)

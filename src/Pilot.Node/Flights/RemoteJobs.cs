@@ -254,7 +254,7 @@ public sealed class RemoteJobs(NodeState state, JobRunner jobs, Func<IFleet?> fl
         {
             try
             {
-                await foreach (var rows in peer.JobsAsync(stopping).ConfigureAwait(false))
+                await foreach (var rows in peer.JobsAsync(after: null, stopping).ConfigureAwait(false))
                 {
                     lock (_gate)
                     {
@@ -332,6 +332,11 @@ public sealed class RemoteJobs(NodeState state, JobRunner jobs, Func<IFleet?> fl
     // What a peer's job stream said: each row that is a mirror's job moves the mirror; a snapshot also settles the jobs it does not list.
     private async Task ApplyAsync(IFleetPeer peer, PeerJobRows rows, CancellationToken stopping)
     {
+        // Only the stream's place moved: nothing to apply.
+        if (rows is { Snapshot: false, Rows.Length: 0 })
+        {
+            return;
+        }
         var open = state.Jobs().Where(j => IsOpen(j) && string.Equals(j.Node, peer.Name, StringComparison.OrdinalIgnoreCase) && j.RemoteId is { Length: > 0 }).ToList();
         foreach (var mirror in open)
         {

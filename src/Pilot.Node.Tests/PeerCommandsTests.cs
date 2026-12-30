@@ -38,7 +38,7 @@ public sealed class PeerCommandsTests
 
         public IAsyncEnumerable<PullRequestsRow> PullRequestsAsync(CancellationToken cancellationToken) => throw new NotSupportedException();
 
-        public IAsyncEnumerable<PeerJobRows> JobsAsync(CancellationToken cancellationToken) => throw new NotSupportedException();
+        public IAsyncEnumerable<PeerJobRows> JobsAsync(PeerStreamPoint? after, CancellationToken cancellationToken) => throw new NotSupportedException();
 
         public Task<string[]> JobLastLinesAsync(string remoteId, CancellationToken cancellationToken) => throw new NotSupportedException();
 
