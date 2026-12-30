@@ -335,10 +335,17 @@ public sealed class PermissionGateTests
     }
 
     [Fact]
-    public async Task AFreshWaitOnACallThatNeedsAPersonRingsAtOnce()
+    public async Task AFreshWaitOnACallThatNeedsAPersonIsNeverSentRoundAndRingsOnceItOutlastsThePatience()
     {
         var watch = Watch("Bash: git push origin main", "permission to use Bash", waited: TimeSpan.FromSeconds(1));
 
+        await watch.LookAsync(Ct);
+
+        _said.ShouldBeEmpty();
+        Waiting().ShouldBeEmpty();
+
+        // Claude Code would have ended its own check's prompt by now, so this one waits on a person.
+        _time.Advance(watch.PromptPatience);
         await watch.LookAsync(Ct);
 
         _said.ShouldBeEmpty();
