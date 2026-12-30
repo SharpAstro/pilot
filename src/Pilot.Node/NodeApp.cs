@@ -108,7 +108,7 @@ public static partial class NodeApp
                 Kick = tracker.Kick,
                 IsWatchtower = id => services.GetRequiredService<Watchtower>().IsWatchtowerSession(id),
             };
-            tracker.Looked += asks.Looked;
+            tracker.ListingApplied += asks.Looked;
             // A held request is answered as the node begins to stop, so its shutdown waits for none.
             services.GetRequiredService<IHostApplicationLifetime>().ApplicationStopping.Register(asks.Stop);
             return asks;
