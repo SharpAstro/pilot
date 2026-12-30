@@ -33,7 +33,7 @@ public sealed partial class LegCommander
             throw new MergeBlockedException(MergeRefusals.Unclassified,
                 $"{flight.Code} has review notes not done ({string.Join("; ", unmade.Select(p => $"{p.Id}: {(p.Text.Length <= 80 ? p.Text : p.Text[..77] + "...")}"))}): each is done, needs no change, is pilot's to do, or is put off (another repo, owner decision, larger than the flight) before it merges");
         }
-        var ctx = new DeferredRoutes.Context(github, flight.RepoPath, flight.Code, flight.PullRequest, flights.Repos);
+        var ctx = new DeferredRoutes.Context(github, flight.RepoPath, flight.Code, flight.PullRequest, flights.Repos, planes);
         var number = flight.FollowUpIssue;
         number = await SettleFollowUpAsync(flight, number, cancellationToken);
         try
@@ -49,8 +49,8 @@ public sealed partial class LegCommander
             {
                 await DeferredRoutes.RouteAsync(ctx, routed, flight.DeferredFilings, "", (title, detail) => state.RaiseCard(CardBin.ForYou, DeferredRoutes.OwnerDecisionKind, Verbs.FlightTarget(flight.Code), title, detail),
                     lines => Record(flight.Code, f => f with { DeferredFilings = [.. (f.DeferredFilings ?? []), .. lines] }), call => OffLockAsync(null, call), cancellationToken,
-                    followUp: (repo, filed, title) => Record(flight.Code, f => f.RepoFollowUps.Any(x => string.Equals(x.Repo, repo, StringComparison.OrdinalIgnoreCase) && x.Issue == filed.Number)
-                        ? f : f with { RepoFollowUps = [.. f.RepoFollowUps, new CrossRepoFollowUp { Repo = repo, Issue = filed.Number, Title = title, At = time.GetUtcNow() }] }),
+                    followUp: (repo, filed, title, never) => Record(flight.Code, f => f.RepoFollowUps.Any(x => string.Equals(x.Repo, repo, StringComparison.OrdinalIgnoreCase) && x.Issue == filed.Number)
+                        ? f : f with { RepoFollowUps = [.. f.RepoFollowUps, new CrossRepoFollowUp { Repo = repo, Issue = filed.Number, Title = title, At = time.GetUtcNow(), NoFlight = never }] }),
                     recorded: flight.RepoFollowUps);
                 fresh = [.. fresh.Except(routed)];
             }

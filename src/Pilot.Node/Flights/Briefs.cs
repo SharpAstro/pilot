@@ -308,20 +308,23 @@ public static partial class Briefs
         $"Work that belongs to another repo is recorded with `{run} follow-up <owner/name> --title \"<title>\" --body \"<text>\" [--package]`, never with plain `gh issue create`. " +
         "With --package, for a change this flight needs as a published package before it can land, the node makes that repo's flight at once and holds this flight until its package is out; this flight's next leg bumps the pin. " +
         "Without it the follow-up's flight is made when this flight lands. Use --package only when this flight cannot land without it. " +
-        "For a review point, add `--point <its key>` (R1.6): the point is filed once, and its merge links it there instead of filing it again. An issue already open there for the point is tied with `--issue <n> --point <key>`, never filed again. A finding in this flight's own repo is fixed in the flight, not filed.";
+        "For a review point, add `--point <its key>` (R1.6): the point is filed once, and its merge links it there instead of filing it again. An issue already open there for the point is tied with `--issue <n> --point <key>`, never filed again. A finding in this flight's own repo is fixed in the flight, not filed. " +
+        "A repo without a PILOT.md does not fly: a follow-up there is an issue only, and nothing waits for it.";
 
     /// <summary>PIL1552: the worker's way through a leg that cannot pass until another repo changes and releases.</summary>
     internal static string DependencyBlockRule(string run) =>
         $"When your leg's check cannot pass until another repo changes and releases (a bug or a gap you traced to a dependency), record `{run} follow-up <owner/name> --package --title \"<title>\" --body \"<text>\"` with your diagnosis (file, line, what fails), " +
         $"then `{run} leg finish failed` naming the issue it opened; do not work round the dependency's bug in this repo. " +
-        "The node then holds the leg itself, as the flight is already held on that follow-up, and rings nobody.";
+        "The node then holds the leg itself, as the flight is already held on that follow-up, and rings nobody. " +
+        "A repo without a PILOT.md does not fly: the follow-up there is an issue only and nothing waits for it, so do what this repo can, or report the leg failed.";
 
     /// <summary>PIL401: the planner's one rule for work the issue needs in another repo: never a step of a leg, recorded with --package before the legs are laid.</summary>
     internal static string PlanOtherRepoRule(string run) =>
         "Work the issue needs in another repo is never laid as a step of a leg: no worker can do it in this plane. " +
         $"When this flight needs it released first, run `{run} follow-up <owner/name> --package --title \"<title>\" --body \"<text>\"` before the first `leg plan`, the body naming the API or behaviour the legs will use; " +
         "the node makes that repo's flight and holds this one. Then lay the legs for this repo, the first bumping the pin, and name the other flight in the planned summary. " +
-        "Work that can follow the landing is recorded without --package.";
+        "Work that can follow the landing is recorded without --package. " +
+        "A repo without a PILOT.md does not fly: the follow-up there is an issue only and nothing waits for it, so plan the legs for what this repo can do without it.";
 
     /// <summary>The line the worker is told: run the check and the classes touched, never the whole suite, which CI runs on the PR.</summary>
     internal const string WorkerScopeRule =

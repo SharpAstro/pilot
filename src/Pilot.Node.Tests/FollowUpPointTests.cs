@@ -12,6 +12,8 @@ namespace Pilot.Node.Tests;
 /// </summary>
 public sealed class FollowUpPointTests : ReviewTestsBase
 {
+    public FollowUpPointTests() => FlyingSiblings("pilot");
+
     private async Task<FlightRow> Flight(string issue = "41")
     {
         (await Run(Verbs.CreateFlight, Verbs.RepoTarget(Repo), "controller", issue, "Flight " + issue)).Ok.ShouldBeTrue();

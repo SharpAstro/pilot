@@ -13,6 +13,8 @@ namespace Pilot.Node.Tests;
 /// </summary>
 public sealed class FollowUpNoFlightCardTests : ReviewTestsBase
 {
+    public FollowUpNoFlightCardTests() => FlyingSiblings("widget");
+
     private static readonly DateTimeOffset Start = new(2026, 11, 24, 12, 0, 0, TimeSpan.Zero);
 
     private readonly FakeTime _time = new(Start);
@@ -163,7 +165,7 @@ public sealed class FollowUpNoFlightCardTests : ReviewTestsBase
         var issue = _github.IssuesCreated.ShouldHaveSingleItem();
         var number = _github.IssueRepos.Single(r => r.Value == issue.Repo).Key;
         var recorded = _state.Flights().Single(f => f.Code == flight.Code).RepoFollowUps.ShouldHaveSingleItem();
-        (recorded.Repo, recorded.Issue, recorded.Flight).ShouldBe(("SharpAstro/widget", number, null));
+        (recorded.Repo, recorded.Issue, recorded.Flight, recorded.NoFlight).ShouldBe(("SharpAstro/widget", number, "WID1", null));
         _github.IssueLabels[number].Keys.ShouldContain(DeferredRoutes.FrameworkLabel);
     }
 

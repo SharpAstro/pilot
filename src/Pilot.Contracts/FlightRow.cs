@@ -878,9 +878,17 @@ public sealed record CrossRepoFollowUp
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public DateTimeOffset? Resumed { get; init; }
 
-    /// <summary>The one line status and the PR body show: the issue, its title, its flight (or that there is none yet) and whether the package is needed.</summary>
-    public string Line() =>
-        $"{Repo}#{Issue}: {Title} ({(Flight is { Length: > 0 } f ? $"flight {f}{(Node is { Length: > 0 } n ? $" on {n}" : "")}{(Problem is { Length: > 0 } fp ? $"; not connected: {fp}" : "")}" : $"no flight yet{(Problem is { Length: > 0 } p ? $"; last try: {p}" : "")}")}{(Package ? ", this flight waits for its package" : ", made at land")}{(Via is { Length: > 0 } via ? $", via {via}" : "")})";
+    /// <summary>
+    /// Why no flight will be made for it (pilot #2089: its repo has no PILOT.md), so it is a plain issue: nothing makes, waits for or asks about its
+    /// flight. Null otherwise. A row marked so stays so: once the repo has its PILOT.md, a person flies the issue.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? NoFlight { get; init; }
+
+    /// <summary>The one line status and the PR body show: the issue, its title, its flight (or that there is none yet, or will be none) and whether the package is needed.</summary>
+    public string Line() => NoFlight is { Length: > 0 } never && Flight is not { Length: > 0 }
+        ? $"{Repo}#{Issue}: {Title} (a plain issue, no flight will be made: {never}{(Via is { Length: > 0 } from ? $", via {from}" : "")})"
+        : $"{Repo}#{Issue}: {Title} ({(Flight is { Length: > 0 } f ? $"flight {f}{(Node is { Length: > 0 } n ? $" on {n}" : "")}{(Problem is { Length: > 0 } fp ? $"; not connected: {fp}" : "")}" : $"no flight yet{(Problem is { Length: > 0 } p ? $"; last try: {p}" : "")}")}{(Package ? ", this flight waits for its package" : ", made at land")}{(Via is { Length: > 0 } via ? $", via {via}" : "")})";
 }
 
 /// <summary>A producer's package a connected consumer now takes: the version the node found on nuget.org when the consumer's wait was met.</summary>

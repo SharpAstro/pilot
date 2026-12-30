@@ -61,6 +61,23 @@ public static class PilotMd
         throw new FlightException(Unread(why));
     }
 
+    /// <summary>
+    /// <see cref="RequireAsync"/> for a caller that goes on without a flight: null when the repo flies, else the <see cref="Missing"/> words.
+    /// </summary>
+    /// <exception cref="FlightException">The file could not be read (<see cref="Unread"/>), which says nothing about whether it is there.</exception>
+    public static async Task<string?> WhyNotAsync(Planes planes, string repoPath, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await RequireAsync(planes, repoPath, cancellationToken);
+            return null;
+        }
+        catch (FlightException ex) when (ex.Message.StartsWith(MissingPhrase, StringComparison.Ordinal))
+        {
+            return ex.Message;
+        }
+    }
+
     /// <summary>What reading the file gave: its text, nothing (absent), or a refusal with the line count it was over.</summary>
     public readonly record struct Read(string? Text, int? TooLongBy)
     {
