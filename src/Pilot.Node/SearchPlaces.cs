@@ -4,18 +4,36 @@ namespace Pilot.Node;
 
 /// <summary>
 /// The places a search must not start at (#2256): the user's home folder, the folder that holds the homes and the OneDrive folders, and the paths as they are
-/// read against them. It works on the text of a path alone: nothing is looked up on disk, so it reads a Windows path on any machine and a test gives it places of its own.
+/// read against them. The places work on the text of a path alone, so they read a Windows path on any machine and a test gives them places of its own; the one thing
+/// looked up on disk is a file's <see cref="Attributes"/>, through a lookup that a test replaces.
 /// </summary>
 /// <param name="Home">The home folder of the user.</param>
 /// <param name="Windows">Whether the machine is a Windows one: drive letters, Git Bash's <c>/c</c> and no difference of case.</param>
 public sealed partial record SearchPlaces(string Home, bool Windows, string? OneDrive = null, string? OneDriveConsumer = null, string? OneDriveCommercial = null)
 {
+    /// <summary>The attributes of the file at a full path, or null when they cannot be read. Unless given, none can be.</summary>
+    public Func<string, FileAttributes?> Attributes { get; init; } = _ => null;
+
+    // Reading the attributes of a file that is online only downloads nothing.
+    private static FileAttributes? AttributesOf(string path)
+    {
+        try
+        {
+            return File.GetAttributes(path);
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
+
     /// <summary>This machine's places, the OneDrive folders from the variables that its client sets.</summary>
     public static SearchPlaces Real()
     {
         static string? Variable(string name) => Environment.GetEnvironmentVariable(name) is { Length: > 0 } value ? value : null;
         return new(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), OperatingSystem.IsWindows(),
-            Variable(nameof(OneDrive)), Variable(nameof(OneDriveConsumer)), Variable(nameof(OneDriveCommercial)));
+            Variable(nameof(OneDrive)), Variable(nameof(OneDriveConsumer)), Variable(nameof(OneDriveCommercial)))
+        { Attributes = AttributesOf };
     }
 
     private sealed record Parsed(string Root, List<string> Segments);

@@ -916,8 +916,8 @@ public sealed partial class NodeSetup(NodeOptions options, string nodePath, stri
 
     /// <summary>
     /// Whether the merge guard (<see cref="MergeGuard"/>) is in Claude Code's user-wide settings for this node's binary: a
-    /// PreToolUse hook on the tools that run a shell line, which refuses a merge made around the node. Not optional: without it a session
-    /// can merge a PR the node never guarded. A guard for another path (the node moved), or an older one on fewer tools, fails
+    /// PreToolUse hook on the tools that run a shell line, which refuses a merge made around the node, and on Grep, Glob and Read for the search rule. Not
+    /// optional: without it a session can merge a PR the node never guarded. A guard for another path (the node moved), or an older one on fewer tools, fails
     /// it too, and the fix replaces it.
     /// </summary>
     private SetupCheck MergeGuardCheck()
@@ -926,13 +926,15 @@ public sealed partial class NodeSetup(NodeOptions options, string nodePath, stri
         try
         {
             var text = File.Exists(SettingsFile) ? File.ReadAllText(SettingsFile) : "";
+            // Said on every failing line: an entry of ours that an earlier pilot wrote is not run for the three tools.
+            var older = MergeGuard.HasOlderMatcher(text) ? "; it is an older entry, so wide searches by Grep, Glob and Read are not refused until the guard is installed again" : "";
             if (options.Shared && text.Length > 0 && HasHttpGuard(text))
             {
-                return new SetupCheck { Key = MergeGuardKey, Title = Title, Ok = false, Line = $"others have an account on this computer, so the merge guard goes by the node's socket, not by a port as in {SettingsFile}: any of them can hold it while the node is down", Fix = "Install merge guard" };
+                return new SetupCheck { Key = MergeGuardKey, Title = Title, Ok = false, Line = $"others have an account on this computer, so the merge guard goes by the node's socket, not by a port as in {SettingsFile}: any of them can hold it while the node is down{older}", Fix = "Install merge guard" };
             }
             if (HttpPort > 0 && MergeGuard.HasCommand(text))
             {
-                return new SetupCheck { Key = MergeGuardKey, Title = Title, Ok = false, Line = $"{SettingsFile} runs the merge guard as a pilot-node command: it starts pilot-node on every Bash call", Fix = "Install merge guard" };
+                return new SetupCheck { Key = MergeGuardKey, Title = Title, Ok = false, Line = $"{SettingsFile} runs the merge guard as a pilot-node command: it starts pilot-node on every Bash call{older}", Fix = "Install merge guard" };
             }
             if (HttpPort > 0 && HookCommands.UrlNotAllowed(text, HookCommands.HooksUrl(HttpPort, NodeWire.HooksGuardRoute)))
             {
@@ -940,12 +942,14 @@ public sealed partial class NodeSetup(NodeOptions options, string nodePath, stri
                 var add = $"add {url} to allowedHttpHookUrls in {SettingsFile}";
                 var skips = $"allowedHttpHookUrls in {SettingsFile} does not include {url}, so Claude Code skips the merge guard";
                 return MergeGuard.Installed(text, nodePath, HttpPort, HttpToken)
-                    ? new SetupCheck { Key = MergeGuardKey, Title = Title, Ok = false, Line = skips, Fix = "Allow the URL", ByHand = [add] }
-                    : new SetupCheck { Key = MergeGuardKey, Title = Title, Ok = false, Line = $"{skips}; it is not installed for {nodePath} either", Fix = "Allow and install guard", ByHand = [add, "pilot settings setup merge-guard"] };
+                    ? new SetupCheck { Key = MergeGuardKey, Title = Title, Ok = false, Line = skips + older, Fix = "Allow the URL", ByHand = [add] }
+                    : new SetupCheck { Key = MergeGuardKey, Title = Title, Ok = false, Line = $"{skips}; it is not installed for {nodePath} either{older}", Fix = "Allow and install guard", ByHand = [add, "pilot settings setup merge-guard"] };
             }
             return MergeGuard.Installed(text, nodePath, HttpPort, HttpToken)
-                ? new SetupCheck { Key = MergeGuardKey, Title = Title, Ok = true, Line = $"in {SettingsFile}: gh pr merge, a merge by gh api and a push to a default branch are refused, pointing at pilot flight merge; a node session's direct dotnet test is refused, pointing at pilot run" }
-                : new SetupCheck { Key = MergeGuardKey, Title = Title, Ok = false, Line = $"not in {SettingsFile} for {nodePath}: a session can merge a PR, or push to main, around the node", Fix = "Install merge guard" };
+                ? new SetupCheck { Key = MergeGuardKey, Title = Title, Ok = true, Line = $"in {SettingsFile}: gh pr merge, a merge by gh api and a push to a default branch are refused, pointing at pilot flight merge; a node session's direct dotnet test is refused, pointing at pilot run; a search that starts too wide, and a search or a Read that would download an online-only OneDrive file, is refused" }
+                : older.Length > 0
+                    ? new SetupCheck { Key = MergeGuardKey, Title = Title, Ok = false, Line = $"the guard in {SettingsFile} is not the one for {nodePath} on every tool it reads{older}", Fix = "Install merge guard" }
+                    : new SetupCheck { Key = MergeGuardKey, Title = Title, Ok = false, Line = $"not in {SettingsFile} for {nodePath}: a session can merge a PR, or push to main, around the node", Fix = "Install merge guard" };
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
         {

@@ -92,7 +92,7 @@ public sealed class HookHttp(NodeOptions options, HookBook hooks, StopGate stopG
     }
 
     /// <summary>
-    /// The merge guard, the search rule and the test guard for one shell call's PreToolUse, composed as <see cref="MergeGuard.RunAsync"/> does:
+    /// The merge guard, the search rule and the test guard for the PreToolUse of one shell call, Grep, Glob or Read, composed as <see cref="MergeGuard.RunAsync"/> does:
     /// the deny it would print, or 204. It applies nothing to the <see cref="HookBook"/>, since the <c>*</c> PreToolUse hook already
     /// reports the call. The node's own options stand for what the hook process read from its environment, and a non-empty
     /// <c>X-Pilot-Session</c> header (<c>$PILOT_SESSION</c>, sent by the HTTP hook) counts as the node-session witness the variable was.

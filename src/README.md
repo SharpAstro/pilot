@@ -3421,7 +3421,7 @@ under the repo roots too. Defender shows its exclusions to an elevated process o
 to tell and says so, offering the (idempotent) fix.
 
 The **Merge guard** check (`setup node merge-guard`, not optional) says whether `~/.claude/settings.json` has the merge
-guard for this binary: a user-wide `PreToolUse` hook on the tools that run a shell line (matcher `Bash|PowerShell|Monitor`) running
+guard for this binary: a user-wide `PreToolUse` hook on the tools that run a shell line, and on `Grep`, `Glob` and `Read` (matcher `Bash|PowerShell|Monitor|Grep|Glob|Read`) running
 `pilot-node merge-guard` (see Hooks). It is TODO until its button (or `pilot-node setup`, or `pilot settings setup
 merge-guard`) installs it; a guard for another path of the binary, or an older one on fewer tools, fails it until the
 fix replaces it, and a second install changes nothing.
@@ -3967,7 +3967,7 @@ node, a slow one or a hook it cannot read prints nothing, which lets the stop th
 
 **The merge guard: merges lead back to the node.** `pilot-node merge-guard` is a second hook, installed user-wide by
 `pilot-node setup` (the **Merge guard** check; `pilot-node hooks remove` takes it out with the others) as a `PreToolUse`
-HTTP hook on the tools that run a shell line (`Bash`, `PowerShell`, the sessions' main shell on Windows, and `Monitor`) to
+HTTP hook on the tools that run a shell line (`Bash`, `PowerShell`, the sessions' main shell on Windows, and `Monitor`), and on `Grep`, `Glob` and `Read` for the search rule, to
 `POST /api/v1/hooks/guard` on the hooks port, with the same token and `X-Pilot-Session: $PILOT_SESSION` (`allowedEnvVars`), timeout 5 s:
 above what the guard gives git in all (2 s a call, and no further one once they took 2 s), as a deny that arrives after the timeout is
 lost and the call runs. The `pilot-node merge-guard` command stays for a node that serves no hooks port. It binds the sessions the node
@@ -4099,7 +4099,7 @@ A session the API stopped (its transcript's `apiError`, `usage_limit_reached` wi
 | `POST /api/v1/pair-back` | The end of a pairing, over the encrypted connection: the asker says that this node's code was typed right there, and is let in. |
 | `GET /api/v1/caller` | Whether the node sees an assistant in the program that asks (Who is speaking), for a command of that program to another machine's node. This machine only. |
 | `POST /api/v1/hooks` | One Claude Code hook's stdin, as `pilot-node hook` forwards it, or as Claude Code's HTTP hook posts it to the loopback hooks port 47733 (from a program of the node's own user, with the bearer token from `hook-token`, 401 without); 204, or the answer to a Stop it holds or a permission it allows. |
-| `POST /api/v1/hooks/guard` | A shell call's PreToolUse (Bash, PowerShell, Monitor), on the hooks port like the route above: the merge guard's or the test guard's deny, or 204. |
+| `POST /api/v1/hooks/guard` | The PreToolUse of a shell call (Bash, PowerShell, Monitor) or of a Grep, Glob or Read, on the hooks port like the route above: the merge guard's, the search rule's or the test guard's deny, or 204. |
 
 HTTP responses come in a `ResponseEnvelope` (`response`, `error`, `statusCode`, `success`); stream events are sent
 bare, each with its `kind` and `seq`. A client that falls behind is closed and resumes with `since`.

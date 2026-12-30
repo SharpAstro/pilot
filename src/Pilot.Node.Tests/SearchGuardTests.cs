@@ -9,9 +9,17 @@ namespace Pilot.Node.Tests;
 internal static class FakePlaces
 {
     public static readonly SearchPlaces Windows = new(@"C:\Users\owner", Windows: true,
-        OneDrive: @"C:\Users\owner\OneDrive", OneDriveConsumer: @"C:\Users\owner\OneDrive", OneDriveCommercial: @"D:\Cloud\Work");
+        OneDrive: @"C:\Users\owner\OneDrive", OneDriveConsumer: @"C:\Users\owner\OneDrive", OneDriveCommercial: @"D:\Cloud\Work")
+    { Attributes = AttributesOf };
 
-    public static readonly SearchPlaces Linux = new("/home/owner", Windows: false, OneDrive: "/home/owner/OneDrive");
+    public static readonly SearchPlaces Linux = new("/home/owner", Windows: false, OneDrive: "/home/owner/OneDrive") { Attributes = AttributesOf };
+
+    // By the name: "online" has the recall-on-data-access bit and no offline bit, "offline" the offline bit alone, "unreadable" no attributes.
+    private static FileAttributes? AttributesOf(string path) =>
+        path.Contains("unreadable", StringComparison.Ordinal) ? null
+        : path.Contains("online", StringComparison.Ordinal) ? FileAttributes.Archive | (FileAttributes)0x400000
+        : path.Contains("offline", StringComparison.Ordinal) ? FileAttributes.Offline
+        : FileAttributes.Archive;
 }
 
 /// <summary>The search rule of the merge guard's hook (#2256): wide searches, and searches under OneDrive. Pure: nothing is looked up on disk.</summary>

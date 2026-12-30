@@ -181,6 +181,35 @@ public sealed class GuardRouteTests : IDisposable
         _lines.Of(Session).Lines.ShouldBeEmpty();
     }
 
+    // A person's own session and one of the node's alike, and no git is asked for either.
+    [Theory]
+    [InlineData("Grep", "path", "/home/owner", "your home folder", null)]
+    [InlineData("Grep", "path", "/home/owner", "your home folder", "worker")]
+    [InlineData("Glob", "pattern", "/*.txt", "a drive's root", null)]
+    [InlineData("Glob", "pattern", "/*.txt", "a drive's root", "worker")]
+    [InlineData("Read", "file_path", "/home/owner/OneDrive/online.cr3", "is online only", null)]
+    [InlineData("Read", "file_path", "/home/owner/OneDrive/online.cr3", "is online only", "worker")]
+    public async Task ASearchOrReadToolIsRefusedAsTheMergeGuardCommandRefusesIt(string tool, string key, string value, string says, string? session)
+    {
+        var input = new JsonObject
+        {
+            ["hook_event_name"] = "PreToolUse", ["session_id"] = Session, ["tool_name"] = tool, ["tool_input"] = new JsonObject { [key] = value }, ["cwd"] = Plane,
+        }.ToJsonString();
+        var written = new StringWriter();
+        await MergeGuard.RunAsync(new MemoryStream(Encoding.UTF8.GetBytes(input)), written, NoGit, roster: Path.Combine(_root, "none.json"), places: FakePlaces.Linux);
+        var reason = JsonNode.Parse(written.ToString())?["hookSpecificOutput"]?["permissionDecisionReason"]?.GetValue<string>();
+        reason.ShouldNotBeNull().ShouldContain(says);
+        _whileDeciding = () => throw new InvalidOperationException("git was asked");
+
+        var (status, body) = await GuardAsync(Request(input, session: session));
+
+        status.ShouldBe(StatusCodes.Status200OK);
+        body.ShouldBe(written.ToString());
+        _lines.Of(Session).Lines.ShouldBeEmpty();
+    }
+
+    private static string? NoGit(string folder, IReadOnlyList<string> args) => throw new InvalidOperationException("git was asked");
+
     [Fact]
     public async Task TheWatchtowerFolderComesFromTheNodesOptions()
     {

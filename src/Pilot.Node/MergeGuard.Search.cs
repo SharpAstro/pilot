@@ -2,7 +2,7 @@ using System.Text.RegularExpressions;
 
 namespace Pilot.Node;
 
-// The search rule (#2256): a recursive search that starts too wide, and any search of contents or unfiltered recursive listing under OneDrive, where
+// The search rule (#2256), for shell lines here and for Grep, Glob and Read in MergeGuard.SearchTools.cs: a recursive search that starts too wide, and any search of contents or unfiltered recursive listing under OneDrive, where
 // opening a file that is online only downloads it. It holds for every session on the machine, the person's own included.
 public static partial class MergeGuard
 {
@@ -43,6 +43,18 @@ public static partial class MergeGuard
     private static readonly string[] Readers = ["grep", "egrep", "fgrep", "rg", "findstr", "select-string", "sls"];
 
     private static bool Reads(string program) => Readers.Contains(Name(program).ToLowerInvariant());
+
+    // The folder that a path with a wildcard starts at, and the rest of it: ~/a/*/b.cr3 starts at ~/a.
+    private static (string Start, string Pattern) BeforeWildcard(string path)
+    {
+        var wild = path.IndexOfAny(['*', '?', '[']);
+        if (wild < 0)
+        {
+            return (path, path);
+        }
+        var cut = path.LastIndexOfAny(['/', '\\'], wild);
+        return (cut < 0 ? "." : path[..(cut + 1)], path[(cut + 1)..]);
+    }
 
     // Whether the pattern of a file name names an extension: *.cr3 does, * and *.* do not.
     private static bool NamesExtension(string? pattern)
@@ -151,18 +163,6 @@ public static partial class MergeGuard
                 }
             }
             return null;
-        }
-
-        // The folder that a path with a wildcard starts at, and the rest of it: ~/a/*/b.cr3 starts at ~/a.
-        private static (string Start, string Pattern) BeforeWildcard(string path)
-        {
-            var wild = path.IndexOfAny(['*', '?', '[']);
-            if (wild < 0)
-            {
-                return (path, path);
-            }
-            var cut = path.LastIndexOfAny(['/', '\\'], wild);
-            return (cut < 0 ? "." : path[..(cut + 1)], path[(cut + 1)..]);
         }
 
         private static Scan? ScanOf(Command command)
