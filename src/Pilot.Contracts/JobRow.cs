@@ -528,6 +528,24 @@ public sealed record ScriptReviewRow
 
     /// <summary>Each script file the review read (#2128); null for a script handed over as text.</summary>
     public ScriptReviewFile[]? Files { get; init; }
+
+    /// <summary>
+    /// Every refused line, in line order, when there is more than one (#2107); <see cref="Line"/>, <see cref="LineText"/> and <see cref="Reason"/>
+    /// are its first, so a reader of the one-line shape still sees it. Null for a single refused line and on a row from before this
+    /// (<see cref="ScriptReviewWords.RefusedOf"/> reads all three).
+    /// </summary>
+    public ScriptRefusedLine[]? Refused { get; init; }
+}
+
+/// <summary>One line a review refused, and why (#2107).</summary>
+public sealed record ScriptRefusedLine
+{
+    /// <summary>The 1-based line.</summary>
+    public int? Line { get; init; }
+
+    public string? LineText { get; init; }
+
+    public string? Reason { get; init; }
 }
 
 /// <summary>A script file a review read (#2128): where it was, and the SHA-256 of the bytes read.</summary>

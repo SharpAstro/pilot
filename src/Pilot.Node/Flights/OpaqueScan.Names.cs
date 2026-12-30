@@ -18,34 +18,65 @@ public static partial class OpaqueScan
     // The name a path ends in as Windows takes it, which drops the dots and blanks at its end.
     private static string LastName(string path) => BaseName(path).TrimEnd('.', ' ');
 
+    // A word made ready to be compared with files, and a file with words. What depends on one side alone (the name it ends in, the words a list
+    // stands for) is worked out once, since a script may have thousands of words to compare with hundreds of files.
+    private readonly record struct Worded(string Text, string Last, string[] Patterns)
+    {
+        public static Worded Of(string word) => new(word, LastName(word),
+            word.Length <= MaxPattern && word.AsSpan().IndexOfAny("*?[{") >= 0 ? [.. Listed(word).Select(LastName)] : []);
+    }
+
+    private readonly record struct Filed(string Path, string Name, string Last)
+    {
+        public static Filed Of(string path) => new(path, BaseName(path), LastName(path));
+    }
+
     // Whether two files' paths end in one name, whatever folder either is in.
     private static bool SameFile(string path, string file) =>
         LastName(file) is { Length: > 0 } name && name.Equals(LastName(path), StringComparison.OrdinalIgnoreCase);
 
     // Whether a word a shell reads ends in the file's name, whatever folder either is in, or in a pattern or a list the name fits.
-    private static bool SameName(string word, string file) => SameFile(word, file) || Fits(word, file);
+    private static bool SameName(string word, string file) => SameName(Worded.Of(word), Filed.Of(file));
+
+    private static bool SameName(in Worded word, in Filed file) =>
+        file.Last.Length > 0 && file.Last.Equals(word.Last, StringComparison.OrdinalIgnoreCase) || Fits(word, file);
 
     // Whether the word is a pattern or a list that the file's name fits.
-    private static bool Fits(string word, string file) =>
-        word.Length <= MaxPattern && word.AsSpan().IndexOfAny("*?[{") >= 0 && LastName(file) is { Length: > 0 } name
-        && Listed(word).Any(one => Matches(LastName(one), name));
+    private static bool Fits(string word, string file) => Fits(Worded.Of(word), Filed.Of(file));
+
+    private static bool Fits(in Worded word, in Filed file)
+    {
+        if (file.Last.Length > 0)
+        {
+            foreach (var pattern in word.Patterns)
+            {
+                if (Matches(pattern, file.Last))
+                {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
 
     // Whether a word names the file: by its name, inside a longer word, or by a pattern.
-    private static bool Names(string mention, string path)
+    private static bool Names(string mention, string path) => Names(Worded.Of(mention), Filed.Of(path));
+
+    private static bool Names(in Worded mention, in Filed file)
     {
-        var name = BaseName(path);
-        if (name.Length == 0 || mention.Length == 0)
+        var (name, text) = (file.Name, mention.Text);
+        if (name.Length == 0 || text.Length == 0)
         {
             return false;
         }
-        if (SameName(mention, path))
+        if (SameName(mention, file))
         {
             return true;
         }
         static bool Part(char c) => char.IsAsciiLetterOrDigit(c) || c is '_' or '.' or '-';
-        for (var at = mention.IndexOf(name, StringComparison.OrdinalIgnoreCase); at >= 0; at = mention.IndexOf(name, at + 1, StringComparison.OrdinalIgnoreCase))
+        for (var at = text.IndexOf(name, StringComparison.OrdinalIgnoreCase); at >= 0; at = text.IndexOf(name, at + 1, StringComparison.OrdinalIgnoreCase))
         {
-            if ((at == 0 || !Part(mention[at - 1])) && (at + name.Length == mention.Length || !Part(mention[at + name.Length])))
+            if ((at == 0 || !Part(text[at - 1])) && (at + name.Length == text.Length || !Part(text[at + name.Length])))
             {
                 return true;
             }

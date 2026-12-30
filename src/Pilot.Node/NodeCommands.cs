@@ -810,9 +810,11 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
                     : state.Sessions().FirstOrDefault(s => s.Name == command.Who)?.Id;
                 var gate = Get<ScriptGate>();
                 var files = new List<ScriptReviewFile>();
+                // A session's scratch folder is for its own run only: not a peer's, and not a sender the node only knows by name (#2152).
+                var ownScratch = command.Grant is null && command.Target.StartsWith(Verbs.SessionTargetPrefix, StringComparison.Ordinal);
                 foreach (var script in restartIf is null ? new[] { line } : [line, restartIf])
                 {
-                    var outcome = await gate.ForJobAsync(script, cwd, command.Who, key, cancellationToken, command.Args ?? []);
+                    var outcome = await gate.ForJobAsync(script, cwd, command.Who, key, cancellationToken, command.Args ?? [], ownScratch: ownScratch);
                     if (!outcome.Runs)
                     {
                         return state.Complete(command, outcome.Stopped);
