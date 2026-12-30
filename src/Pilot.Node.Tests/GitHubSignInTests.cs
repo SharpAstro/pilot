@@ -259,6 +259,26 @@ public sealed class GitHubSignInTests
     }
 
     [Fact]
+    public async Task WhatGoogleSaysOfAKeyThatWasChangedMeanwhileIsDroppedAndTheNewOneIsAskedWith()
+    {
+        (await SignedInAsync()).Dispose();
+        var google = new TaskCompletionSource();
+        var asked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        (_servers.Google, _servers.AtGoogle, _servers.GoogleRefuses) = (google.Task, asked, "API_KEY_INVALID");
+        using var signIn = New();
+        var looking = signIn.CheckAsync(Ct);
+        await asked.Task.WaitAsync(Ct);
+
+        signIn.KeepKey("AIza-another").ShouldBeNull();
+        _servers.GoogleRefuses = null;
+        google.SetResult();
+
+        (await looking).ShouldSatisfyAllConditions(c => c.Ok.ShouldBeTrue(), c => c.Line.ShouldBe("as ada, since 30 December 2026"));
+        (await signIn.CheckAsync(Ct)).Ok.ShouldBeTrue();
+        _servers.Times("renew").ShouldBe(2, "the new key is asked with at once");
+    }
+
+    [Fact]
     public async Task ANewerLoginThatGoogleHandsOutIsKeptInPlaceOfTheOldOne()
     {
         (await SignedInAsync()).Dispose();

@@ -69,6 +69,9 @@ internal sealed class FakeSignInServers : HttpMessageHandler
     /// <summary>What Google's answer waits for; one that failed is no answer at all.</summary>
     public Task Google { get; set; } = Task.CompletedTask;
 
+    /// <summary>Completed when Google is next asked, once what it will answer is settled.</summary>
+    public TaskCompletionSource? AtGoogle { get; set; }
+
     /// <summary>GitHub's word for why it gives no code; null when it gives one.</summary>
     public string? GitHubRefuses { get; set; }
 
@@ -94,6 +97,7 @@ internal sealed class FakeSignInServers : HttpMessageHandler
         Asked.Enqueue(what);
         if (what is "login" or "renew")
         {
+            AtGoogle?.TrySetResult();
             await Google.WaitAsync(cancellationToken);
         }
         return answer;

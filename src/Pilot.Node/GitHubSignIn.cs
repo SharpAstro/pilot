@@ -297,7 +297,13 @@ public sealed class GitHubSignIn(UserSecrets secrets, Func<CancellationToken, Ta
         }
         lock (_gate)
         {
-            (_looking, _lookedAt) = (null, time.GetUtcNow());
+            _looking = null;
+            // Another key meanwhile: what the one before got says nothing of this one, which the next look asks with.
+            if (ReadKey() != key)
+            {
+                return;
+            }
+            _lookedAt = time.GetUtcNow();
             // Signed out meanwhile, or in anew.
             if (ReadLogin()?.Token != login.Token)
             {
