@@ -9,8 +9,8 @@ using Pilot.Contracts;
 namespace Pilot.Node;
 
 /// <summary>
-/// The merge guard: a <c>PreToolUse</c> hook on the tools that run a shell line (<c>Bash</c>, <c>PowerShell</c>, <c>Monitor</c>), installed user-wide, that sends a
-/// node session's merges back to the node. A merge a session makes by hand (<c>gh pr merge</c>, a merge or a write of a branch over GitHub's REST or GraphQL
+/// The merge guard: a <c>PreToolUse</c> hook on the tools that run a shell line (<c>Bash</c>, <c>PowerShell</c>, <c>Monitor</c>) and, for the search rule alone, on
+/// <c>Grep</c>, <c>Glob</c> and <c>Read</c>, installed user-wide, that sends a node session's merges back to the node. A merge a session makes by hand (<c>gh pr merge</c>, a merge or a write of a branch over GitHub's REST or GraphQL
 /// API) or a push to a default branch lands code no one reviewed on the head the node
 /// would have guarded; <c>pilot flight merge</c> is the way, and the hook says so. <c>pilot-node merge-guard</c> reads the
 /// hook's JSON on stdin and answers with a deny, or with nothing, and exits 0 either way: like <c>pilot-node hook</c> it runs
@@ -18,7 +18,7 @@ namespace Pilot.Node;
 /// the node's own processes are none of its business, since a hook sees only a Claude session's tool calls.
 /// </summary>
 /// <remarks>
-/// What a session hands the node to run (<c>pilot run</c>, a bench, a leg's check) the node reads itself in the same way before it is queued (<see cref="DecideJob"/>). A line is read by <see cref="Reader"/>:
+/// What a session hands the node to run (<c>pilot run</c>, a bench, a leg's check) the node reads itself in the same way before it is queued (<see cref="DecideJob"/>), by the merge rule and the search rule. A line is read by <see cref="Reader"/>:
 /// <c>MergeGuard.Shell.cs</c> splits it as its shell does, <c>MergeGuard.Reader.cs</c> follows what that shell would run, and <c>MergeGuard.Git.cs</c> and <c>MergeGuard.Gh.cs</c> know the two programs. That
 /// covers the ways that come up and is never all there are: it keeps a session to the node's way of merging, and what the account may do at all is GitHub's to say.
 /// </remarks>
@@ -38,13 +38,18 @@ public static partial class MergeGuard
         "Nothing of this command ran, its other parts included (a file edit or a file written, a commit): make those again in a command of their own, " +
         "and keep a build or a test out of any command that changes files.";
 
-    /// <summary>The tools whose shell line the guard reads (<c>tool_name</c>); the matcher it installs names them all. <c>Monitor</c> runs its line in the shell that <c>Bash</c> does.</summary>
+    /// <summary>The tools whose shell line the guard reads (<c>tool_name</c>); the matcher it installs names them all, and the three of the search rule. <c>Monitor</c> runs its line in the shell that <c>Bash</c> does.</summary>
     internal const string Bash = "Bash";
     internal const string PowerShell = "PowerShell";
     internal const string Monitor = "Monitor";
 
+    /// <summary>Claude Code's own tools that search or read files, which only the search rule judges: none of them runs a line, so <see cref="ShellCall"/> knows none.</summary>
+    internal const string Grep = "Grep";
+    internal const string Glob = "Glob";
+    internal const string Read = "Read";
+
     /// <summary>The <c>PreToolUse</c> matcher the guard is installed under.</summary>
-    internal const string Matcher = Bash + "|" + PowerShell + "|" + Monitor;
+    internal const string Matcher = Bash + "|" + PowerShell + "|" + Monitor + "|" + Grep + "|" + Glob + "|" + Read;
 
     /// <summary>Runs git in a folder and gives its trimmed output, or null when it failed; a test replaces it.</summary>
     public delegate string? GitQuery(string folder, IReadOnlyList<string> args);
@@ -70,19 +75,20 @@ public static partial class MergeGuard
     internal static readonly string[] Shells = ["bash", "sh", "zsh", "dash"];
 
     /// <summary>
-    /// The hook's whole run: stdin in, the answer (if any) on <paramref name="stdout"/>, and 0. It holds two rules behind the one
-    /// installed handler: the merge rule (<see cref="Decide"/>) and the test rule (<see cref="TestGuard"/>, which refuses a direct
-    /// <c>dotnet test</c> in a session the node started), so setup installs and checks one entry, not two.
+    /// The hook's whole run: stdin in, the answer (if any) on <paramref name="stdout"/>, and 0. It holds three rules behind the one
+    /// installed handler: the merge rule and the search rule (<see cref="Decide"/>) and the test rule (<see cref="TestGuard"/>, which refuses a direct
+    /// <c>dotnet test</c> in a session the node started), so setup installs and checks one entry, not three.
     /// </summary>
     /// <param name="roster">The roster of node-started sessions; null takes the default data folder's.</param>
-    public static async Task<int> RunAsync(Stream stdin, TextWriter stdout, GitQuery? git = null, string? roster = null)
+    /// <param name="places">The places of the search rule; null takes this machine's.</param>
+    public static async Task<int> RunAsync(Stream stdin, TextWriter stdout, GitQuery? git = null, string? roster = null, SearchPlaces? places = null)
     {
         try
         {
             using var reader = new StreamReader(stdin, Encoding.UTF8);
             var json = await reader.ReadToEndAsync();
             bool OfTheNode() => TestGuard.IsNodeSession(json, rosterFile: roster);
-            if ((Decide(json, git, isNodeSession: OfTheNode) ?? TestGuard.Decide(json, OfTheNode)) is { } reason)
+            if ((Decide(json, git, isNodeSession: OfTheNode, places: places ?? SearchPlaces.Real()) ?? TestGuard.Decide(json, OfTheNode)) is { } reason)
             {
                 await stdout.WriteAsync(Answer(reason));
                 await stdout.FlushAsync();
@@ -131,23 +137,25 @@ public static partial class MergeGuard
         });
 
     /// <summary>
-    /// Why the PreToolUse input <paramref name="hookJson"/> is refused, or null to let it through: only a shell call
-    /// (<see cref="ShellCall"/>) of a node session whose command line has a part that merges, or writes to a default branch. A line that is not JSON, or any other tool's
-    /// call, passes.
+    /// Why the PreToolUse input <paramref name="hookJson"/> is refused, or null to let it through: a shell call
+    /// (<see cref="ShellCall"/>) of a node session whose command line has a part that merges, or writes to a default branch, or, given <paramref name="places"/>, a call of
+    /// any session with a part that searches too widely (<c>MergeGuard.Search.cs</c>) or a <c>Grep</c>, <c>Glob</c> or <c>Read</c> that does (<c>MergeGuard.SearchTools.cs</c>).
+    /// A line that is not JSON, or any other tool's call, passes.
     /// </summary>
     /// <param name="machine">The machine's prefix, when the caller knows it (a test); else it is resolved only if a <c>claude --bg</c> start needs it.</param>
     /// <param name="isNodeSession">Whether the node started the session, whatever folder it is in now; asked when its folder does not say so (<see cref="Guarded"/>).</param>
     /// <param name="ghAlias">What one of gh's aliases stands for; null reads gh's own settings (<see cref="GhAliases"/>).</param>
-    public static string? Decide(string hookJson, GitQuery? git = null, string? machine = null, string? watchtowerFolder = null, Func<bool>? isNodeSession = null, Func<string, string?>? ghAlias = null)
+    public static string? Decide(string hookJson, GitQuery? git = null, string? machine = null, string? watchtowerFolder = null, Func<bool>? isNodeSession = null, Func<string, string?>? ghAlias = null, SearchPlaces? places = null)
     {
         try
         {
             if (ShellCall(hookJson) is not var (command, powershell, cwd))
             {
-                return null;
+                return places is null ? null : SearchToolReason(hookJson, places);
             }
             var folder = cwd ?? Environment.CurrentDirectory;
-            return Guarded(folder, watchtowerFolder) || isNodeSession?.Invoke() == true ? Reason(command, folder, powershell, git, ghAlias, machine, JobFolder(hookJson)) : null;
+            var merges = Guarded(folder, watchtowerFolder) || isNodeSession?.Invoke() == true;
+            return merges || places is not null ? Reason(command, folder, powershell, git, ghAlias, machine, JobFolder(hookJson), merges, places) : null;
         }
         catch (JsonException)
         {
@@ -492,10 +500,32 @@ public static partial class MergeGuard
         {
             return settings;
         }
-        HookCommands.RemoveOurs(entries, IsOurs);
-        entries.Add((JsonNode)desired);
+        // One entry of the guard alone is widened where it stands; anything else is taken out and added anew.
+        var at = -1;
+        for (var i = 0; i < entries.Count; i++)
+        {
+            if (ours == 1 && entries[i] is JsonObject { } entry && entry["hooks"] is JsonArray { Count: 1 } handlers && IsOurs(handlers[0]))
+            {
+                at = i;
+            }
+        }
+        if (at >= 0)
+        {
+            entries[at] = desired;
+        }
+        else
+        {
+            HookCommands.RemoveOurs(entries, IsOurs);
+            entries.Add((JsonNode)desired);
+        }
         return HookCommands.Write(root);
     }
+
+    /// <summary>Whether <paramref name="settings"/> holds the guard under a matcher that leaves out <c>Grep</c>, <c>Glob</c> or <c>Read</c>, as an earlier pilot installed it.</summary>
+    internal static bool HasOlderMatcher(string settings) =>
+        settings.Trim().Length > 0 && HookCommands.Parse(settings)["hooks"] is JsonObject { } hooks && hooks["PreToolUse"] is JsonArray entries
+        && entries.OfType<JsonObject>().Any(e => e["hooks"] is JsonArray handlers && handlers.Any(IsOurs)
+            && Text(e["matcher"]) is { Length: > 0 } matcher && matcher != "*" && new[] { Grep, Glob, Read }.Except(matcher.Split('|')).Any());
 
     /// <summary>Whether <paramref name="settings"/> has exactly this guard for <paramref name="nodePath"/>, as <see cref="Install"/> writes it.</summary>
     public static bool Installed(string settings, string nodePath, int port = 0, string? token = null) =>

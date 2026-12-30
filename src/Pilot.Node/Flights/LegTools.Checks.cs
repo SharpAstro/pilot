@@ -90,24 +90,25 @@ public sealed class JobCheckRunner(JobRunner jobs) : ICheckRunner
 /// <summary>
 /// Reviews each check line before the runner it wraps runs it (#224). A refused check, or one that could not be reviewed, is a failed
 /// <see cref="CheckRun"/> carrying the review, and the line is never started. The line is handed over by the flight's planner, so it is always reviewed
-/// (the person's CLI never reaches a check), and the merge guard reads it first, as it reads any job of a session's (<see cref="MergeGuard.DecideJob"/>).
+/// (the person's CLI never reaches a check), and the merge guard and the search rule read it first, as they read any job of a session's (<see cref="MergeGuard.DecideJob"/>).
 /// </summary>
-public sealed class ReviewedCheckRunner(ICheckRunner inner, ScriptGate gate, MergeGuard.GitQuery? git = null) : ICheckRunner
+/// <param name="places">The places of the search rule, this machine's in a node; null for a runner with no such rule.</param>
+public sealed class ReviewedCheckRunner(ICheckRunner inner, ScriptGate gate, MergeGuard.GitQuery? git = null, SearchPlaces? places = null) : ICheckRunner
 {
     public bool NodeStopping => inner.NodeStopping;
 
-    private async Task<CheckRun?> MergesAsync(string command, string cwd) =>
-        await Task.Run(() => MergeGuard.DecideJob(command, cwd, git)) is { } why ? new CheckRun(ScriptGate.NotRunExit, why) : null;
+    private async Task<CheckRun?> GuardAsync(string command, string cwd) =>
+        await Task.Run(() => MergeGuard.DecideJob(command, cwd, git, places: places)) is { } why ? new CheckRun(ScriptGate.NotRunExit, why) : null;
 
     public async Task<CheckRun?> RefusalAsync(string command, string cwd, string? flight, string? leg, CancellationToken cancellationToken) =>
-        await MergesAsync(command, cwd) ?? await gate.RefusalForCheckAsync(command, cwd, flight, leg, cancellationToken);
+        await GuardAsync(command, cwd) ?? await gate.RefusalForCheckAsync(command, cwd, flight, leg, cancellationToken);
 
     public async Task<CheckRun> RunAsync(string command, string cwd, CancellationToken cancellationToken, string? flight = null, string? leg = null,
         IReadOnlyDictionary<string, string>? environment = null, ScriptReviewRow? review = null)
     {
-        if (await MergesAsync(command, cwd) is { } merges)
+        if (await GuardAsync(command, cwd) is { } guarded)
         {
-            return merges;
+            return guarded;
         }
         var (refusal, passed) = await gate.ForCheckAsync(command, cwd, flight, leg, cancellationToken);
         return refusal ?? await inner.RunAsync(command, cwd, cancellationToken, flight, leg, environment, passed ?? review);

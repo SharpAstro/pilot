@@ -134,24 +134,30 @@ public sealed record ScriptReviewResult(
 
 /// <summary>
 /// What a kept verdict was judged under. A kept refusal whose facts differ from <see cref="For"/> the request is looked at again, so a script the old
-/// rules refused is asked once more; a kept run stands, unless it was judged with another session's scratch folders. A later fact joins as a member.
+/// rules refused is asked once more; a kept run stands, unless it was judged with another session's scratch folders or under rules older than
+/// <see cref="RunsStandFrom"/>. A later fact joins as a member.
 /// </summary>
-/// <param name="Rules">The review's rules: raise it with every change that lets through a script they refused before.</param>
+/// <param name="Rules">The review's rules: raise it with every change that lets through a script they refused before, or refuses one they let through.</param>
 /// <param name="Scratch">The scratch folders the request named (#2152), one a line; null for none.</param>
 public sealed record ScriptJudged(int Rules, string? Scratch = null)
 {
     /// <summary>
     /// 1: a line that removes a variable of this process, ends an own child or puts a file back needs no evidence (#2124, #2147).
     /// 2: nor does an overwrite inside the session's scratch folder or a folder the run makes new (#2152).
+    /// 3: a wide search, or one that opens files under OneDrive that may be online only, is refused (#2256).
     /// </summary>
-    public static ScriptJudged Now { get; } = new(2);
+    public static ScriptJudged Now { get; } = new(3);
+
+    /// <summary>The oldest rules under which a kept run still stands: raise it with a change that refuses what the older rules let through.</summary>
+    private const int RunsStandFrom = 3;
 
     public static ScriptJudged For(ScriptReviewRequest request) =>
         request.Scratch is { Count: > 0 } folders ? Now with { Scratch = string.Join('\n', folders) } : Now;
 
     /// <summary>Whether <paramref name="kept"/> still answers <paramref name="request"/>.</summary>
     public static bool Stands(ScriptReviewResult kept, ScriptReviewRequest request) =>
-        kept.Verdict == ScriptVerdict.Refuse ? kept.Judged == For(request) : kept.Judged?.Scratch is not { } scratch || scratch == For(request).Scratch;
+        kept.Verdict == ScriptVerdict.Refuse ? kept.Judged == For(request)
+        : kept.Judged is { Rules: >= RunsStandFrom } judged && (judged.Scratch is not { } scratch || scratch == For(request).Scratch);
 }
 
 /// <summary>Reviews a script before the node runs it.</summary>
@@ -904,7 +910,7 @@ public sealed partial class ClaudeScriptReviewer(IShellSyntax syntax, IScriptMod
         }
         // A kept Unreadable or Parser refusal stands only while the scan or the parser still finds it: a later one may not.
         // A script with a blob also needs one made with the decoded files (#2127): an earlier one judged what it could not see.
-        // A refusal made under other rules is asked again (#2124, #2147), and no verdict made for one session's scratch folders answers another (#2152).
+        // A refusal made under other rules is asked again (#2124, #2147), and a run made under rules that did not refuse what these do (#2256); no verdict made for one session's scratch folders answers another (#2152).
         if (kept is not null && kept.Source is not (ReviewSource.Unreadable or ReviewSource.Parser) && (unpacked is null || kept.Decoded is not null)
             && ScriptJudged.Stands(kept, request))
         {
@@ -1075,6 +1081,7 @@ public sealed partial class ClaudeScriptReviewer(IShellSyntax syntax, IScriptMod
             - Refuse a line that runs something decoded or downloaded at run time that the script does not show, naming its line.
             {{OwnRules}}
             {{NewFolderRule}}{{scratchRule}}
+            {{SearchReviewRule}}
             - Name every line you refuse in "refused", each with its own reason. Do not stop at the first: a line left out is met on the next run.
             - Never run or change anything yourself; you only read.{{rules}}
 
@@ -1105,6 +1112,11 @@ public sealed partial class ClaudeScriptReviewer(IShellSyntax syntax, IScriptMod
           The script, read with the arguments of the command that runs it, must show by full path that the target is inside the scratch folder: a literal path in it, or one the script builds from such a literal or from an argument the command gives. C:\x, C:/x and /c/x are the same path. A name taken from a listing or a basename (BaseName, os.path.basename) and joined under it stays inside.
           Refuse, for want of evidence, an overwrite of any other target: another session's jobs folder (jobs/ with another id), a path that leaves the scratch folder by '..', a target whose folder the script does not show (an argument the command does not give, a variable the script does not set), one under $CLAUDE_JOB_DIR (not set for a job), and any file outside the scratch folder.
           Only overwrites. A delete (rm, del, Remove-Item, unlink, os.remove, rmtree) or a move away is refused without evidence in the scratch folder too, also when this run wrote the file it deletes and the node's scan did not list the line.
+        """;
+
+    // The node's reader of a shell line cannot see a search that a script makes in its own language (#2256).
+    private const string SearchReviewRule = """
+        - Refuse a line that searches recursively from a drive's root, from Users, from a home folder or from a OneDrive folder in a way the node's own reading does not see (os.walk, Path.rglob, glob with recursive=True, Directory.EnumerateFiles with AllDirectories, or a find, grep -r, rg or Get-ChildItem -Recurse inside a script file), or that opens files or archives under OneDrive without first leaving out those with the attribute 0x400000 (reading any part of an online-only file downloads it), naming its line. A walk of a closer subfolder is fine.
         """;
 
     private const string FileRules = """
