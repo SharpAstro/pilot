@@ -6,8 +6,8 @@ namespace Pilot.Node.Flights;
 /// <summary>
 /// The node's watch on every flying leg's worker, the reason v2 exists: a flight never derails silently. A worker the
 /// usage limit stopped is resumed once the limit resets; one that went idle with its leg unfinished is nudged, and rung
-/// for when nudging did not help; one that waits on a person, failed, or never showed up is rung for at once. Every
-/// such card closes by itself when the worker is working again, and a go-around or a finished leg closes them too.
+/// for when nudging did not help; one that waits on a person, failed, or never showed up is rung for at once (a
+/// permission prompt only past <see cref="LegWatch.PromptPatience"/>). Every such card closes by itself when the worker is working again, and a go-around or a finished leg closes them too.
 /// </summary>
 /// <remarks>
 /// What it has resumed and nudged is kept in memory only: a node restarted mid-flight may nudge a worker once more than
@@ -176,6 +176,14 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
     /// card, where every one was a card raised and closed again within a look or two, piling up in Handled.
     /// </summary>
     public TimeSpan CardAfter { get; init; } = TimeSpan.FromMinutes(2);
+
+    /// <summary>
+    /// How long a worker's permission prompt stands before it rings. Claude Code's built-in safety check (a removal it cannot read)
+    /// denies its own prompt after 2 minutes and the worker goes on (measured on 2.1.358: 120.0 s after the prompt). An ask rule's
+    /// prompt has no limit, but the PermissionRequest hook's input does not say which kind a prompt is, so every one gets those
+    /// 2 minutes and a margin. A question to the person rings at the first look.
+    /// </summary>
+    public TimeSpan PromptPatience { get; init; } = TimeSpan.FromSeconds(150);
 
     /// <summary>How many times one worker is nudged before the watch rings instead.</summary>
     public int MaxNudges { get; init; } = 2;
@@ -370,18 +378,29 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
                     {
                         break;
                     }
+                    // A permission prompt may still end by itself: nothing is raised until it has outlasted Claude Code's own limit. One
+                    // with no time to it (no hook told of it) rings at once.
+                    var prompt = IsPermissionPrompt(worker);
+                    if (prompt && worker.WaitingSince is { } asked && Quiet(now, asked) < PromptPatience)
+                    {
+                        break;
+                    }
+                    // What a ring says of the wait's end: the worker cannot go on past a question, while a prompt may end by itself.
+                    var held = !prompt ? null
+                        : worker.WaitingSince is { } stood ? $"the prompt has stood {Ago(now, stood)} and outlasted Claude Code's own limit, so answer it in its own session"
+                        : "the prompt waits for an answer in its own session";
                     // A real question keeps its own words; a permission prompt is said by the call it asks leave for, when that is known.
                     await NotePlaneAsync(leg, cancellationToken, Waiting);
                     if (WantedCall(leg, worker) is { } wants)
                     {
                         Ring(leg, Waiting, $"{Name(leg)}'s worker wants to {wants}",
-                            $"it wants to {wants}; it cannot go on until the prompt is answered in its own session ({PlaneState(leg)})", worker,
+                            $"it wants to {wants}; {held ?? "it cannot go on until it is answered in its own session"} ({PlaneState(leg)})", worker,
                             lead: $"The worker of {Name(leg)} wants to {wants}.", cause: WaitCause(worker, wants));
                         break;
                     }
                     var asks = worker.WaitingFor is { Length: > 0 } what ? what : "a question or a permission";
                     Ring(leg, Waiting, $"{Name(leg)}'s worker waits on you for {Clip(asks)}",
-                        $"{asks}; the worker cannot go on until it is answered in its own session ({PlaneState(leg)})", worker, cause: WaitCause(worker, asks));
+                        $"{asks}; {held ?? "the worker cannot go on until it is answered in its own session"} ({PlaneState(leg)})", worker, cause: WaitCause(worker, asks));
                     break;
                 case SessionState.Failed:
                     // A worker that died while its finish is the node's to run, or while work of its own is open, is not failed in a way that
@@ -1387,6 +1406,16 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
     /// </summary>
     private static bool AsksThePerson(SessionRow worker) =>
         worker.WaitingFor?.Contains('?') == true || worker.Asking is not null || worker.WaitingFor == SessionStates.BlockedWaitingFor;
+
+    /// <summary>
+    /// Whether a Waiting worker sits at a permission prompt, not at a question or a report of its own: it names a call it asks leave
+    /// for, or what it waits on is a permission.
+    /// </summary>
+    private static bool IsPermissionPrompt(SessionRow worker) =>
+        worker.Reported != ReportBook.Blocked
+        && worker.WaitingFor?.Contains('?') != true
+        && worker.WaitingFor != SessionStates.BlockedWaitingFor
+        && (worker.Asking is not null || worker.WaitingFor?.Contains("permission", StringComparison.OrdinalIgnoreCase) == true);
 
     /// <summary>The words for what a worker waits on, used in the outcome of the card closed for it.</summary>
     private static string DescribeOwnWait(OwnWait wait) => wait switch

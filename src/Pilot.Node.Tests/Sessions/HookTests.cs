@@ -159,6 +159,24 @@ public sealed class HookRowTests : IDisposable
         SessionRowBuilder.Build(Agent(null, status: null), TranscriptFacts.None, null, null, SessionRoleInfo.AdHoc, hook).State.ShouldBe(SessionState.Ended);
     }
 
+    [Theory]
+    [InlineData("busy", 11, SessionState.Working)]
+    [InlineData("shell", 11, SessionState.Working)]
+    [InlineData("waiting", 600, SessionState.Waiting)]
+    [InlineData("busy", 9, SessionState.Waiting)]
+    public void APermissionPromptThatHasEndedGivesWayToTheListing(string listed, int seconds, SessionState state)
+    {
+        var at = new DateTimeOffset(2026, 10, 19, 6, 0, 0, TimeSpan.Zero);
+        var hook = new HookState("PermissionRequest", at, SessionState.Waiting, "permission to use Bash", null, Asking: "Bash: rm -rf build");
+
+        var row = SessionRowBuilder.Build(Agent(4343, listed), TranscriptFacts.None, null, null, SessionRoleInfo.AdHoc, hook, now: at.AddSeconds(seconds));
+
+        row.State.ShouldBe(state);
+        (row.WaitingFor, row.Asking, row.WaitingSince).ShouldBe(state == SessionState.Waiting
+            ? ("permission to use Bash", "Bash: rm -rf build", at)
+            : ((string?)null, (string?)null, (DateTimeOffset?)null));
+    }
+
     [Fact]
     public void ASessionEndHookWithNoProcessSaysWhyItEndedWithTheHooksReason()
     {

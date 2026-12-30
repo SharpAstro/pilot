@@ -213,6 +213,60 @@ public sealed class LegWatchTests
         SummaryMatchesChoices(card);
     }
 
+    // ---- a permission prompt rings once it has outlasted Claude Code's own limit, a question at the first look (#2086) ----
+
+    private void Prompted(string waitingFor = "permission to use Bash", string? asking = "Bash: rm -rf $DIR")
+    {
+        Worker(SessionState.Waiting, waitingFor: waitingFor);
+        _state.PutSession(_state.Sessions().Single() with { Asking = asking, WaitingSince = _time.GetUtcNow() });
+    }
+
+    [Fact]
+    public async Task APermissionPromptThatEndsInsideTheLimitRingsNothing()
+    {
+        Prompted();
+        await _watch.LookAsync(Ct);
+        _time.Advance(TimeSpan.FromMinutes(2));
+        await _watch.LookAsync(Ct);
+
+        Worker(SessionState.Working);
+        _time.Advance(TimeSpan.FromMinutes(1));
+        await _watch.LookAsync(Ct);
+
+        _state.Cards().ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task APermissionPromptThatOutlastsTheLimitRingsOnceWithTheCallInItsTitle()
+    {
+        Prompted();
+        await _watch.LookAsync(Ct);
+        _time.Advance(_watch.PromptPatience - TimeSpan.FromSeconds(1));
+        await _watch.LookAsync(Ct);
+        _state.Cards().ShouldBeEmpty();
+
+        _time.Advance(TimeSpan.FromSeconds(31));
+        await _watch.LookAsync(Ct);
+        _time.Advance(TimeSpan.FromSeconds(30));
+        await _watch.LookAsync(Ct);
+
+        var card = _state.Cards().ShouldHaveSingleItem();
+        card.Title.ShouldBe("TIA1/parser's worker wants to run: rm -rf $DIR (Bash)");
+        var detail = card.Detail.ShouldNotBeNull();
+        detail.ShouldContain("the prompt has stood 3 min and outlasted Claude Code's own limit");
+        detail.ShouldNotContain("cannot go on");
+    }
+
+    [Fact]
+    public async Task AQuestionRingsAtTheFirstLook()
+    {
+        Prompted(waitingFor: "Which branch?", asking: null);
+
+        await _watch.LookAsync(Ct);
+
+        Open().ShouldHaveSingleItem().Detail.ShouldNotBeNull().ShouldContain("the worker cannot go on until it is answered");
+    }
+
     private void Worker(SessionState state, DateTimeOffset? lastResponse = null, string? apiError = null, DateTimeOffset? resetsAt = null, string? waitingFor = null, long context = 0, string id = "a1b2c3d4", string? lastTurnEnd = null, string? model = null, string? account = null) =>
         _state.PutSession(new SessionRow
         {

@@ -1019,7 +1019,7 @@ public sealed class SessionTracker : BackgroundService
         }
         var built = SessionRowBuilder.Build(agent, facts, record, repo, joined, Hooks.Of(agent.SessionId), Reports.Of(agent.SessionId),
             JobRecordOf(agent),
-            Starts?.Find([agent.SessionId, agent.ShortId], [agent.Name]));
+            Starts?.Find([agent.SessionId, agent.ShortId], [agent.Name]), _time.GetUtcNow());
         if (renamed is not null)
         {
             built = built with { Name = renamed };
