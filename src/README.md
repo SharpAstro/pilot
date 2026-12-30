@@ -1149,8 +1149,14 @@ The node watches every flying leg's worker (`LegWatch`, every 30 s) and never le
 | stopped by the usage limit, with a reset time | A For-you card saying when it resumes; 2 min after the reset, says "carry on" to it (resumed as a real turn) and closes the card. Stopped again on the same reset, it rings. |
 | stopped by the API with no reset time | Rings, with **Resume** and **Redo leg**. |
 | idle (or ended) with its leg unfinished, 3 min past its last answer | Nudges it, twice at most, with what is left and how to finish or give up; then rings, with **Nudge** and **Redo leg**. |
-| waiting on a person | Rings with what it waits on; it is answered in its own session, or gone around. |
+| waiting on a person | Rings with what it waits on; it is answered in its own session, or gone around. A permission prompt rings only once it is 2 min 30 s old. |
 | failed, or never showed up 3 min after its start | Rings, with **Redo leg**. |
+
+A permission prompt may end with nobody there: Claude Code's built-in safety check denies its own prompt after 2 minutes
+(measured 120.0 s on 2.1.358) and the worker goes on. A prompt of an ask rule has no such limit, and the
+PermissionRequest hook does not say which kind it is, so every permission prompt gets the same patience
+(`LegWatch.PromptPatience`): a younger one raises no card and starts no investigator, and the card for one that outlasted
+it says how long it has stood. A question to the person rings at the first look.
 
 Each nudge and resume is a Handled card. The watch's cards close by themselves once the worker works again, and a
 go-around or a finished leg closes every card about the leg. What it resumed and nudged is kept in memory, so a node
@@ -3927,6 +3933,11 @@ pairing opens that pairing, also when that card of it is closed: the view goes o
 Claude Code's hooks tell the node the moment a session changes, where the agents listing is read every few seconds:
 working on a prompt or a tool call, waiting on a permission prompt (with its words), idle after a turn, stopped by an
 API error or a usage limit. They run in every session, interactive, `--bg` and `-p` alike.
+
+A permission prompt's Notification comes about 6 s after its PermissionRequest and keeps the call, the words and the start
+of the wait the request gave. An `AskUserQuestion` call waits on its first question's own words. Claude Code runs no hook
+when it ends a prompt by itself, so a PermissionRequest wait more than 10 s old gives way to a listing that says the
+session is busy or in a shell, and the row reads as working before the session's next hook.
 
 ```bash
 pilot-node hooks install [--settings <file>] [--node-socket <path>] [--data <folder>] [--hooks-port <port>]   # default: ~/.claude/settings.json
