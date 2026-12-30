@@ -1116,7 +1116,7 @@ public sealed partial class ClaudeScriptReviewer(IShellSyntax syntax, IScriptMod
 
     // The node's reader of a shell line cannot see a search that a script makes in its own language (#2256).
     private const string SearchReviewRule = """
-        - Refuse a line that searches recursively from a drive's root, from Users, from a home folder or from a OneDrive folder in a way the node's own reading does not see (os.walk, Path.rglob, glob with recursive=True, Directory.EnumerateFiles with AllDirectories), or that opens files or archives under OneDrive without first leaving out those with the attribute 0x400000 (reading any part of an online-only file downloads it), naming its line. A walk of a closer subfolder is fine.
+        - Refuse a line that searches recursively from a drive's root, from Users, from a home folder or from a OneDrive folder in a way the node's own reading does not see (os.walk, Path.rglob, glob with recursive=True, Directory.EnumerateFiles with AllDirectories, or a find, grep -r, rg or Get-ChildItem -Recurse inside a script file), or that opens files or archives under OneDrive without first leaving out those with the attribute 0x400000 (reading any part of an online-only file downloads it), naming its line. A walk of a closer subfolder is fine.
         """;
 
     private const string FileRules = """

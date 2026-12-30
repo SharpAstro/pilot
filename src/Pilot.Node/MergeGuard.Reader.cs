@@ -62,6 +62,9 @@ public static partial class MergeGuard
         /// <summary>One command: its words without the redirections, and <paramref name="Run"/>, those of them from the program on (assignments, keywords and wrappers stand before it).</summary>
         private sealed record Command(ShellPart Part, List<Arg> Words, List<string> Run, Command? Before, string Folder, bool PowerShell)
         {
+            /// <summary>Whether a <c>cd</c> before it went where the line does not say, so the search rule does not read a relative path against <see cref="Folder"/>.</summary>
+            public bool Lost { get; init; }
+
             /// <summary>In lower case: PowerShell tells no cases apart, nor does Windows in the name of a program.</summary>
             public string Program => Run.Count == 0 ? "" : Name(Run[0]).ToLowerInvariant();
 
@@ -74,6 +77,8 @@ public static partial class MergeGuard
 
         // What this line has set so far, by the name a shell knows it by (Key), and the text of the files it has written: null where that is not known here.
         private readonly Dictionary<string, string> _values = new(StringComparer.Ordinal);
+        // What a variable holds for the search rule alone: a place with nothing else in it ($HOME, ~, /), which Said drops, and the words of a loop over them.
+        private readonly Dictionary<string, List<string>> _held = new(StringComparer.Ordinal);
         private readonly Dictionary<string, string?> _files = new(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
 
         private readonly Dictionary<string, string?> _answers = new(StringComparer.Ordinal);
@@ -115,7 +120,7 @@ public static partial class MergeGuard
                         return found;
                     }
                 }
-                var command = CommandOf(part, before, folder, powershell);
+                var command = CommandOf(part, before, folder.TrimEnd(Unknown), powershell) with { Lost = folder.EndsWith(Unknown) };
                 if (command.Run.Count > 0 && Judged(command, depth) is { } why)
                 {
                     return why;
@@ -168,7 +173,7 @@ public static partial class MergeGuard
                     return Merge($"`mq.sh {queued[0]}`");
                 }
             }
-            return depth < Deepest && ScriptOf(command, args) is var (script, powershell) ? Read(script, command.Folder, powershell, depth + 1) : null;
+            return depth < Deepest && ScriptOf(command, args) is var (script, powershell) ? Read(script, command.Lost ? command.Folder + Unknown : command.Folder, powershell, depth + 1) : null;
         }
 
         // The words given to the script of the merge-queue skill where it is installed (UserSkills), run by its path or by a shell; none for any other command.
@@ -227,16 +232,27 @@ public static partial class MergeGuard
             }
         }
 
+        // At the end of a folder: the line went on from there to one it does not say.
+        private const char Unknown = '\u0001';
+
         private void Move(Command command, List<string> dirs, ref string folder)
         {
             // cmd's cd /d takes its switch for no folder.
-            var to = command.Args.Select(a => a.Text).FirstOrDefault(a => !a.StartsWith('-') && !(command.PowerShell && a.Equals("/d", StringComparison.OrdinalIgnoreCase)));
+            var target = command.Args.FirstOrDefault(a => !a.Text.StartsWith('-') && !(command.PowerShell && a.Text.Equals("/d", StringComparison.OrdinalIgnoreCase)));
+            var to = target is null ? null : places is null ? target.Text : Expanded(target.Text, command.PowerShell)[0];
+            // cd - and cd "$(mktemp -d)".
+            var unknown = target?.Word.Subs.Count > 0 || command.Args is [{ Text: "-" }];
             // bash's cd with nothing after it goes home.
             if (places is not null && !command.PowerShell && command is { Program: "cd", Args.Count: 0 })
             {
                 to = places.Home;
             }
-            string Go(string from, string path) => places?.Resolve(from, path) ?? Resolve(from, path);
+            string Go(string from, string path)
+            {
+                var lost = places is not null && (unknown || from.EndsWith(Unknown) && !places.Rooted(path));
+                var there = places?.Resolve(from.TrimEnd(Unknown), path) ?? Resolve(from, path);
+                return lost ? there + Unknown : there;
+            }
             switch (command.Program)
             {
                 case "popd" or "pop-location" when dirs.Count > 0:
@@ -250,6 +266,9 @@ public static partial class MergeGuard
                 case "cd" or "chdir" or "set-location" or "sl" when to is not null:
                     folder = Go(folder, to);
                     break;
+                case "cd" or "chdir" or "set-location" or "sl" when unknown && places is not null:
+                    folder = folder.TrimEnd(Unknown) + Unknown;
+                    break;
             }
         }
 
@@ -261,6 +280,11 @@ public static partial class MergeGuard
             // The variable that PowerShell's $x = ... sets is named there, not read.
             var words = own.SelectMany((w, i) => powershell && PowerShellAssignment(texts, i) is not null ? new[] { new Arg(w.Text, w) } : Args(w, powershell)).ToList();
             var run = Strip(words.ConvertAll(w => w.Text), powershell);
+            // The head of PowerShell's foreach ($f in <command>): what stands after in is a command of its own.
+            if (powershell && own is [{ Text: ['$', ..] }, { Text: var keyword }, _, ..] && keyword.Equals("in", StringComparison.OrdinalIgnoreCase))
+            {
+                run = Strip(words.Skip(2).Select(w => w.Text).ToList(), powershell);
+            }
             while (run.Count > 1 && Runners.Contains(Name(run[0])))
             {
                 run = Strip([.. run.Skip(1).SkipWhile(w => w.StartsWith('-'))], powershell);
@@ -271,7 +295,7 @@ public static partial class MergeGuard
         }
 
         // Programs that only run another one, beside the wrappers that Strip takes off for every reader of a line.
-        private static readonly string[] Runners = ["winpty", "stdbuf", "setsid", "unbuffer", "ionice", "doas"];
+        private static readonly string[] Runners = ["winpty", "stdbuf", "setsid", "unbuffer", "ionice", "doas", "busybox"];
 
         // One word is several where bash splits an unquoted variable: gh $ARGS.
         private IEnumerable<Arg> Args(ShellWord word, bool powershell)
@@ -420,16 +444,75 @@ public static partial class MergeGuard
         [GeneratedRegex(@"^(?<name>\$?\{?(?:env:)?[A-Za-z_]\w*)\}?(?<more>\+)?=(?<value>.*)$", RegexOptions.Singleline | RegexOptions.IgnoreCase)]
         private static partial Regex Assignment();
 
+        // A value that is a place and nothing else, in every spelling: ~, /, $HOME, ${env:USERPROFILE}, $env:OneDrive, with slashes or a wildcard after it.
+        [GeneratedRegex(@"^(?:~|[/\\]|\$\{?(?:env:)?(?:HOME|USERPROFILE|OneDrive(?:Consumer|Commercial)?)\}?)[/\\*.]*$", RegexOptions.IgnoreCase)]
+        private static partial Regex PlaceAlone();
+
+        // The most that a path with variables of several words is read as.
+        private const int MostReadings = 64;
+
+        /// <summary>The readings of <paramref name="path"/> with what <see cref="_held"/> knows of its variables put in: one, unless a loop gives a variable several words.</summary>
+        private List<string> Expanded(string path, bool powershell)
+        {
+            List<string> all = [path];
+            // From the right, so the places of the ones still to come stay where they are.
+            foreach (var found in Variable().Matches(path).Reverse())
+            {
+                if (_held.TryGetValue(Key(found.Groups["name"].Value, powershell), out var values))
+                {
+                    all = values.SelectMany(v => all.Select(p => p[..found.Index] + v + p[(found.Index + found.Length)..])).Take(MostReadings).ToList();
+                }
+            }
+            return all;
+        }
+
+        /// <summary>Gives the variable of a <c>for</c> or <c>foreach</c> the words that it goes over, for the search rule.</summary>
+        private void KeepLoop(Command command)
+        {
+            string name;
+            IEnumerable<Arg> items;
+            if (command.PowerShell)
+            {
+                // foreach ($d in $HOME, 'src'). A command after in starts with a bare word, and is read as one (CommandOf).
+                if (command.Words is not [{ Word.Text: ['$', .. var variable] }, { Text: var keyword }, var first, ..]
+                    || !keyword.Equals("in", StringComparison.OrdinalIgnoreCase) || first.Word.Code is not ("" or ['$', ..]))
+                {
+                    return;
+                }
+                (name, items) = (Key(variable, powershell: true), command.Words.Skip(2));
+            }
+            else
+            {
+                var words = command.Words.SkipWhile(w => w.Text is "do" or "then" or "else" or "{" or "!").ToList();
+                if (words is not [{ Text: "for" or "select" }, { Text: var variable }, { Text: "in" }, ..])
+                {
+                    return;
+                }
+                (name, items) = (variable, words.Skip(3));
+            }
+            var values = items.Where(a => a.Word.Subs.Count == 0)
+                .SelectMany(a => command.PowerShell ? a.Text.Split(',', StringSplitOptions.RemoveEmptyEntries) : [a.Text])
+                .SelectMany(text => Expanded(text, command.PowerShell)).Take(MostReadings).ToList();
+            _values.Remove(name);
+            _held.Remove(name);
+            if (values.Count > 0)
+            {
+                _held[name] = values;
+            }
+        }
+
         /// <summary>Notes what <paramref name="command"/> leaves for the ones after it: the variables it sets, and the files it writes.</summary>
         private void Keep(Command command)
         {
+            KeepLoop(command);
             if (command.PowerShell)
             {
                 // $q = ..., whose words the variable and the = are, or $q=..., one word.
                 if (command.Words is [{ Text: ['$', ..] } first, ..] and [_, .. var rest]
                     && Assignment().Match(first.Text + (rest is [{ Text: "=" or "+=" } sign, ..] ? sign.Text : "")) is { Success: true } given)
                 {
-                    Set(Key(given.Groups["name"].Value.TrimStart('$', '{'), powershell: true), command.Run.Count == 0 ? null : Output(command), given.Groups["more"].Success);
+                    Set(Key(given.Groups["name"].Value.TrimStart('$', '{'), powershell: true), command.Run.Count == 0 ? null : Output(command), given.Groups["more"].Success,
+                        command.Run is [var alone] ? alone : null, powershell: true);
                 }
             }
             else if (command.Program == "read" && command.Args is [.., { Text: var into }])
@@ -442,7 +525,8 @@ public static partial class MergeGuard
                 {
                     if (Assignment().Match(arg.Text) is { Success: true } given)
                     {
-                        Set(given.Groups["name"].Value, Known(arg with { Text = given.Groups["value"].Value }, command), given.Groups["more"].Success);
+                        Set(given.Groups["name"].Value, Known(arg with { Text = given.Groups["value"].Value }, command), given.Groups["more"].Success,
+                            arg.Word.Subs.Count == 0 ? given.Groups["value"].Value : null);
                     }
                 }
             }
@@ -466,8 +550,15 @@ public static partial class MergeGuard
             }
         }
 
-        private void Set(string name, string? value, bool more = false)
+        // <raw> is the value as the line wrote it, for a place that <value> (which the merge rule reads) does not keep.
+        private void Set(string name, string? value, bool more = false, string? raw = null, bool powershell = false)
         {
+            var held = value is null && raw is not null ? Expanded(raw, powershell).Where(v => PlaceAlone().IsMatch(v)).ToList() : [];
+            _held.Remove(name);
+            if (held.Count > 0)
+            {
+                _held[name] = held;
+            }
             if (value is null)
             {
                 _values.Remove(name);

@@ -86,6 +86,17 @@ public sealed class SearchGuardTests
     [InlineData("pwsh -Command 'Get-ChildItem $HOME -Recurse'")]
     [InlineData("cmd //c 'dir /s C:\\Users\\owner'")]
     [InlineData("cmd /c 'cd /d C:\\ && dir /s /b'")]
+    [InlineData("root=\"$HOME\"; find \"$root\" -name '*.cr3'")]
+    [InlineData("root=$HOME; find \"$root\" -name '*.cr3'")]
+    [InlineData("export root=~; find $root -name '*.cr3'")]
+    [InlineData("D=/; find $D -name x")]
+    [InlineData("a=$HOME; b=$a; cd \"$b\" && find . -name x")]
+    [InlineData("for d in \"$HOME\"; do find \"$d\" -name x; done")]
+    [InlineData("for d in src /c/Users; do rg x \"$d\"; done")]
+    [InlineData("for d in ~/*; do find \"$d\" -name x; done")]
+    [InlineData("busybox find / -name x")]
+    [InlineData("cd \"$(mktemp -d)\" && find ~ -name x")]
+    [InlineData("cd \"$(mktemp -d)\" && cd ~ && find . -name x")]
     public void AWideSearchInGitBashIsRefused(string command) => Wide(Decide(command), "<subfolder>");
 
     [Theory]
@@ -108,6 +119,14 @@ public sealed class SearchGuardTests
     [InlineData("cmd /c \"dir /s /b %USERPROFILE%\"")]
     [InlineData("findstr /s /i needle C:\\Users\\owner\\*.txt")]
     [InlineData("pwsh -NoProfile -Command \"Get-ChildItem / -Recurse\"")]
+    [InlineData("$root = $HOME; Get-ChildItem $root -Recurse")]
+    [InlineData("$root=$HOME; Get-ChildItem $root -Recurse")]
+    [InlineData("$root = $env:USERPROFILE; Get-ChildItem -Path $root -Recurse")]
+    [InlineData("$root = $env:OneDrive; Get-ChildItem $root -Recurse -Filter *.cr3")]
+    [InlineData("foreach ($f in Get-ChildItem $HOME -Recurse) { $f.Name }")]
+    [InlineData("foreach ($f in (gci ~ -r)) { $f.Name }")]
+    [InlineData("foreach ($d in $HOME, 'src') { Get-ChildItem $d -Recurse }")]
+    [InlineData("Get-ChildItem \"$($env:USERPROFILE)\" -Recurse")]
     public void AWideSearchInPowerShellIsRefused(string command) => Wide(Decide(command, "PowerShell"), "<subfolder>");
 
     [Theory]
@@ -136,6 +155,10 @@ public sealed class SearchGuardTests
     [InlineData("PowerShell", "findstr needle $env:OneDrive\\notes\\a.txt")]
     [InlineData("PowerShell", "Get-ChildItem $env:OneDrive\\notes -Filter *.txt | Select-String needle")]
     [InlineData("PowerShell", "gci $env:OneDrive\\notes -Filter *.txt | Where-Object { -not ([int]$_.Attributes -band 0x400000) } | sls needle")]
+    [InlineData("Bash", "find ~/OneDrive/a -name '*.7z' -exec md5sum {} +")]
+    [InlineData("Bash", "find ~/OneDrive/a -name '*.7z' | xargs -n1 7z l")]
+    [InlineData("PowerShell", "Get-ChildItem $env:OneDrive\\a -Filter *.txt | Get-Content")]
+    [InlineData("Bash", "for f in ~/OneDrive/a/*.txt; do grep needle \"$f\"; done")]
     public void ContentsUnderOneDriveAreNotSearched(string tool, string command)
     {
         var reason = Decide(command, tool).ShouldNotBeNull();
@@ -213,6 +236,19 @@ public sealed class SearchGuardTests
     [InlineData("PowerShell", "netstat -an | find /i \"listening\"")]
     [InlineData("PowerShell", "git log | Select-String x")]
     [InlineData("PowerShell", "Write-Host 'Get-ChildItem ~ -Recurse'")]
+    [InlineData("Bash", "root=$HOME; root=src; find \"$root\" -name x")]
+    [InlineData("Bash", "root=$HOME; find \"$root/source\" -name x")]
+    [InlineData("Bash", "for d in src tests; do find \"$d\" -name x; done")]
+    [InlineData("Bash", "for d in \"$HOME\"; do echo \"$d\"; done")]
+    [InlineData("Bash", "cd ~ && cd \"$(git rev-parse --show-toplevel)\" && rg x")]
+    [InlineData("Bash", "cd ~ && cd - && rg x")]
+    [InlineData("Bash", "cd ~ && find --version && fd --version")]
+    [InlineData("Bash", "find ~/OneDrive/a -name '*.txt' | head")]
+    [InlineData("Bash", "cat ~/OneDrive/a/notes.txt")]
+    [InlineData("Bash", "find src -name '*.cs' | xargs cat")]
+    [InlineData("Bash", "rg x ~/source/onedrive-sync")]
+    [InlineData("PowerShell", "$root = $HOME; Get-ChildItem $root")]
+    [InlineData("PowerShell", "foreach ($d in 'src', 'tests') { Get-ChildItem $d -Recurse }")]
     public void ANarrowSearchPasses(string tool, string command) => Decide(command, tool).ShouldBeNull();
 
     [Fact]

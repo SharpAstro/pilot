@@ -153,6 +153,14 @@ public sealed class SearchJobTests : IAsyncLifetime
         MergeGuard.DecideJob(line, @"C:\work", (_, _) => null, windows: windows, merges: false, places: windows ? FakePlaces.Windows : FakePlaces.Linux)
             .ShouldNotBeNull().ShouldContain("a search that wide");
 
+    [Theory]
+    [InlineData("root=\"$HOME\"; find \"$root\" -name '*.cr3'", false)]
+    [InlineData("$root = $env:USERPROFILE; Get-ChildItem $root -Recurse", true)]
+    [InlineData("foreach ($f in Get-ChildItem $HOME -Recurse) { $f.Name }", true)]
+    public void APlaceInAVariableOrALoopIsReadInAJobsLine(string line, bool windows) =>
+        MergeGuard.DecideJob(line, @"C:\work", (_, _) => null, windows: windows, merges: false, places: windows ? FakePlaces.Windows : FakePlaces.Linux)
+            .ShouldNotBeNull().ShouldContain("a search that wide");
+
     [Fact]
     public void WindowsOwnFindGoesIntoNoFolder() =>
         MergeGuard.DecideJob("dir | find /i \"cr3\"", @"C:\work", (_, _) => null, windows: true, merges: false, places: FakePlaces.Windows).ShouldBeNull();

@@ -40,7 +40,12 @@ public static partial class MergeGuard
     // A word of a command: <Unknown> when a substitution makes it, so what it names is not known.
     private sealed record Word(string Text, bool Unknown);
 
-    private static readonly string[] Readers = ["grep", "egrep", "fgrep", "rg", "findstr", "select-string", "sls"];
+    // The programs that open the files that a listing hands them (-exec, xargs, a PowerShell pipe). Any other is not seen.
+    private static readonly string[] Readers =
+    [
+        "grep", "egrep", "fgrep", "rg", "findstr", "select-string", "sls", "cat", "head", "tail", "wc", "strings", "file", "md5sum", "sha1sum", "sha256sum",
+        "7z", "7za", "unzip", "zipinfo", "tar", "exiftool", "get-content", "gc", "type", "get-filehash",
+    ];
 
     private static bool Reads(string program) => Readers.Contains(Name(program).ToLowerInvariant());
 
@@ -83,20 +88,26 @@ public static partial class MergeGuard
             }
         }
 
-        private static string? Judged(Command command, SearchPlaces places)
+        // Each reading of <path> as a full path, from the folder of <command>, with what stands after a wildcard; none for a relative one where that folder is not known.
+        private IEnumerable<(string Full, string Rest)> At(Command command, string path, SearchPlaces places) =>
+            Expanded(path, command.PowerShell)
+                .Where(reading => !command.Lost || places.Rooted(reading))
+                .Select(BeforeWildcard)
+                .Select(cut => (places.Resolve(command.Folder, cut.Start), cut.Pattern));
+
+        private string? Judged(Command command, SearchPlaces places)
         {
             var scan = ScanOf(command);
+            var powershell = command.PowerShell;
+            var xargs = command.Words.SkipLast(command.Run.Count).Any(w => Name(w.Text) == "xargs");
             if (scan is null)
             {
-                return null;
+                // find ... | xargs 7z l, Get-ChildItem ... | Get-Content.
+                return (xargs || powershell && command.Part.Piped) && Reads(command.Program) ? HandedOn(command, $"`{command.Program}`", places) : null;
             }
-            var powershell = command.PowerShell;
-            string At(string path) => places.Resolve(command.Folder, path);
 
-            foreach (var path in scan.Paths)
+            foreach (var (full, rest) in scan.Paths.SelectMany(path => At(command, path, places)))
             {
-                var (start, rest) = BeforeWildcard(path);
-                var full = At(start);
                 var under = places.UnderOneDrive(full);
                 if (scan.Recursive && places.Wide(full) is { } kind)
                 {
@@ -119,22 +130,34 @@ public static partial class MergeGuard
             var words = command.Part.Words;
             for (var i = 0; i + 1 < words.Count; i++)
             {
-                if (words[i].Operator == "<" && At(words[i + 1].Text) is var given && places.UnderOneDrive(given))
+                if (words[i].Operator != "<")
                 {
-                    return ContentsReason(scan.What, given, powershell);
+                    continue;
+                }
+                foreach (var (given, _) in At(command, words[i + 1].Text, places))
+                {
+                    if (places.UnderOneDrive(given))
+                    {
+                        return ContentsReason(scan.What, given, powershell);
+                    }
                 }
             }
             // The files that a listing hands on: find ... | xargs grep, Get-ChildItem ... | Select-String.
-            var named = command.Words.SkipLast(command.Run.Count).Any(w => Name(w.Text) == "xargs") || powershell && command.Program is "select-string" or "sls";
-            if (named && Listing(command) is var (listing, source))
+            return xargs || powershell && command.Program is "select-string" or "sls" ? HandedOn(command, scan.What, places) : null;
+        }
+
+        // Why <command> may not open what the listing before it hands on; null when no listing does, or none under OneDrive.
+        private string? HandedOn(Command command, string what, SearchPlaces places)
+        {
+            if (Listing(command) is not var (listing, source))
             {
-                foreach (var path in listing.Paths)
+                return null;
+            }
+            foreach (var (full, _) in listing.Paths.SelectMany(path => At(source, path, places)))
+            {
+                if (places.UnderOneDrive(full))
                 {
-                    var full = places.Resolve(source.Folder, BeforeWildcard(path).Start);
-                    if (places.UnderOneDrive(full))
-                    {
-                        return ContentsReason(scan.What, full, powershell);
-                    }
+                    return ContentsReason(what, full, command.PowerShell);
                 }
             }
             return null;
@@ -167,7 +190,7 @@ public static partial class MergeGuard
 
         private static Scan? ScanOf(Command command)
         {
-            var words = command.Args.ConvertAll(a => new Word(a.Text, a.Word.Subs.Count > 0));
+            var words = command.Args.ConvertAll(a => WordOf(a, command.PowerShell));
             var piped = command.Part.Piped || command.Part.Heredocs.Count > 0 || command.Part.Words.Any(w => w.Operator is "<" or "<<<");
             var xargs = command.Words.SkipLast(command.Run.Count).Any(w => Name(w.Text) == "xargs");
             var powershell = command.PowerShell;
@@ -186,6 +209,10 @@ public static partial class MergeGuard
             };
         }
 
+        // PowerShell's "$($env:USERPROFILE)" and ($HOME), a variable alone in a substitution, are that variable.
+        private static Word WordOf(Arg arg, bool powershell) =>
+            powershell && arg is { Text: "", Word.Subs: [[{ Words: [{ Text: ['$', ..] variable }] }]] } ? new(variable, false) : new(arg.Text, arg.Word.Subs.Count > 0);
+
         private static List<string> Known(IEnumerable<Word> words) => words.Where(w => !w.Unknown).Select(w => w.Text).ToList();
 
         // The paths of a search that names none: the folder it runs in.
@@ -193,6 +220,10 @@ public static partial class MergeGuard
 
         private static Scan? FindScan(List<Word> args, bool powershell)
         {
+            if (args.Any(a => a.Text is "--version" or "--help" or "-version" or "-help"))
+            {
+                return null;
+            }
             // Windows' own find.exe, whose switches these are, goes into no folder.
             if (powershell && args.Any(a => a.Text.ToLowerInvariant() is "/c" or "/i" or "/v" or "/n" or "/off" or "/offline"))
             {
@@ -396,12 +427,16 @@ public static partial class MergeGuard
         private static readonly string[] FdLong =
             ["extension", "type", "exclude", "max-depth", "maxdepth", "threads", "color", "size", "owner", "changed-within", "changed-before", "base-directory", "search-path", "min-depth", "exact-depth", "max-results"];
 
-        private static Scan FdScan(List<Word> args)
+        private static Scan? FdScan(List<Word> args)
         {
             // -x and -X take the rest of the line as the command that opens what is found.
             var exec = args.FindIndex(a => a.Text is "-x" or "-X" or "--exec" or "--exec-batch");
             var reads = exec >= 0 && exec + 1 < args.Count && Reads(args[exec + 1].Text);
             var (flags, rest) = Options(exec < 0 ? args : args[..exec], "etEdjcSo", FdLong);
+            if (flags.Any(f => f.Flag is "version" or "help" or "V" or "h"))
+            {
+                return null;
+            }
             var paths = rest.Skip(1).ToList();
             paths.AddRange(flags.Where(f => f.Flag is "search-path" or "base-directory" && f.Value is not null).Select(f => new Word(f.Value ?? ".", false)));
             var recursive = !flags.Any(f => f.Flag is "d" or "max-depth" or "maxdepth" && f.Value is "0" or "1");

@@ -45,6 +45,9 @@ public sealed partial record SearchPlaces(string Home, bool Windows, string? One
     /// <summary><paramref name="path"/> as a shell wrote it, from <paramref name="folder"/>, as a full path: the variables and <c>~</c> that stand for a place put in.</summary>
     internal string Resolve(string folder, string path) => Text(Read(Expand(path), Read(folder, null)));
 
+    /// <summary>Whether <paramref name="path"/>, as a shell wrote it, says where it starts, so the folder it is read from does not matter.</summary>
+    internal bool Rooted(string path) => Expand(path) is ['/' or '\\', ..] || Windows && Expand(path) is [_, ':', ..];
+
     // ~, $HOME, $env:USERPROFILE, %OneDrive% and the like at the start of a path, in every spelling.
     [GeneratedRegex(@"^(?:~|\$\{?(?:env:)?(?<name>HOME|USERPROFILE|OneDrive(?:Consumer|Commercial)?)\}?|%(?<name>USERPROFILE|OneDrive(?:Consumer|Commercial)?)%)(?=$|[/\\])", RegexOptions.IgnoreCase)]
     private static partial Regex Place();
@@ -121,8 +124,9 @@ public sealed partial record SearchPlaces(string Home, bool Windows, string? One
         (!Windows || path.Root.Length == 0 || other.Root.Length == 0 || path.Root.Equals(other.Root, Case)) && path.Segments.Count <= other.Segments.Count
         && path.Segments.Zip(other.Segments).All(pair => pair.First.Equals(pair.Second, Case));
 
+    // The hyphen form is matched as OneDrive writes it, so a clone named onedrive-sync is no OneDrive folder.
     private bool IsOneDrive(string segment) =>
-        segment.Equals("OneDrive", Case) || segment.StartsWith("OneDrive ", Case) || segment.StartsWith("OneDrive-", Case);
+        segment.Equals("OneDrive", Case) || segment.StartsWith("OneDrive ", Case) || segment.StartsWith("OneDrive-", StringComparison.Ordinal);
 
     /// <summary>What makes a recursive search that starts at the full path <paramref name="path"/> too wide, as words for the refusal; null when it is not.</summary>
     internal string? Wide(string path)

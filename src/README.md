@@ -4030,14 +4030,19 @@ the other two it binds **every session on the machine, the person's own too**, a
 
 - a recursive search (`find`, `Get-ChildItem -Recurse`, `ls -R`, `dir /s`, `grep -r`, `rg`, `fd`, `findstr /s`) that starts at a drive's root,
   at the folder of all home folders, at a home folder or a OneDrive folder, or at any folder that holds one of these;
-- anywhere under OneDrive, a search of contents (`grep`, `rg`, `Select-String`, `findstr`, a listing whose files another program opens) and a
+- anywhere under OneDrive, a search of contents (`grep`, `rg`, `Select-String`, `findstr`, and a listing handed by `-exec`, `xargs` or a
+  PowerShell pipe to one of these or to `cat`, `head`, `tail`, `wc`, `strings`, `file`, `md5sum`, `sha1sum`, `sha256sum`, `7z`, `unzip`,
+  `zipinfo`, `tar`, `exiftool`, `Get-Content` or `Get-FileHash`; any other program, and a `ForEach-Object` block, is not seen) and a
   recursive listing that names no file extension, since reading any part of a file that is online only downloads it;
 - with Claude Code's own tools: a `Grep` or `Glob` that searches as widely (a `Grep` anywhere under OneDrive, a `Glob` there that names no
   extension), and a `Read` of a file with the attribute `0x400000` (recall on data access, which only Windows sets; a network path is not asked).
 
 A search of a closer subfolder passes, as does any line the reader cannot make out (fail-open). The refusal names the better command. The shell
-line is read by the merge guard's own reader, so wrappers, `bash -c`, `cd` and variables set in the line count, and `find` is read as Git Bash's
-or as Windows' own by its switches. A node whose installed hook has the older matcher (no `Grep`, `Glob` or `Read`) is told so on the **Merge
+line is read by the merge guard's own reader, so wrappers, `bash -c`, `cd`, variables set in the line (one that holds only a place, such as
+`$HOME`, `~` or `/`, included) and the words of a `for` or `foreach` count, and `find` is read as Git Bash's or as Windows' own by its switches.
+After a `cd` to a folder the line does not say (`cd -`, `cd "$(mktemp -d)"`) a relative path is not read. A folder is OneDrive's when it is one
+the client's variables name or lies in one, or is called `OneDrive`, `OneDrive - ...` or `OneDrive-...` (the last as written here, so a clone
+named `onedrive-sync` is not). A node whose installed hook has the older matcher (no `Grep`, `Glob` or `Read`) is told so on the **Merge
 guard** check, and the guard must be installed again (`pilot settings setup merge-guard`).
 
 A job is read too (`pilot run` and its `--restart-if`, a bench's lines, a leg's check), before anything is reviewed or queued, whoever's session
