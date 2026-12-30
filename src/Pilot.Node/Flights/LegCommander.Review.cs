@@ -401,9 +401,13 @@ public sealed partial class LegCommander
             // Nothing is lost: the reviewer's words stay in the stored report, with a line that says the node took them as a status (#1699).
             kept += $"\n\n_The node took {findings.CiStatusNotes.Count} Not blocking line(s) as CI's status, not a note: the CI gate waits on CI before the merge._";
         }
+        // Changes, or a pass with notes: the flight keeps the repo's turn until the fix's worker has started (#2134), marked in the same
+        // write as the verdict, so there is no moment with the verdict kept and the turn free.
+        bool? fixDue = verdict == "changes" || notes is not null ? true : null;
+        using var coming = fixDue is true ? FixComing(flight.Code) : null;
         Record(flight.Code, f => f with
         {
-            Review = f.Review is { } held ? held with { State = verdict == "pass" ? ReviewState.Passed : ReviewState.Changes, Report = kept, FinishedAt = now } : null,
+            Review = f.Review is { } held ? held with { State = verdict == "pass" ? ReviewState.Passed : ReviewState.Changes, Report = kept, FinishedAt = now, FixDue = fixDue } : null,
             // Notes put the flight in a holding pattern; a pass or changes without notes ends any hold.
             Holding = notes is not null
                 ? new FlightHolding { Reason = HoldingReason, Since = now, By = "node" }
@@ -542,7 +546,7 @@ public sealed partial class LegCommander
                 await OffLockAsync(flight, () => github.SetDraftAsync(flight.RepoPath, number, draft: false, cancellationToken));
             }
             var kept = $"{report} (approved by a PR review at {CommitRefs.Short(head)})";
-            Record(code, f => f with { Review = f.Review is { } held ? held with { State = ReviewState.Passed, Report = kept, FinishedAt = time.GetUtcNow(), ReviewedHead = head } : null });
+            Record(code, f => f with { Review = f.Review is { } held ? held with { State = ReviewState.Passed, Report = kept, FinishedAt = time.GetUtcNow(), ReviewedHead = head, FixDue = null } : null });
             await OffLockAsync(null, () => _marks.ApplyAsync(code, cancellationToken));
             flight = FlightOf(Verbs.FlightTarget(code));
             state.CloseCardsAbout(Verbs.FlightTarget(code), "passed by a PR review", ReviewChanges, LegWatch.ReviewStalled);
@@ -686,6 +690,7 @@ public sealed partial class LegCommander
     // The ring for a flight whose re-reviews keep raising notes: no further leg is planned, the owner decides whether the notes are made, left or the flight lands.
     private void RaiseReviewNotesCap(FlightRow flight, IReadOnlyList<string> notes)
     {
+        EndFixDue(flight.Code);
         state.CloseCardsAbout(Verbs.FlightTarget(flight.Code), "its review passed again", ReviewNotesKind);
         var max = ReviewNotesLegsInARow(flight).ToString(CultureInfo.InvariantCulture);
         var card = state.RaiseCard(CardBin.Ring, ReviewNotesCapKind, Verbs.FlightTarget(flight.Code), $"{flight.Code}: notes again after {max} review-notes legs in a row",
@@ -807,6 +812,7 @@ public sealed partial class LegCommander
     /// </summary>
     private void RaiseReviewLoop(FlightRow flight)
     {
+        EndFixDue(flight.Code);
         var rounds = flight.ReviewRounds ?? [];
         var hold = ReviewLoopHold(flight);
         var detail = new System.Text.StringBuilder();

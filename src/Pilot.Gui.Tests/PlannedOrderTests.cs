@@ -132,6 +132,27 @@ public sealed class PlannedOrderTests
     }
 
     [Fact]
+    public void WithTwoReposThePlannedListTheQueueListAndTheOrderKeepTheGivenFlightsPlaceInItsReposLine()
+    {
+        // Three older flights of dir numbered ahead of the given PIL1; PIL2, numbered behind it, has a dependent.
+        static FlightRow Numbered(string code, int age, int rank) =>
+            Planned(code, IssuePriority.High, age, queues: true) with { QueuePlace = new QueuePlace(IssuePriority.High, rank) };
+        FlightRow[] flights =
+        [
+            Numbered("DIR1", 90, 0) with { Repo = "dir" }, Numbered("DIR2", 89, 1) with { Repo = "dir" }, Numbered("DIR3", 88, 2) with { Repo = "dir" },
+            Planned("PIL1", IssuePriority.High, 3, queues: true, place: 3), Numbered("PIL2", 2, 4), Numbered("PIL3", 1, 5) with { Connections = ["PIL2"] },
+        ];
+        var legs = Legs(flights);
+        var admission = HomeQueueCaptureTests.Admission();
+
+        var planned = Codes(Screen(flights).Planned());
+
+        planned.Where(c => c.StartsWith("PIL", StringComparison.Ordinal)).ShouldBe(["PIL1", "PIL2", "PIL3"]);
+        QueueOrder.Of(flights.Select(f => QueueOrder.ItemOf("", f, legs.Where(l => l.Flight == f.Code), IssuePriority.High))).Select(s => s.Code).ShouldBe(planned);
+        QueuedFlight.Of(flights, legs, admission).Select(q => q.Code).Where(planned.Contains).ShouldBe(planned);
+    }
+
+    [Fact]
     public void TheNoPriorityBandSitsBetweenMediumAndLowAndTheLevelOfALabelOnlyFlightIsHigh()
     {
         var flights = new[]

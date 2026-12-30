@@ -33,6 +33,50 @@ public sealed class AdmissionTests
             new AdmissionDecision.Wait("waiting for an Opus slot: 3 of 3 flying: PIL418/x, TIA1871/y, review of #424", "PIL418/x, TIA1871/y, review of #424"));
     }
 
+    private static FleetFlight FixDue(string code, int age = 0, params FlightWait[] waits) =>
+        Flight(code, "tianwen", AdmissionPhase.Ready, age: age, waits: waits) with { FixDue = true };
+
+    // Every flight of the repo asked from one input: the codes let go.
+    private static string[] LetGo(params FleetFlight[] flights) =>
+        [.. flights.Where(f => Admission.Decide(Repo(flights), Start(f.Code)) is not AdmissionDecision.Wait).Select(f => f.Code)];
+
+    [Fact]
+    public void AReviewsFixThatIsDueGoesBeforeAGivenPlaceAndAMoreUrgentLevel()
+    {
+        var owed = FixDue("TIA1", age: 5);
+        var urgent = Flight("TIA2", "tianwen", AdmissionPhase.Ready) with { Level = IssuePriority.Urgent };
+        var placed = Flight("TIA3", "tianwen", AdmissionPhase.Ready) with { Place = 1, Given = true };
+
+        LetGo(owed, urgent, placed).ShouldBe(["TIA1"]);
+        Admission.Decide(Repo(owed, urgent), Start("TIA2")).ShouldBeOfType<AdmissionDecision.Wait>().Why
+            .ShouldBe("waiting for the repo tianwen: TIA1 holds it (its review's fix starts next)");
+        // Not before a priority flight, which stays outside the rule.
+        LetGo(owed, urgent with { Priority = true }).ShouldBe(["TIA1", "TIA2"]);
+    }
+
+    [Fact]
+    public void ARunningFlightGoesBeforeAFixThatIsDueAndOfSeveralDueTheFirstInTheQueueGoes()
+    {
+        LetGo(FixDue("TIA1"), Flight("TIA2", "tianwen", AdmissionPhase.Flying), Flight("TIA3", "tianwen", AdmissionPhase.Ready)).ShouldBe(["TIA2"]);
+        LetGo(FixDue("TIA1", age: 5), FixDue("TIA2"), Flight("TIA3", "tianwen", AdmissionPhase.Ready)).ShouldBe(["TIA2"]);
+        // A fix not asked for yet still keeps the turn.
+        var later = Flight("TIA1", "tianwen", AdmissionPhase.Held) with { FixDue = true };
+        Admission.Decide(Repo(later, Flight("TIA2", "tianwen", AdmissionPhase.Ready)), Start("TIA2")).ShouldBeOfType<AdmissionDecision.Wait>().Behind.ShouldBe("TIA1");
+    }
+
+    [Fact]
+    public void AFixThatWaitsForAnotherFlightTakesNoTurnSoTwoNeverWaitForEachOther()
+    {
+        var owed = FixDue("TIA1", waits: new FlightWait("DE1", "TIA2", WaitKind.Package));
+        LetGo(owed, Flight("TIA2", "tianwen", AdmissionPhase.Ready, age: 5)).ShouldBe(["TIA2"]);
+
+        // A holder that waits for the flight behind the fix: the walk goes through the turn and lets the fix go.
+        var holder = Holding("TIA3", "tianwen", waits: new FlightWait("DE1", "TIA2", WaitKind.Connection));
+        var input = Repo(FixDue("TIA1", age: 9), Flight("TIA2", "tianwen", AdmissionPhase.Ready), holder);
+        Admission.Decide(input, Start("TIA1")).ShouldBeOfType<AdmissionDecision.AdmitToBreakCycle>();
+        Admission.Decide(input, Start("TIA2")).ShouldBeOfType<AdmissionDecision.Wait>().Behind.ShouldBe("TIA1");
+    }
+
     [Fact]
     public void AWaitSaysWhoItIsBehind()
     {
@@ -150,6 +194,20 @@ public sealed class AdmissionTests
             Flight("TIA4", "tianwen", AdmissionPhase.Ready, age: 5) with { Level = IssuePriority.High, Place = 0, Given = true });
         Admission.Decide(input, Start("TIA4")).ShouldBeOfType<AdmissionDecision.Admit>();
         Admission.Decide(input, Start("TIA2")).ShouldBeOfType<AdmissionDecision.Wait>().Why.ShouldContain("TIA4 goes first");
+    }
+
+    [Fact]
+    public void TheReposTurnGoesToItsGivenFlightWhateverOtherReposAreNumberedAheadOfIt()
+    {
+        FleetFlight Placed(string code, string repo, int age, int rank, bool given = false) =>
+            Flight(code, repo, AdmissionPhase.Ready, age: age) with { Level = IssuePriority.High, Place = rank, Given = given };
+        var input = Repo(
+            Placed("DIR1", "dir", 0, 0), Placed("DIR2", "dir", 1, 1), Placed("DIR3", "dir", 2, 2),
+            Placed("TIA1", "tianwen", 3, 3, given: true), Placed("TIA2", "tianwen", 4, 4),
+            Flight("TIA3", "tianwen", AdmissionPhase.Held, age: 5, waits: new FlightWait("DE1", "TIA2", WaitKind.Connection)) with { Level = IssuePriority.High });
+
+        Admission.Decide(input, Start("TIA1")).ShouldBeOfType<AdmissionDecision.Admit>();
+        Admission.Decide(input, Start("TIA2")).ShouldBeOfType<AdmissionDecision.Wait>().Why.ShouldContain("TIA1 goes first");
     }
 
     [Fact]
