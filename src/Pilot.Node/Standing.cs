@@ -386,6 +386,12 @@ public sealed record Standing(StandingKind Kind, string? Flight = null, string? 
         {
             return "autopilot is the person's to change: set it from the GUI, or from a terminal you run yourself";
         }
+        // The key of the sign-in goes to the user's secrets and nowhere else. An assistant's command is kept with its words: in the session's transcript, and on the card or the line that says what was done.
+        if (command.Verb == Verbs.Set && Kind != StandingKind.Person && command.Args is [{ } named, { } value, ..]
+            && string.Equals(named.Trim(), NodeSettings.SignInKeyKey, StringComparison.OrdinalIgnoreCase) && value.Trim() is not ("" or "default"))
+        {
+            return "the key of the sign-in is the person's to enter: on the Settings page, or in a terminal they run themselves";
+        }
         // The crash-dump setting asks Windows for administrator rights on this machine's screen: only the person's own press, from the page or a
         // terminal they run, may do that, whoever else asks and however (an assistant's setup would otherwise run with a Handled line).
         if (command.Verb == Verbs.Setup && Kind != StandingKind.Person && command.Args is [{ } setupKey, ..]

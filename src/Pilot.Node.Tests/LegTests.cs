@@ -2142,6 +2142,11 @@ internal sealed partial class FakeGitHub : IGitHub
 
     public Task<string?> LoginAsync(CancellationToken cancellationToken) => Task.FromResult(Login);
 
+    /// <summary>The number of that account, which it keeps when it is renamed.</summary>
+    public string AccountNumber { get; set; } = "4711";
+
+    public Task<GitHubAccount?> AccountAsync(CancellationToken cancellationToken) => Task.FromResult(Login is { } name ? new GitHubAccount(AccountNumber, name) : null);
+
     /// <summary>What the writer of an issue is to its repo, by its number; the owner for any other.</summary>
     public ConcurrentDictionary<int, string?> IssueWriters { get; } = [];
 

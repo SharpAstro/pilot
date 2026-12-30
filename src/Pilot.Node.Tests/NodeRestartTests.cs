@@ -45,7 +45,7 @@ public sealed class NodeRestartTests
         };
         // Only the restart is asked of it: the setup, the jobs and the role models are for the settings it also runs.
         var options = new NodeOptions("/tmp/n.sock", Path.GetTempPath());
-        var commands = new NodeSettingsCommands(options, state, restarter, new NodeSetup(options, nodePath, Path.GetTempPath()), TimeProvider.System, new JobRunner(state, options, TimeProvider.System), RoleModels.Unset);
+        var commands = new NodeSettingsCommands(options, state, restarter, new NodeSetup(options, nodePath, Path.GetTempPath()), TimeProvider.System, new JobRunner(state, options, TimeProvider.System), RoleModels.Unset, FakeSignIn.None);
         return (commands, state, lifetime, successors);
     }
 

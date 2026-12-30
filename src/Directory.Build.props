@@ -84,6 +84,7 @@
         AND Exists('$(SharpAstroRoot)SdlVulkan.Renderer\src\SdlVulkan.Renderer\SdlVulkan.Renderer.csproj')
         AND Exists('$(SharpAstroRoot)AppShell\src\SharpAstro.AppShell\SharpAstro.AppShell.csproj')
         AND Exists('$(SharpAstroRoot)LAN.Lib\src\LAN.Lib\LAN.Lib.csproj')
+        AND Exists('$(SharpAstroRoot)Firebase\src\SharpAstro.Firebase\SharpAstro.Firebase.csproj')
         AND Exists('$(SharpAstroRoot)Node.Lib\src\Node.Lib\Node.Lib.csproj')
         AND Exists('$(SharpAstroRoot)Node.Lib\src\Node.Lib.Hosting\Node.Lib.Hosting.csproj')
         AND Exists('$(SharpAstroRoot)Codecs\src\SharpAstro.Png\SharpAstro.Png.csproj')

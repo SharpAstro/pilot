@@ -157,6 +157,28 @@ public static partial class PilotCommand
             }
         }
 
+        /// <summary>Waits until the code of a sign-in was entered at GitHub, or until it is over without that, and says which.</summary>
+        private async Task<int> SignedInAsync(NodeClient client, CancellationToken ct)
+        {
+            while (true)
+            {
+                if ((await client.GetSetupChecksAsync(ct, only: SignInKeys.Check)).Response?.Checks.FirstOrDefault(c => c.Key == SignInKeys.Check) is not { } now)
+                {
+                    await output.WriteLineAsync("the node no longer says how it stands: see pilot settings");
+                    return 1;
+                }
+                if (now.Code is null)
+                {
+                    await output.WriteLineAsync(now.Ok ? $"signed in {now.Line}" : $"not signed in: {now.Said ?? "it was stopped"}");
+                    return now.Ok ? 0 : 1;
+                }
+                await Task.Delay(SignInEvery, clock, ct);
+            }
+        }
+
+        // How often the node is asked whether the code was entered.
+        private static readonly TimeSpan SignInEvery = TimeSpan.FromSeconds(2);
+
         // The announcement says only whether the machine has an interactive desktop: the node's own GUI lane (gui-slots) is live
         // and not announced, so the line does not say the node will run them; its pilot status does (the review of #1084).
         private async Task WriteDesktopAsync(LanPeer peer)
@@ -574,11 +596,17 @@ public static partial class PilotCommand
             var setFleet = new Option<bool>("--fleet") { Description = "For a role range (worker-range, planner-range, reviewer-range, designer-range, investigator-range, watchtower-range): set the fleet's range, pushed to every node, not only this node's own; written after the value" };
             var set = Action(new Command("set", "Save a setting; the node restarts to run with it at once, jobs carry on. A role range (worker-range, planner-range, reviewer-range, designer-range, investigator-range, watchtower-range) takes --fleet after the value to set the fleet's layer") { Arguments = { settingKey, settingValue }, Options = { actingOn, setFleet } },
                 (p, client, ct) => Send(client, Verbs.Set, Verbs.NodeTarget, [p.GetRequiredValue(settingKey), .. p.GetValue(settingValue) ?? [], .. p.GetValue(setFleet) ? new[] { "--fleet" } : []], who, ct, p.GetValue(actingOn)));
-            var checkKey = Arg("check", "autostart, no-autostart, hooks, merge-guard, claude-permissions, mcp, lan, firewall, defender or trust");
+            var checkKey = Arg("check", "autostart, no-autostart, hooks, merge-guard, claude-permissions, mcp, lan, firewall, defender, trust, sign-in or no-sign-in");
             var defenderProcesses = new Option<bool>("--processes") { Description = "With defender: exclude pilot-node, dotnet, MSBuild, VBCSCompiler, testhost, git, git-lfs, git-remote-https and every *Tests*.exe runner built under the repo roots as processes too, not only the folders" };
             var trustFolder = new Argument<string?>("folder") { Description = "With trust: the folder to trust (a tracked repo's checkout, the watchtower folder or the PR-review clone cache); none is the watchtower folder", Arity = ArgumentArity.ZeroOrOne };
-            var setupCommand = Action(new Command("setup", "Make a setup check's fix: the logon entry, the hooks, the merge guard, Claude Code's allow rules for pilot's commands (claude-permissions), pilot's MCP server registered with Claude Code at user scope (mcp), the LAN, the firewall rule and the Defender exclusions (each asks for elevation), the trust prompt (setup node trust [folder])") { Arguments = { checkKey, trustFolder }, Options = { defenderProcesses, actingOn } },
-                (p, client, ct) => Send(client, Verbs.Setup, Verbs.NodeTarget, [p.GetRequiredValue(checkKey), .. p.GetValue(trustFolder) is { Length: > 0 } folder ? new[] { folder } : [], .. p.GetValue(defenderProcesses) ? new[] { "--processes" } : []], who, ct, p.GetValue(actingOn)));
+            var setupCommand = Action(new Command("setup", "Make a setup check's fix: the logon entry, the hooks, the merge guard, Claude Code's allow rules for pilot's commands (claude-permissions), pilot's MCP server registered with Claude Code at user scope (mcp), the LAN, the firewall rule and the Defender exclusions (each asks for elevation), the trust prompt (setup node trust [folder]), pilot's sign-in with GitHub (sign-in, which says the code to enter there; no-sign-in signs out)") { Arguments = { checkKey, trustFolder }, Options = { defenderProcesses, actingOn } },
+                async (p, client, ct) =>
+                {
+                    var check = p.GetRequiredValue(checkKey);
+                    var exit = await Send(client, Verbs.Setup, Verbs.NodeTarget, [check, .. p.GetValue(trustFolder) is { Length: > 0 } folder ? new[] { folder } : [], .. p.GetValue(defenderProcesses) ? new[] { "--processes" } : []], who, ct, p.GetValue(actingOn));
+                    // A person at a terminal waits here for what comes of it. Whoever else sent it has the code to pass on, and reads the rest in the checklist.
+                    return exit == 0 && check.Trim().Equals(SignInKeys.Check, StringComparison.OrdinalIgnoreCase) && !byAgent && prompt is not null ? await SignedInAsync(client, ct) : exit;
+                });
             settings.Subcommands.Add(set);
             settings.Subcommands.Add(setupCommand);
 

@@ -72,7 +72,7 @@ public sealed class WatchtowerModelSwitchTests : IDisposable
         _tower = NewTower(_launcher, _roles);
         _messenger = new SessionMessenger(_state, _tracker, _delivery, TextWriter.Synchronized(new StringWriter()), ledger: _ledger) { Streams = () => _tower };
         _commands = new NodeSettingsCommands(_options, _state, new NodeRestarter(new FakeLifetime(), NullLogger<NodeRestarter>.Instance),
-            new NodeSetup(_options, Path.Combine(_data, "pilot-node.exe"), _data), _time, new JobRunner(_state, _options, _time), _roles);
+            new NodeSetup(_options, Path.Combine(_data, "pilot-node.exe"), _data), _time, new JobRunner(_state, _options, _time), _roles, FakeSignIn.None);
         _state.PutFlight(new FlightRow
         {
             Code = "TIA9", Repo = "tianwen", RepoPath = "/r", Issue = 9, Branch = "flight/tia9", Worktree = "/r/w", Base = "main",

@@ -194,7 +194,7 @@ public static class NodeWire
 
     /// <summary>
     /// <c>GET</c>: the setup checklist, <see cref="SetupChecks"/>, the node's cache of it with the time it was measured;
-    /// <c>?refresh=true</c> runs the checks again. A grant's on the LAN, like the settings.
+    /// <c>?refresh=true</c> runs the checks again, and <c>?only=sign-in</c> answers with that one alone, at once. A grant's on the LAN, like the settings.
     /// </summary>
     public const string SettingsChecksRoute = "/api/v1/settings/checks";
 

@@ -26,7 +26,7 @@ dotnet publish src/Pilot.Node -c Release -r win-arm64     # or linux-x64, osx-ar
 dotnet publish src/Pilot.Gui -c Release -r win-arm64
 ```
 
-`Pilot` compiles the sibling `DIR.Lib`, `SdlVulkan.Renderer`, `AppShell`, `Console.Lib`, `LAN.Lib`, `Node.Lib` and
+`Pilot` compiles the sibling `DIR.Lib`, `SdlVulkan.Renderer`, `AppShell`, `Console.Lib`, `LAN.Lib`, `Node.Lib`, `Firebase` and
 `Codecs` clones when all of them sit beside this repo, taken together by one switch, `UseLocalSiblings`, and restores the
 packages otherwise (a clone missing makes the whole build use packages), as CI does. A Claude Code worktree takes the
 packages unless it is given `-p:UseLocalSiblings=true`. `-p:UseLocalSiblings=false` builds against the packages; a
@@ -3119,6 +3119,33 @@ back there. At the end it says how the pairing went, with **Close**.
 that another machine or an assistant began, or one whose view was shut, has a line at the top of the page with **Open** (**p** in the terminal), and its card. The
 pairings are those of this window's own node, whatever nodes are picked (`CardsScreen.Pairings`), and one that stands on the page has no toast over it.
 
+### Signing in with GitHub
+
+This is the first part of reaching a machine from another network (#774), and **nothing uses it yet**: a machine that is signed in
+can do no more than one that is not. The relay that will carry pilot's messages takes only who is signed in, so each machine signs in
+once.
+
+On the Settings page the setup checklist has **pilot signed in with GitHub**. **Sign in with GitHub** there shows a code, and **Copy it and
+open the page** goes to [github.com/login/device](https://github.com/login/device), where you enter it. That can be on another device, which
+is the way for a machine with no browser. A code is good for 15 minutes. `pilot settings setup sign-in` does the same in a terminal and
+waits for you; `pilot settings setup no-sign-in` stops it, or signs out.
+
+It needs a key first: the Web API key of pilot's Firebase project (in Firebase's console under Project settings, General), entered once on
+each machine under **Sign-in key**, or with `pilot settings set sign-in-key <key>`. Google does not count such a key as a secret. pilot
+keeps it out of this public repo, out of `settings.json` and out of every answer all the same.
+
+- **It lets nobody in.** Who may see this node or command it is said by a pairing alone, as above.
+- **Only the account that this machine's `gh` uses is kept,** told by its number and not by its name. A login of another account is thrown
+  away, and the checklist says so.
+- The login and the key are in Windows' Credential Manager (`pilot/sign-in` and `pilot/sign-in-key`), elsewhere in files only the user
+  can read. An assistant's `set sign-in-key` is refused, as a session's words are kept.
+- While somebody looks at the checklist, the node asks Google every ten minutes at most whether the login still stands. One that Google
+  has ended is forgotten, and the checklist says why. Where Google does not answer, or refuses the key, the login is kept.
+- Signing out forgets the login on this machine. Google takes it until the account is disabled in Firebase's console (Authentication, Users).
+
+`GitHubSignIn` is the node's part. GitHub's and Google's are in
+[SharpAstro.Firebase](https://github.com/SharpAstro/Firebase).
+
 ### What stops a flight's pushes (CI)
 
 The node counts each flying flight's PR's CI from the Actions API every couple of minutes and stops pushing for the flight, ringing the owner
@@ -3285,6 +3312,9 @@ Two per-repo settings (#254) are lists, keyed by the repo's folder name and in f
 
 `shortcut-token` is in force at once, and the setup checklist has an optional **Shortcut token** line saying whether one
 is present (the variable or the setting).
+
+`sign-in-key` is in force at once too, and the one setting that is not in `settings.json`: it is kept with the user's secrets
+(**Signing in with GitHub** above).
 
 A `create-flight` that reaches a node in maintenance goes to a willing node instead (#177). The candidates are the
 nodes this node holds a grant for (`client-grants.json` beside its data, what `pilot connect` saved; the
