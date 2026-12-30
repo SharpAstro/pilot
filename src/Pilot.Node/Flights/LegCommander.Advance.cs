@@ -50,6 +50,8 @@ public sealed partial class LegCommander
     private void Latch(string code, string key)
     {
         _rung[code] = key;
+        // Nor does the node bring a review's fix by a step it no longer tries.
+        EndFixDue(code);
         // A step latched is no longer waiting for GitHub, whatever an earlier outage stamped.
         ClearGitHubAway(code);
         var legs = state.Legs(code).Where(l => l.Queued is not null || l.QueuedAt is not null).ToList();

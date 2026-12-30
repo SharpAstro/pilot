@@ -35,10 +35,21 @@ public static class AdmissionPhases
         Read(flight, sessions, legs, startsOut, asking).Phase;
 
     /// <summary>
-    /// <see cref="Of"/>'s phase, and whether only its planner holds the repo (<see cref="FleetFlight.ByPlannerOnly"/>): a planner session or a
-    /// planner start that is out, with no flying leg, reviewer or fixer. Read together so that this node's flights and a peer's cannot drift.
+    /// <see cref="Of"/>'s phase, whether only its planner holds the repo (<see cref="FleetFlight.ByPlannerOnly"/>: a planner session or a
+    /// planner start that is out, with no flying leg, reviewer or fixer), and whether its review's fix is due (<see cref="FleetFlight.FixDue"/>:
+    /// <see cref="QueuedFlight.FixDue"/>, once nothing of it runs and its planner asks the person nothing). Read together so that this node's
+    /// flights and a peer's cannot drift.
     /// </summary>
-    public static (AdmissionPhase Phase, bool ByPlannerOnly) Read(FlightRow flight, IEnumerable<SessionRow>? sessions, IReadOnlyList<LegRow>? legs, IEnumerable<AdmissionRole> startsOut, bool asking)
+    public static (AdmissionPhase Phase, bool ByPlannerOnly, bool FixDue) Read(FlightRow flight, IEnumerable<SessionRow>? sessions, IReadOnlyList<LegRow>? legs, IEnumerable<AdmissionRole> startsOut, bool asking)
+    {
+        var (phase, byPlannerOnly) = ReadRunning(flight, sessions, legs, startsOut, asking);
+        var fixDue = phase is AdmissionPhase.Ready or AdmissionPhase.Held && flight.PlannerAsks is not { Answer: null } && QueuedFlight.FixDue(flight)
+            // A leg held for a package is started by nothing until the package is up.
+            && legs?.Any(l => l.Hold is not null) != true;
+        return (phase, byPlannerOnly, fixDue);
+    }
+
+    private static (AdmissionPhase Phase, bool ByPlannerOnly) ReadRunning(FlightRow flight, IEnumerable<SessionRow>? sessions, IReadOnlyList<LegRow>? legs, IEnumerable<AdmissionRole> startsOut, bool asking)
     {
         if (flight.State == FlightState.Landed)
         {

@@ -165,7 +165,7 @@ public sealed class FleetAdmission(string machine, TimeProvider time)
             // not known here, and its recorded flying leg is a leg row of the load.
             var legs = peer.Load.Legs?.Where(l => string.Equals(l.Flight, f.Code, StringComparison.OrdinalIgnoreCase)).ToArray();
             var recorded = legs?.Where(l => l is { State: LegState.Flying, Worker: not null, Wait: null }).Select(_ => AdmissionRole.Worker) ?? [];
-            var (phase, byPlannerOnly) = AdmissionPhases.Read(f, peer.Load.Sessions is null ? null : live[f.Code], legs, recorded, asking: false);
+            var (phase, byPlannerOnly, fixDue) = AdmissionPhases.Read(f, peer.Load.Sessions is null ? null : live[f.Code], legs, recorded, asking: false);
             var waits = f.Connections.Select(c => new FlightWait(peer.Name, c, WaitKind.Connection))
                 .Concat(f.PeerConnections.Select(c => new FlightWait(c.Node, c.Code, WaitKind.PeerConnection)))
                 .Concat(f.PackageWaits.Select(w => new FlightWait(peer.Name, w.Producer, WaitKind.Package)));
@@ -184,6 +184,7 @@ public sealed class FleetAdmission(string machine, TimeProvider time)
                 Since = f.CreatedAt,
                 ReviewNext = AdmissionPhases.ReviewNext(f, legs),
                 ByPlannerOnly = byPlannerOnly,
+                FixDue = fixDue,
             };
         }
     }

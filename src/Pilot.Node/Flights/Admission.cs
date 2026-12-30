@@ -94,6 +94,12 @@ public sealed record FleetFlight(string Node, string Code, string Repo, Admissio
     /// <summary>Its legs are all done and its PR waits only for its review to start (#1521): it goes before a flight whose next step is a leg, a go-around or a planner, after the Level and the dependents rule.</summary>
     public bool ReviewNext { get; init; }
 
+    /// <summary>
+    /// Its review's fix is due and nothing of it runs yet (pilot #2134): it keeps the repo's turn, before a given place and a more urgent
+    /// level, after a flight that runs and outside the priority flights.
+    /// </summary>
+    public bool FixDue { get; init; }
+
     /// <summary>When it was made, to order flights otherwise equal; unknown goes last.</summary>
     public DateTimeOffset? Since { get; init; }
 
@@ -251,15 +257,17 @@ public static class Admission
         var byKey = live.ToDictionary(f => f.Key, StringComparer.Ordinal);
         var holders = live.Where(f => f.Key != flight.Key && f.HoldsRepo && SameRepo(f, flight)).ToArray();
         var spots = Spots(live);
+        var due = DueKeys(live, byKey);
+        (int, int) Turn(FleetFlight f) => (due.Contains(f.Key) ? 0 : 1, spots[f.Key].Position);
         if (holders.Length > 0)
         {
-            var edges = Edges(live, byKey);
+            var edges = Edges(live, byKey, due, Turn);
             if (FindCycle(flight.Key, edges) is { } cycle)
             {
-                var wanting = cycle.Select(e => byKey[e.From]).Where(f => WantsRepo(f) && !f.Priority).ToArray();
+                var wanting = cycle.Select(e => byKey[e.From]).Where(f => Claims(f, due)).ToArray();
                 // A held (not Ready) asking flight is not in the wanting set, and the set can be empty: nobody breaks it here. (A priority
                 // asking flight never gets here, Decide admits it first; the priority flights missing from the set are the others.)
-                var breaker = wanting.MinBy(f => spots[f.Key].Position);
+                var breaker = wanting.MinBy(Turn);
                 if (breaker is null)
                 {
                     return new AdmissionDecision.Wait(AdmissionReasons.BuildRepoHolds(flight.Repo, Name(holders[0], flight)), Name(holders[0], flight));
@@ -273,8 +281,13 @@ public static class Admission
             var holder = holders[0];
             return new AdmissionDecision.Wait(AdmissionReasons.BuildRepoHolds(flight.Repo, Name(holder, flight), HoldsBecause(holder)), Name(holder, flight));
         }
-        // Nobody holds it: the first of the queue's order goes, so a flight a held flight waits for is never behind it.
-        var first = live.Where(f => SameRepo(f, flight) && WantsRepo(f) && !f.Priority && !f.HoldsRepo).MinBy(f => spots[f.Key].Position);
+        // Nobody holds it: the one whose review's fix is due goes (#2134), else the first of the queue's order, so a flight a held flight
+        // waits for is never behind it.
+        var first = live.Where(f => SameRepo(f, flight) && Claims(f, due)).MinBy(Turn);
+        if (first is not null && first.Key != flight.Key && due.Contains(first.Key))
+        {
+            return new AdmissionDecision.Wait(AdmissionReasons.BuildRepoHolds(flight.Repo, Name(first, flight), HoldsBecause(first)), Name(first, flight));
+        }
         // Nobody wants the repo (a held, not Ready, asking flight is not one, and a Ready priority flight is left out of the set): nobody
         // goes first, so there is no wait.
         if (first is not null && first.Key != flight.Key && spots[first.Key].Position < spots[flight.Key].Position)
@@ -299,6 +312,15 @@ public static class Admission
 
     private static bool WantsRepo(FleetFlight flight) => flight.Phase == AdmissionPhase.Ready && !flight.HoldsRepo;
 
+    // The flights whose review's fix takes the turn (#2134). One that waits for a live flight takes none: no chain of waits may run back
+    // through a turn it cannot use, so two flights never wait for each other.
+    private static HashSet<string> DueKeys(FleetFlight[] live, Dictionary<string, FleetFlight> byKey) =>
+        live.Where(f => f.FixDue && !f.Priority && !f.HoldsRepo && !f.Waits.Any(w => byKey.ContainsKey(KeyOf(w.Node, w.Code))))
+            .Select(f => f.Key).ToHashSet(StringComparer.Ordinal);
+
+    // Whether the flight stands for the repo's turn: it wants to start, or its review's fix is due.
+    private static bool Claims(FleetFlight flight, HashSet<string> due) => !flight.Priority && (WantsRepo(flight) || due.Contains(flight.Key));
+
     // The flight a counted session belongs to (its identity is role:CODE), else its label; a peer's carries its node.
     private static string OpusBehind(FleetSession session, AdmissionRequest request)
     {
@@ -315,7 +337,7 @@ public static class Admission
         AdmissionPhase.Flying => flight.ByPlannerOnly ? "its planner is planning" : "a leg is flying",
         AdmissionPhase.InReview => "its PR is in review",
         AdmissionPhase.Fixing => "its PR is being fixed",
-        _ => "its plane is up",
+        _ => flight.FixDue ? "its review's fix starts next" : "its plane is up",
     };
 
     // Each live flight's spot in the one order of the fleet, by its key.
@@ -324,12 +346,13 @@ public static class Admission
 
     /// <summary>A flight of the fleet as <see cref="QueueOrder.Of"/> takes it.</summary>
     internal static QueueItem ItemOf(FleetFlight f) =>
-        new(f.Node, f.Code, f.Level, f.Place, f.Given, f.ReviewNext, f.Since, [.. f.Waits.Select(w => (w.Node, w.Code))]);
+        new(f.Node, f.Code, f.Level, f.Place, f.Given, f.ReviewNext, f.Since, [.. f.Waits.Select(w => (w.Node, w.Code))]) { Repo = f.Repo };
 
     private sealed record Edge(string From, string To, WaitKind? Kind);
 
-    // The wait-for graph: what a flight waits for, and for a flight that wants its repo, the flights that hold it.
-    private static Dictionary<string, List<Edge>> Edges(FleetFlight[] live, Dictionary<string, FleetFlight> byKey)
+    // The wait-for graph: what a flight waits for, and for a flight that stands for its repo's turn, the flight whose review's fix is due
+    // ahead of it and the flights that hold the repo.
+    private static Dictionary<string, List<Edge>> Edges(FleetFlight[] live, Dictionary<string, FleetFlight> byKey, HashSet<string> due, Func<FleetFlight, (int, int)> turn)
     {
         var edges = live.ToDictionary(f => f.Key, _ => new List<Edge>(), StringComparer.Ordinal);
         foreach (var f in live)
@@ -338,8 +361,11 @@ public static class Admission
             {
                 edges[f.Key].Add(new Edge(f.Key, KeyOf(wait.Node, wait.Code), wait.Kind));
             }
-            if (WantsRepo(f) && !f.Priority)
+            if (Claims(f, due))
             {
+                // The turn's edges come first, so a walk meets the flight that goes next before the holder behind it.
+                edges[f.Key].AddRange(live.Where(g => g.Key != f.Key && due.Contains(g.Key) && SameRepo(g, f) && turn(g).CompareTo(turn(f)) < 0)
+                    .Select(g => new Edge(f.Key, g.Key, null)));
                 edges[f.Key].AddRange(live.Where(h => h.Key != f.Key && h.HoldsRepo && SameRepo(h, f)).Select(h => new Edge(f.Key, h.Key, null)));
             }
         }

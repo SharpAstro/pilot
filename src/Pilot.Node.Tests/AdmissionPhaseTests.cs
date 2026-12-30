@@ -351,6 +351,38 @@ public sealed class AdmissionPhaseTests
         Peer(Flight(), [Planner()], []).ByPlannerOnly.ShouldBeTrue();
     }
 
+    // A review whose fix the node owes (#2134), with the holding pattern of a pass with notes.
+    private static FlightRow Owed(ReviewState review, bool held = false)
+    {
+        var flight = Flight(plannedLegs: 1, review: review);
+        return flight with
+        {
+            Review = flight.Review is { } row ? row with { FixDue = true } : null,
+            Holding = held ? new FlightHolding { Reason = "notes", Since = DateTimeOffset.UtcNow, By = "node" } : null,
+        };
+    }
+
+    [Fact]
+    public void AReviewsFixIsDueOnceNothingRunsForTheFlightOnThisNodeAndAPeer()
+    {
+        SessionRow[] reviewer = [Session(SessionRole.Reviewer, "de1-PIL1-review")];
+        bool Due(FlightRow f, LegRow[] legs, params SessionRow[] sessions) => AdmissionPhases.Read(f, sessions, legs, NoStarts, asking: false).FixDue;
+
+        Due(Owed(ReviewState.Changes), [Leg(LegState.Done)], reviewer).ShouldBeTrue();
+        Due(Owed(ReviewState.Passed, held: true), [Leg(LegState.Done), Leg(LegState.Planned, "review-notes")]).ShouldBeTrue();
+        Peer(Owed(ReviewState.Changes), reviewer, [Leg(LegState.Done)]).FixDue.ShouldBeTrue();
+
+        // A leg that runs has its say first.
+        Due(Owed(ReviewState.Changes), [Leg(LegState.Flying)], Session(SessionRole.Worker, "de1-pil1-one", "one")).ShouldBeFalse();
+        // Nothing owed: a pass with no hold, the owner's hold, a planner's question, an open overlap card, a leg held for a package.
+        Due(Owed(ReviewState.Passed), [Leg(LegState.Done)]).ShouldBeFalse();
+        Due(Owed(ReviewState.Changes) with { OnHold = new FlightOnHold { Reason = "wait", Since = DateTimeOffset.UtcNow, By = "du1" } }, [Leg(LegState.Done)]).ShouldBeFalse();
+        Due(Overlapping(Owed(ReviewState.Passed, held: true)), [Leg(LegState.Done)]).ShouldBeFalse();
+        Due(Owed(ReviewState.Passed, held: true), [Leg(LegState.Planned) with { Hold = new PackageWait { Id = "SharpAstro.DIR", Line = "1.0", Producer = "DIR1", Since = DateTimeOffset.UtcNow } }]).ShouldBeFalse();
+        // A review with no fix due holds nothing, as before.
+        Due(Flight(plannedLegs: 1, review: ReviewState.Changes), [Leg(LegState.Done)], reviewer).ShouldBeFalse();
+    }
+
     [Fact]
     public void APeersPlacedFlightReachesAdmissionWithItsPlaceThroughFlightsOf()
     {

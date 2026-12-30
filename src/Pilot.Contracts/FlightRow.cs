@@ -1329,6 +1329,12 @@ public sealed record ReviewRow
     /// when what the node meant to set is set. The node tries again at its next look at the PR.
     /// </summary>
     public string? MarksWhy { get; init; }
+
+    /// <summary>
+    /// Set with a verdict that asks for changes, or passes with notes, and cleared once the worker of its fix is recorded or the node
+    /// no longer brings that fix: the flight keeps its repo's turn meanwhile (pilot #2134, <see cref="QueuedFlight.FixDue"/>). Null otherwise.
+    /// </summary>
+    public bool? FixDue { get; init; }
 }
 
 /// <summary>How much reading a review gets: one light pass, today's standard, or a deep one with subagents checking claims.</summary>
