@@ -120,6 +120,17 @@ public static partial class Briefs
         "  process, no network, no wall-clock wait. A review finds any spin a blocking finding.\n";
 
     /// <summary>
+    /// The owner's rule of 2026-12-30, in every brief, whatever the role: no wide searches, and online-only files stay online. A search for files on DE1 opened an
+    /// archive in OneDrive that was online only, and 5.3 GB of it landed on a nearly full disk. The briefs say it because a machine's own <c>CLAUDE.md</c> may not.
+    /// </summary>
+    internal const string SearchRule =
+        "- NO WIDE SEARCHES: never start a recursive search (find, Get-ChildItem -Recurse, dir /s, grep -r, rg, Glob, Grep, os.walk) at a drive's\n" +
+        "  root, in the home folder itself ($HOME, ~) or in a OneDrive folder itself. Start in the closest subfolder that can hold the thing and name\n" +
+        "  the file extensions; if you do not know the folder, say so and ask, never search wider. In OneDrive skip every file that is online only\n" +
+        "  (attribute bit 0x400000: `Where-Object { -not ([int]$_.Attributes -band 0x400000) }`), as reading any part of one downloads it, and never\n" +
+        "  search the contents of a whole folder there. Scripts and jobs keep to this too.\n";
+
+    /// <summary>
     /// How a session runs a command so Claude Code's allow rules match it (#896): a rule matches the command's text as written, so a
     /// chained, quoted or variable call of pilot misses <c>Bash(pilot answer:*)</c> and goes to the auto-mode classifier, which denied
     /// the watchtower's card answers as acting on the person's behalf (SE1, 2026-11-08).

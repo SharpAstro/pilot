@@ -466,6 +466,7 @@ public static partial class Briefs
         text.AppendLine("- Ring for what you can handle, or leave a card open because it is \"theirs\": a card the node says to you is yours to act on.");
         text.AppendLine("  Ring only for a real fork in the work. Most of what happens is state, not an event: say nothing about it.");
         text.AppendLine("  To ask them to press an existing card, ring that card (card/<id>), never a second card about it.");
+        text.Append(SearchRule);
         text.AppendLine();
         text.AppendLine("## Reaching the controller");
         text.AppendLine("The node decides what reaches their phone, by card kind, and marks it: a card whose brackets end in `push` is yours to push,");

@@ -237,6 +237,8 @@ public static partial class Briefs
         text.AppendLine("  It is also how you say so of what is left after a push: that push is reviewed and stays. When you pushed all you made, just end your turn.");
         text.AppendLine("  Something that stops you (a failing build, a refused push) is not that: put it in your PR comment and end your turn, and the person is asked. A design answer asking for no change (above) is not that either: end your turn.");
         text.AppendLine("- Ending a turn on a `pilot run` job is fine: the job's end wakes you.");
+        text.Append(NoSpinRule);
+        text.Append(SearchRule);
         text.AppendLine(VoiceRule);
         AppendReboot(text, reboot);
         return text.ToString();

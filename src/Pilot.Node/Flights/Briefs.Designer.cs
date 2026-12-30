@@ -28,6 +28,7 @@ public static partial class Briefs
         text.AppendLine($"Work in this folder, the design's own ({detail.Folder}). You write only inside its `draft/` folder ({detail.DraftFolder}): the node refuses an Edit, Write, MultiEdit or NotebookEdit anywhere else.");
         text.AppendLine("The shell is held too, and so is what you hand the node to run (pilot's `run` tool): the node refuses a Bash, PowerShell, Monitor or `run` call unless it is `design draft|check|render|publish|show|chat` or one read-only command (ls, dir, cat, type, head, tail, grep, Get-Content, Get-ChildItem), alone, with no pipe, redirect, chain or substitution, and the program named bare (`cat`, never `draft/cat`) or, for pilot, by the path this brief writes. A version is made only by `design publish`, never by hand.");
         text.AppendLine("Do it yourself, in this session: no subagents.");
+        text.Append(SearchRule);
         text.AppendLine();
         text.AppendLine("## The loop");
         text.AppendLine();
