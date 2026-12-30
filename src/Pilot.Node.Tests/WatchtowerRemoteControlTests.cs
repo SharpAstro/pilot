@@ -109,6 +109,8 @@ public sealed class WatchtowerRemoteControlTests : IDisposable
         var (arguments, _, process) = _launcher.Started.ShouldHaveSingleItem();
         // The flag does nothing in print mode: it is not passed, the request is what asks.
         arguments.ShouldNotContain("--remote-control");
+        // And it asked for Remote Control, so nothing turns it off (#2242).
+        arguments.ShouldAllBe(a => !a.Contains("remoteControlAtStartup"));
         var lines = process.Lines;
         lines.Length.ShouldBe(2);
         var request = JsonDocument.Parse(lines[0]).RootElement;
@@ -170,6 +172,7 @@ public sealed class WatchtowerRemoteControlTests : IDisposable
         _launcher.Started.Count.ShouldBe(2);
         _launcher.Started[1].Arguments.ShouldContain("--resume");
         _launcher.Started[1].Arguments.ShouldNotContain("--remote-control");
+        _launcher.Started[1].Arguments.ShouldAllBe(a => !a.Contains("remoteControlAtStartup"));
         var again = _launcher.Process(1);
         RemoteControlRequest(again).GetProperty("request").GetProperty("name").GetString().ShouldBe("du1-watchtower");
         again.Emit(Init(_launcher.SessionOf(1)));

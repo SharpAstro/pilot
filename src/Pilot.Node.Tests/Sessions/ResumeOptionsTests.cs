@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Microsoft.Extensions.Logging.Abstractions;
 using Pilot.Contracts;
 using Pilot.Node.Flights;
@@ -37,6 +38,8 @@ public sealed class ResumeOptionsTests : IDisposable
 
     private const string McpFile = "/d/mcp.json";
 
+    private const string Off = "--settings {\"remoteControlAtStartup\":false}";
+
     private string Cwd => _profile.Folder.Replace("\\", "\\\\", StringComparison.Ordinal);
 
     public static TheoryData<string, WorkerStart, string> Roles => new()
@@ -44,19 +47,25 @@ public sealed class ResumeOptionsTests : IDisposable
         { "watchtower", new WorkerStart("de1-watchtower", "/data/watchtower", null, "b", "sonnet", "low", RemoteControl: true, DisallowedTools: ["AskUserQuestion"], McpConfig: McpFile),
             "--remote-control -n de1-watchtower --permission-mode auto --strict-mcp-config --mcp-config /d/mcp.json --autocompact auto --model sonnet --effort low --disallowedTools AskUserQuestion" },
         { "worker, attempt 1", new WorkerStart("de1-pil1-worker", "/r/pilot", "pil1", "b", "sonnet", "medium", McpConfig: McpFile),
-            "-n de1-pil1-worker --permission-mode auto --strict-mcp-config --mcp-config /d/mcp.json --autocompact auto --model sonnet --effort medium" },
+            "-n de1-pil1-worker --permission-mode auto --strict-mcp-config --mcp-config /d/mcp.json --autocompact auto --model sonnet --effort medium " + Off },
         { "worker, ladder step", new WorkerStart("de1-pil1-worker", "/r/pilot", "pil1", "b", "opus", "high", McpConfig: McpFile),
-            "-n de1-pil1-worker --permission-mode auto --strict-mcp-config --mcp-config /d/mcp.json --autocompact auto --model opus --effort high" },
+            "-n de1-pil1-worker --permission-mode auto --strict-mcp-config --mcp-config /d/mcp.json --autocompact auto --model opus --effort high " + Off },
         { "planner", new WorkerStart("de1-pil1-planner", "/r/pilot", "pil1", "b", "opus", "high", McpConfig: McpFile),
-            "-n de1-pil1-planner --permission-mode auto --strict-mcp-config --mcp-config /d/mcp.json --autocompact auto --model opus --effort high" },
+            "-n de1-pil1-planner --permission-mode auto --strict-mcp-config --mcp-config /d/mcp.json --autocompact auto --model opus --effort high " + Off },
         { "reviewer, standard", new WorkerStart("de1-pil1-review", "/r/pilot", "pil1", "b", "sonnet", "medium", McpConfig: McpFile),
-            "-n de1-pil1-review --permission-mode auto --strict-mcp-config --mcp-config /d/mcp.json --autocompact auto --model sonnet --effort medium" },
+            "-n de1-pil1-review --permission-mode auto --strict-mcp-config --mcp-config /d/mcp.json --autocompact auto --model sonnet --effort medium " + Off },
         { "reviewer, deep", new WorkerStart("de1-pil1-review", "/r/pilot", "pil1", "b", "opus", "xhigh", McpConfig: McpFile),
-            "-n de1-pil1-review --permission-mode auto --strict-mcp-config --mcp-config /d/mcp.json --autocompact auto --model opus --effort xhigh" },
+            "-n de1-pil1-review --permission-mode auto --strict-mcp-config --mcp-config /d/mcp.json --autocompact auto --model opus --effort xhigh " + Off },
         { "validator", new WorkerStart("de1-pil1-validator", "/r/pilot", "pil1", "b", "sonnet", "low", McpConfig: McpFile),
-            "-n de1-pil1-validator --permission-mode auto --strict-mcp-config --mcp-config /d/mcp.json --autocompact auto --model sonnet --effort low" },
+            "-n de1-pil1-validator --permission-mode auto --strict-mcp-config --mcp-config /d/mcp.json --autocompact auto --model sonnet --effort low " + Off },
         { "fixer", new WorkerStart("de1-pr7-fix-1", "/r/pilot", "pr7", "b", "sonnet", "high", McpConfig: McpFile),
-            "-n de1-pr7-fix-1 --permission-mode auto --strict-mcp-config --mcp-config /d/mcp.json --autocompact auto --model sonnet --effort high" },
+            "-n de1-pr7-fix-1 --permission-mode auto --strict-mcp-config --mcp-config /d/mcp.json --autocompact auto --model sonnet --effort high " + Off },
+        { "investigator", new WorkerStart("de1-investigator", "/data/investigator", null, "b", "opus", "high", McpConfig: McpFile),
+            "-n de1-investigator --permission-mode auto --strict-mcp-config --mcp-config /d/mcp.json --autocompact auto --model opus --effort high " + Off },
+        { "designer, inline settings", new WorkerStart("de1-dsn1-designer", "/d/designs/DSN-1", null, "b", "sonnet", "medium", McpConfig: McpFile, Settings: """{"hooks":{}}"""),
+            "-n de1-dsn1-designer --permission-mode auto --strict-mcp-config --mcp-config /d/mcp.json --autocompact auto --model sonnet --effort medium --settings {\"hooks\":{},\"remoteControlAtStartup\":false}" },
+        { "designer, settings file", new WorkerStart("de1-dsn1-designer", "/d/designs/DSN-1", null, "b", "sonnet", "medium", McpConfig: McpFile, Settings: "/d/designer-settings.json"),
+            "-n de1-dsn1-designer --permission-mode auto --strict-mcp-config --mcp-config /d/mcp.json --autocompact auto --model sonnet --effort medium --settings /d/designer-settings.json" },
     };
 
     private async Task<ResumeRequest> ResumeAsync(string sessionId, string name)
@@ -98,7 +107,7 @@ public sealed class ResumeOptionsTests : IDisposable
     {
         role.ShouldNotBeEmpty();
         Started(start, AgentRows.SessionB);
-        RespawnFlags(AgentRows.SessionB, $$"""{"respawnFlags":[{{string.Join(',', flags.Split(' ').Select(f => $"\"{f}\""))}}]}""");
+        RespawnFlags(AgentRows.SessionB, $$"""{"respawnFlags":[{{string.Join(',', flags.Split(' ').Select(f => JsonSerializer.Serialize(f)))}}]}""");
 
         var request = await ResumeAsync(AgentRows.SessionB, start.Name);
 
@@ -121,6 +130,38 @@ public sealed class ResumeOptionsTests : IDisposable
         var request = await ResumeAsync(AgentRows.SessionB, start.Name);
 
         ClaudeCliDelivery.ResumeArguments(request).ShouldBe(["--bg", "--resume", AgentRows.SessionB, .. flags.Split(' ')]);
+    }
+
+    [Theory]
+    [MemberData(nameof(Roles))]
+    public void EveryStartHasOneSettingsWithRemoteControlOffUnlessItAskedForIt(string role, WorkerStart start, string flags)
+    {
+        role.ShouldNotBeEmpty();
+        var args = ClaudeWorkerLauncher.SessionArguments(start);
+
+        args.ShouldBe(flags.Split(' '));
+        args.Count(a => a == "--settings").ShouldBe(start.RemoteControl ? 0 : 1);
+    }
+
+    /// <summary>Flags on file that keep the name, model and MCP config but lost <c>--settings</c> would resume a session with the person's own Remote Control setting.</summary>
+    [Theory]
+    [MemberData(nameof(Roles))]
+    public async Task ASessionWhoseFlagsOnFileLostItsSettingsIsResumedWithThem(string role, WorkerStart start, string flags)
+    {
+        role.ShouldNotBeEmpty();
+        Started(start, AgentRows.SessionB);
+        var kept = flags.Split(' ').ToList();
+        var at = kept.IndexOf("--settings");
+        if (at >= 0)
+        {
+            kept.RemoveRange(at, 2);
+        }
+        RespawnFlags(AgentRows.SessionB, JsonSerializer.Serialize(new Dictionary<string, List<string>> { ["respawnFlags"] = kept }));
+
+        var args = ClaudeCliDelivery.ResumeArguments(await ResumeAsync(AgentRows.SessionB, start.Name));
+
+        // The watchtower has no --settings to lose.
+        args.ShouldBe(at < 0 ? ["--bg", "--resume", AgentRows.SessionB] : ["--bg", "--resume", AgentRows.SessionB, .. flags.Split(' ')]);
     }
 
     /// <summary>Flags on file from before the lean MCP config (no strict config, or no config file) are not the options: it is resumed with the full ones.</summary>
@@ -155,7 +196,7 @@ public sealed class ResumeOptionsTests : IDisposable
 
         var args = ClaudeCliDelivery.ResumeArguments(await ResumeAsync(AgentRows.SessionB, start.Name));
 
-        args.SkipWhile(a => a != "--settings").Skip(1).First().ShouldBe(settings);
+        args.SkipWhile(a => a != "--settings").Skip(1).First().ShouldBe("""{"hooks":{},"remoteControlAtStartup":false}""");
     }
 
     [Fact]

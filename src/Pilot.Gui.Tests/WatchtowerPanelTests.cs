@@ -269,6 +269,55 @@ public sealed class WatchtowerPanelTests
         FootRows(renderer).ShouldBe(0);
     }
 
+    [Fact]
+    public void ARefusedWatchtowerSaysSoWhereTheLinkGoesAndIsWholeOnHover()
+    {
+        const string Reason = "Remote Control is disabled by your organization.\nAsk an admin to allow it.";
+        var view = NewView(out var renderer);
+        using var _ = renderer;
+        var screen = CardsScreen.From([Card("c1")], [Tower() with { RemoteControlUrl = null, RemoteControlRefused = Reason }]);
+
+        var arranged = Layout.Engine.Arrange(view.Tree(screen), new Rect<int>(0, 0, 38, 40), CellMeasureContext.PixelAuthored);
+
+        ArrangedText.Spoken(CellLayout.Describe(arranged)).ShouldContain("Remote Control refused:");
+        arranged.Select(a => a.Node.Tooltip).OfType<string>()
+            .ShouldContain("⚠ Remote Control refused: Remote Control is disabled by your organization. Ask an admin to allow it.");
+        arranged.Select(a => a.Node.Hit).ShouldNotContain(h => h is HitResult.ButtonHit && ((HitResult.ButtonHit)h).Action == "watchtower:rc");
+    }
+
+    /// <summary>With PILOT_TEST_CAPTURE naming a folder outside the repo, a watchtower refused Remote Control is drawn at a narrow and a wide panel, dark and light.</summary>
+    [Fact]
+    public void CapturesOfARefusedWatchtowerAtANarrowAndAWidePanel()
+    {
+        if (Environment.GetEnvironmentVariable("PILOT_TEST_CAPTURE") is not { Length: > 0 } folder)
+        {
+            return;
+        }
+        var tag = Environment.GetEnvironmentVariable("PILOT_TEST_CAPTURE_TAG") is { Length: > 0 } t ? t : "after";
+        Directory.CreateDirectory(folder);
+        var tower = Tower() with { RemoteControlUrl = null, RemoteControlRefused = "Remote Control requires claude.ai subscription auth. ANTHROPIC_API_KEY is set, so this session is using API-key auth" };
+        var was = Palette.Current;
+        try
+        {
+            foreach (var (mode, palette) in new[] { ("dark", Palette.BuiltIn), ("light", Palette.BuiltInLight) })
+            {
+                foreach (var width in new[] { 240, 460 })
+                {
+                    const int height = 300;
+                    Palette.Current = palette;
+                    using var renderer = new RgbaImageRenderer((uint)width, (uint)height);
+                    var view = new CardsView<RgbaImage>(renderer) { FontPath = SessionsCapture.FontPath, CanTell = true };
+                    view.Render(CardsScreen.From([Card("c1")], [tower]), new RectF32(0, 0, width, height));
+                    File.WriteAllBytes(Path.Combine(folder, $"watchtower-refused-{tag}-{mode}-{width}.png"), PngWriter.Encode(renderer.Surface.Pixels, width, height));
+                }
+            }
+        }
+        finally
+        {
+            Palette.Current = was;
+        }
+    }
+
     /// <summary>
     /// The watchtower's block takes the same room whatever it holds, so a card under it stays put while the watchtower
     /// gains or loses its Remote Control link, or none runs: a card moved just as it was clicked (SE1, 2026-10-24).
@@ -362,6 +411,7 @@ public sealed class WatchtowerPanelTests
 
         var withLink = DismissAt(Tower());
         DismissAt(Tower() with { RemoteControlUrl = null }).ShouldBe(withLink);
+        DismissAt(Tower() with { RemoteControlUrl = null, RemoteControlRefused = "Remote Control requires claude.ai subscription auth. ANTHROPIC_API_KEY is set, so this session is using API-key auth" }).ShouldBe(withLink);
         DismissAt(null).ShouldBe(withLink);
     }
 }

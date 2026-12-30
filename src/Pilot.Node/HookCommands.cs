@@ -237,7 +237,8 @@ public static class HookCommands
     /// <summary>
     /// The settings a designer is started with (<c>claude --settings</c>, PIL1151): one PreToolUse hook that is <b>not</b> async, on the file tools, the shell and pilot's own tools that run a command,
     /// so the node's deny (<see cref="Pilot.Node.Designs.DesignerGuard"/>) is read by Claude Code. Only the designer waits on it; every other session keeps
-    /// the async entry <see cref="Install"/> writes.
+    /// the async entry <see cref="Install"/> writes. It holds <see cref="Pilot.Node.Flights.ClaudeWorkerLauncher.RemoteControlSetting"/> off too, as a
+    /// designer started or resumed with the file's path takes its settings from here alone (#2242).
     /// </summary>
     public static string DesignerSettings(string nodePath, string? socket, int port = 0, string? token = null)
     {
@@ -252,7 +253,7 @@ public static class HookCommands
                 ["timeout"] = (int)HookBudget.TotalSeconds,
             };
             var httpEntry = new JsonObject { ["matcher"] = Pilot.Node.Designs.DesignerGuard.Matcher, ["hooks"] = new JsonArray(http) };
-            return new JsonObject { ["hooks"] = new JsonObject { ["PreToolUse"] = new JsonArray(httpEntry) } }.ToJsonString();
+            return Settings(httpEntry);
         }
         var args = new JsonArray(HookArgument);
         if (socket is not null)
@@ -262,7 +263,13 @@ public static class HookCommands
         }
         var handler = new JsonObject { ["type"] = "command", ["command"] = nodePath, ["args"] = args, ["timeout"] = 10 };
         var entry = new JsonObject { ["matcher"] = Pilot.Node.Designs.DesignerGuard.Matcher, ["hooks"] = new JsonArray(handler) };
-        return new JsonObject { ["hooks"] = new JsonObject { ["PreToolUse"] = new JsonArray(entry) } }.ToJsonString();
+        return Settings(entry);
+
+        static string Settings(JsonObject preToolUse) => new JsonObject
+        {
+            ["hooks"] = new JsonObject { ["PreToolUse"] = new JsonArray(preToolUse) },
+            [Pilot.Node.Flights.ClaudeWorkerLauncher.RemoteControlSetting] = false,
+        }.ToJsonString();
     }
 
     /// <summary>The file in the data folder that holds a designer's HTTP guard settings, the hooks token in its header.</summary>

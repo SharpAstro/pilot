@@ -199,6 +199,10 @@ public sealed record SessionRow
     /// </summary>
     public string? RemoteControlUrl { get; init; }
 
+    /// <summary>Claude Code's words for refusing the watchtower Remote Control (#2242); null when it did not.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? RemoteControlRefused { get; init; }
+
     /// <summary>What started it, from the node's ledger (<see cref="SessionStartReasons"/>); null for a session the node did not launch.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? StartReason { get; init; }

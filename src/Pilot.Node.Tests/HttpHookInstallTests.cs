@@ -215,7 +215,9 @@ public sealed class HttpHookInstallTests : IDisposable
     [Fact]
     public void TheDesignerSettingsAreAnHttpEntryToTheHooksRoute()
     {
-        var entry = JsonNode.Parse(HookCommands.DesignerSettings(Node, null, Port, Token)).ShouldNotBeNull()["hooks"].ShouldNotBeNull()["PreToolUse"].ShouldNotBeNull()[0].ShouldNotBeNull();
+        var settings = JsonNode.Parse(HookCommands.DesignerSettings(Node, null, Port, Token)).ShouldNotBeNull();
+        settings["remoteControlAtStartup"].ShouldNotBeNull().GetValue<bool>().ShouldBeFalse();
+        var entry = settings["hooks"].ShouldNotBeNull()["PreToolUse"].ShouldNotBeNull()[0].ShouldNotBeNull();
         var handler = entry["hooks"].ShouldNotBeNull()[0].ShouldNotBeNull();
         handler["type"].ShouldNotBeNull().GetValue<string>().ShouldBe("http");
         handler["url"].ShouldNotBeNull().GetValue<string>().ShouldBe(Url(NodeWire.HooksRoute));
