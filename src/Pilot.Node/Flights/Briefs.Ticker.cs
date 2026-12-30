@@ -87,6 +87,7 @@ public static partial class Briefs
         text.AppendLine($"- `{run} leg finish done` may answer that its check is rerunning and that you should end your turn: that is its answer, and the node finishes the leg when the rerun ends. End your turn only after `leg finish` has answered, as finished or with its check rerun started, never before you have run it.");
         text.AppendLine("Then end your turn with the same answer.");
         text.AppendLine(AttachmentRule(run));
+        text.Append(SearchRule);
         return text.ToString();
     }
 }

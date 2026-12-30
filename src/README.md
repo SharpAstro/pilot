@@ -880,6 +880,9 @@ A PR pilot did not make, in a repo it may not fly, is reviewed from its link (#1
   given what it needs, and at most reads files (`OneShotCall`).
 - **What a reviewer goes by.** The repo's rules are the base's (`CLAUDE.md`, `PILOT.md`): the branch's own changes to them, to a skill, an agent, a hook or a setting are part of what
   is judged. The sessions that judge a branch (a flight's reviewer, a PR's, a leg's validator) load the person's settings alone (`--setting-sources user`).
+- **Searches (the owner's rule, 2026-12-30).** Every brief says the same, and so do the watchtower's rules (`Briefs.SearchRule`): no recursive search at a drive's root, in the
+  home folder itself or in a OneDrive folder itself, but one in the closest subfolder with the file extensions named; in OneDrive a file that is online only is skipped, since
+  reading any part of it downloads it.
 - **While GitHub refuses GraphQL (#1464).** GraphQL and REST are separate buckets, and the node holds every gh call that spends GraphQL points
   once GitHub's limit (or the node's own hold, #1403) says "rate limit". The merge path's PR and checks reads (`PullRequestAsync`,
   `PullRequestOfAsync`, `ChecksSummaryAsync`, `FailedChecksAsync` and the two reads of a rerun or a failed run) then answer over REST
