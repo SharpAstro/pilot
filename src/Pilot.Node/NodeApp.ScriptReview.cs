@@ -27,6 +27,6 @@ public static partial class NodeApp
         builder.Services.AddSingleton(services => new ScriptOverrule(services.GetRequiredService<NodeState>(), services.GetRequiredService<ScriptReviewCache>(),
             services.GetRequiredService<TimeProvider>(), services));
         // Every LegCommander call site (Finish, Stale, Unrelated) reviews the line it runs, in place of the bare JobCheckRunner.
-        builder.Services.AddSingleton<ICheckRunner>(services => new ReviewedCheckRunner(new JobCheckRunner(services.GetRequiredService<JobRunner>()), services.GetRequiredService<ScriptGate>(), services.GetRequiredService<MergeGuard.GitQuery>()));
+        builder.Services.AddSingleton<ICheckRunner>(services => new ReviewedCheckRunner(new JobCheckRunner(services.GetRequiredService<JobRunner>()), services.GetRequiredService<ScriptGate>(), services.GetRequiredService<MergeGuard.GitQuery>(), services.GetRequiredService<SearchPlaces>()));
     }
 }

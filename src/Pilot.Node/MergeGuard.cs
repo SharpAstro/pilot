@@ -18,7 +18,7 @@ namespace Pilot.Node;
 /// the node's own processes are none of its business, since a hook sees only a Claude session's tool calls.
 /// </summary>
 /// <remarks>
-/// What a session hands the node to run (<c>pilot run</c>, a bench, a leg's check) the node reads itself in the same way before it is queued (<see cref="DecideJob"/>). A line is read by <see cref="Reader"/>:
+/// What a session hands the node to run (<c>pilot run</c>, a bench, a leg's check) the node reads itself in the same way before it is queued (<see cref="DecideJob"/>), by the merge rule and the search rule. A line is read by <see cref="Reader"/>:
 /// <c>MergeGuard.Shell.cs</c> splits it as its shell does, <c>MergeGuard.Reader.cs</c> follows what that shell would run, and <c>MergeGuard.Git.cs</c> and <c>MergeGuard.Gh.cs</c> know the two programs. That
 /// covers the ways that come up and is never all there are: it keeps a session to the node's way of merging, and what the account may do at all is GitHub's to say.
 /// </remarks>

@@ -25,17 +25,18 @@ public static partial class MergeGuard
         new Reader(git ?? RunGit, ghAlias ?? GhAliases(), new Lazy<string>(() => machine ?? Machine()), jobFolder, merges, places).Read(command, folder, powershell);
 
     /// <summary>
-    /// <see cref="Decide"/> for a line that a node session hands the node to run (<c>pilot run</c>, a bench, a leg's check), which runs in the shell that <see cref="Flights.ShellScript"/> picks for it and in
-    /// <paramref name="folder"/>. Whose line it is the node knows itself, so it asks only for a session's. Null lets it go on, as does an error of the guard's own.
+    /// <see cref="Decide"/> for a line that a session hands the node to run (<c>pilot run</c>, a bench, a leg's check), which runs in the shell that <see cref="Flights.ShellScript"/> picks for it and in
+    /// <paramref name="folder"/>. Whose line it is the node knows itself, so it says which rules read it: <paramref name="merges"/> for a node session's, <paramref name="places"/> (the search rule's)
+    /// for any session's. Null lets it go on, as does an error of the guard's own.
     /// </summary>
     /// <param name="windows">Whether the machine that runs it is a Windows one; null for this machine.</param>
-    internal static string? DecideJob(string line, string folder, GitQuery? git = null, string? machine = null, bool? windows = null, Func<string, string?>? ghAlias = null)
+    internal static string? DecideJob(string line, string folder, GitQuery? git = null, string? machine = null, bool? windows = null, Func<string, string?>? ghAlias = null, bool merges = true, SearchPlaces? places = null)
     {
         try
         {
             // Nothing is started here, so the Git Bash it names need not be there: a line headed bash is read as bash all the same.
             return Flights.ShellScript.Reviewed(line, windows ?? OperatingSystem.IsWindows(), gitBash: "bash") is var (script, shell)
-                ? Reason(script, folder, shell == Flights.ShellScript.ShellName(null), git, ghAlias, machine)
+                ? Reason(script, folder, shell == Flights.ShellScript.ShellName(null), git, ghAlias, machine, merges: merges, places: places)
                 : null;
         }
         catch (Exception)
