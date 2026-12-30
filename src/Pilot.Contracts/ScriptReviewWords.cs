@@ -39,6 +39,12 @@ public sealed record ScriptCardDetail(string? Reason, int? Line, string? LineTex
 
     /// <summary>The command that runs <see cref="ScriptFile"/>; null when the card names no file.</summary>
     public string? Command { get; init; }
+
+    /// <summary>Every refused line the card writes out (#2107), the first being <see cref="Line"/>; empty on an unreviewed card.</summary>
+    public IReadOnlyList<ScriptRefusedLine> Refused { get; init; } = [];
+
+    /// <summary>How many refused lines the card counts and does not write out.</summary>
+    public int RefusedMore { get; init; }
 }
 
 /// <summary>Words for a <see cref="ScriptReviewRow"/>; every member of the row may be null, so every reader here says so in words.</summary>
@@ -53,17 +59,27 @@ public static class ScriptReviewWords
         }
         var overruled = review.OverruledBy is not null || review.Source is "overruled" or "runanyway";
         var reason = review.Reason is { Length: > 0 } why ? ScriptText.Collapse(why) : null;
+        var refused = RefusedOf(review);
+        // Each refused line with its reason; a review that names no line says its reason alone.
+        var named = refused.Count == 0
+            ? reason
+            : string.Join("; ", refused.Take(MaxRefused).Select(r => $"line {r.Line}" + (r.Reason is { Length: > 0 } w ? $": {ScriptText.Collapse(w)}" : ""))
+                .Concat(refused.Count > MaxRefused ? [MoreRefused(refused.Count - MaxRefused)] : []));
+        // With more than one line, every number stands before the first reason: a long reason cut by a narrow row hides no line.
+        if (refused.Select(r => r.Line).Distinct().Skip(1).Any())
+        {
+            named = $"{LinesSaid(refused)} · {named}";
+        }
         if (overruled)
         {
             var who = review.OverruledBy is { Length: > 0 } by ? $" by {by}" : "";
-            var refusedLine = review.Line is { } at ? $"line {at}" : null;
-            var said = string.Join(": ", new[] { refusedLine, reason }.OfType<string>());
+            var said = named ?? "";
             return new ReviewMark(ReviewKind.Overruled, "!", "overruled", $"overruled{who}" + (said.Length == 0 ? "" : $": {said}"));
         }
         return verdict switch
         {
             "run" => new ReviewMark(ReviewKind.Run, "✓", "reviewed", reason is null ? "reviewed: it may run" : $"reviewed: it may run ({reason})"),
-            "refuse" => new ReviewMark(ReviewKind.Refused, "✕", "refused", (review.Line is { } line ? $"line {line}" + (reason is null ? "" : ": ") : "") + (reason ?? "refused")),
+            "refuse" => new ReviewMark(ReviewKind.Refused, "✕", "refused", named ?? "refused"),
             _ => new ReviewMark(ReviewKind.Unreviewed, "?", "unreviewed", reason is null ? "the review could not be made" : $"not reviewed: {reason}"),
         };
     }
@@ -75,7 +91,7 @@ public static class ScriptReviewWords
     public static string Verdict(ScriptReviewRow review, ReviewMark mark)
     {
         var what = mark.Kind == ReviewKind.Overruled
-            ? review.Line is { } line ? $"refused at line {line}" : "not reviewed"
+            ? RefusedOf(review) is { Count: > 0 } refused ? $"refused at {LinesSaid(refused)}" : "not reviewed"
             : review.Verdict ?? "";
         var by = review.Source switch
         {
@@ -101,11 +117,21 @@ public static class ScriptReviewWords
             $"  review: {Verdict(review, mark)}"
                 + (review.OverruledBy is { } by ? $", overruled by {by}{(review.OverruledAt is { } at ? $" at {at.ToLocalTime():yyyy-MM-dd HH:mm}" : "")}" : ""),
         };
-        if (review.Line is { } line)
+        var refused = RefusedOf(review);
+        foreach (var one in refused.Take(MaxRefused))
         {
-            lines.Add($"  review line {line}: {ScriptText.CutLine(review.LineText)}");
+            lines.Add($"  review line {one.Line}: {ScriptText.CutLine(one.LineText)}");
+            if (one.Reason is { Length: > 0 } why)
+            {
+                lines.Add($"  review reason: {ScriptText.Collapse(why)}");
+            }
         }
-        if (review.Reason is { Length: > 0 } reason)
+        if (refused.Count > MaxRefused)
+        {
+            lines.Add($"  review {MoreRefused(refused.Count - MaxRefused)}");
+        }
+        // A review with no line (a run, an unreviewed script) says its reason alone.
+        if (refused.Count == 0 && review.Reason is { Length: > 0 } reason)
         {
             lines.Add($"  review reason: {ScriptText.Collapse(reason)}");
         }
@@ -136,6 +162,32 @@ public static class ScriptReviewWords
     public static IEnumerable<string> ReadFiles(ScriptReviewRow review) =>
         Bounded(review.Files?.Select(f => f.Path).OfType<string>().ToList(), MaxRowFiles, "files read");
 
+    /// <summary>The most refused lines written out, in the refusal, the card and a job's lines; the rest are counted.</summary>
+    public const int MaxRefused = 10;
+
+    /// <summary>A row's refused lines: the list when it has one, else the one line of its own; empty for a row that names none.</summary>
+    public static IReadOnlyList<ScriptRefusedLine> RefusedOf(ScriptReviewRow review) =>
+        review.Refused is { Length: > 0 } refused ? refused
+        : review.Line is { } line ? [new ScriptRefusedLine { Line = line, LineText = review.LineText, Reason = review.Reason }]
+        : [];
+
+    /// <summary>The count of refused lines not written out: <c>and 3 more refused lines</c>.</summary>
+    public static string MoreRefused(int more) =>
+        string.Create(System.Globalization.CultureInfo.InvariantCulture, $"and {more:N0} more refused {(more == 1 ? "line" : "lines")}");
+
+    /// <summary>The line numbers of <paramref name="refused"/>, each once: <c>line 7</c>, <c>lines 7 and 14</c>; past <see cref="MaxRefused"/> the rest are counted.</summary>
+    public static string LinesSaid(IReadOnlyList<ScriptRefusedLine> refused)
+    {
+        var numbers = refused.Select(r => r.Line).OfType<int>().Distinct().Select(n => n.ToString(System.Globalization.CultureInfo.InvariantCulture)).ToList();
+        if (numbers.Count <= 1)
+        {
+            return $"line {numbers.FirstOrDefault()}";
+        }
+        return numbers.Count > MaxRefused
+            ? string.Create(System.Globalization.CultureInfo.InvariantCulture, $"lines {string.Join(", ", numbers.Take(MaxRefused))} and {numbers.Count - MaxRefused:N0} more")
+            : $"lines {string.Join(", ", numbers.SkipLast(1))} and {numbers[^1]}";
+    }
+
     /// <summary>The most decoded files of a review a job's lines and detail name.</summary>
     public const int MaxRowFiles = 8;
 
@@ -144,6 +196,8 @@ public static class ScriptReviewWords
 
     private const int MaxRunNamed = 4;
     private const int MaxOtherNamed = 8;
+
+    private const string ReasonLabel = "Reason: ";
 
     private const string RunLabel = "Decoded file run: ";
     private const string OtherLabel = "Decoded file: ";
@@ -218,6 +272,7 @@ public static class ScriptReviewWords
         var characters = shown.HiddenCharacters;
         var left = shown.LinesBefore + shown.LinesAfter;
         var rows = new List<string>();
+        var marked = card.Refused.Select(r => r.Line).OfType<int>().ToHashSet();
         foreach (var row in shown.Rows)
         {
             // A line of its own is cut from the script's text, so the cut says its true length; a wrapped block is its marker already.
@@ -225,7 +280,7 @@ public static class ScriptReviewWords
             characters += cut;
             left += row.Last - row.First;
             var numbers = row.First == row.Last ? $"{row.First}" : $"{row.First}-{row.Last}";
-            var mark = card.Line >= row.First && card.Line <= row.Last ? "▶" : " ";
+            var mark = marked.Any(n => n >= row.First && n <= row.Last) ? "▶" : " ";
             rows.Add($"{mark} {numbers}  {text}".TrimEnd());
         }
         if (characters == 0 && head == whole)
@@ -241,6 +296,9 @@ public static class ScriptReviewWords
 
     private const string RefusedPrefix = "Refused line ";
 
+    /// <summary>The head line that counts the refused lines a card does not write out.</summary>
+    public const string MoreRefusedLabel = "More refused lines: ";
+
     /// <summary>Reads a script card's detail: null for a detail that does not carry the script.</summary>
     public static ScriptCardDetail? ParseCard(string? detail)
     {
@@ -255,18 +313,24 @@ public static class ScriptReviewWords
         {
             return null;
         }
-        int? line = null;
-        string? lineText = null;
-        // The card writes "Refused line N: text", the number inside the label, so the field is read by its prefix.
-        if (head.FirstOrDefault(l => l.StartsWith(RefusedPrefix, StringComparison.Ordinal)) is { } refused
-            && refused.IndexOf(':') is var colon && colon > RefusedPrefix.Length
-            && int.TryParse(refused.AsSpan(RefusedPrefix.Length, colon - RefusedPrefix.Length), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var n))
+        // The card writes "Refused line N: text", the number inside the label, so the field is read by its prefix; its "Reason:" follows it.
+        var refusedLines = new List<ScriptRefusedLine>();
+        for (var i = 0; i < head.Length; i++)
         {
-            (line, lineText) = (n, refused[(colon + 1)..].TrimStart());
+            if (head[i] is var refused && refused.StartsWith(RefusedPrefix, StringComparison.Ordinal)
+                && refused.IndexOf(':') is var colon && colon > RefusedPrefix.Length
+                && int.TryParse(refused.AsSpan(RefusedPrefix.Length, colon - RefusedPrefix.Length), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var n))
+            {
+                var why = i + 1 < head.Length && head[i + 1].StartsWith(ReasonLabel, StringComparison.Ordinal) ? head[i + 1][ReasonLabel.Length..] : null;
+                refusedLines.Add(new ScriptRefusedLine { Line = n, LineText = refused[(colon + 1)..].TrimStart(), Reason = why });
+            }
         }
+        var first = refusedLines.FirstOrDefault();
         string[] All(string label) => [.. head.Where(l => l.StartsWith(label, StringComparison.Ordinal)).Select(l => l[label.Length..])];
-        return new ScriptCardDetail(Field("Reason") ?? Field("Not reviewed"), line, lineText, shell, folder, by, detail[(at + ScriptMarker.Length)..])
+        return new ScriptCardDetail(Field("Reason") ?? Field("Not reviewed"), first?.Line, first?.LineText, shell, folder, by, detail[(at + ScriptMarker.Length)..])
         {
+            Refused = refusedLines,
+            RefusedMore = int.TryParse(All(MoreRefusedLabel).FirstOrDefault(), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var unwritten) ? unwritten : 0,
             DecodedRun = All(RunLabel),
             DecodedOther = All(OtherLabel),
             DecodedMore = int.TryParse(All(MoreLabel).FirstOrDefault(), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var unnamed) ? unnamed : 0,

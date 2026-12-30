@@ -74,6 +74,34 @@ public sealed class ScriptReviewGateTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task ARefusalOfTwoLinesNamesBothInItsTextCardTitleDetailAndRow()
+    {
+        Node.Reviewer.Decide = r => FakeScriptReviewer.Refuse(r, 1, "first why") with
+        {
+            Refused = [new ScriptRefusedLine { Line = 1, LineText = "echo a", Reason = "first why" }, new ScriptRefusedLine { Line = 2, LineText = "echo b", Reason = "second\nwhy" }],
+        };
+
+        var result = await Send("echo a; echo b");
+
+        result.Error.ShouldNotBeNull().ShouldContain("line 1 (echo a): first why; line 2 (echo b): second why. ");
+        var card = Node.State.Cards(openOnly: true).ShouldHaveSingleItem();
+        card.Title.ShouldEndWith("was refused at lines 1 and 2");
+        card.Detail.ShouldNotBeNull().ShouldStartWith("Refused line 1: echo a\nReason: first why\nRefused line 2: echo b\nReason: second why\n\nHanded over by: ");
+        var read = ScriptReviewWords.ParseCard(card.Detail).ShouldNotBeNull();
+        (read.Line, read.LineText, read.Reason).ShouldBe((1, "echo a", "first why"));
+        read.Refused.Select(r => (r.Line, r.Reason)).ShouldBe([(1, "first why"), (2, "second why")]);
+    }
+
+    [Fact]
+    public void ACardStoredWithOneLineReadsAsBefore()
+    {
+        var read = ScriptReviewWords.ParseCard("Refused line 3: rm -rf x\nReason: why\n\nHanded over by: xy1\nShell: bash\nFolder: /r\n\nScript:\na\nb\nrm -rf x").ShouldNotBeNull();
+
+        (read.Line, read.LineText, read.Reason, read.RefusedMore).ShouldBe((3, "rm -rf x", "why", 0));
+        read.Refused.ShouldHaveSingleItem().Line.ShouldBe(3);
+    }
+
+    [Fact]
     public async Task AnEvidencedDeleteQueuesAndTheJobsRowKeepsTheReview()
     {
         Node.Reviewer.Decide = RefuseOn;

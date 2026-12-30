@@ -76,6 +76,7 @@ public sealed partial class ClaudeScriptReviewer
             return Decoding.None;
         }
         // Without decoding anything: a finding the scan cannot trace to unchanged text of the script's own stays one whatever a blob holds.
+        var untraced = new List<(OpaqueFinding Finding, string Why)>();
         foreach (var finding in first.Findings)
         {
             var why = finding.Runs.Count == 0 || finding.Runs.Any(r => r.Blob is null) ? "what it runs is not decoded from text the script writes out in full"
@@ -83,8 +84,12 @@ public sealed partial class ClaudeScriptReviewer
                 : null;
             if (why is not null)
             {
-                return new Decoding(Unread(finding, why, hash, null), null, []);
+                untraced.Add((finding, why));
             }
+        }
+        if (untraced.Count > 0)
+        {
+            return new Decoding(Unread(untraced, hash, null), null, []);
         }
         var blobs = runs.Select(r => r.Blob).OfType<OpaqueBlob>().Distinct().OrderBy(b => b.Line).ToList();
         var held = first.Findings.Count > 0 ? first.Findings[0] : new OpaqueFinding(blobs[0].Line, Lines(request.Script)[blobs[0].Line - 1].Trim(), "It unpacks decoded data.");
@@ -120,6 +125,7 @@ public sealed partial class ClaudeScriptReviewer
         var ran = new List<Ran>();
         var notRead = blobs.SelectMany((b, i) => decoded[b].Reasons.Select(r => $"blob #{i + 1}: {r}")).ToList();
         var unpacked = new ScriptUnpacked(blobs, Files(blobs, decoded, ran), notRead, []);
+        var uncleared = new List<(OpaqueFinding Finding, string Why)>();
         foreach (var finding in reading.Findings)
         {
             var why = finding.Runs.Count == 0 ? "what it runs could not be traced" : null;
@@ -129,9 +135,13 @@ public sealed partial class ClaudeScriptReviewer
             }
             if (why is not null)
             {
-                var shown = unpacked with { Files = ShownFiles(reading, blobs, decoded, request.Shell, null) };
-                return new Decoding(Unread(finding, why, hash, shown), shown, []);
+                uncleared.Add((finding, why));
             }
+        }
+        if (uncleared.Count > 0)
+        {
+            var shown = unpacked with { Files = ShownFiles(reading, blobs, decoded, request.Shell, null) };
+            return new Decoding(Unread(uncleared, hash, shown), shown, []);
         }
         var characters = decoded.Values.Sum(b => b.Files.Sum(f => (long)(f.Text?.Length ?? 0)));
         if (characters > ScriptBlobDecoder.MaxTextCharacters)
@@ -154,33 +164,38 @@ public sealed partial class ClaudeScriptReviewer
         }
         var destructive = new List<ScriptDecodedOperation>();
         var (starts, writes) = (new HashSet<string>(reading.Starts, StringComparer.OrdinalIgnoreCase), new List<(DecodedScript Script, string Name)>());
+        // What the node finds in them, each under the script's line that runs the file, with what was not read of those nobody can read.
+        var found = new List<ScriptRefusedLine>();
+        var hidden = new List<string>();
         foreach (var script in scripts)
         {
             var (file, _, shell, line, lineText) = script;
             var text = file.Text ?? "";
             var inside = OpaqueScan.Read(text, shell, null);
-            var (at, says) = inside.Findings is [var opaque, ..] ? (opaque.Line, opaque.Reason.TrimEnd('.'))
-                : inside.Own is [var own, ..] ? (own, "It decodes encoded text of its own, which the review does not unpack")
-                : (0, "");
-            if (at > 0)
+            var opaque = inside.Findings.Count > 0
+                ? inside.Findings.Select(f => (f.Line, Says: f.Reason.TrimEnd('.'))).ToList()
+                : inside.Own.Take(1).Select(own => (Line: own, Says: "It decodes encoded text of its own, which the review does not unpack")).ToList();
+            foreach (var (at, says) in opaque)
             {
-                var refusal = Refusal(line, lineText, $"{says} (line {at} of decoded file {file.Name})", ReviewSource.Unreadable, hash);
-                return new Decoding(Told(refusal, unpacked, $"what line {at} of {file.Name} decodes"), unpacked, []);
+                found.Add(Named(line, lineText, $"{says} (line {at} of decoded file {file.Name})"));
+                hidden.Add($"what line {at} of {file.Name} decodes");
             }
-            if (PowerShellInBashScan.Scan(text, shell) is [var foreign, ..])
-            {
-                var refusal = Refusal(line, lineText, $"{foreign.Reason} (line {foreign.Line} of decoded file {file.Name})", ReviewSource.Parser, hash);
-                return new Decoding(Told(refusal, unpacked, null), unpacked, []);
-            }
+            found.AddRange(PowerShellInBashScan.Scan(text, shell).Select(f => Named(line, lineText, $"{f.Reason} (line {f.Line} of decoded file {file.Name})")));
             starts.UnionWith(inside.Starts);
             writes.AddRange(inside.Writes.Select(w => (script, w)));
             destructive.AddRange(DestructiveScan.Scan(text, shell).Select(f => new ScriptDecodedOperation(file.Name, f, script.Blob, line, lineText)));
+        }
+        if (found.Count > 0)
+        {
+            var source = hidden.Count > 0 ? ReviewSource.Unreadable : ReviewSource.Parser;
+            var refusal = Refusing(found.Concat(DecodedLines(unpacked with { Destructive = destructive })), [], 0, null, source, hash);
+            return new Decoding(Told(refusal, unpacked, hidden), unpacked, []);
         }
         // What one of them decodes into a file, and another or the script itself runs.
         if (writes.Find(w => starts.Contains(w.Name)) is { Name: { } target, Script: { } maker })
         {
             var refusal = Refusal(maker.Line, maker.LineText, $"Decoded file {maker.File.Name} decodes {target}, which is run, so what runs cannot be read from the script", ReviewSource.Unreadable, hash);
-            return new Decoding(Told(refusal, unpacked, $"what {maker.File.Name} decodes into {target}"), unpacked, []);
+            return new Decoding(Told(refusal, unpacked, [$"what {maker.File.Name} decodes into {target}"]), unpacked, []);
         }
         return new Decoding(null, unpacked with { Destructive = destructive }, ran);
     }
@@ -429,11 +444,17 @@ public sealed partial class ClaudeScriptReviewer
         new(ScriptVerdict.Refuse, line, lineText, reason, [], 0, null, source, hash, time.GetUtcNow());
 
     // A refusal because something was not read, saying what.
-    private ScriptReviewResult Unread(OpaqueFinding finding, string why, string hash, ScriptUnpacked? unpacked) =>
-        Told(Refusal(finding.Line, finding.Text, $"{finding.Reason.TrimEnd('.')}. Not read: {why.TrimEnd('.')}", ReviewSource.Unreadable, hash), unpacked, why);
+    private ScriptReviewResult Unread(OpaqueFinding finding, string why, string hash, ScriptUnpacked? unpacked) => Unread([(finding, why)], hash, unpacked);
 
-    private static ScriptReviewResult Told(ScriptReviewResult review, ScriptUnpacked? unpacked, string? why) =>
-        review with { Decoded = unpacked?.Files, NotRead = why is null ? unpacked?.NotRead : [.. (unpacked?.NotRead ?? []).Append(why).Distinct()] };
+    private ScriptReviewResult Unread(IReadOnlyList<(OpaqueFinding Finding, string Why)> unread, string hash, ScriptUnpacked? unpacked) =>
+        Told(Refusing(unread.Select(u => Named(u.Finding.Line, u.Finding.Text, $"{u.Finding.Reason.TrimEnd('.')}. Not read: {u.Why.TrimEnd('.')}")), [], 0, null, ReviewSource.Unreadable, hash),
+            unpacked, unread.Select(u => u.Why));
+
+    private static ScriptReviewResult Told(ScriptReviewResult review, ScriptUnpacked? unpacked, IEnumerable<string> whys)
+    {
+        var said = whys.ToList();
+        return review with { Decoded = unpacked?.Files, NotRead = said.Count == 0 ? unpacked?.NotRead : [.. (unpacked?.NotRead ?? []).Concat(said).Distinct()] };
+    }
 
     // The script as the prompt numbers it: each decoded literal is its kind, size and number, on the same lines.
     private static string[] Numbered(string script, IReadOnlyList<OpaqueBlob> blobs)

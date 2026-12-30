@@ -1856,15 +1856,22 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
                 {
                     // The refused or unreviewed script (#224): what was found, then the script as code, the refused line marked in the gutter and tinted.
                     var found = new List<string>();
-                    if (script.Line is { } refusedLine)
+                    foreach (var one in script.Refused)
                     {
                         // Cut here too, so a card stored before the node cut it (the whole line in its detail) reads the same (#2127).
-                        found.Add($"Refused line {refusedLine}: {ScriptText.CutLine(script.LineText)}");
+                        found.Add($"Refused line {one.Line}: {ScriptText.CutLine(one.LineText)}");
+                        if (one.Reason is { Length: > 0 } why)
+                        {
+                            found.Add($"Reason: {ScriptText.Collapse(why)}");
+                        }
                     }
-                    if (script.Reason is { Length: > 0 } reason)
+                    if (script.RefusedMore > 0)
                     {
-                        var why = ScriptText.Collapse(reason);
-                        found.Add(script.Line is null ? $"Not reviewed: {why}" : $"Reason: {why}");
+                        found.Add(ScriptReviewWords.MoreRefused(script.RefusedMore));
+                    }
+                    if (script.Refused.Count == 0 && script.Reason is { Length: > 0 } reason)
+                    {
+                        found.Add($"Not reviewed: {ScriptText.Collapse(reason)}");
                     }
                     if (script.Command is { Length: > 0 } command)
                     {

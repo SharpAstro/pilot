@@ -99,6 +99,29 @@ public sealed class JobReviewCliTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task ARefusedJobPrintsEveryRefusedLineWithItsReason()
+    {
+        var shown = await ShowAsync("j907", new ScriptReviewRow
+        {
+            Verdict = "refuse",
+            Line = 7,
+            LineText = "git checkout -- a",
+            Reason = "loses changes",
+            Source = "model",
+            Refused =
+            [
+                new ScriptRefusedLine { Line = 7, LineText = "git checkout -- a", Reason = "loses changes" },
+                new ScriptRefusedLine { Line = 14, LineText = "tar -czf o .", Reason = "overwrites o" },
+            ],
+        });
+
+        shown.ShouldContain("review line 7: git checkout -- a");
+        shown.ShouldContain("review reason: loses changes");
+        shown.ShouldContain("review line 14: tar -czf o .");
+        shown.ShouldContain("review reason: overwrites o");
+    }
+
+    [Fact]
     public async Task AJobWhoseReviewReadAFileNamesIt()
     {
         var shown = await ShowAsync("j906", new ScriptReviewRow

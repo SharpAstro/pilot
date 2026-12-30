@@ -98,6 +98,27 @@ public sealed class ScriptCardCliTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task TheListNamesAndMarksEveryRefusedLine()
+    {
+        var script = string.Join('\n', Enumerable.Range(1, 60).Select(n => n is 7 or 14 ? $"rm -rf d{n}" : $"echo {Blob()[..60]}{n}"));
+        var request = new ScriptReviewRequest(script, "bash", "/r/orbit", "xy1-orb204-parser");
+        Raise(ScriptGate.DetailOf(request, FakeScriptReviewer.Refuse(request, 7, "why seven") with
+        {
+            Refused = [new ScriptRefusedLine { Line = 7, LineText = "rm -rf d7", Reason = "why seven" }, new ScriptRefusedLine { Line = 14, LineText = "rm -rf d14", Reason = "why fourteen" }],
+        }));
+
+        var (exit, said) = await Pilot("cards");
+
+        exit.ShouldBe(0, said);
+        said.ShouldContain("Refused line 7: rm -rf d7");
+        said.ShouldContain("Reason: why seven");
+        said.ShouldContain("Refused line 14: rm -rf d14");
+        said.ShouldContain("Reason: why fourteen");
+        said.ShouldContain("▶ 7  rm -rf d7");
+        said.ShouldContain("▶ 14  rm -rf d14");
+    }
+
+    [Fact]
     public async Task AShortScriptPrintsAsItDidBefore()
     {
         var detail = Reviewed("git branch -D old-branch", 1);

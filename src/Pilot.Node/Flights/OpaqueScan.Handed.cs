@@ -189,7 +189,7 @@ public static partial class OpaqueScan
         [GeneratedRegex(@"(?<![\w.-])(?:bash|sh|zsh|dash|ash|ksh|fish|csh|tcsh|pwsh|powershell|source|eval|iex|invoke-expression|scriptblock|bash_env)(?![\w-])|(?:addscript|invokescript)\b|(?:^|[\s;&|(])\.\s", RegexOptions.IgnoreCase)]
         private static partial Regex NamesAShell();
 
-        /// <summary>Words that may name files, looked up by a file's name as <see cref="Names"/> does, in one step for most.</summary>
+        /// <summary>Words that may name files, looked up by a file's name as <see cref="Names(string, string)"/> does, in one step for most.</summary>
         private sealed partial class Mentions
         {
             // Once this many names were held against patterns, any other fits one.

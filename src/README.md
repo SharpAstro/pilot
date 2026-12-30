@@ -3503,6 +3503,27 @@ Every job a session, an assistant, the lookout or the watchtower hands the node 
 command) and every leg check is reviewed before it runs (#224). `ScriptGate` asks `IScriptReviewer`: the shell's own parser first, then one Haiku
 call with a fixed prompt. A destructive line (`rm -rf`, `Remove-Item -Recurse`, `git branch -D`, a force push, `git reset --hard`, `gh pr close`, a
 kill) needs an `# evidence:` comment naming the thing and how it was shown safe, or a guard that exits before it.
+**An overwrite in the scratch folder needs none** (#2152): `>`, `2>`, `Set-Content`, `Out-File`, a file opened to write or a program's `-o`, when
+the text shows by full path that the target is inside the scratch folder of the session that hands the script over
+(`<Claude profile>/jobs/<id>/tmp`), or inside a folder the script itself makes new in this run (`mktemp -d`, `tempfile.mkdtemp`, a `mkdir` that
+fails when the folder is there and stops the script). Refused without evidence, as before: a delete or a move away, there too; another session's
+jobs folder; a path that leaves by `..`; a target the text does not show; one under `$CLAUDE_JOB_DIR` (a job does not have it set); and every
+other target. Which folder is the session's comes from the node's own session row (its job now and the ones it ran as before, those on disk),
+never from the script or the model. A leg check, a peer node's hand-over and a sender the node only knows by name get none; the new-folder rule
+holds for every script.
+Three things need no evidence (#2124, #2147). Each is judged by what the text does, never by where it came from: a committed file is not trusted,
+since a worker can commit anything to its plane.
+- **A variable of the job's own process** removed or changed (`Env:`, `unset`, `env -u`, `os.environ`, `SetEnvironmentVariable` with no target or
+  `Process`). The node's scan takes a `Remove-Item` whose every path is on the `Env:` drive for no delete (one more path elsewhere makes it one),
+  reads the program behind a wrapper (`env -u NAME rm -rf build` is an `rm -rf`), and names each such line to the model. A lasting variable
+  (`setx`, `SetEnvironmentVariable` for User or Machine, `HKCU:\Environment`) needs evidence.
+- **A child the script started.** The node's scan accepts `kill $!`, or `kill` with signal switches and one variable set nowhere but by `=$!`, and
+  `Stop-Process` or `taskkill` on the `Id` of a variable set nowhere but by `Start-Process -PassThru`. In PowerShell that variable may stand only
+  before a member (`$p.HasExited`) or as the test of an `if` or `while`, since a parameter list or `($p) = ` binds it too. Anything else on the
+  line, another target or a variable also set or bound some other way is refused. For what it cannot read (a Python `Popen`) the model has the same rule: a kill by the handle or id
+  that starting the process gave is fine, one by name, pattern, argument, file or listing is not.
+- **A file put back.** An overwrite of a file inside the job's folder whose bytes the script read first and writes back in a `finally` or `trap`.
+  Only the model judges this.
 A line that runs something the script decoded (`base64 -d | bash`, `pwsh -EncodedCommand`) goes to the model only when the review can read what
 runs (#2127, below). Else it is refused with no model call, whatever a kept run said, since nobody can read what runs (#2073), and the reason says
 what was not read: write the script out as plain text, or press Overrule and run on the card. Decoded data that is never run is not held.
@@ -3544,10 +3565,25 @@ result is taken over only when it read the same files with the same text. The fi
 - **Refuse:** nothing runs. A session's run is answered at once with the line and the reason, and a For-you card (`script-refused`) names the
   session, folder and line: one per session and folder, closed by a later reviewed run from it in that folder or by its end. A leg check becomes a
   failed `CheckRun` (its `Review` member set, its tail naming the line), which the finish does not retry; the leg-failed ring's cause names the line.
+- **Every refused line at once** (#2107), so a script with two problems is refused once. The model is asked for one list,
+  `"refused": [{"line": 7, "reason": "..."}]`; an answer of the older one `line` and `reason` is still read, a `destructive` entry it marked
+  `safe: false` and left out is taken too (not for a script with decoded files, whose entries may count a file's lines), and a `run` that names a
+  refused line is a refusal. The node adds its own lines: each destructive line with no evidence and no guard (those of decoded files too), and,
+  where it refuses with no model call, each PowerShell line in a bash script and each thing it cannot read. A syntax error stays one line, as what a
+  parser says after the first is not reliable. Lines are in order, one entry a line, except that several findings in a decoded file share the
+  script's line. The refusal's text stays one line (`refused by the script review: line 7 (...): why; line 14 (...): why. ...`), the card's title
+  names the lines, its detail holds a `Refused line N:` and `Reason:` pair for each, and a job's row keeps the list (`ScriptReviewRow.Refused`,
+  only for two or more; `Line`, `LineText` and `Reason` stay the first, so an older reader still sees it). Ten are written out
+  (`ScriptReviewWords.MaxRefused`) and the rest counted. node.log names the line numbers only.
 - **Skips:** the person's own CLI and the GUI (`Standing.Person`), the node's own steps, and the `plane-test` and `plane-build` lines the node
   composes from CI's commands. An `--on-node` hand-over is reviewed by the node that receives it.
 - **Cache:** run and refuse verdicts are kept by SHA-256 of shell, folder and text (for a script file also its path and command; `script-reviews.json`, at most 500), so a repeat of the same
   text in the same folder makes no call. A kept refusal of a parser or of one of the node's scans is looked at again, so a fix to them frees a script.
+  Beside each verdict is what it was judged under (`judged`, today a rules number, `ScriptJudged`): a kept refusal judged under other rules is
+  asked again once. A kept run and an overrule stand. Raise the number when the rules loosen.
+  `judged` also names the scratch folders the model was told of (#2152): a kept refusal stands only for the same folders, and a kept run that had
+  folders only for the same ones, so the same text from another session is reviewed again. The key and the card's detail do not hold them.
+  `ScriptReviewLiveTests` asks the real model the rules' pairs (`PILOT_LIVE_CLAUDE=1`).
 - **Two tries:** how long the model thinks varies several-fold between runs of the same prompt, so a slow review gets a second call before any card
   (#2092). A second call starts beside the first once it has run 35 s, or at once when it ends sooner with an answer that cannot be read (#2101), if
   any time is left. There are never more than two, and the first readable verdict of either decides while the other call is cancelled. Both end 80 s
