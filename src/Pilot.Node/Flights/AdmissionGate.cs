@@ -347,6 +347,7 @@ public sealed class AdmissionGate(NodeState state, Func<RoleModels> models, stri
         return [.. waiting.OrderBy(f => Admission.KeyOf(f.Node, f.Code), StringComparer.Ordinal).Select(f => new PeerWaiter
         {
             Node = f.Node, Code = f.Code, Level = f.Level, Rank = f.Rank, Given = f.Given, ReviewNext = f.ReviewNext, Since = f.Since,
+            Repo = f.Repo.Length == 0 ? null : f.Repo,
             Waits = [.. f.Waits.Select(w => new QueueWait(w.Node.Equals(machine, StringComparison.OrdinalIgnoreCase) ? "" : w.Node, w.Code))],
         })];
     }

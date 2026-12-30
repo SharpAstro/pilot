@@ -324,7 +324,7 @@ public static class Admission
 
     /// <summary>A flight of the fleet as <see cref="QueueOrder.Of"/> takes it.</summary>
     internal static QueueItem ItemOf(FleetFlight f) =>
-        new(f.Node, f.Code, f.Level, f.Place, f.Given, f.ReviewNext, f.Since, [.. f.Waits.Select(w => (w.Node, w.Code))]);
+        new(f.Node, f.Code, f.Level, f.Place, f.Given, f.ReviewNext, f.Since, [.. f.Waits.Select(w => (w.Node, w.Code))]) { Repo = f.Repo };
 
     private sealed record Edge(string From, string To, WaitKind? Kind);
 

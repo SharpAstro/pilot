@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 namespace Pilot.Contracts;
 
 /// <summary>
@@ -67,15 +68,20 @@ public sealed record PeerWaiter
 
     public QueueWait[] Waits { get; init => field = value ?? []; } = [];
 
+    /// <summary>The repo the flight flies in (<see cref="QueueItem.Repo"/>); null from a node that does not say.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Repo { get; init; }
+
     /// <summary>The item of the order, with the waits on the listing node named <paramref name="listingNode"/>.</summary>
     public QueueItem ToItem(string listingNode) =>
-        new(Node, Code, Level, Rank, Given, ReviewNext, Since, [.. Waits.Select(w => (w.Node.Length == 0 ? listingNode : w.Node, w.Code))]);
+        new(Node, Code, Level, Rank, Given, ReviewNext, Since, [.. Waits.Select(w => (w.Node.Length == 0 ? listingNode : w.Node, w.Code))])
+        { Repo = Repo ?? "" };
 
     // By value, waits included, so a sweep that finds the same list adds no delta.
     public bool Equals(PeerWaiter? other) => other is not null && Node == other.Node && Code == other.Code && Level == other.Level && Rank == other.Rank
-        && Given == other.Given && ReviewNext == other.ReviewNext && Since == other.Since && Waits.SequenceEqual(other.Waits);
+        && Given == other.Given && ReviewNext == other.ReviewNext && Since == other.Since && Repo == other.Repo && Waits.SequenceEqual(other.Waits);
 
-    public override int GetHashCode() => HashCode.Combine(Node, Code, Level, Rank, Given, ReviewNext, Since, Waits.Length);
+    public override int GetHashCode() => HashCode.Combine(Node, Code, Level, Rank, Given, ReviewNext, Since, HashCode.Combine(Repo, Waits.Length));
 }
 
 /// <summary>One flight waiting for admission and why: its own planner or reviewer's wait, else its first queued leg's. <c>AskedAt</c> is when the node last asked for that reason (PIL1749), for <see cref="FlightPhases.WithAsOf"/>.</summary>
