@@ -80,6 +80,9 @@ internal sealed class FakeSignInServers : HttpMessageHandler
 
     public int Times(string what) => Asked.Count(a => a == what);
 
+    /// <summary>The keys that Google was asked with, in order.</summary>
+    public ConcurrentQueue<string> Keys { get; } = [];
+
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
         var (what, answer) = request.RequestUri?.GetLeftPart(UriPartial.Path) switch
@@ -97,6 +100,7 @@ internal sealed class FakeSignInServers : HttpMessageHandler
         Asked.Enqueue(what);
         if (what is "login" or "renew")
         {
+            Keys.Enqueue((request.RequestUri?.Query ?? "").Replace("?key=", ""));
             AtGoogle?.TrySetResult();
             await Google.WaitAsync(cancellationToken);
         }
@@ -124,7 +128,7 @@ internal static class FakeSignIn
     /// <summary>One for a test that is about something else: it has no key, and so asks nobody anything.</summary>
     public static GitHubSignIn None => With(new MemoryCredentialStore(), new FakeSignInServers(), TimeProvider.System);
 
-    public static GitHubSignIn With(ICredentialStore store, FakeSignInServers servers, TimeProvider time, Func<GitHubAccount?>? gh = null, Microsoft.Extensions.Logging.ILogger<GitHubSignIn>? logger = null) =>
-        new(new UserSecrets(store, static name => $"the test's store ({name})"), _ => Task.FromResult(gh is null ? new GitHubAccount("4711", "ada") : gh()),
+    public static GitHubSignIn With(ICredentialStore store, FakeSignInServers servers, TimeProvider time, Func<GitHubAccount?>? gh = null, Microsoft.Extensions.Logging.ILogger<GitHubSignIn>? logger = null, string? builtIn = null) =>
+        new(new UserSecrets(store, static name => $"the test's store ({name})"), builtIn, _ => Task.FromResult(gh is null ? new GitHubAccount("4711", "ada") : gh()),
             new HttpClient(servers, disposeHandler: false) { Timeout = Timeout.InfiniteTimeSpan }, time, logger);
 }

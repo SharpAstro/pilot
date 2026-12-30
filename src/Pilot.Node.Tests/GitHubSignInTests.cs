@@ -105,7 +105,7 @@ public sealed class GitHubSignInTests
         _gh = null;
         using var signIn = New();
         (await signIn.StartAsync(Ct)).ShouldNotBeNull().ShouldContain("see that gh is installed and signed in");
-        using var without = new GitHubSignIn(new UserSecrets(_store, name => name), _ => throw new Win32Exception(2), new HttpClient(_servers, disposeHandler: false), _time);
+        using var without = new GitHubSignIn(new UserSecrets(_store, name => name), null, _ => throw new Win32Exception(2), new HttpClient(_servers, disposeHandler: false), _time);
         (await without.StartAsync(Ct)).ShouldNotBeNull().ShouldContain("see that gh is installed and signed in");
 
         signIn.KeepKey(null).ShouldBeNull();
@@ -279,6 +279,38 @@ public sealed class GitHubSignInTests
     }
 
     [Fact]
+    public async Task ABuiltInKeyIsEnoughAndOneThatThePersonEnteredGoesBeforeIt()
+    {
+        _store.Kept.Clear();
+        using var signIn = FakeSignIn.With(_store, _servers, _time, () => _gh, _log, builtIn: "AIza-built-in");
+        (signIn.KeySaid, signIn.Check().Fix).ShouldBe(("built in", "Sign in with GitHub"));
+
+        await signIn.StartAsync(Ct);
+        _servers.Person = "yes";
+        (await AfterAsync(signIn)).Ok.ShouldBeTrue();
+        signIn.KeepKey(Key).ShouldBeNull();
+        signIn.KeySaid.ShouldBe("set");
+        await signIn.CheckAsync(Ct);
+        signIn.KeepKey(null).ShouldBeNull();
+        signIn.KeySaid.ShouldBe("built in");
+        (await signIn.CheckAsync(Ct)).Ok.ShouldBeTrue();
+
+        _servers.Keys.ShouldBe(["AIza-built-in", Key, "AIza-built-in"]);
+        _store.Kept.Keys.ShouldBe([GitHubSignIn.LoginEntry], "a key that is built in is not among the user's secrets");
+    }
+
+    [Fact]
+    public async Task ABuiltInKeyThatGoogleRefusesIsNotForThePersonToPutRight()
+    {
+        _store.Kept.Clear();
+        using var signIn = FakeSignIn.With(_store, _servers, _time, () => _gh, _log, builtIn: "AIza-built-in");
+        await signIn.StartAsync(Ct);
+        (_servers.Person, _servers.GoogleRefuses) = ("yes", "API_KEY_INVALID");
+
+        (await AfterAsync(signIn)).Said.ShouldBe("it was refused (API_KEY_INVALID). An update of pilot may bring a newer key");
+    }
+
+    [Fact]
     public async Task ANewerLoginThatGoogleHandsOutIsKeptInPlaceOfTheOldOne()
     {
         (await SignedInAsync()).Dispose();
@@ -315,7 +347,7 @@ public sealed class GitHubSignInTests
         signIn.End().ShouldBeNull();
 
         Login.ShouldBeNull();
-        (signIn.HasKey, signIn.Check().Fix, signIn.Check().Said).ShouldBe((true, "Sign in with GitHub", null));
+        (signIn.KeySaid, signIn.Check().Fix, signIn.Check().Said).ShouldBe(("set", "Sign in with GitHub", null));
         signIn.End().ShouldBe("pilot is not signed in here");
     }
 
