@@ -398,8 +398,7 @@ public sealed class RemoteJobs(NodeState state, JobRunner jobs, Func<IFleet?> fl
             if (now - since > row.Timeout + LostMargin)
             {
                 var lost = $"lost touch with {name} since {since.ToLocalTime():HH:mm}";
-                await jobs.EndMirrorAsync(row.Id, current => current with { State = JobState.Failed, Error = lost, Step = lost, EndedAt = now }, _ => Task.FromResult<string[]>([]), stopping).ConfigureAwait(false);
-                _stepBefore.TryRemove(row.Id, out _);
+                await jobs.EndMirrorAsync(row.Id, current => EndedHere(current) with { State = JobState.Failed, Error = lost, Step = lost, EndedAt = now }, _ => Task.FromResult<string[]>([]), stopping).ConfigureAwait(false);
             }
             else if (row.Step != said)
             {
@@ -421,6 +420,13 @@ public sealed class RemoteJobs(NodeState state, JobRunner jobs, Func<IFleet?> fl
                 });
             }
         }
+    }
+
+    // An ending row has no more use for the step kept from before a silence. Dropped as the end is put, so whoever sees the row ended finds it gone.
+    private JobRow EndedHere(JobRow row)
+    {
+        _stepBefore.TryRemove(row.Id, out _);
+        return row;
     }
 
     // Under the gate.
@@ -457,8 +463,7 @@ public sealed class RemoteJobs(NodeState state, JobRunner jobs, Func<IFleet?> fl
         if (there.EndedAt is not null || there.State is JobState.Succeeded or JobState.Failed or JobState.Cancelled)
         {
             var at = time.GetUtcNow();
-            await jobs.EndMirrorAsync(id, current => Merge(current, there, at), ct => peer.JobLastLinesAsync(there.Id, ct), stopping).ConfigureAwait(false);
-            _stepBefore.TryRemove(id, out _);
+            await jobs.EndMirrorAsync(id, current => Merge(EndedHere(current), there, at), ct => peer.JobLastLinesAsync(there.Id, ct), stopping).ConfigureAwait(false);
             // The peer may hold no open row now: the next look lets its stream go.
             Wake();
         }
@@ -504,8 +509,7 @@ public sealed class RemoteJobs(NodeState state, JobRunner jobs, Func<IFleet?> fl
         }
         var at = time.GetUtcNow();
         var gone = $"{remoteId} is no longer on {peer.Name}: it is in neither its in-play list nor its history";
-        await jobs.EndMirrorAsync(mirror.Id, current => current with { State = JobState.Failed, Error = gone, Step = gone, EndedAt = at }, _ => Task.FromResult<string[]>([]), stopping).ConfigureAwait(false);
-        _stepBefore.TryRemove(mirror.Id, out _);
+        await jobs.EndMirrorAsync(mirror.Id, current => EndedHere(current) with { State = JobState.Failed, Error = gone, Step = gone, EndedAt = at }, _ => Task.FromResult<string[]>([]), stopping).ConfigureAwait(false);
         return true;
     }
 
