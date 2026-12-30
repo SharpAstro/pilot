@@ -403,6 +403,7 @@ public sealed partial class Watchtower : IStreamRoute
                 SpendWeighted = spend,
                 StartedAt = e.StartedAt,
                 RemoteControlUrl = session.RemoteControlUrl,
+                RemoteControlRefused = session.RemoteControlRefused,
                 EndedBecause = code is null ? null
                     : e.StopReason ?? $"it exited ({code}){(string.IsNullOrWhiteSpace(e.ExitError) ? "" : ": " + LegCommander.OneLine(e.ExitError))}",
             };
@@ -428,6 +429,10 @@ public sealed partial class Watchtower : IStreamRoute
                 if (change.Kind == StreamChangeKind.Init)
                 {
                     CheckTools(e);
+                }
+                if (change.Kind == StreamChangeKind.RemoteControl)
+                {
+                    RemoteControlAnswered(e.Live);
                 }
                 break;
             case StreamChangeKind.Asked when change.Ask is { } asked:

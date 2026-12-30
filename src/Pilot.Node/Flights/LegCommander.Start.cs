@@ -398,6 +398,7 @@ public sealed partial class LegCommander
                 HoldForLeg(flight.Code, leg.Name, LegHoldingReason(leg.Name));
                 Gate.Taken($"{Verbs.StartLeg} {target}");
                 state.PutLeg(now with { State = LegState.Flying, AttemptModel = attemptModel, AttemptEffort = attemptEffort, Worker = worker, WorkerJob = job, StartedAt = time.GetUtcNow(), StartHead = startHead, TickerJob = null, Report = resumed, Wait = null, HeldFinish = null, LeftOutTests = resumed is null ? null : now.LeftOutTests, Queued = null, QueuedAt = null });
+                EndFixDue(flight.Code);
                 // #1724: a stray card about the job just started (raised before the record) is moot: it is the leg's new worker.
                 state.CloseCardsAbout(Verbs.SessionTarget(job), "it is the leg's new worker", LegWatch.StraySession);
                 // No StampAdmitted here: the admission pass in LegCommander.Launch stamps when it clears a leg's Queued, before a worker is started.
@@ -443,6 +444,10 @@ public sealed partial class LegCommander
         var done = leg with { Validation = answer == "go" ? LegValidation.Go : LegValidation.NoGo, ValidationReport = report.Length > 0 ? report : null };
         state.PutLeg(done);
         state.CloseCardsAbout(target, $"validated: {answer}", ValidatingKind);
+        if (answer != "go")
+        {
+            EndFixDue(flight.Code);
+        }
         if (answer == "go")
         {
             // Held by a spent 5-hour window, the leg stays planned and validated: the sweep starts its worker once it resets.

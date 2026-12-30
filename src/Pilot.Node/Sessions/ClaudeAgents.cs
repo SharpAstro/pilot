@@ -163,8 +163,10 @@ public static class ClaudeCli
     /// node's own session variables, and <c>PILOT_SESSION</c> (<see cref="TestGuard.SessionVariable"/>) set to the role of the session it starts,
     /// which a hook reads to tell the node's sessions from a person's: <paramref name="role"/> when given, else the role of the session
     /// the <c>-n</c> name in <paramref name="args"/> says. A call for no session of the node's (<c>claude agents</c>, <c>stop</c>, the relay) sets none.
+    /// <c>ANTHROPIC_API_KEY</c> is left out where the profile holds a claude.ai login (<see cref="ClaudeLogin"/>); <paramref name="probe"/> is a
+    /// test's credentials file, time and key.
     /// </summary>
-    internal static ProcessStartInfo StartInfo(string exe, IReadOnlyList<string> args, string? cwd, string? role = null)
+    internal static ProcessStartInfo StartInfo(string exe, IReadOnlyList<string> args, string? cwd, string? role = null, ApiKeyProbe? probe = null)
     {
         var start = new ProcessStartInfo(exe)
         {
@@ -193,6 +195,8 @@ public static class ClaudeCli
             start.Environment.Remove(key);
         }
 
+        DropApiKeyUnderALogin(start, probe);
+
         start.Environment.Remove(TestGuard.SessionVariable);
         var marked = role ?? RoleOf(args);
         if (marked is { Length: > 0 })
@@ -206,6 +210,21 @@ public static class ClaudeCli
         // The build environment, which a worker session's own builds (its Bash and PowerShell tools, and the jobs it
         // starts) inherit, so they leave no reused nodes behind and size themselves as a job's builds do.
         return BuildEnvironment.Apply(start);
+    }
+
+    // An API key in the environment takes the place of a claude.ai login, and a key session is refused Remote Control (#2242). The file is
+    // read only when the key is set.
+    private static void DropApiKeyUnderALogin(ProcessStartInfo start, ApiKeyProbe? probe)
+    {
+        if (probe is not null)
+        {
+            start.Environment[ClaudeLogin.ApiKeyVariable] = probe.ApiKey;
+        }
+        if (start.Environment.TryGetValue(ClaudeLogin.ApiKeyVariable, out var key) && !string.IsNullOrEmpty(key)
+            && ClaudeLogin.IsStored(probe?.CredentialsFile ?? Path.Combine(ClaudeProfile.Default().Root, ".credentials.json"), probe?.Now ?? TimeProvider.System.GetUtcNow()))
+        {
+            start.Environment.Remove(ClaudeLogin.ApiKeyVariable);
+        }
     }
 
     /// <summary>The role, in lower case, of the node session whose name (<c>-n</c>) is in <paramref name="args"/>; null for none, or for an ad hoc one.</summary>

@@ -642,7 +642,7 @@ public sealed class MergeHookTests : IDisposable
         var pre = root["hooks"].ShouldNotBeNull()["PreToolUse"].ShouldNotBeNull().AsArray();
         pre.Count.ShouldBe(2);
         pre[0].ShouldNotBeNull()["matcher"].ShouldNotBeNull().GetValue<string>().ShouldBe("Edit");
-        pre[1].ShouldNotBeNull()["matcher"].ShouldNotBeNull().GetValue<string>().ShouldBe("Bash|PowerShell|Monitor");
+        pre[1].ShouldNotBeNull()["matcher"].ShouldNotBeNull().GetValue<string>().ShouldBe("Bash|PowerShell|Monitor|Grep|Glob|Read");
         var handler = pre[1].ShouldNotBeNull()["hooks"].ShouldNotBeNull()[0].ShouldNotBeNull();
         (handler["command"].ShouldNotBeNull().GetValue<string>(), handler["args"].ShouldNotBeNull()[0].ShouldNotBeNull().GetValue<string>(), handler["async"]).ShouldBe(("/opt/pilot/pilot-node", "merge-guard", null));
         MergeGuard.Installed(once, "/opt/pilot/pilot-node").ShouldBeTrue();
@@ -755,22 +755,28 @@ public sealed class MergeHookTests : IDisposable
     [Theory]
     [InlineData("Bash")]
     [InlineData("Bash|PowerShell")]
-    public async Task AnOlderGuardOnFewerToolsIsStaleUntilTheFixWidensItWithNoSecondEntry(string matcher)
+    [InlineData("Bash|PowerShell|Monitor")]
+    public async Task AnOlderGuardOnFewerToolsIsStaleUntilTheFixWidensItWhereItStands(string matcher)
     {
         var older = $$"""
-            { "hooks": { "PreToolUse": [ { "matcher": "{{matcher}}", "hooks": [ { "type": "command", "command": "/n/pilot-node", "args": ["merge-guard"], "timeout": 10 } ] } ] } }
+            { "hooks": { "PreToolUse": [ { "matcher": "{{matcher}}", "hooks": [ { "type": "command", "command": "/n/pilot-node", "args": ["merge-guard"], "timeout": 10 } ] },
+              { "matcher": "Edit", "hooks": [ { "type": "command", "command": "/x/mine.sh" } ] } ] } }
             """;
         MergeGuard.Installed(older, "/n/pilot-node").ShouldBeFalse();
         var (setup, settings) = Setup(older);
         var stale = GuardCheck(setup);
         (stale.Ok, stale.Fix).ShouldBe((false, "Install merge guard"));
+        stale.Line.ShouldContain("wide searches by Grep, Glob and Read are not refused until the guard is installed again");
 
         (await setup.FixAsync(NodeSetup.MergeGuardKey, Ct)).ShouldBeNull();
 
-        GuardCheck(setup).Ok.ShouldBeTrue();
+        var fixedCheck = GuardCheck(setup);
+        fixedCheck.Ok.ShouldBeTrue();
+        fixedCheck.Line.ShouldContain("a search that starts too wide");
         var pre = JsonNode.Parse(File.ReadAllText(settings)).ShouldNotBeNull()["hooks"].ShouldNotBeNull()["PreToolUse"].ShouldNotBeNull().AsArray();
-        pre.Count.ShouldBe(1);
-        pre[0].ShouldNotBeNull()["matcher"].ShouldNotBeNull().GetValue<string>().ShouldBe("Bash|PowerShell|Monitor");
+        pre.Count.ShouldBe(2);
+        pre[1].ShouldNotBeNull()["matcher"].ShouldNotBeNull().GetValue<string>().ShouldBe("Edit");
+        pre[0].ShouldNotBeNull()["matcher"].ShouldNotBeNull().GetValue<string>().ShouldBe("Bash|PowerShell|Monitor|Grep|Glob|Read");
     }
 
     [Fact]

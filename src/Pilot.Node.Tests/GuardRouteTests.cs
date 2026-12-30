@@ -46,7 +46,7 @@ public sealed class GuardRouteTests : IDisposable
         _lines = new ShellLines(_time);
         var tracker = new SessionTracker(_state, new FakeClaudeAgents(), _profile.Options(), () => false, TimeProvider.System, NullLogger<SessionTracker>.Instance);
         _http = new HookHttp(_options, _book, new StopGate(_state, new Planes(new FakeRepoGit(_root)), TimeProvider.System), new PermissionGate(_state),
-            new DesignerGuard(_state, new DesignStore(Path.Combine(data, "designs"))), tracker, TimeProvider.System, _lines, NullLogger<HookHttp>.Instance, (cwd, args) =>
+            new DesignerGuard(_state, new DesignStore(Path.Combine(data, "designs"))), tracker, TimeProvider.System, _lines, NullLogger<HookHttp>.Instance, FakePlaces.Linux, (cwd, args) =>
             {
                 _whileDeciding?.Invoke();
                 return Git("main")(cwd, args);
@@ -162,6 +162,53 @@ public sealed class GuardRouteTests : IDisposable
         (await GuardAsync(Request(Input("gh pr merge 1", cwd: "/work/repo")))).Status.ShouldBe(StatusCodes.Status204NoContent);
         (await GuardAsync(Request(Input("git status")))).Status.ShouldBe(StatusCodes.Status204NoContent);
     }
+
+    // The person's own session: no header, no roster entry, a folder of its own.
+    [Theory]
+    [InlineData("Bash", "find ~ -name '*.cr3'")]
+    [InlineData("PowerShell", "Get-ChildItem $HOME -Recurse")]
+    public async Task APersonsSessionIsRefusedAWideSearchAsTheMergeGuardCommandRefusesIt(string tool, string command)
+    {
+        var input = Input(command, cwd: "/home/owner/source/repo", tool: tool);
+        var written = new StringWriter();
+        await MergeGuard.RunAsync(new MemoryStream(Encoding.UTF8.GetBytes(input)), written, Git("main"), roster: Path.Combine(_root, "none.json"), places: FakePlaces.Linux);
+        written.ToString().ShouldContain("your home folder");
+
+        var (status, body) = await GuardAsync(Request(input));
+
+        status.ShouldBe(StatusCodes.Status200OK);
+        body.ShouldBe(written.ToString());
+        _lines.Of(Session).Lines.ShouldBeEmpty();
+    }
+
+    // A person's own session and one of the node's alike, and no git is asked for either.
+    [Theory]
+    [InlineData("Grep", "path", "/home/owner", "your home folder", null)]
+    [InlineData("Grep", "path", "/home/owner", "your home folder", "worker")]
+    [InlineData("Glob", "pattern", "/*.txt", "a drive's root", null)]
+    [InlineData("Glob", "pattern", "/*.txt", "a drive's root", "worker")]
+    [InlineData("Read", "file_path", "/home/owner/OneDrive/online.cr3", "is online only", null)]
+    [InlineData("Read", "file_path", "/home/owner/OneDrive/online.cr3", "is online only", "worker")]
+    public async Task ASearchOrReadToolIsRefusedAsTheMergeGuardCommandRefusesIt(string tool, string key, string value, string says, string? session)
+    {
+        var input = new JsonObject
+        {
+            ["hook_event_name"] = "PreToolUse", ["session_id"] = Session, ["tool_name"] = tool, ["tool_input"] = new JsonObject { [key] = value }, ["cwd"] = Plane,
+        }.ToJsonString();
+        var written = new StringWriter();
+        await MergeGuard.RunAsync(new MemoryStream(Encoding.UTF8.GetBytes(input)), written, NoGit, roster: Path.Combine(_root, "none.json"), places: FakePlaces.Linux);
+        var reason = JsonNode.Parse(written.ToString())?["hookSpecificOutput"]?["permissionDecisionReason"]?.GetValue<string>();
+        reason.ShouldNotBeNull().ShouldContain(says);
+        _whileDeciding = () => throw new InvalidOperationException("git was asked");
+
+        var (status, body) = await GuardAsync(Request(input, session: session));
+
+        status.ShouldBe(StatusCodes.Status200OK);
+        body.ShouldBe(written.ToString());
+        _lines.Of(Session).Lines.ShouldBeEmpty();
+    }
+
+    private static string? NoGit(string folder, IReadOnlyList<string> args) => throw new InvalidOperationException("git was asked");
 
     [Fact]
     public async Task TheWatchtowerFolderComesFromTheNodesOptions()

@@ -21,7 +21,7 @@ namespace Pilot.Node;
 /// the port that is not from loopback, or carries an <c>Origin</c> (a browser), is refused 403, one without the token 401, and
 /// neither is applied.
 /// </remarks>
-public sealed class HookHttp(NodeOptions options, HookBook hooks, StopGate stopGate, PermissionGate permissions, DesignerGuard designerGuard, SessionTracker tracker, TimeProvider time, ShellLines shellLines, ILogger<HookHttp> logger, MergeGuard.GitQuery? gitQuery = null)
+public sealed class HookHttp(NodeOptions options, HookBook hooks, StopGate stopGate, PermissionGate permissions, DesignerGuard designerGuard, SessionTracker tracker, TimeProvider time, ShellLines shellLines, ILogger<HookHttp> logger, SearchPlaces places, MergeGuard.GitQuery? gitQuery = null)
 {
     /// <summary>The file in the data folder that holds the hooks token.</summary>
     public const string TokenFile = "hook-token";
@@ -92,7 +92,7 @@ public sealed class HookHttp(NodeOptions options, HookBook hooks, StopGate stopG
     }
 
     /// <summary>
-    /// The merge guard and the test guard for one shell call's PreToolUse, composed as <see cref="MergeGuard.RunAsync"/> does:
+    /// The merge guard, the search rule and the test guard for the PreToolUse of one shell call, Grep, Glob or Read, composed as <see cref="MergeGuard.RunAsync"/> does:
     /// the deny it would print, or 204. It applies nothing to the <see cref="HookBook"/>, since the <c>*</c> PreToolUse hook already
     /// reports the call. The node's own options stand for what the hook process read from its environment, and a non-empty
     /// <c>X-Pilot-Session</c> header (<c>$PILOT_SESSION</c>, sent by the HTTP hook) counts as the node-session witness the variable was.
@@ -112,7 +112,7 @@ public sealed class HookHttp(NodeOptions options, HookBook hooks, StopGate stopG
             var header = context.Request.Headers["X-Pilot-Session"].ToString();
             var git = gitQuery ?? MergeGuard.RunGit;
             bool OfTheNode() => TestGuard.IsNodeSession(json, _ => header, SessionRoster.FileIn(options.DataFolder));
-            var reason = await Task.Run(() => MergeGuard.Decide(json, git, options.Machine, options.WatchtowerFolder, OfTheNode) ?? TestGuard.Decide(json, OfTheNode), cancellationToken);
+            var reason = await Task.Run(() => MergeGuard.Decide(json, git, options.Machine, options.WatchtowerFolder, OfTheNode, places: places) ?? TestGuard.Decide(json, OfTheNode), cancellationToken);
             if (reason is not null)
             {
                 // Given up while the guards decided, which the run of them does not observe: the deny goes unread and the line runs.

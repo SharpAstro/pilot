@@ -58,7 +58,7 @@ public sealed class HttpHookInstallTests : IDisposable
             http.ContainsKey("async").ShouldBeFalse();
         }
 
-        var guard = hooks["PreToolUse"].ShouldNotBeNull().AsArray().Single(e => e.ShouldNotBeNull()["matcher"].ShouldNotBeNull().GetValue<string>() == "Bash|PowerShell|Monitor").ShouldNotBeNull()["hooks"].ShouldNotBeNull()[0].ShouldNotBeNull().AsObject();
+        var guard = hooks["PreToolUse"].ShouldNotBeNull().AsArray().Single(e => e.ShouldNotBeNull()["matcher"].ShouldNotBeNull().GetValue<string>() == "Bash|PowerShell|Monitor|Grep|Glob|Read").ShouldNotBeNull()["hooks"].ShouldNotBeNull()[0].ShouldNotBeNull().AsObject();
         guard["url"].ShouldNotBeNull().GetValue<string>().ShouldBe(Url(NodeWire.HooksGuardRoute));
         guard["headers"].ShouldNotBeNull()["X-Pilot-Session"].ShouldNotBeNull().GetValue<string>().ShouldBe("$PILOT_SESSION");
         guard["allowedEnvVars"].ShouldNotBeNull()[0].ShouldNotBeNull().GetValue<string>().ShouldBe("PILOT_SESSION");
@@ -80,18 +80,20 @@ public sealed class HttpHookInstallTests : IDisposable
 
     /// <summary>The guard of a node that read fewer tools: the same handler under an older matcher, which the checklist reports and an install widens where it stands.</summary>
     [Fact]
-    public void AnOlderHttpGuardOnFewerToolsIsReplacedByOneForEveryShellTool()
+    public void AnOlderHttpGuardOnFewerToolsIsReplacedByOneForEveryToolItReads()
     {
-        var older = Both(Theirs).Replace("\"Bash|PowerShell|Monitor\"", "\"Bash|PowerShell\"");
+        var older = Both(Theirs).Replace("\"Bash|PowerShell|Monitor|Grep|Glob|Read\"", "\"Bash|PowerShell|Monitor\"");
         MergeGuard.Installed(older, Node, Port, Token).ShouldBeFalse();
-        Check(Setup(older).Setup, "Merge guard").Fix.ShouldBe("Install merge guard");
+        var check = Check(Setup(older).Setup, "Merge guard");
+        check.Fix.ShouldBe("Install merge guard");
+        check.Line.ShouldContain("wide searches by Grep, Glob and Read are not refused");
 
         var updated = MergeGuard.Install(older, Node, Port, Token);
 
         MergeGuard.Installed(updated, Node, Port, Token).ShouldBeTrue();
         Handlers(updated).Count(h => h["url"]?.GetValue<string>() == Url(NodeWire.HooksGuardRoute)).ShouldBe(1);
-        updated.ShouldContain("\"Bash|PowerShell|Monitor\"");
-        updated.ShouldNotContain("\"Bash|PowerShell\"");
+        updated.ShouldContain("\"Bash|PowerShell|Monitor|Grep|Glob|Read\"");
+        updated.ShouldNotContain("\"Bash|PowerShell|Monitor\"");
     }
 
     [Fact]
@@ -213,7 +215,9 @@ public sealed class HttpHookInstallTests : IDisposable
     [Fact]
     public void TheDesignerSettingsAreAnHttpEntryToTheHooksRoute()
     {
-        var entry = JsonNode.Parse(HookCommands.DesignerSettings(Node, null, Port, Token)).ShouldNotBeNull()["hooks"].ShouldNotBeNull()["PreToolUse"].ShouldNotBeNull()[0].ShouldNotBeNull();
+        var settings = JsonNode.Parse(HookCommands.DesignerSettings(Node, null, Port, Token)).ShouldNotBeNull();
+        settings["remoteControlAtStartup"].ShouldNotBeNull().GetValue<bool>().ShouldBeFalse();
+        var entry = settings["hooks"].ShouldNotBeNull()["PreToolUse"].ShouldNotBeNull()[0].ShouldNotBeNull();
         var handler = entry["hooks"].ShouldNotBeNull()[0].ShouldNotBeNull();
         handler["type"].ShouldNotBeNull().GetValue<string>().ShouldBe("http");
         handler["url"].ShouldNotBeNull().GetValue<string>().ShouldBe(Url(NodeWire.HooksRoute));

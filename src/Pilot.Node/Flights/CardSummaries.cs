@@ -145,6 +145,7 @@ public static partial class CardSummaries
             LegCommander.SelfFinishedKind => $"The node finished {what} itself: its work was pushed and its check passed. Nothing to do.",
             LegCommander.RetiredKind => $"{what} was stopped on the word of the controller or the owner, so it ends retired, not failed. The flight goes on with its next leg; nothing to do.",
             Watchtower.PushUnsentKind => "The watchtower asked Claude Code to push to your phone and Claude Code did not send it; the detail has its words and the push. Nothing to do unless you want pushes: then switch Remote Control on.",
+            Watchtower.RemoteRefusedKind => "Claude Code refused the watchtower Remote Control, so your phone hears nothing from it; the detail has its words and what to do about them.",
             LegCommander.PushDivergedKind => $"{what} was not pushed because the remote branch holds commits the plane lacks. Merge origin's branch into the plane by hand, then push again.",
             LegCommander.OutsideReviewUnavailable => $"The outside review of {what}'s PR never reached a model (a spend limit or a refused token), so it is not a failure of the PR: nothing was sent back or counted. The node runs it again once after the reset; nothing to do.",
             LegCommander.NetworkRerunKind => $"The checks of {what}'s PR failed on a network error in a setup step, not on its code, so the node ran the failed run again once. Nothing was sent back or filed; nothing to do.",

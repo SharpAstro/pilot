@@ -832,6 +832,10 @@ watchtower-refused [Ring]
   done-checked: Records the refused command as seen. Nothing is run; you see the card close.
   allow-round: Starts a fixer for one more round on the pull request. You see its commits, then a new review.
 
+watchtower-remote-refused [ForYou]
+  dismiss: Closes this card; nothing else runs and nothing is undone.
+  restart-watchtower: Starts a fresh watchtower and stops the old one. You see it up on the status line.
+
 watchtower-resumed [Handled]
   (no choice names a verb in its raising call)
 

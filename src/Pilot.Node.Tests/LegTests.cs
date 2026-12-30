@@ -3937,7 +3937,7 @@ public sealed class LegCommanderTests2 : LegCommanderTestsBase
     [Fact]
     public void AWorkerStartsInTheBackgroundInAutoModeWithItsModelAndEffort() =>
         ClaudeWorkerLauncher.Arguments(new WorkerStart("du1-tia1-parser", "/r/tianwen", "tia1", "brief", "sonnet", "high"))
-            .ShouldBe(["--bg", "-w", "tia1", "-n", "du1-tia1-parser", "--permission-mode", "auto", "--strict-mcp-config", "--autocompact", "auto", "--model", "sonnet", "--effort", "high"]);
+            .ShouldBe(["--bg", "-w", "tia1", "-n", "du1-tia1-parser", "--permission-mode", "auto", "--strict-mcp-config", "--autocompact", "auto", "--model", "sonnet", "--effort", "high", "--settings", """{"remoteControlAtStartup":false}"""]);
 
     [Fact]
     public void TheWatchtowerStartsInItsOwnFolderWithRemoteControlOn() =>

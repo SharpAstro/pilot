@@ -99,6 +99,7 @@ public static partial class NodeApp
         // The guard's git call: bounded at 2 s and run off the request thread by HookHttp; a test replaces it.
         builder.Services.AddSingleton<MergeGuard.GitQuery>(MergeGuard.RunGit);
         builder.Services.AddSingleton<ShellLines>();
+        builder.Services.AddSingleton(SearchPlaces.Real());
         builder.Services.AddSingleton<HookHttp>();
         builder.Services.AddSingleton<IsOwnUsers>(OwnUserOnly.Asked);
         configure?.Invoke(builder);

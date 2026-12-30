@@ -132,6 +132,7 @@ public sealed partial class LegCommander
                 RaiseReviewChanges(FlightOf(Verbs.FlightTarget(stale.Code)), review.Report ?? "");
             }
         }
+        SettleLostFixTurns();
     }
 
     private LegRow? LastLegOf(string code) => state.Legs(code).OrderBy(l => l.Order).LastOrDefault();
@@ -325,6 +326,7 @@ public sealed partial class LegCommander
                     _conflictGoArounds[RoundKey(flight, next)] = 0;
                 }
                 state.PutLeg(next with { State = LegState.Flying, AttemptModel = attemptModel, AttemptEffort = attemptEffort, Worker = worker, WorkerJob = started, StartedAt = time.GetUtcNow(), StartHead = startHead, TickerJob = null, FinishedAt = null, Report = $"go-around: {why}", Wait = null, HeldFinish = null, LeftOutTests = null, Recheck = leg.Recheck is { Outcome: not null } ? null : leg.Recheck });
+                EndFixDue(flight.Code);
                 // #1724: a stray card about the job just started (raised before the record) is moot: it is the leg's new worker.
                 state.CloseCardsAbout(Verbs.SessionTarget(started), "it is the leg's new worker", LegWatch.StraySession);
                 // Every card about the leg was about its last worker: failed, stopped, idle, waiting.
