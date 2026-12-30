@@ -829,6 +829,39 @@ public sealed class JobsTests
         }
     }
 
+    [Fact]
+    public void APausedJobSaysWhoAndWhyOnItsRowAndWholeInItsFactsWithNothingOverText()
+    {
+        const string Why = "waits for the GPU: the deconvolution grid holds it until the weekend. Resume it once j9000 has ended, or cancel it if the chain is no longer wanted";
+        var paused = Job("j14", JobState.Running, Live.At.AddDays(-2), step: "paused") with { PausedAt = Live.At.AddDays(-2), PausedBy = "se1-night", PausedWhy = Why };
+        var screen = new JobsScreen(JobLine.Build([paused, Job("j13", JobState.Failed, Live.At.AddMinutes(-40), Live.At.AddMinutes(-35), error: "exit 1", exit: 1)], Live.At), "live", Live.At);
+
+        screen.Lines[0].ToDumpLine().ShouldContain($"by se1-night: {Why})");
+        screen.Lines[0].ToDumpLine(clock: false).ShouldContain($"by se1-night: {Why})");
+        var dir = Environment.GetEnvironmentVariable("PILOT_TEST_CAPTURE") is { Length: > 0 } capture ? Path.GetDirectoryName(capture) ?? "." : null;
+        foreach (var width in new[] { 500, 1400 })
+        {
+            using var renderer = new RgbaImageRenderer((uint)width, 800);
+            var (chrome, jobs) = Chrome(renderer);
+            jobs.CanCommand = true;
+            jobs.OnResume = _ => Task.FromResult<string?>(null);
+            jobs.OnCancel = _ => Task.FromResult<string?>(null);
+            chrome.Show(PilotPage.Jobs);
+            void Draw() => chrome.Render(new SessionsScreen([], "test", Live.At), null, null, screen, new RectF32(0, 0, width, 800));
+            // The first render tells the table its width, which the columns are fitted to; the page sits right of the 52 px rail.
+            Draw();
+            var arranged = Layout.Engine.Arrange(jobs.Tree(screen), new Rect<float>(52f, 0f, width - 52f, 800), new PixelMeasureContext<RgbaImage>(renderer, SessionsCapture.FontPath, 1f));
+            TextOverlap.Faults(arranged).Select(f => f.Line).ShouldBeEmpty($"at {width}");
+            // The reason is whole on hover, whatever the width cuts.
+            arranged.Select(a => a.Node.Tooltip).OfType<string>().ShouldContain(t => t.Contains(Why), $"at {width}");
+            if (dir is not null)
+            {
+                Draw();
+                File.WriteAllBytes(Path.Combine(dir, $"jobs-paused-{width}.png"), SharpAstro.Png.PngWriter.Encode(renderer.Surface.Pixels, width, 800));
+            }
+        }
+    }
+
     // WCAG 2.x contrast ratio.
     private static double Contrast(RGBAColor32 a, RGBAColor32 b)
     {

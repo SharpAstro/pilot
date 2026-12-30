@@ -1020,6 +1020,30 @@ public sealed class FlightDetailTests
         return new Shown(leaves, regions, TextOverlap.Faults(arranged), flights);
     }
 
+    [Theory]
+    [InlineData("se1-night", "waits for the GPU", "paused by se1-night: waits for the GPU: ")]
+    [InlineData("se1-night", null, "paused by se1-night: ")]
+    public void APausedJobsLineSaysWhoPausedItAndWhy(string by, string? why, string said)
+    {
+        var paused = new JobRow
+        {
+            Id = "j14", Command = "dotnet test", Cwd = "/r/tianwen", Owner = "a1b2c3d4", OwnerName = "se1-night", State = JobState.Running,
+            LogPath = "/r/j14.log", Timeout = TimeSpan.FromHours(1), StartedAt = Now.AddHours(-3), Flight = "TIA1611",
+            PausedAt = Now.AddHours(-2), PausedBy = by, PausedWhy = why,
+        };
+
+        // The flight's jobs are on the panel under the table, so its page is shut again, which selects its row.
+        var shown = Show(Line(), 1280, act: view =>
+        {
+            view.Jobs = [paused];
+            view.CloseDetail();
+            return true;
+        });
+
+        shown.Leaves.Select(l => l.Value).ShouldContain($"job j14 {said}dotnet test");
+        shown.Faults.ShouldBeEmpty();
+    }
+
     [Fact]
     public void TheChecklistHasOneLineAPerLegInOrderWithItsTickStateStepsAndSubTaskUrl()
     {

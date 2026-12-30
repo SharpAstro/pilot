@@ -144,13 +144,14 @@ internal static class ChipBrief
             line.Row.State switch
             {
                 JobState.Queued => $"queued {line.Started}",
+                JobState.Running when line.Paused => $"paused {line.StateDetail}",
                 JobState.Running => line.Row.Pid is { } pid
                     ? $"running for {line.Took}, started {line.Started} · pid {pid}"
                     : $"running for {line.Took}, started {line.Started}",
                 _ => line.StateDetail is { } how ? $"{line.State}: {how} after {line.Took}" : $"{line.State} after {line.Took}",
             },
         };
-        if (line.Live && line.StateDetail is { Length: > 0 } step)
+        if (line.Live && !line.Paused && line.StateDetail is { Length: > 0 } step)
         {
             lines.Add(line.Row.State == JobState.Queued ? $"waits on: {step}" : $"step: {step}");
         }

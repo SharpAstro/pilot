@@ -103,6 +103,12 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
     /// <summary>The For-you card for a running job that has used next to no CPU while others queue behind it.</summary>
     public const string IdleKind = "job-idle";
 
+    /// <summary>The For-you card for a job left paused (#2015).</summary>
+    public const string PausedKind = "job-paused";
+
+    /// <summary>How long a job stays paused before its card: a pause over a night, resumed in the morning, raises none.</summary>
+    public static readonly TimeSpan PausedRingAfter = TimeSpan.FromHours(12);
+
     /// <summary>The outcome of a job-idle card the node closed because the queue emptied; <see cref="RepeatDetector"/> does not count such a card.</summary>
     public const string NothingWaitsOutcome = "nothing waits behind it now";
 
@@ -2019,6 +2025,7 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
         }
 
         CheckIdle();
+        CheckPaused();
         CheckLongJob(holds, lookedAt);
         CheckBenchBusy();
     }
@@ -3536,20 +3543,71 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
             {
                 return state.Complete(command, pause ? $"job {id}'s process could not be paused" : $"job {id}'s process could not be resumed");
             }
+            var why = pause ? OneLine(command.Why) : null;
             state.PutJob(pause
-                ? row with { PausedAt = now, Step = "paused" }
-                : row with { PausedAt = null, PausedFor = row.PausedFor + (row.PausedAt is { } pausedAt ? now - pausedAt : TimeSpan.Zero), Step = "resumed" });
+                ? row with { PausedAt = now, PausedBy = command.Who, PausedWhy = why, PauseCarded = null, Step = "paused" }
+                : Unpaused(row, now) with { Step = "resumed" });
             if (!pause)
             {
+                state.CloseCardsAbout(Verbs.JobTarget(id), "the job was resumed", PausedKind);
                 NoteJobRan();
             }
-            return state.Complete(command, null);
+            // The ok line repeats the reason that was kept, so a node that dropped it shows (#2015).
+            return state.Complete(command, null, way: why is null ? null : $"why: {why}");
         }
     }
 
-    /// <summary>The row with the span it was paused folded into <see cref="JobRow.PausedFor"/> and no longer paused, as of <paramref name="at"/>.</summary>
+    // A pause's reason as it is kept: one line, with no character that would steer a terminal; null with nothing in it.
+    private static string? OneLine(string? text) =>
+        string.Join(' ', (text ?? "").Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)) is { Length: > 0 } line
+            ? ScriptText.Printable(line)
+            : null;
+
+    /// <summary>The row with the span it was paused folded into <see cref="JobRow.PausedFor"/> and no longer paused, as of <paramref name="at"/>: every way a pause ends.</summary>
     private static JobRow Unpaused(JobRow row, DateTimeOffset at) =>
-        row.PausedAt is { } since ? row with { PausedAt = null, PausedFor = row.PausedFor + (at - since) } : row;
+        row.PausedAt is { } since ? row with { PausedAt = null, PausedBy = null, PausedWhy = null, PauseCarded = null, PausedFor = row.PausedFor + (at - since) } : row;
+
+    /// <summary>
+    /// A job left paused for <see cref="PausedRingAfter"/> raises one For-you card (#2015): once per pause, noted on the row, since a closed
+    /// card leaves the live state after a few days. A card whose pause has ended is closed with how it ended.
+    /// </summary>
+    private void CheckPaused()
+    {
+        var now = time.GetUtcNow();
+        var jobs = state.Jobs();
+        foreach (var card in state.Cards(openOnly: true).Where(c => c.Kind == PausedKind).ToList())
+        {
+            var job = jobs.FirstOrDefault(j => Verbs.JobTarget(j.Id) == card.Subject);
+            if (job is not { State: JobState.Running, PausedAt: not null })
+            {
+                state.CloseCardsAbout(card.Subject, job is { State: JobState.Running } ? "the job was resumed" : "the job ended", PausedKind);
+            }
+        }
+        foreach (var job in jobs)
+        {
+            if (job is not { State: JobState.Running, PausedAt: { } since, PauseCarded: not true } || job.IsMirror || now - since < PausedRingAfter)
+            {
+                continue;
+            }
+            var subject = Verbs.JobTarget(job.Id);
+            var when = LocalMoment.Of(since, now);
+            state.RaiseCard(CardBin.ForYou, PausedKind, subject, $"job {job.Id} has been paused since {when}",
+                $"`{job.Command}`, run for {job.OwnerName ?? job.Owner ?? "the node"}, is paused since {when}{job.PausedByWords(whole: true)}. It keeps its slot and its timeout does not run while it is paused.",
+                [
+                    new CardChoice { Label = $"Resume job {job.Id}", Verb = Verbs.ResumeJob, Target = subject },
+                    new CardChoice { Label = $"Cancel job {job.Id}", Verb = Verbs.CancelJob, Target = subject },
+                ],
+                summary: $"Job {job.Id} is paused since {when}{job.PausedByWords()}: resume it, or cancel it if it is no longer wanted.",
+                cause: $"{subject}@{since.UtcTicks}");
+            lock (_rowLock)
+            {
+                if (state.Jobs().FirstOrDefault(j => j.Id == job.Id) is { } current && current.PausedAt == since)
+                {
+                    state.PutJob(current with { PauseCarded = true });
+                }
+            }
+        }
+    }
 
     /// <summary>
     /// How long a job has left of its timeout as of <paramref name="now"/>: the deadline is pushed out by every paused span, the open one
@@ -4379,7 +4437,7 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
             }
             if (kept.StopAskedBy is { } earlier)
             {
-                return state.Complete(command, null, way: $"a stop was asked of job {id} by {earlier} at {kept.StopAskedAt:HH:mm:ss}; it ends at its safe point and is not restarted");
+                return state.Complete(command, null, way: $"a stop was asked of job {id} by {earlier} at {(kept.StopAskedAt is { } asked ? LocalMoment.Of(asked, time.GetUtcNow(), time.LocalTimeZone) : "an unknown time")}; it ends at its safe point and is not restarted");
             }
             var by = command.Who;
             var at = time.GetUtcNow();

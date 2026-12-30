@@ -25,8 +25,9 @@ public sealed class OpenRoutesTests
 
     private static readonly string[] Granted =
     [
-        "GET /api/v1/attachments/{id}", "GET /api/v1/chat", "GET /api/v1/events", "GET /api/v1/jobs/{id}/artifacts/{name}", "GET /api/v1/jobs/{id}/log", "GET /api/v1/repos", "GET /api/v1/repos/github",
-        "GET /api/v1/repos/issues", "GET /api/v1/repos/status", "GET /api/v1/sessions", "GET /api/v1/sessions/{id}/transcript", "POST /api/v1/attachments", "POST /api/v1/commands",
+        "GET /api/v1/attachments/{id}", "GET /api/v1/chat", "GET /api/v1/decisions", "GET /api/v1/events", "GET /api/v1/jobs/{id}", "GET /api/v1/jobs/{id}/artifacts/{name}", "GET /api/v1/jobs/{id}/log", "GET /api/v1/logs",
+        "GET /api/v1/repos", "GET /api/v1/repos/github", "GET /api/v1/repos/issues", "GET /api/v1/repos/status", "GET /api/v1/sessions", "GET /api/v1/sessions/{id}/transcript", "GET /api/v1/settings",
+        "GET /api/v1/settings/checks", "GET /api/v1/spend", "GET /api/v1/spend/flight", "GET /api/v1/spend/tokens", "GET /api/v1/spend/waste", "POST /api/v1/attachments", "POST /api/v1/commands",
     ];
 
     private static readonly string[] Hooks = ["POST /api/v1/hooks", "POST /api/v1/hooks/guard"];

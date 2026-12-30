@@ -40,9 +40,14 @@ public static partial class PilotCommand
         return current;
     }
 
-    /// <summary>A job in a line: <c>j3  running  dotnet test  (se1-tia1-parser, 4m)  [pwsh]</c>, the shell that ran it, then its step or how it ended.</summary>
-    internal static string JobLine(JobRow job, IEnumerable<LegRow>? legs = null)
+    /// <summary>
+    /// A job in a line: <c>j3  running  dotnet test  (se1-tia1-parser, 4m)  [pwsh]</c>, the shell that ran it, then its step or how it ended.
+    /// A pause says since when (<see cref="LocalMoment.Of"/> against <paramref name="now"/>, in <paramref name="zone"/>), who and why, the
+    /// reason whole only with <paramref name="whole"/>.
+    /// </summary>
+    internal static string JobLine(JobRow job, IEnumerable<LegRow>? legs = null, DateTimeOffset? now = null, TimeZoneInfo? zone = null, bool whole = false)
     {
+        var at = now ?? DateTimeOffset.UtcNow;
         var state = job.State.ToString().ToLowerInvariant();
         if (job.Kind == JobKind.Bench)
         {
@@ -62,17 +67,29 @@ public static partial class PilotCommand
         }
         if (job.State == JobState.Running && job.PausedAt is { } pausedAt)
         {
-            state = $"paused since {pausedAt.ToLocalTime():HH:mm}";
+            state = $"paused since {LocalMoment.Of(pausedAt, at, zone)}{job.PausedByWords(whole)}";
         }
         var end = job.Error is { } error ? $": {error}"
             : job.State == JobState.Running ? string.Concat(job.ProgressSoFar() is { } done ? $" · {done}" : "", job.FailuresSoFar() is { } failing ? $" · {failing}" : "")
             : "";
-        var took = job.RanWords(DateTimeOffset.UtcNow);
+        var took = job.RanWords(at);
         var told = job.EndedAt is not null && job.Owner is not null && !job.Told ? ", owner not told" : "";
         var vm = job.Kind == JobKind.Bench && BenchText.Vm(job.BenchVm) is { } where ? $"  · {where}" : "";
         var onNode = job.RunsOn is { } runsOn ? $"  {runsOn}" : "";
         return $"{job.Id}{onNode}  {state}{end}  {ScriptText.CutLine(job.Command)}  ({job.OwnerName ?? "terminal"}, {took}{told}){(job.Shell is { Length: > 0 } shell ? $"  [{shell}]" : "")}{(job.Step is { } step ? $"  · {step}" : "")}{vm}{(CheckSides.Words(job, legs ?? []) is { } side ? $"  · {side}" : "")}{(CheckSides.RunUrl(job) is { } runUrl ? $"  {runUrl}" : "")}";
     }
+
+    /// <summary>What <c>pilot job</c> says of a kept job's last wake: <c>; last woken at 09:14 for "done: 3"</c>, or that it was not woken.</summary>
+    internal static string WokeWords(KeptJob kept, DateTimeOffset now, TimeZoneInfo? zone = null) =>
+        kept.WokeLine is { } line ? $"; last woken at {(kept.WokeAt is { } at ? LocalMoment.Of(at, now, zone) : "")} for \"{line}\"" : "; not woken yet";
+
+    /// <summary><c>  stop asked by owner at 09:14: ...</c> for a kept job somebody asked to stop.</summary>
+    internal static string StopAskedWords(KeptJob kept, DateTimeOffset now, TimeZoneInfo? zone = null) =>
+        $"  stop asked by {kept.StopAskedBy}{(kept.StopAskedAt is { } at ? $" at {LocalMoment.Of(at, now, zone)}" : "")}: it ends at its safe point and is not restarted";
+
+    /// <summary>The progress line of <c>pilot job</c>: the reading, who read it and when it last moved.</summary>
+    internal static string ProgressLine(JobProgress reading, string words, DateTimeOffset now, TimeZoneInfo? zone = null) =>
+        $"  progress: {words} (read by {reading.Source ?? "the node"}{(reading.MovedAt is { } at ? $", last moved {LocalMoment.Of(at, now, zone)}" : "")})";
 
     /// <summary>
     /// A merge queue entry in a line: <c>TIA61  #63  tianwen  1  abc1234  checks  · merging when checks pass</c>: flight, PR, repo, place, head, state,
@@ -396,7 +413,7 @@ public static partial class PilotCommand
                     var wasted = await client.GetSpendWasteAsync(window, ct);
                     if (wasted is not { Success: true, Response: { } waste })
                     {
-                        await output.WriteLineAsync($"refused: {wasted.Error}");
+                        await output.WriteLineAsync($"refused: {await ReadRefusalAsync(p, client, wasted, ct)}");
                         return 1;
                     }
                     var culture = CultureInfo.InvariantCulture;
@@ -419,7 +436,7 @@ public static partial class PilotCommand
                 var envelope = await client.GetSpendAsync(window, ct);
                 if (envelope is not { Success: true, Response: { } report })
                 {
-                    await output.WriteLineAsync($"refused: {envelope.Error}");
+                    await output.WriteLineAsync($"refused: {await ReadRefusalAsync(p, client, envelope, ct)}");
                     return 1;
                 }
 
@@ -469,7 +486,7 @@ public static partial class PilotCommand
                 var envelope = await client.GetDecisionsAsync(p.GetValue(decisionFlight), p.GetValue(decisionKind), since, ct);
                 if (envelope is not { Success: true, Response: { } report })
                 {
-                    await output.WriteLineAsync($"refused: {envelope.Error}");
+                    await output.WriteLineAsync($"refused: {await ReadRefusalAsync(p, client, envelope, ct)}");
                     return 1;
                 }
                 if (p.GetValue(decisionJson))
@@ -497,17 +514,30 @@ public static partial class PilotCommand
                 var wanted = p.GetValue(jobId);
                 var asked = await SnapshotAsync(client, ct, historyIf: s => s.Jobs.All(j => j.Id != wanted));
                 var job = asked.Jobs.FirstOrDefault(j => j.Id == wanted);
-                if (job is null && await client.GetJobAsync(wanted ?? "", ct) is { Success: true, Response: { } kept })
+                if (job is null)
                 {
                     // The node took an ended job out of its live state (forget-ended-after) and keeps its row on disk beside the log.
-                    job = kept;
+                    var kept = await client.GetJobAsync(wanted ?? "", ct);
+                    if (kept is { Success: true, Response: { } row })
+                    {
+                        job = row;
+                    }
+                    else if (kept.StatusCode != 404)
+                    {
+                        // Only the node's own "not found" says there is none: any other refusal is what it is.
+                        await output.WriteLineAsync($"refused: {await ReadRefusalAsync(p, client, kept, ct)}");
+                        return 1;
+                    }
                 }
                 if (job is null)
                 {
                     await output.WriteLineAsync($"refused: there is no job {p.GetValue(jobId)}");
                     return 1;
                 }
-                await output.WriteLineAsync(JobLine(job, asked.Legs));
+                // The commands below are printed to be copied: with another node named, they name it, since the same id here is another job.
+                var other = OtherNode(p);
+                var there = other is null ? "" : $" --node {other}";
+                await output.WriteLineAsync(JobLine(job, asked.Legs, whole: true));
                 // What the node's script review said before it ran (#224): verdict and source, the line, the reason, the evidence it relied on.
                 foreach (var review in ScriptReviewWords.Lines(job.Review))
                 {
@@ -530,31 +560,31 @@ public static partial class PilotCommand
                         await output.WriteLineAsync($"  restarts while `{restartIf}` exits 0: {restarting.Restarts ?? 0} of {most} made");
                     }
                     await output.WriteLineAsync(job.EndedAt is null
-                        ? $"  follower: {job.OwnerName ?? "none"}{(job.Owner is null ? ": nobody is woken, so it raises a card when it ends; `pilot job " + job.Id + " follow` from a session takes it over" : "")}"
+                        ? $"  follower: {job.OwnerName ?? "none"}{(job.Owner is null ? ": nobody is woken, so it raises a card when it ends; `pilot job " + job.Id + " follow" + there + "` from a session takes it over" : "")}"
                         : $"  followed by {job.OwnerName ?? "nobody"}{(job.Told ? $" (told: {job.ToldWay})" : "")}");
                     if (job.Kept is { WakeWhen: { } wakeWhen })
                     {
                         await output.WriteLineAsync($"  wakes when the last line of {job.Kept.WakeFile ?? job.LogPath} matches {wakeWhen}"
-                            + (job.Kept.WokeLine is { } wokeLine ? $"; last woken at {job.Kept.WokeAt?.ToLocalTime():HH:mm} for \"{wokeLine}\"" : "; not woken yet"));
+                            + WokeWords(job.Kept, DateTimeOffset.UtcNow));
                     }
                     if (job.Kept is { StopFile: { } stopFile })
                     {
                         await output.WriteLineAsync($"  stop file {stopFile}");
                     }
-                    if (job.Kept is { StopAskedBy: { } stopBy })
+                    if (job.Kept is { StopAskedBy: not null })
                     {
-                        await output.WriteLineAsync($"  stop asked by {stopBy}{(job.Kept.StopAskedAt is { } stopAt ? $" at {stopAt.ToLocalTime():HH:mm}" : "")}: it ends at its safe point and is not restarted");
+                        await output.WriteLineAsync(StopAskedWords(job.Kept, DateTimeOffset.UtcNow));
                     }
                 }
                 if (job.Progress is { } reading && reading.Words() is { } readingWords)
                 {
-                    await output.WriteLineAsync($"  progress: {readingWords} (read by {reading.Source ?? "the node"}{(reading.MovedAt is { } movedAt ? $", last moved {movedAt.ToLocalTime():HH:mm:ss}" : "")})");
+                    await output.WriteLineAsync(ProgressLine(reading, readingWords, DateTimeOffset.UtcNow));
                     if (job.TimeLeftWords(DateTimeOffset.UtcNow) is { } leftWords)
                     {
                         await output.WriteLineAsync($"  {leftWords}");
                     }
                 }
-                await output.WriteLineAsync($"  {JobLog.ReadWith(job.Id, "its whole output")}");
+                await output.WriteLineAsync($"  {(other is null ? JobLog.ReadWith(job.Id, "its whole output") : JobLog.ReadWith(job.Id, "its whole output", other))}");
                 if (job.ArtifactsNote is { } artifactsNote)
                 {
                     await output.WriteLineAsync($"  artifacts: {artifactsNote}");
@@ -567,7 +597,7 @@ public static partial class PilotCommand
                 {
                     // The name is the job's, on whichever machine it ran: in a line to copy only as a shell reads it, one word.
                     await output.WriteLineAsync($"  artifact {PlainText.Field(artifact.Name)} ({artifact.Bytes} bytes); "
-                        + (CopyWord.Of(artifact.Name) is { } word ? $"pilot job {job.Id} artifact {word} --out <path> fetches it" : $"pilot job {job.Id} artifact fetches it by that name, which has to be quoted as your shell needs it"));
+                        + (CopyWord.Of(artifact.Name) is { } word ? $"pilot job {job.Id} artifact {word} --out <path>{there} fetches it" : $"pilot job {job.Id} artifact{there} fetches it by that name, which has to be quoted as your shell needs it"));
                 }
                 // Through the node's job log route, as the GUI reads it: the node opens a running job's log alongside its
                 // writer, where a plain read of the file here was refused while the job ran, and it works from the LAN too.
@@ -583,7 +613,7 @@ public static partial class PilotCommand
                     }
                     if (log.Stuck is { } stuck)
                     {
-                        await output.WriteLineAsync($"  stuck: {stuck}; pilot job {job.Id} cancel --force ends it");
+                        await output.WriteLineAsync($"  stuck: {stuck}; pilot job {job.Id} cancel --force{there} ends it");
                     }
                     foreach (var line in log.Lines.TakeLast(15))
                     {
@@ -605,14 +635,15 @@ public static partial class PilotCommand
                     var owner = sessionId is { Length: > 0 } ? OwnRow(await SnapshotAsync(client, ct), sessionId) : null;
                     if (owner is null)
                     {
-                        await output.WriteLineAsync($"refused: a terminal has no session to wake: run `pilot job {p.GetValue(jobId)} follow` from the Claude session that takes the work over");
+                        await output.WriteLineAsync($"refused: a terminal has no session to wake: run `pilot job {p.GetValue(jobId)} follow{(OtherNode(p) is { } there ? $" --node {there}" : "")}` from the Claude session that takes the work over");
                         return 1;
                     }
                     return await Send(client, Verbs.FollowJob, Verbs.JobTarget(p.GetRequiredValue(jobId)), [owner.Id], owner.Name, ct);
                 });
             jobShow.Subcommands.Add(followJob);
-            var pauseJob = Action(new Command("pause", "Freeze a running job's processes; it keeps its slot and its timeout stops") { Arguments = { jobId } },
-                (p, client, ct) => Send(client, Verbs.PauseJob, Verbs.JobTarget(p.GetRequiredValue(jobId)), [], who, ct));
+            var pauseWhy = new Option<string?>("--why") { Description = "Why it waits and what would let it go on: kept on the job and shown beside \"paused\"" };
+            var pauseJob = Action(new Command("pause", "Freeze a running job's processes; it keeps its slot and its timeout stops") { Arguments = { jobId }, Options = { pauseWhy } },
+                (p, client, ct) => Send(client, Verbs.PauseJob, Verbs.JobTarget(p.GetRequiredValue(jobId)), [], who, ct, p.GetValue(pauseWhy)));
             jobShow.Subcommands.Add(pauseJob);
             var resumeJob = Action(new Command("resume", "Let a paused job run on") { Arguments = { jobId } },
                 (p, client, ct) => Send(client, Verbs.ResumeJob, Verbs.JobTarget(p.GetRequiredValue(jobId)), [], who, ct));
