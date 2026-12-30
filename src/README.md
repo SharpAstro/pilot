@@ -2392,6 +2392,12 @@ and logs its frames and `AlphaPresentation` to `buddy.log`. Where it sits (a cor
 `pilot-node autostart install` also starts it at logon (Windows) when `pilot-buddy` sits beside the node. `pilot-buddy --capture <out.png>` opens
 the window over a backdrop, writes the screen under it and exits, for the GUI lane.
 
+**Show the cat**, first in the Desktop cat section of the Settings page, switches it off and on (`On` in `buddy-settings.json`, on unless it says
+otherwise). Off, the cat leaves, one that is started all the same (as at logon) ends at once, the node's toasts are as without a cat, and the
+switch is all that is left of the section. On, the window starts it and the section is back, with every other setting as it was. The file is written first
+and the cat follows it. One that runs on from before an update does not know the switch, so its window is closed when it has not
+left after three seconds.
+
 ## The TUI
 
 `pilot-tui` is the same dashboard in a terminal, over SSH as well as locally: the GUI's own pages and panels

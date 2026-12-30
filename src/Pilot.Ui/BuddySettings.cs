@@ -25,6 +25,9 @@ public sealed record BuddySettings
     /// <summary>The "Snooze" choices.</summary>
     public static readonly IReadOnlyList<string> SnoozeChoices = ["Off", "1 hour", "Until tomorrow"];
 
+    /// <summary>Whether there is a cat on this desktop at all; null is on. Off, a running one leaves, one that is started (as at logon) ends at once, and of the Settings page's section only this switch is left.</summary>
+    public bool? On { get; init; }
+
     /// <summary>A session asks me something wakes the cat; null is on.</summary>
     public bool? WakeAsk { get; init; }
 
@@ -174,6 +177,9 @@ public sealed record BuddySettings
 
     /// <summary>See <see cref="ShowInRemoteSessions"/>.</summary>
     [JsonIgnore] public bool ShowsInRemoteSessions => ShowInRemoteSessions ?? false;
+
+    /// <summary>See <see cref="On"/>.</summary>
+    [JsonIgnore] public bool IsOn => On ?? true;
 
     /// <summary>See <see cref="WakeAsk"/>.</summary>
     [JsonIgnore] public bool WakesForAsk => WakeAsk ?? true;
