@@ -993,14 +993,23 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
             NameLine($"{row.Name}{(row.ContextWindow > 0 ? $" · context {100.0 * row.ContextTokens / row.ContextWindow:0}%" : "")}").RowH(18f),
         };
         // The link's row is kept whether there is a link or not: the block is always as tall, so the cards under it never
-        // move when the watchtower gains or loses its Remote Control, or a fresh one starts (SE1, 2026-10-24).
+        // move when the watchtower gains or loses its Remote Control, or a fresh one starts (SE1, 2026-10-24). A refusal
+        // takes the link's place, in one line that ends in an ellipsis and is whole on hover (#2242).
         blocks.Add(row.RemoteControlUrl is { } url
             ? _links.OnLink(Layout.Builder.Text("Remote Control: open in the browser" + Followable.Away, 12f, ForYou).BgHover(CardHover)
                 .Follows(new HitResult.ButtonHit("watchtower:rc"), _ => OnOpen?.Invoke(url))
                 .RowH(20f), url)
-            : Layout.Builder.Spacer().RowH(20f));
+            : row.RemoteControlRefused is { } refused
+                ? RefusedLine(refused).RowH(20f)
+                : Layout.Builder.Spacer().RowH(20f));
         blocks.Add(Layout.Builder.Spacer().RowH(10f));
         return blocks;
+    }
+
+    private Layout.Node RefusedLine(string reason)
+    {
+        var said = $"⚠ Remote Control refused: {reason.ReplaceLineEndings(" ")}";
+        return WrappedProse.Of(said, 12f, Ring, maxLines: 1).WithTooltip(said, Layout.DockSide.Left);
     }
 
     /// <summary>
