@@ -80,9 +80,10 @@ public interface IFleetPeer
 
     /// <summary>
     /// The peer's job rows as they change (pilot #229): its in-play snapshot's jobs (<see cref="PeerJobRows.Snapshot"/>: a job it does not list is not in play there), then each
-    /// <see cref="JobAddedEvent"/> and <see cref="JobChangedEvent"/> row, until the stream ends or throws. By default nothing, which is all a peer with no event stream can say.
+    /// <see cref="JobAddedEvent"/> and <see cref="JobChangedEvent"/> row, until the stream ends or throws. With <paramref name="after"/>, the <see cref="PeerJobRows.At"/> of the
+    /// last rows a reader had, the peer sends the changes after it, or a snapshot when it no longer holds them. By default nothing, which is all a peer with no event stream can say.
     /// </summary>
-    async IAsyncEnumerable<PeerJobRows> JobsAsync([System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken)
+    async IAsyncEnumerable<PeerJobRows> JobsAsync(PeerStreamPoint? after, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken)
     {
         await Task.CompletedTask.ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
@@ -112,8 +113,15 @@ public interface IFleetPeer
         SendAsync(new CommandRequest { Verb = Verbs.CancelJob, Target = Verbs.JobTarget(remoteId), Who = who }, cancellationToken);
 }
 
-/// <summary>What a peer's job stream says at once: <paramref name="Rows"/>, and whether they are its whole in-play list (its snapshot) or only the ones that changed.</summary>
-public sealed record PeerJobRows(JobRow[] Rows, bool Snapshot);
+/// <summary>A place in a peer's event stream: the run of numbers (<see cref="SnapshotEvent.Stream"/>) and the number of the last event had.</summary>
+public sealed record PeerStreamPoint(string Stream, long Seq);
+
+/// <summary>
+/// What a peer's job stream says at once: <paramref name="Rows"/>, and whether they are its whole in-play list (its snapshot) or only the ones that changed. None, and no snapshot,
+/// for an event that is about no job, or for a stream that has been quiet: the peer counts as heard.
+/// </summary>
+/// <param name="At">The place in the peer's stream after these rows, which a reader opens again after; null before any is known.</param>
+public sealed record PeerJobRows(JobRow[] Rows, bool Snapshot, PeerStreamPoint? At = null);
 
 /// <summary>What a node does to hand a flight to a peer (<see cref="Verbs.ReceiveFlight"/>, #376): the record it sends, and the send.</summary>
 public static class FlightMoves
@@ -378,6 +386,8 @@ public sealed class HeldTokenFleet(string tokenFile, Func<IReadOnlyList<LanPeer>
     // closes when nobody asks of it. One that moves keeps its stream, which finds it as it opens again.
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, PeerLoadStream> _loads = new(StringComparer.OrdinalIgnoreCase);
 
+    private readonly TimeProvider _time = time ?? TimeProvider.System;
+
     private PeerLoadStream LoadsOf(HeldGrant grant) =>
         _loads.GetOrAdd($"{grant.Name}|{grant.Token}", _ => new PeerLoadStream(async (since, stream, ct) =>
         {
@@ -391,7 +401,7 @@ public sealed class HeldTokenFleet(string tokenFile, Func<IReadOnlyList<LanPeer>
                 client.Dispose();
                 throw;
             }
-        }, time ?? TimeProvider.System));
+        }, _time));
 
     /// <summary>A stream and the client it was opened on, disposed together.</summary>
     private sealed class ClientPeerEvents(NodeClient client, NodeEventStream events) : IPeerEvents
@@ -436,15 +446,15 @@ public sealed class HeldTokenFleet(string tokenFile, Func<IReadOnlyList<LanPeer>
             // One that there is nowhere to look for is no peer until it is announced.
             if (_whereabouts.FirstPlaceOf(grant, announced) is { } first)
             {
-                peers.Add(new RemotePeer(file, grant, _whereabouts, first, LoadsOf(grant), ofFleet));
+                peers.Add(new RemotePeer(file, grant, _whereabouts, first, LoadsOf(grant), _time, ofFleet));
             }
         }
         return peers;
     }
 
-    public IFleetPeer? At(HeldGrant was) => new RemotePeer(new HeldGrantFile(tokenFile), was, _whereabouts, was.Address, LoadsOf(was), ofFleet);
+    public IFleetPeer? At(HeldGrant was) => new RemotePeer(new HeldGrantFile(tokenFile), was, _whereabouts, was.Address, LoadsOf(was), _time, ofFleet);
 
-    private sealed class RemotePeer(HeldGrantFile file, HeldGrant grant, Whereabouts whereabouts, string first, PeerLoadStream loads, Func<LanPeerKey, bool>? ofFleet) : IFleetPeer
+    private sealed class RemotePeer(HeldGrantFile file, HeldGrant grant, Whereabouts whereabouts, string first, PeerLoadStream loads, TimeProvider time, Func<LanPeerKey, bool>? ofFleet) : IFleetPeer
     {
         // The client of its last call, which says where the peer was proved.
         private NodeClient? _last;
@@ -541,28 +551,47 @@ public sealed class HeldTokenFleet(string tokenFile, Func<IReadOnlyList<LanPeer>
             }
         }
 
-        // The peer's job rows, as the PR rows are read: its in-play snapshot's, then each added or changed one. The keep-alive ends a stream of a peer that stopped answering.
-        public async IAsyncEnumerable<PeerJobRows> JobsAsync([System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken)
+        // The peer's job rows (PeerJobStream): after the reader's place, or from its in-play snapshot. What comes over a stream opened under an earlier pairing is not taken,
+        // neither as it is read nor as it is handed out.
+        public async IAsyncEnumerable<PeerJobRows> JobsAsync(PeerStreamPoint? after, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken)
         {
             if (Superseded)
             {
                 yield break;
             }
-            using var client = Connect();
-            await using var events = await client.OpenEventsAsync(since: null, stream: null, cancellationToken, PeerLoadStream.KeepAlive, scope: SnapshotScopes.InPlay, client: ClientKinds.Peer).ConfigureAwait(false);
-            while (await NextAsync(events, cancellationToken).ConfigureAwait(false) is { } next)
+            var jobs = new PeerJobStream(async (since, stream, keepAlive, ct) =>
             {
-                PeerJobRows? rows = next switch
+                var client = Connect();
+                try
                 {
-                    SnapshotEvent snapshot => new PeerJobRows(snapshot.Jobs ?? [], Snapshot: true),
-                    JobAddedEvent added => new PeerJobRows([added.Job], Snapshot: false),
-                    JobChangedEvent changed => new PeerJobRows([changed.Job], Snapshot: false),
-                    _ => null,
-                };
-                if (rows is not null)
-                {
-                    yield return rows;
+                    var events = await client.OpenEventsAsync(since, stream, ct, keepAlive, scope: SnapshotScopes.InPlay, client: ClientKinds.Peer).ConfigureAwait(false);
+                    return new HeldPeerEvents(this, client, events);
                 }
+                catch
+                {
+                    client.Dispose();
+                    throw;
+                }
+            }, time);
+            await foreach (var rows in jobs.RowsAsync(after, cancellationToken).ConfigureAwait(false))
+            {
+                if (Superseded)
+                {
+                    yield break;
+                }
+                yield return rows;
+            }
+        }
+
+        // A stream and its client, read by the rule of NextAsync.
+        private sealed class HeldPeerEvents(RemotePeer peer, NodeClient client, NodeEventStream events) : IPeerEvents
+        {
+            public async ValueTask<NodeEvent?> ReadAsync(CancellationToken cancellationToken) => await peer.NextAsync(events, cancellationToken).ConfigureAwait(false);
+
+            public async ValueTask DisposeAsync()
+            {
+                await events.DisposeAsync().ConfigureAwait(false);
+                client.Dispose();
             }
         }
 
