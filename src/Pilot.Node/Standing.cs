@@ -387,8 +387,9 @@ public sealed record Standing(StandingKind Kind, string? Flight = null, string? 
             return "autopilot is the person's to change: set it from the GUI, or from a terminal you run yourself";
         }
         // The key of the sign-in goes to the user's secrets and nowhere else. An assistant's command is kept with its words: in the session's transcript, and on the card or the line that says what was done.
-        if (command.Verb == Verbs.Set && Kind != StandingKind.Person && command.Args is [{ } named, { } value, ..]
-            && string.Equals(named.Trim(), NodeSettings.SignInKeyKey, StringComparison.OrdinalIgnoreCase) && value.Trim() is not ("" or "default"))
+        // Every value is looked at: an empty one is dropped before the setting is read, so the key can come after it.
+        if (command.Verb == Verbs.Set && Kind != StandingKind.Person && command.Args is [{ } named, ..]
+            && string.Equals(named.Trim(), NodeSettings.SignInKeyKey, StringComparison.OrdinalIgnoreCase) && command.Args.Skip(1).Any(v => v.Trim() is not ("" or "default")))
         {
             return "the key of the sign-in is the person's to enter: on the Settings page, or in a terminal they run themselves";
         }

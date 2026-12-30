@@ -94,10 +94,13 @@ public sealed class SignInCommandsTests : IAsyncLifetime
         _store.Kept.ShouldBeEmpty();
     }
 
-    [Fact]
-    public async Task AnAssistantDoesNotHandInTheKey()
+    [Theory]
+    [InlineData(Key)]
+    [InlineData("", Key)]
+    [InlineData("default", Key)]
+    public async Task AnAssistantDoesNotHandInTheKey(params string[] values)
     {
-        (await SendAsync(Verbs.Set, [SignInKeys.Setting, Key], agent: true)).Error.ShouldNotBeNull().ShouldContain("is the person's to enter");
+        (await SendAsync(Verbs.Set, [SignInKeys.Setting, .. values], agent: true)).Error.ShouldNotBeNull().ShouldContain("is the person's to enter");
 
         _store.Kept.ShouldBeEmpty();
     }
@@ -144,6 +147,27 @@ public sealed class SignInCommandsTests : IAsyncLifetime
         var lines = output.ToString();
         lines.ShouldContain($"enter {FakeSignInServers.UserCode} at github.com/login/device until ");
         lines.ShouldContain(said);
+    }
+
+    [Fact]
+    public async Task ATerminalStopsWaitingWhenTheNodeShowsTheCodeForLongerThanItLasts()
+    {
+        _store.Kept[GitHubSignIn.KeyEntry] = Key;
+        var (output, clock) = (new StringWriter(), new TimerTime(DateTimeOffset.UtcNow));
+
+        var run = PilotCommand.InvokeCoreAsync(["--node-socket", Node.SocketPath, "settings", "setup", SignInKeys.Check], Node.Folder, output, output, "cli", bySession: false, console: false, Ct,
+            agent: false, nodeClock: clock, prompt: TextReader.Null);
+        // Only the terminal's clock moves: the node's code never runs out.
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        limit.CancelAfter(TimeSpan.FromSeconds(20));
+        while (!run.IsCompleted)
+        {
+            clock.Advance(TimeSpan.FromMinutes(1));
+            await Task.Delay(5, limit.Token);
+        }
+
+        (await run).ShouldBe(1, output.ToString());
+        output.ToString().ShouldContain("stopped waiting");
     }
 
     [Fact]

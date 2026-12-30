@@ -202,7 +202,10 @@ public sealed class SignInRowTests : IDisposable
             return sent.Task;
         };
 
-        await shown.Fields().Single(field => field.Placeholder == "" && field.OnCommit is not null).OnCommit.ShouldNotBeNull()("AIza-the-key");
+        var box = shown.Fields().Single(field => field.Placeholder == "" && field.OnCommit is not null);
+        box.Text = "AIza-the-key";
+        await box.OnCommit.ShouldNotBeNull()(box.Text);
+        box.Text.ShouldBeEmpty();
 
         await UntilAsync(() => !_did.IsEmpty);
         _did.ShouldBe(["sign-in-key AIza-the-key"]);

@@ -1781,13 +1781,18 @@ internal sealed partial class SettingsView<TSurface>(Renderer<TSurface> renderer
         input.OnCommit = text =>
         {
             var trimmed = text.Trim();
-            if (trimmed.Length > 0 && !Busy(control) && !(editable && trimmed == current))
-            {
-                Act(Verbs.Set, args(trimmed), IsSecret(setting) ? $"{setting.Label}…" : $"{setting.Label}: {trimmed}…", control);
-            }
             if (trimmed.Length > 0 && !Busy(control))
             {
-                input.Clear();
+                if (!(editable && trimmed == current))
+                {
+                    Act(Verbs.Set, args(trimmed), IsSecret(setting) ? $"{setting.Label}…" : $"{setting.Label}: {trimmed}…", control);
+                }
+                // A secret's box is emptied as it is sent: it is not editable, so nothing later would, and what was typed would stay readable.
+                // Sending makes the control busy at once, so whether it is busy now says nothing of a secret.
+                if (IsSecret(setting) || !Busy(control))
+                {
+                    input.Clear();
+                }
             }
             return Task.CompletedTask;
         };

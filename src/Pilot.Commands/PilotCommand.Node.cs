@@ -160,7 +160,8 @@ public static partial class PilotCommand
         /// <summary>Waits until the code of a sign-in was entered at GitHub, or until it is over without that, and says which.</summary>
         private async Task<int> SignedInAsync(NodeClient client, CancellationToken ct)
         {
-            while (true)
+            var until = clock.GetUtcNow() + SignInWait;
+            while (clock.GetUtcNow() < until)
             {
                 if ((await client.GetSetupChecksAsync(ct, only: SignInKeys.Check)).Response?.Checks.FirstOrDefault(c => c.Key == SignInKeys.Check) is not { } now)
                 {
@@ -174,7 +175,12 @@ public static partial class PilotCommand
                 }
                 await Task.Delay(SignInEvery, clock, ct);
             }
+            await output.WriteLineAsync($"stopped waiting after {SignInWait.TotalMinutes:0} minutes, and the node still shows the code: see pilot settings");
+            return 1;
         }
+
+        // A code of GitHub's lasts 15 minutes, and the node ends it then: this is a little past that.
+        private static readonly TimeSpan SignInWait = TimeSpan.FromMinutes(16);
 
         // How often the node is asked whether the code was entered.
         private static readonly TimeSpan SignInEvery = TimeSpan.FromSeconds(2);
