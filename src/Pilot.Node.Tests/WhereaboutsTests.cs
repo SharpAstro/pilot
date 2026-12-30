@@ -131,7 +131,7 @@ public sealed class WhereaboutsTests : IAsyncLifetime
         (await peer.SendAsync(Note("hi"), Ct)).Ok.ShouldBeTrue();
         // Its event streams, and the word to the fleet, which throws when nobody is reached.
         (await peer.LoadAsync(Ct)).Flights.ShouldBeEmpty();
-        await using var jobs = peer.JobsAsync(Ct).GetAsyncEnumerator(Ct);
+        await using var jobs = peer.JobsAsync(after: null, Ct).GetAsyncEnumerator(Ct);
         (await jobs.MoveNextAsync()).ShouldBeTrue();
         await peer.TellFleetAsync(new FleetWord { Paired = [], TakenOut = [] }, Ct);
         (peer.Endpoint, OnRecord).ShouldBe((There, There));
