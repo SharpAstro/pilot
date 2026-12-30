@@ -1,5 +1,6 @@
 using System.Buffers.Text;
 using System.Collections.Concurrent;
+using System.ComponentModel;
 using System.Net;
 using System.Text;
 using Pilot.Contracts;
@@ -13,14 +14,20 @@ internal sealed class MemoryCredentialStore : ICredentialStore
 {
     public ConcurrentDictionary<string, string> Kept { get; } = [];
 
-    /// <summary>What it throws at the next change.</summary>
+    /// <summary>How many characters it takes under one name, as Windows' store has a limit; none unless set.</summary>
+    public int Most { get; init; } = int.MaxValue;
+
+    /// <summary>What it throws at the next change, or after as many as <see cref="StillTakes"/> says.</summary>
     public Exception? Refuses { get; set; }
+
+    /// <summary>How many changes it takes before it refuses.</summary>
+    public int StillTakes { get; set; }
 
     public string? Get(string key) => Kept.GetValueOrDefault(key);
 
     public void Set(string key, string? value)
     {
-        if (Refuses is { } refusal)
+        if (Refuses is { } refusal && StillTakes-- <= 0)
         {
             throw refusal;
         }
@@ -30,7 +37,12 @@ internal sealed class MemoryCredentialStore : ICredentialStore
         }
         else
         {
-            Kept[key] = value;
+            if (value.Length > Most)
+            {
+                throw new Win32Exception(1783, "The stub received bad data.");
+            }
+            // As Windows' store writes it: half a character comes back as another one.
+            Kept[key] = Encoding.Unicode.GetString(Encoding.Unicode.GetBytes(value));
         }
     }
 }

@@ -1,3 +1,4 @@
+using System.Runtime.Versioning;
 using SharpAstro.AppShell;
 
 namespace Pilot.Contracts;
@@ -25,9 +26,13 @@ public sealed record UserSecrets(ICredentialStore Store, Func<string, string> Wh
             Guard?.Invoke();
             if (OperatingSystem.IsWindows())
             {
-                return new(new WindowsCredentialStore("pilot"), static name => $"Windows' Credential Manager (pilot/{name})");
+                return new(OfWindows("pilot"), static name => $"Windows' Credential Manager (pilot/{name})");
             }
         }
         return new(new FileCredentialStore(folder), name => Path.Combine(folder, name + ".cred"));
     }
+
+    /// <summary>Windows' Credential Manager, for secrets of any length, under names that begin with <paramref name="prefix"/>.</summary>
+    [SupportedOSPlatform("windows")]
+    internal static LongSecrets OfWindows(string prefix) => new(new WindowsCredentialStore(prefix), LongSecrets.MostOfWindows);
 }

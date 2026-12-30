@@ -310,6 +310,27 @@ public sealed class GitHubSignInTests
     }
 
     [Fact]
+    public async Task ALoginLongerThanWindowsTakesUnderOneNameIsKeptWholeAndForgottenWhole()
+    {
+        var windows = new MemoryCredentialStore { Most = LongSecrets.MostOfWindows };
+        windows.Kept[GitHubSignIn.KeyEntry] = Key;
+        var secrets = new LongSecrets(windows, LongSecrets.MostOfWindows);
+        (_servers.RefreshToken, _servers.Person) = (new string('t', 5000), "yes");
+        using (var signIn = FakeSignIn.With(secrets, _servers, _time, () => _gh, _log))
+        {
+            await signIn.StartAsync(Ct);
+            (await AfterAsync(signIn)).Ok.ShouldBeTrue();
+        }
+
+        using var restarted = FakeSignIn.With(secrets, _servers, _time, () => _gh, _log);
+        (await restarted.CheckAsync(Ct)).Ok.ShouldBeTrue();
+        secrets.Get(GitHubSignIn.LoginEntry).ShouldNotBeNull().ShouldContain($"\"{_servers.RefreshToken}\"");
+
+        restarted.End().ShouldBeNull();
+        windows.Kept.Keys.ShouldBe([GitHubSignIn.KeyEntry]);
+    }
+
+    [Fact]
     public async Task WithoutItsKeyALoginIsNoGoodAndTheRowSaysSo()
     {
         using var signIn = await SignedInAsync();

@@ -3138,7 +3138,8 @@ keeps it out of this public repo, out of `settings.json` and out of every answer
 - **Only the account that this machine's `gh` uses is kept,** told by its number and not by its name. A login of another account is thrown
   away, and the checklist says so.
 - The login and the key are in Windows' Credential Manager (`pilot/sign-in` and `pilot/sign-in-key`), elsewhere in files only the user
-  can read. An assistant's `set sign-in-key` is refused, as a session's words are kept.
+  can read. Windows takes 1280 characters under one name, and Google says no length for a login: a longer one goes on under
+  `pilot/sign-in.2` and so on (`LongSecrets`). An assistant's `set sign-in-key` is refused, as a session's words are kept.
 - While somebody looks at the checklist, the node asks Google every ten minutes at most whether the login still stands, and after no
   answer again a minute later. One that Google has ended is forgotten, and the checklist says why. Where Google does not answer, or
   refuses the key, the login is kept.
