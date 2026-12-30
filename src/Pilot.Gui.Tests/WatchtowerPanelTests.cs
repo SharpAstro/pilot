@@ -269,6 +269,22 @@ public sealed class WatchtowerPanelTests
         FootRows(renderer).ShouldBe(0);
     }
 
+    [Fact]
+    public void ARefusedWatchtowerSaysSoWhereTheLinkGoesAndIsWholeOnHover()
+    {
+        const string Reason = "Remote Control is disabled by your organization.\nAsk an admin to allow it.";
+        var view = NewView(out var renderer);
+        using var _ = renderer;
+        var screen = CardsScreen.From([Card("c1")], [Tower() with { RemoteControlUrl = null, RemoteControlRefused = Reason }]);
+
+        var arranged = Layout.Engine.Arrange(view.Tree(screen), new Rect<int>(0, 0, 38, 40), CellMeasureContext.PixelAuthored);
+
+        ArrangedText.Spoken(CellLayout.Describe(arranged)).ShouldContain("Remote Control refused:");
+        arranged.Select(a => a.Node.Tooltip).OfType<string>()
+            .ShouldContain("⚠ Remote Control refused: Remote Control is disabled by your organization. Ask an admin to allow it.");
+        arranged.Select(a => a.Node.Hit).ShouldNotContain(h => h is HitResult.ButtonHit && ((HitResult.ButtonHit)h).Action == "watchtower:rc");
+    }
+
     /// <summary>With PILOT_TEST_CAPTURE naming a folder outside the repo, a watchtower refused Remote Control is drawn at a narrow and a wide panel, dark and light.</summary>
     [Fact]
     public void CapturesOfARefusedWatchtowerAtANarrowAndAWidePanel()

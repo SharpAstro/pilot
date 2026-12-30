@@ -127,6 +127,23 @@ public sealed class RemoteRefusedTests : IDisposable
         All().Length.ShouldBe(2);
     }
 
+    [Theory]
+    [InlineData("Remote Control is only available with claude.ai subscriptions. Please use /login to sign in", true)]
+    [InlineData("Remote Control is disabled by your organization", false)]
+    [InlineData("Remote Control could not reach the service", false)]
+    public async Task TheCardAdvisesALoginOnlyWhereTheReasonIsAboutTheAccount(string reason, bool login)
+    {
+        var process = await StreamAsync();
+
+        Refuse(process, reason);
+        await FlushAsync(process);
+
+        var detail = Open().ShouldHaveSingleItem().Detail.ShouldNotBeNull();
+        detail.ShouldContain(reason);
+        detail.Contains("claude auth login", StringComparison.Ordinal).ShouldBe(login);
+        detail.ShouldEndWith("then start a fresh watchtower.");
+    }
+
     [Fact]
     public async Task ADismissedCardIsNotRaisedAgainForTheSameReason()
     {

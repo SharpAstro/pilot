@@ -31,10 +31,22 @@ public sealed partial class Watchtower
         }
         state.RaiseCard(CardBin.ForYou, RemoteRefusedKind, $"{Verbs.WatchtowerTarget}/remote-refused", "The watchtower was refused Remote Control",
             $"Claude Code did not give it and said: {reason}\n\nThe person's phone hears nothing from the watchtower until it is given. "
-                + "Log in with `claude auth login` on this machine, then start a fresh watchtower.",
+                + RefusalAdvice(reason),
             [
                 new CardChoice { Label = "Start a fresh watchtower", Verb = Verbs.RestartWatchtower, Target = Verbs.WatchtowerTarget, Args = ["Remote Control was refused"] },
                 new CardChoice { Label = "Dismiss it", Verb = Verbs.Dismiss, Target = "" },
             ], cause: reason);
     }
+
+    // The words Claude Code uses where the refusal is about which account it runs on.
+    private static readonly string[] LoginWords = ["subscri", ClaudeLogin.ApiKeyVariable, "/login", "auth login", "log in", "logged in"];
+
+    /// <summary>
+    /// What to do about <paramref name="reason"/>. A new login helps only a refusal about the account; one an organisation or the
+    /// service gives stands whoever logs in, so its card sends the person to Claude Code's words instead.
+    /// </summary>
+    private static string RefusalAdvice(string reason) =>
+        LoginWords.Any(w => reason.Contains(w, StringComparison.OrdinalIgnoreCase))
+            ? "Log in with `claude auth login` on this machine, then start a fresh watchtower."
+            : "Put right what Claude Code's words name, then start a fresh watchtower.";
 }
