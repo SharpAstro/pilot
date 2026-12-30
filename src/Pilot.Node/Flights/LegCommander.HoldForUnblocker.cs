@@ -142,6 +142,7 @@ public sealed partial class LegCommander
                 State = LegState.Planned, Hold = null, Wait = null, WorkerJob = null, TickerJob = null, FinishedAt = null,
                 Report = string.Join("\n", new[] { line, leg.Report }.Where(s => !string.IsNullOrEmpty(s))),
             });
+            EndFixDue(holder.Code);
             // A flight whose hold waits on this leg says what the leg waits for, not that it is making the fixes (#1939).
             if (FlightOf(Verbs.FlightTarget(holder.Code)).Holding is { By: { } by } hold && string.Equals(by, leg.Name, StringComparison.Ordinal))
             {

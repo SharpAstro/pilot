@@ -68,7 +68,7 @@ public sealed class LandedBranchSweep(NodeState state, LandedBranches branches, 
                 {
                     await SweepAsync(stopping);
                 }
-                catch (Exception ex) when (ex is not OperationCanceledException)
+                catch (Exception ex) when (ex is not OperationCanceledException || !stopping.IsCancellationRequested)
                 {
                     await Error.WriteLineAsync($"landed branch sweep failed: {ex.Message}");
                 }
@@ -256,7 +256,7 @@ public sealed class LandedBranchSweep(NodeState state, LandedBranches branches, 
                         head = pr.Head;
                     }
                 }
-                catch (Exception ex) when (ex is not OperationCanceledException)
+                catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
                 {
                     // GitHub could not say for this PR; the list below may.
                 }

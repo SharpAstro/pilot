@@ -1,4 +1,5 @@
 using Pilot.Contracts;
+using Pilot.Node.Flights;
 using Shouldly;
 using Xunit;
 
@@ -240,5 +241,192 @@ public sealed class FlightQueueOrderTests
         QueueOrder.WaitsFor(items, ("DE1", "a"), ("de1", "C")).ShouldBeTrue();
         QueueOrder.WaitsFor(items, ("DE1", "A"), ("DE1", "D")).ShouldBeFalse();
         QueueOrder.WaitsFor(items, ("DE1", "D"), ("DE1", "A")).ShouldBeFalse();
+    }
+
+    // A flight of one repo as admission hands it to the order: High, with a rank when it was numbered.
+    private static FleetFlight Of(string code, string repo, int age, int rank, bool given = false, string? waits = null) =>
+        new("DE1", code, repo, waits is null ? AdmissionPhase.Ready : AdmissionPhase.Held)
+        {
+            Level = IssuePriority.High, Since = T0.AddMinutes(age), Place = rank, Given = given,
+            Waits = waits is null ? [] : [new FlightWait("DE1", waits, WaitKind.Connection)],
+        };
+
+    private static string[] CodesOf(IEnumerable<FleetFlight> flights, string repo)
+    {
+        var mine = flights.Where(f => f.Repo == repo).Select(f => f.Code).ToHashSet(StringComparer.Ordinal);
+        return [.. QueueOrder.Of(flights.Select(Admission.ItemOf)).Select(s => s.Code).Where(mine.Contains)];
+    }
+
+    [Fact]
+    public void AGivenPlaceHoldsInItsReposLineWhateverOtherReposAreNumberedAheadOfIt()
+    {
+        // Y1 to Y3 are older flights of another repo, numbered ahead of the given A. B, numbered behind A, gets a dependent (W).
+        FleetFlight[] flights =
+        [
+            Of("Y1", "y", 0, 0), Of("Y2", "y", 1, 1), Of("Y3", "y", 2, 2),
+            Of("A", "x", 3, 3, given: true), Of("B", "x", 4, 4), Of("W", "x", 5, 5, waits: "B"),
+        ];
+
+        CodesOf(flights, "x").ShouldBe(["A", "B", "W"]);
+    }
+
+    [Fact]
+    public void FlightsGivenInAnOrderKeepItBehindOlderFlightsOfOtherRepos()
+    {
+        string[] given = ["PIL2240", "PIL2023", "PIL2242", "PIL2243"];
+        FleetFlight[] flights =
+        [
+            .. Enumerable.Range(0, 20).Select(i => Of("OTHER" + i.ToString("00"), i % 2 == 0 ? "tianwen" : "dir", i, i)),
+            .. given.Select((code, i) => Of(code, "pilot", 100 + i, 20 + i, given: true)),
+            Of("PIL2152", "pilot", 110, 24), Of("PIL2246", "pilot", 111, 25, waits: "PIL2152"),
+        ];
+        string[] expected = [.. given, "PIL2152", "PIL2246"];
+
+        CodesOf(flights, "pilot").ShouldBe(expected);
+        CodesOf([.. flights.Where(f => f.Repo == "pilot")], "pilot").ShouldBe(expected);
+    }
+
+    private static QueueItem In(string repo, QueueItem item) => item with { Repo = repo };
+
+    [Fact]
+    public void AGivenFlightIsNotMovedBackForWhatItsRepoHasAheadOfItWhichComesOutInFrontOfIt()
+    {
+        // Over the whole level F goes first and P last; in its repo's line P is ahead of F.
+        QueueItem[] items =
+        [
+            In("x", Numbered(Item("P", age: 10), 0)), In("x", Given(Item("F", age: 0), 1)),
+            In("y", Numbered(Item("Q1", age: 1), 2)), In("y", Numbered(Item("Q2", age: 2), 3)),
+        ];
+
+        Codes(items).ShouldBe(["P", "F", "Q1", "Q2"]);
+    }
+
+    [Fact]
+    public void AGivenFlightGoesAfterAFlightOfAnotherRepoThatItWaitsFor() =>
+        Codes(In("x", Given(Item("A", waits: "C"), 0)), In("x", Item("B", age: 1)), In("y", Item("C", age: 2))).ShouldBe(["C", "A", "B"]);
+
+    [Fact]
+    public void AWaitOfAnotherReposFlightCarriesNoneOfAGivenOnesRepoPastItAtTheirLevel() =>
+        // W goes first and waits for B, which its repo's line has behind the given G.
+        Codes(In("y", Given(Item("W", waits: "B"), 0)), In("x", Given(Item("G", age: 1), 1)), In("x", Numbered(Item("B", age: 2), 2)))
+            .ShouldBe(["G", "B", "W"]);
+
+    [Fact]
+    public void AGivenFlightThatItselfWaitsForThePulledOneStaysBehindIt() =>
+        Codes(In("y", Given(Item("W", waits: "B"), 0)), In("x", Given(Item("G", age: 1, waits: "B"), 1)), In("x", Numbered(Item("B", age: 2), 2)))
+            .ShouldBe(["B", "W", "G"]);
+
+    [Fact]
+    public void AFlightOfAnotherRepoAtAMoreUrgentLevelStillLiftsWhatItWaitsForPastAGivenOne() =>
+        Codes(In("y", Item("W", level: IssuePriority.Urgent, waits: "B")), In("x", Given(Item("G", age: 1), 0)), In("x", Item("B", age: 2)))
+            .ShouldBe(["B", "W", "G"]);
+
+    [Fact]
+    public void DependentsOfAnyRepoStillCountBetweenFlightsWithNoGivenPlace() =>
+        Codes(In("x", Item("A", age: 0)), In("x", Item("B", age: 1)), In("y", Item("W", age: 2, waits: "B"))).ShouldBe(["B", "A", "W"]);
+
+    [Fact]
+    public void WithNoWaitBetweenReposARepoIsOrderedAsItWouldBeAlone()
+    {
+        var random = new Random(2255);
+        IssuePriority?[] levels = [IssuePriority.High, IssuePriority.High, IssuePriority.High, IssuePriority.Urgent, null];
+        for (var run = 0; run < 3000; run++)
+        {
+            List<QueueItem> items = [];
+            foreach (var repo in (string[])["x", "y"])
+            {
+                var count = random.Next(1, 7);
+                for (var i = 0; i < count; i++)
+                {
+                    // Waits name flights of the same repo only, a cycle among them now and then.
+                    string[] waits = random.Next(4) == 0 ? [repo + random.Next(count)] : [];
+                    var item = In(repo, Item(repo + i, age: random.Next(20), level: levels[random.Next(levels.Length)], waits: waits));
+                    int? rank = random.Next(3) == 0 ? null : random.Next(12);
+                    items.Add(item with { Rank = rank, Given = rank is not null && random.Next(2) == 0, ReviewNext = random.Next(5) == 0 });
+                }
+            }
+
+            var all = QueueOrder.Of(items).Select(s => s.Code).ToList();
+            foreach (var repo in (string[])["x", "y"])
+            {
+                var alone = QueueOrder.Of(items.Where(i => i.Repo == repo)).Select(s => s.Code);
+                all.Where(c => c.StartsWith(repo, StringComparison.Ordinal)).ShouldBe(alone, $"run {run}, repo {repo}");
+            }
+        }
+    }
+
+    [Fact]
+    public void AGivenFlightThatWaitsForOneStillBeingPlacedIsNotLetOutBeforeIt() =>
+        // Waits both ways between two repos: f1 pulls f3 forward, whose repo's line has the given f4 and then others ahead, while f0's chain is still open.
+        NoFlightGoesBeforeOneItWaitsFor(
+        [
+            In("x", Given(Item("f0", waits: "f2"), 2)), In("y", Given(Item("f1", waits: "f3"), 2)), In("x", Given(Item("f2", waits: "f4"), 1)),
+            In("x", Item("f3", age: 0)), In("y", Given(Item("f4"), 3)),
+        ], "the reviewer's case");
+
+    [Fact]
+    public void WithWaitsBetweenReposNoFlightGoesLaterThanOneThatWaitsForIt()
+    {
+        var random = new Random(2255);
+        IssuePriority?[] levels = [IssuePriority.High, IssuePriority.High, IssuePriority.High, IssuePriority.High, IssuePriority.Urgent, null];
+        // Most flights are given and at one level: a wait only meets a given place through a chain of those.
+        for (var run = 0; run < 5000; run++)
+        {
+            var count = random.Next(5, 8);
+            // A wait only ever names a flight further along a shuffled order, so there is no cycle.
+            var order = Enumerable.Range(0, count).OrderBy(_ => random.Next()).ToArray();
+            List<QueueItem> items = [];
+            for (var i = 0; i < count; i++)
+            {
+                var at = Array.IndexOf(order, i);
+                string[] waits = [.. order.Skip(at + 1).Where(_ => random.Next(4) == 0).Select(n => "f" + n)];
+                var item = In(random.Next(2) == 0 ? "x" : "y", Item("f" + i, age: random.Next(10), level: levels[random.Next(levels.Length)], waits: waits));
+                int? rank = random.Next(5) == 0 ? null : random.Next(8);
+                items.Add(item with { Rank = rank, Given = rank is not null && random.Next(5) != 0, ReviewNext = random.Next(10) == 0 });
+            }
+
+            NoFlightGoesBeforeOneItWaitsFor(items, $"run {run}");
+        }
+    }
+
+    private static void NoFlightGoesBeforeOneItWaitsFor(IReadOnlyList<QueueItem> items, string what)
+    {
+        var at = QueueOrder.Of(items).ToDictionary(s => s.Code, s => s.Position, StringComparer.Ordinal);
+        foreach (var item in items)
+        {
+            foreach (var (_, waited) in item.Waits)
+            {
+                at[waited].ShouldBeLessThan(at[item.Code], $"{what}: {item.Code} waits for {waited}");
+            }
+        }
+    }
+
+    // A level numbered over two repos: repo x's A and B are ahead of its given H, repo z's older N1 to N3 behind it, and F is not placed yet.
+    private static QueueItem[] TwoRepos() =>
+    [
+        In("x", Numbered(Item("A", age: 10), 0)), In("x", Numbered(Item("B", age: 11), 1)), In("x", Given(Item("H", age: 12), 2)),
+        In("z", Numbered(Item("N1", age: 0), 3)), In("z", Numbered(Item("N2", age: 1), 4)), In("z", Numbered(Item("N3", age: 2), 5)),
+        In("x", Item("F", age: 13)),
+    ];
+
+    [Theory]
+    [InlineData("N1", true, "A B H F N1 N2 N3")]
+    [InlineData("N1", false, "A B H N1 F N2 N3")]
+    [InlineData("N3", false, "A B H N1 N2 N3 F")]
+    public void APlaceBesideAnotherReposFlightLandsWhereAskedAndLeavesThatReposLine(string neighbour, bool before, string expected)
+    {
+        var placed = QueueOrder.Place(TwoRepos(), ("DE1", "F"), IssuePriority.High, neighbour, before);
+
+        placed.Refused.ShouldBeNull();
+        string.Join(' ', placed.Spots.Select(s => s.Code)).ShouldBe(expected);
+        placed.Spots.Select(s => s.Code).Where(c => c.StartsWith('N')).ShouldBe(["N1", "N2", "N3"]);
+    }
+
+    [Fact]
+    public void APlaceBesideAnotherReposFlightThatTheLinesWouldNotGiveIsRefusedNamingWhatKeepsItBack()
+    {
+        var placed = QueueOrder.Place(TwoRepos(), ("DE1", "F"), IssuePriority.High, "N3", before: true);
+
+        placed.Refused.ShouldBe("N3 keeps its own place ahead of F's, so F cannot go before N3");
     }
 }

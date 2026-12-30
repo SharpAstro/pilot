@@ -27,6 +27,8 @@ public sealed class InvariantTraitTests
         typeof(NoNullForgivingTests),
         typeof(NoCommittedPicturesTests),
         typeof(PrChecksWritesTests),
+        typeof(AssemblyVersionTests),
+        typeof(NodeOptionTests),
     ];
 
     [Fact]

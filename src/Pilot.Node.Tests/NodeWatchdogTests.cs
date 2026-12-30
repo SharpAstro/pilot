@@ -1,5 +1,7 @@
 using System.Diagnostics;
+using System.Net.Sockets;
 using Pilot.Contracts;
+using Pilot.Node.Tests.Sessions;
 using Shouldly;
 using Xunit;
 
@@ -112,7 +114,7 @@ public sealed class NodeWatchdogTests
     private FakeHost Host() => new(_stop);
 
     // A deadline so a watchdog stuck on a fake fails the test in seconds instead of holding the run.
-    private Task<int> Run(FakeHost host) => new NodeWatchdog(host, _time).RunAsync(_stop.Token).WaitAsync(TimeSpan.FromSeconds(10));
+    private Task<int> Run(IWatchdogHost host) => new NodeWatchdog(host, _time).RunAsync(_stop.Token).WaitAsync(TimeSpan.FromSeconds(10));
 
     [Fact]
     public async Task ItWaitsOnTheNodesExitAndDoesNotAskTheSocketWhileItRuns()
@@ -222,16 +224,14 @@ public sealed class NodeWatchdogTests
         host.Said.ShouldContain(l => l.Contains("a node answers as pid 55"));
     }
 
-    [Theory]
-    [InlineData(NodeExitCodes.AlreadyRunning)]
-    [InlineData(NodeExitCodes.StoreTooNew)]
-    public async Task AnExitCodeThatWouldBeRefusedAgainEndsTheWatchdogWithThatCode(int code)
+    [Fact]
+    public async Task AnExitCodeThatWouldBeRefusedAgainEndsTheWatchdogWithThatCode()
     {
         var host = Host();
         host.Answering = () => host.AnswerCalls == 1 ? 10 : null;
-        host.Exits.Enqueue(new WatchdogExit(code));
+        host.Exits.Enqueue(new WatchdogExit(NodeExitCodes.StoreTooNew));
 
-        (await Run(host)).ShouldBe(code);
+        (await Run(host)).ShouldBe(NodeExitCodes.StoreTooNew);
 
         host.Starts.ShouldBeEmpty();
         _time.Delays.ShouldBeEmpty("no grace is waited for a node that must not be restarted");
@@ -247,13 +247,153 @@ public sealed class NodeWatchdogTests
         {
             host.Exits.Enqueue(new WatchdogExit(1));
         }
-        host.Exits.Enqueue(new WatchdogExit(NodeExitCodes.AlreadyRunning));
+        host.Exits.Enqueue(new WatchdogExit(NodeExitCodes.StoreTooNew));
 
         await Run(host);
 
         host.Starts.Count.ShouldBe(3, "the fourth start never happens: pid 77 answered after the back-off");
         host.Waited.ShouldContain(77);
         host.Said.ShouldContain(l => l.Contains("a node answers as pid 77"));
+    }
+
+    [Fact]
+    public async Task ARefusedStartIsFollowedByAsksAndTheHolderIsWaitedOnAndReplacedWhenItDies()
+    {
+        var host = Host();
+        // Nobody answers at first, so pid 100 is started and refused; the holder (pid 55) answers on the third ask after that, dies with 9,
+        // and nobody answers again.
+        var holderGone = false;
+        host.Answering = () => !holderGone && host.AnswerCalls >= 4 ? 55 : null;
+        host.Exits.Enqueue(new WatchdogExit(NodeExitCodes.AlreadyRunning));
+        host.Exits.Enqueue(new WatchdogExit(9));
+        var watched = new ExitSeenHost(host, pid => holderGone |= pid == 55);
+
+        await Run(watched);
+
+        host.Waited.ShouldBe([100, 55, 101]);
+        host.Said.ShouldContain(l => l.Contains("another node holds the socket"));
+        var restart = host.Starts[1];
+        (restart.SecondsDown, restart.PreviousExit, restart.FastDeaths).ShouldBe(((int)NodeWatchdog.Grace.TotalSeconds, 9, 1), "counted from the holder's death; the refusal is no death");
+    }
+
+    [Fact]
+    public async Task AHolderThatNeverAnswersIsAskedAndAStartTriedAgainOnATimerWithNoFastDeathCounted()
+    {
+        var host = Host();
+        // A death before the refusals: its code must not be handed on once another node held the socket.
+        host.Exits.Enqueue(new WatchdogExit(137));
+        for (var i = 0; i < 3; i++)
+        {
+            host.Exits.Enqueue(new WatchdogExit(NodeExitCodes.AlreadyRunning));
+        }
+
+        (await Run(host)).ShouldBe(NodeExitCodes.Stopped);
+
+        host.Starts.Count.ShouldBe(5);
+        host.Starts.Skip(2).ShouldAllBe(s => s.PreviousExit == null && s.FastDeaths == 1, "only the one real death is counted");
+        var sinceRefusal = (int)(NodeWatchdog.Grace + NodeWatchdog.RetryAfterFailedStart).TotalSeconds;
+        host.Starts.Skip(2).ShouldAllBe(s => s.SecondsDown == sinceRefusal, "counted from the last refusal");
+        var asks = (int)(NodeWatchdog.Grace / NodeWatchdog.GraceStep) + 2;
+        (host.AnswerCallsAtStarts[4] - host.AnswerCallsAtStarts[3]).ShouldBe(asks, "the grace's asks, and one after the retry delay");
+        _time.Delays.Count(d => d == NodeWatchdog.RetryAfterFailedStart).ShouldBe(3);
+        _time.Delays.ShouldNotContain(NodeWatchdog.Backoff);
+    }
+
+    [Fact]
+    public async Task AnAskCancelledByItsOwnTimeLimitIsNoAnswerAndEndsNothing()
+    {
+        var host = Host();
+        // Every ask is cancelled by a limit that is not the watchdog's stop: the first one, and those of a grace.
+        host.Answering = () => throw new TaskCanceledException("the socket ask's own time limit");
+        host.Exits.Enqueue(new WatchdogExit(NodeExitCodes.AlreadyRunning));
+
+        (await Run(host)).ShouldBe(NodeExitCodes.Stopped);
+
+        host.Starts.Count.ShouldBe(2);
+        host.Waited.ShouldBe([100, 101]);
+    }
+
+    [Fact]
+    public async Task AStopDuringTheFirstAskEndsTheWatchdogQuietly()
+    {
+        var host = Host();
+        host.Answering = () =>
+        {
+            _stop.Cancel();
+            throw new OperationCanceledException(_stop.Token);
+        };
+
+        (await Run(host)).ShouldBe(NodeExitCodes.Stopped);
+
+        host.Starts.ShouldBeEmpty();
+    }
+
+    // An ask that nothing ever answers, on the real host's own budget.
+    private sealed class MuteHost() : RealWatchdogHost("none", [], "none.sock", "none", () => true)
+    {
+        protected override async Task<int?> AskNodeAsync(CancellationToken cancellationToken)
+        {
+            await Task.Delay(Timeout.Infinite, cancellationToken);
+            return 1;
+        }
+    }
+
+    [Fact]
+    public async Task AnAskNothingAnswersIsNoAnswerOnceItsBudgetIsOver()
+    {
+        var time = new TimerTime(T0);
+        var host = new MuteHost { Time = time };
+
+        var answer = host.AnsweringPidAsync(TestContext.Current.CancellationToken);
+        answer.IsCompleted.ShouldBeFalse();
+        time.Advance(host.AskBudget);
+
+        (await answer).ShouldBeNull();
+    }
+
+    // Slow and Integration: it proves the real socket ask ends with its token, so it binds a socket and waits out a short budget on the wall clock.
+    [Fact]
+    [Trait("Category", "Integration")]
+    [Trait("Category", "Slow")]
+    public async Task ASocketThatAcceptsAndNeverAnswersIsNoAnswerWithinTheAsksBudget()
+    {
+        var data = Directory.CreateTempSubdirectory("p2x-wd-").FullName;
+        try
+        {
+            var path = Path.Combine(data, "mute.sock");
+            // The backlog takes the connections; nothing ever accepts or answers them.
+            using var listener = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
+            listener.Bind(new UnixDomainSocketEndPoint(path));
+            listener.Listen(8);
+            var host = new RealWatchdogHost("none", [], path, data, () => true) { AskBudget = TimeSpan.FromMilliseconds(200) };
+
+            var answer = await host.AnsweringPidAsync(TestContext.Current.CancellationToken).WaitAsync(TimeSpan.FromSeconds(4), TestContext.Current.CancellationToken);
+
+            answer.ShouldBeNull();
+        }
+        finally
+        {
+            Directory.Delete(data, recursive: true);
+        }
+    }
+
+    // Wraps the fake: says which process's wait ended.
+    private sealed class ExitSeenHost(FakeHost inner, Action<int> ended) : IWatchdogHost
+    {
+        public Task<int?> AnsweringPidAsync(CancellationToken cancellationToken) => inner.AnsweringPidAsync(cancellationToken);
+
+        public async Task<WatchdogExit?> WaitForExitAsync(int pid, TimeSpan max, CancellationToken cancellationToken)
+        {
+            var exit = await inner.WaitForExitAsync(pid, max, cancellationToken);
+            ended(pid);
+            return exit;
+        }
+
+        public int? StartNode(WatchdogStart how) => inner.StartNode(how);
+
+        public bool StillWanted() => inner.StillWanted();
+
+        public void Say(string line) => inner.Say(line);
     }
 
     [Fact]

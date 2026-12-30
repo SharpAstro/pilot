@@ -112,7 +112,7 @@ jobs:
         # TreatWarningsAsErrors (on under GitHub Actions) makes any of them fail the run.
         run: |
           for project in Pilot.Node Pilot.Cli Pilot.Gui Pilot.Tui Pilot.Buddy; do
-            dotnet publish src/$project -c Release -r ${{ matrix.rid }} -o publish -p:Version=$VERSION -p:ContinuousIntegrationBuild=true -p:SharpAstroCodecsVersion=$CODECS
+            dotnet publish src/$project -c Release -r ${{ matrix.rid }} -o publish -p:Version=$VERSION -p:FileVersion=${VERSION%%-*}.0 -p:ContinuousIntegrationBuild=true -p:SharpAstroCodecsVersion=$CODECS
           done
           python build/codecs_version.py check-assets src/Directory.Packages.props SharpAstroCodecsVersion "$CODECS" "$CODEC_PACKAGES" src/*/obj/project.assets.json
       - name: Zip

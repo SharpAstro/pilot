@@ -41,8 +41,10 @@ internal sealed record WatchdogExit(int? Code);
 /// <c>pilot-node watchdog -- &lt;node options&gt;</c> (#1377): what the Windows Run entry starts, so a node that dies outside an update or a restart
 /// is back within a minute, as systemd's <c>Restart=always</c> does on Linux. It keeps no state of its own: it finds the node by what answers on
 /// the socket, waits on that process's exit handle, and when it ends gives a successor (an update, a restart, <c>--after</c>) a bounded grace
-/// to answer before it starts the node again. Exit codes <see cref="NodeExitCodes.AlreadyRunning"/> and <see cref="NodeExitCodes.StoreTooNew"/>
-/// end the watchdog (a retry would only be refused again); repeated fast deaths wait longer between starts, and the started node raises a card.
+/// to answer before it starts the node again. A start refused with <see cref="NodeExitCodes.AlreadyRunning"/> means another node holds the
+/// socket: the watchdog follows that node once it answers, and while none does it tries a start again on a timer. Only
+/// <see cref="NodeExitCodes.StoreTooNew"/> ends the watchdog (a retry would only be refused again); repeated fast deaths wait longer between
+/// starts, and the started node raises a card.
 /// Every wait is a handle or a timer on the <see cref="TimeProvider"/> with a deadline, and the loop ends with its token or its entry.
 /// </summary>
 internal sealed class NodeWatchdog(IWatchdogHost host, TimeProvider time)
@@ -76,13 +78,14 @@ internal sealed class NodeWatchdog(IWatchdogHost host, TimeProvider time)
     /// <summary>Runs until the token ends, the entry is gone, or the node says it must not be restarted; returns the watchdog's own exit code.</summary>
     public async Task<int> RunAsync(CancellationToken cancellationToken)
     {
-        int? current = await host.AnsweringPidAsync(cancellationToken);
+        int? current = null;
         DateTimeOffset? downSince = null;
         int? lastExit = null;
         // Whether the socket was asked with no wait since: then the start does not ask again (with no time passed, a second ask only repeats the first).
         var askedJustNow = true;
         try
         {
+            current = await AskAsync(cancellationToken);
             while (!cancellationToken.IsCancellationRequested)
             {
                 if (!host.StillWanted())
@@ -109,10 +112,31 @@ internal sealed class NodeWatchdog(IWatchdogHost host, TimeProvider time)
                 }
                 var diedAt = time.GetUtcNow();
                 lastExit = exit.Code;
-                if (exit.Code is NodeExitCodes.AlreadyRunning or NodeExitCodes.StoreTooNew)
+                if (exit.Code is NodeExitCodes.StoreTooNew)
                 {
-                    host.Say($"watchdog: the node ended with exit code {exit.Code} ({(exit.Code == NodeExitCodes.AlreadyRunning ? "another node holds the socket" : "the store is a newer node's")}), which is not retried; the watchdog ends");
+                    host.Say($"watchdog: the node ended with exit code {exit.Code} (the store is a newer node's), which is not retried; the watchdog ends");
                     return exit.Code.Value;
+                }
+                if (exit.Code is NodeExitCodes.AlreadyRunning)
+                {
+                    // A refused start, not a death: a node held the socket up to now, so the gap counts from here and no earlier code is the
+                    // last node's. Nothing is added to the fast deaths.
+                    downSince = diedAt;
+                    lastExit = null;
+                    host.Say($"watchdog: another node holds the socket (pid {current} ended with exit code {exit.Code}); waiting up to {(int)Grace.TotalSeconds} s for it to answer");
+                    if (await SuccessorAsync(diedAt, cancellationToken) is { } holder)
+                    {
+                        host.Say($"watchdog: a node answers as pid {holder}; following it");
+                        current = holder;
+                        downSince = null;
+                        continue;
+                    }
+                    host.Say($"watchdog: no node answers; trying a start again in {(int)RetryAfterFailedStart.TotalSeconds} s");
+                    await Task.Delay(RetryAfterFailedStart, time, cancellationToken);
+                    current = null;
+                    // Time has passed, so the start asks the socket first; the start itself then probes the lock.
+                    askedJustNow = false;
+                    continue;
                 }
                 host.Say($"watchdog: the node (pid {current}) ended with exit code {exit.Code?.ToString(CultureInfo.InvariantCulture) ?? "unknown"}; waiting up to {(int)Grace.TotalSeconds} s for a successor");
                 if (await SuccessorAsync(diedAt, cancellationToken) is { } successor)
@@ -157,7 +181,7 @@ internal sealed class NodeWatchdog(IWatchdogHost host, TimeProvider time)
         var deadline = diedAt + Grace;
         while (true)
         {
-            if (await host.AnsweringPidAsync(cancellationToken) is { } pid)
+            if (await AskAsync(cancellationToken) is { } pid)
             {
                 return pid;
             }
@@ -166,6 +190,19 @@ internal sealed class NodeWatchdog(IWatchdogHost host, TimeProvider time)
                 return null;
             }
             await Task.Delay(GraceStep, time, cancellationToken);
+        }
+    }
+
+    // Who answers on the socket. An ask cancelled by anything but the watchdog's own stop (a time limit of its own) is no answer, and ends nothing.
+    private async Task<int?> AskAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await host.AnsweringPidAsync(cancellationToken);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            return null;
         }
     }
 
@@ -186,8 +223,8 @@ internal sealed class NodeWatchdog(IWatchdogHost host, TimeProvider time)
             }
         }
         // A node a person started during a wait (the back-off here, or the retry delay after a start that did not happen) answers by now:
-        // follow it rather than start a second, which would exit with AlreadyRunning and end the watchdog. Right after an ask, nothing has changed.
-        if ((waited || !askedJustNow) && await host.AnsweringPidAsync(cancellationToken) is { } already)
+        // follow it rather than start a second, which would only be refused with AlreadyRunning. Right after an ask, nothing has changed.
+        if ((waited || !askedJustNow) && await AskAsync(cancellationToken) is { } already)
         {
             host.Say($"watchdog: a node answers as pid {already}; following it");
             return already;
@@ -256,21 +293,35 @@ internal class RealWatchdogHost(string nodePath, IReadOnlyList<string> nodeArgs,
 {
     private readonly Dictionary<int, Process> _started = [];
 
+    /// <summary>How long one ask of the socket may take: a node that accepts and never answers must not hold the watchdog.</summary>
+    public TimeSpan AskBudget { get; init; } = TimeSpan.FromSeconds(5);
+
+    /// <summary>The clock <see cref="AskBudget"/> runs on; a test moves its own.</summary>
+    public TimeProvider Time { get; init; } = TimeProvider.System;
+
     public virtual async Task<int?> AnsweringPidAsync(CancellationToken cancellationToken)
     {
+        using var budget = new CancellationTokenSource(AskBudget, Time);
+        using var ask = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, budget.Token);
         try
         {
-            if (!await NodeSocket.IsListeningAsync(socketPath, cancellationToken))
-            {
-                return null;
-            }
-            using var client = new NodeClient(socketPath);
-            return (await client.GetNodeAsync(cancellationToken)).ProcessId;
+            return await AskNodeAsync(ask.Token);
         }
-        catch (Exception e) when (e is not OperationCanceledException)
+        catch (Exception e) when (e is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
             return null;
         }
+    }
+
+    /// <summary>The ask itself, over the socket; a test answers it, or never does.</summary>
+    protected virtual async Task<int?> AskNodeAsync(CancellationToken cancellationToken)
+    {
+        if (!await NodeSocket.IsListeningAsync(socketPath, cancellationToken))
+        {
+            return null;
+        }
+        using var client = new NodeClient(socketPath);
+        return (await client.GetNodeAsync(cancellationToken)).ProcessId;
     }
 
     public async Task<WatchdogExit?> WaitForExitAsync(int pid, TimeSpan max, CancellationToken cancellationToken)

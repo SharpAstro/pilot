@@ -56,6 +56,7 @@ public static partial class Briefs
         text.AppendLine(ReportRule(run));
         text.AppendLine(VoiceRule);
         text.Append(NoSpinRule);
+        text.Append(SearchRule);
         if (flight.FromIdea is { Length: > 0 } idea)
         {
             text.AppendLine();

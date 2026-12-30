@@ -230,6 +230,10 @@ job-kept-ended [ForYou]
 job-long [Ring]
   cancel-job: Cancels the running job. It stops at once and the next job in the queue starts.
 
+job-paused [ForYou]
+  cancel-job: Cancels the running job. It stops at once and the next job in the queue starts.
+  resume-job: Lets the paused job run on from where it stopped. You see it running again and the card close.
+
 job-told-unanswered [Ring]
   say: Tells the job's owner again that the job ended. You see it work on the result, or the card again.
 
@@ -798,6 +802,9 @@ validation-stalled [Ring|Handled]
 
 wait-followed [Handled]
   (no choice names a verb in its raising call)
+
+watchdog-missing [ForYou]
+  setup: Runs the setup that fixes this. You see the card close when it holds.
 
 watchtower []
   (no choice names a verb in its raising call)

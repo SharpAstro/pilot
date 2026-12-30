@@ -229,15 +229,14 @@ public sealed class NodeMirror
         {
             throw new InvalidOperationException($"A delta ({nodeEvent.Seq}) arrived before any snapshot");
         }
-        // A chat nudge is not numbered (it carries the last delta's number): it changes no state and moves nothing.
-        if (nodeEvent is ChatChangedEvent or OthersShowCardsEvent)
+        // An event with no number of its own (NodeEvent.IsNumbered) moves nothing. A chat nudge changes no state either.
+        if (!NodeEvent.IsNumbered(nodeEvent))
         {
-            return;
-        }
-        // History is unnumbered too, and only fills: a row the mirror holds came by a snapshot or a delta, both newer than anything here.
-        if (nodeEvent is SnapshotHistoryEvent history)
-        {
-            ApplyHistory(history);
+            // History only fills: a row the mirror holds came by a snapshot or a delta, both newer than anything here.
+            if (nodeEvent is SnapshotHistoryEvent history)
+            {
+                ApplyHistory(history);
+            }
             return;
         }
         if (nodeEvent.Seq != Seq + 1)

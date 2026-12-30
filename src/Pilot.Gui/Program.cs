@@ -82,7 +82,6 @@ LanWatch? lanWatch = null;
 var heard = LanWatch.Heard(() => Volatile.Read(ref lanWatch));
 // No remote is this machine's socket: PILOT_NODE is folded into nodeTarget already, so it is not read again.
 NodeClient NewClient() => Pilot.Commands.NodeTargets.Connect(remoteTarget, options.NodeSocket, here: remoteTarget is null, discover: heard);
-string[] NodeArgs() => remoteTarget is { } remote ? ["--node", remote] : ["--node-socket", socketPath];
 var nodeWhere = remoteEndpoint ?? socketPath;
 // A socket the user named is only connected to; the default one gets a node started on it when none runs.
 var namedSocket = options.NodeSocket is not null || !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(NodeSocket.EnvironmentVariable));
@@ -1167,7 +1166,7 @@ if (feed is not null && client is not null && clients is not null)
             view.SayStatus = chrome.Fleet.Said;
             chrome.Flights.Lan?.Asking(where, DateTimeOffset.UtcNow);
             Redraw();
-            var (granted, said) = await DashboardCommands.TryRunAsync($"connect {where}", NodeArgs(), GuiSay.Who, cts.Token);
+            var (granted, said) = await DashboardCommands.TryRunAsync($"connect {where}", DashboardCommands.ConnectArgs(socketPath), GuiSay.Who, cts.Token);
             // What was just saved is read now, so the rows steer, and the node is watched encrypted, at once rather than at the next 5 s look.
             clients.Refresh();
             builder?.LookAgain();
@@ -1247,7 +1246,7 @@ if (feed is not null && client is not null && clients is not null)
     }
     // The header's Autopilot switch: this window's node, set as the person (only the person may; the node refuses anyone else).
     // The switch follows the node's own answer on the next look, never the click, so a refusal leaves it as it was. On a remote node
-    // it shows the state and does not click: the node keeps autopilot "for this machine only", as the Settings page is gated.
+    // it shows the state and does not click: the node takes the setting from its own machine only, as it does every switch of the Settings page.
     if (remoteEndpoint is null)
     {
         chrome.Autopilot.OnToggle = on => Tracked(async () =>
@@ -1260,7 +1259,7 @@ if (feed is not null && client is not null && clients is not null)
         }, $"autopilot {(on ? "on" : "off")}");
         chrome.Autopilot.Changed = Redraw;
     }
-    // The Settings page: this machine's node only, as its route is (a node on the LAN keeps its settings to itself).
+    // The Settings page: this machine's node only, as its switches would be refused by a node on the LAN.
     if (remoteEndpoint is null)
     {
         chrome.Settings.Load = async ct => (await client.GetSettingsAsync(ct)) is { Success: true, Response: { } page }

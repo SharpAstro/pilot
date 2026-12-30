@@ -89,7 +89,7 @@ public sealed class FollowUpSweep(NodeState state, IGitHub? github, TimeProvider
                 {
                     await SweepAsync(stopping);
                 }
-                catch (Exception ex) when (ex is not OperationCanceledException)
+                catch (Exception ex) when (ex is not OperationCanceledException || !stopping.IsCancellationRequested)
                 {
                     await Error.WriteLineAsync($"follow-up sweep failed: {ex.Message}");
                 }
@@ -159,7 +159,7 @@ public sealed class FollowUpSweep(NodeState state, IGitHub? github, TimeProvider
             {
                 issues = await OwnAsync(path, await OpenFollowUpsAsync(path, cancellationToken), cancellationToken);
             }
-            catch (Exception ex) when (ex is FlightException or IOException)
+            catch (Exception ex) when (ex is FlightException or IOException || (ex is OperationCanceledException && !cancellationToken.IsCancellationRequested))
             {
                 // One repo gh cannot read never stops the others; unless its issues are off, its last count stays as it was.
                 await Error.WriteLineAsync($"follow-up sweep: {repo} not read: {ex.Message}");
@@ -225,7 +225,7 @@ public sealed class FollowUpSweep(NodeState state, IGitHub? github, TimeProvider
                 {
                     await make(flying.Code, cancellationToken);
                 }
-                catch (Exception ex) when (ex is FlightException or IOException)
+                catch (Exception ex) when (ex is FlightException or IOException || (ex is OperationCanceledException && !cancellationToken.IsCancellationRequested))
                 {
                     await Error.WriteLineAsync($"follow-up sweep: {flying.Code}'s --package follow-ups were not made: {ex.Message}");
                 }
@@ -240,7 +240,7 @@ public sealed class FollowUpSweep(NodeState state, IGitHub? github, TimeProvider
                 {
                     await ensure(landed.Code, cancellationToken);
                 }
-                catch (Exception ex) when (ex is FlightException or IOException)
+                catch (Exception ex) when (ex is FlightException or IOException || (ex is OperationCanceledException && !cancellationToken.IsCancellationRequested))
                 {
                     await Error.WriteLineAsync($"follow-up sweep: {landed.Code}'s follow-ups were not made: {ex.Message}");
                 }

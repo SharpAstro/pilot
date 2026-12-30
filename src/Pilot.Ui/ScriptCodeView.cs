@@ -4,7 +4,7 @@ using Pilot.Contracts;
 namespace Pilot.Ui;
 
 /// <summary>
-/// The script of a refused or unreviewed script card (#224), drawn as code: a line number on each line and, on the refused one, a gutter marker
+/// The script of a refused or unreviewed script card (#224), drawn as code: a line number on each line and, on each refused one, a gutter marker
 /// and a tinted row, so the line is found by its marker and not by colour alone. Its own dark or light ground (the palette's log ground) is what
 /// the ink and the tint are measured against.
 /// </summary>
@@ -59,9 +59,10 @@ internal static class ScriptCodeView
         {
             rows.Add(Layout.Builder.Text($"… {shown.LinesBefore} earlier {(shown.LinesBefore == 1 ? "line" : "lines")}", Size, Quiet(p, ground)).RowH(RowHeight));
         }
+        var marked = detail.Refused.Select(r => r.Line).OfType<int>().ToHashSet();
         foreach (var row in shown.Rows)
         {
-            rows.Add(Row(row.First, row.Text, detail.Line >= row.First && detail.Line <= row.Last, p));
+            rows.Add(Row(row.First, row.Text, marked.Any(n => n >= row.First && n <= row.Last), p));
         }
         if (shown.LinesAfter > 0)
         {

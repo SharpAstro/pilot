@@ -23,6 +23,8 @@ public sealed class WatchtowerStreamTests : IDisposable
 
     internal sealed class FakeProcess : IStreamProcess
     {
+        public int Id { get; init; }
+
         private readonly Channel<string> _out = Channel.CreateUnbounded<string>();
         private readonly TaskCompletionSource<int> _exit = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private readonly List<string> _written = [];
@@ -111,10 +113,12 @@ public sealed class WatchtowerStreamTests : IDisposable
             {
                 throw fail;
             }
-            var process = new FakeProcess();
+            var process = new FakeProcess { Id = Interlocked.Increment(ref _lastId) };
             Started.Add((arguments, workingFolder, process));
             return process;
         }
+
+        private static int _lastId = 5000;
 
         public FakeProcess Process(int index) => Started[index].Process;
 
@@ -673,6 +677,83 @@ public sealed class WatchtowerStreamTests : IDisposable
         await _tower.LookAsync(Ct);
         _launcher.Started.ShouldHaveSingleItem();
         _state.Cards(openOnly: true).ShouldNotContain(c => c.Kind == Watchtower.Down);
+    }
+
+    private int? NewestPid() => _tower.NewestStreamProcess()?.ProcessId;
+
+    [Fact]
+    public async Task TheNewestStreamProcessIsTheOneStartedUnderTheRowAndNoneBeforeThereIsOne()
+    {
+        _tower.NewestStreamProcess().ShouldBeNull();
+
+        await UpAndIdleAsync();
+
+        var newest = _tower.NewestStreamProcess().ShouldNotBeNull();
+        (newest.RowId, newest.ProcessId, newest.ProcessStartedAt).ShouldBe((Row().Id, _launcher.Process(0).Id, Start));
+    }
+
+    [Fact]
+    public async Task AfterACrashNoProcessCountsAndAfterItsResumeOnlyTheNewOne()
+    {
+        await UpAndIdleAsync();
+        _time.Advance(TimeSpan.FromMinutes(40));
+        _launcher.Process(0).Exit(1);
+        await Until(() => Row().State == SessionState.Failed, "the exit to show on its row");
+        _tower.NewestStreamProcess().ShouldBeNull();
+
+        await _tower.LookAsync(Ct);
+
+        NewestPid().ShouldBe(_launcher.Process(1).Id);
+        _launcher.Process(1).Id.ShouldNotBe(_launcher.Process(0).Id);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AFreshBriefLeavesOnlyTheNewProcessCountingEvenWhileTheOldOneIsStillInItsTurn(bool inItsTurn)
+    {
+        await UpAndIdleAsync();
+        if (inItsTurn)
+        {
+            (await Say("look at the flights")).Ok.ShouldBeTrue();
+            await Until(() => Row().State == SessionState.Working, "it to be working");
+        }
+        // The autopilot switch changes the brief, so the next look starts a fresh watchtower.
+        _tower.Models = new RoleModels(NodeSettings.With(new NodeSettings(), NodeSettings.AutopilotKey, ["on"]).Settings.ShouldNotBeNull());
+
+        await _tower.LookAsync(Ct);
+
+        _launcher.Started.Count.ShouldBe(2);
+        _launcher.Process(0).Killed.ShouldBe(!inItsTurn);
+        NewestPid().ShouldBe(_launcher.Process(1).Id);
+
+        // The new one going does not bring the old one back.
+        _launcher.Process(1).Exit(1);
+        await Until(() => _tower.NewestStreamProcess() is null, "the new one's exit");
+    }
+
+    [Fact]
+    public async Task ACompactionKeepsTheProcessUnderTheNewSessionId()
+    {
+        await UpAndIdleAsync();
+        (await Compact()).Ok.ShouldBeTrue();
+        const string After = "11111111-2222-4333-8444-555555555555";
+        _launcher.Process(0).Emit(Init(After));
+        _launcher.Process(0).Emit(Result);
+        await Until(() => _tower.Generations().Count == 2, "the compaction to be a generation");
+
+        var newest = _tower.NewestStreamProcess().ShouldNotBeNull();
+        (newest.RowId, newest.ProcessId).ShouldBe((Row().Id, _launcher.Process(0).Id));
+    }
+
+    [Fact]
+    public async Task NoProcessCountsOnceTheNodeEndedIt()
+    {
+        await UpAndIdleAsync();
+
+        await _tower.StopAsync(Row(), "the person ended it", Ct);
+
+        _tower.NewestStreamProcess().ShouldBeNull();
     }
 
     [Fact]

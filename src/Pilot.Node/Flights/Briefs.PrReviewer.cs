@@ -31,6 +31,7 @@ public static partial class Briefs
         text.AppendLine("A `pilot run` job runs in your worktree, and a `--cwd` is taken from there: `--cwd src` is the `src` folder of your worktree, never of the main checkout. A full path outside your worktree is refused.");
         text.Append(BranchHistoryRule);
         text.Append(NoSpinRule);
+        text.Append(SearchRule);
         text.Append(CommandShapeRule);
         text.Append(NamingRule(machine, $"review-{review.Number}"));
         text.Append(LfsRule(review.Worktree, "worktree"));

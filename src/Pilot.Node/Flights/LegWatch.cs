@@ -1651,6 +1651,8 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
                     new CardChoice { Label = "Remove the leg", Verb = Verbs.RemoveLeg, Target = subject, Args = ["its validation stalled"] },
                 ],
                 summary: $"The check of {leg.Flight}/{leg.Name} against the tree never answered, so the leg cannot start. Fly it unchecked, or take the leg off the flight.");
+                // A person brings this leg now, so a review's fix waiting on it keeps the repo's turn no longer (#2134).
+                LegCommander.EndFixDue(state, leg.Flight);
             }
         }
     }

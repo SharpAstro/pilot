@@ -313,6 +313,7 @@ public class FlightPlaceTests
 
     [Theory]
     [InlineData("waiting for the repo pilot: PIL1856 on SE1 holds it (a leg is flying)", "waiting for PIL1856 on SE1")]
+    [InlineData("waiting for the repo pilot: PIL1856 holds it (its review's fix starts next)", "waiting for PIL1856")]
     [InlineData("start gate: the node (SE1) is in maintenance (reboot pending)", "start gate: the node, SE1, is in maintenance, reboot pending")]
     [InlineData("nested [a (b)] c", "nested, a, b, c")]
     [InlineData("on hold by me (this flight only): why", "on hold by me, this flight only: why")]

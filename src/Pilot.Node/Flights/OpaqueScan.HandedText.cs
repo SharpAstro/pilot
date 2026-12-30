@@ -349,15 +349,16 @@ public static partial class OpaqueScan
                 }
                 // What a shell writes, one of the words after its script may name.
                 var given = named ? Hands(part, level, words, from, began, reads, bodies, printed) : own;
-                var into = Into(program, program == "find" ? own : given, puts);
+                // A command known to write takes none of its words for a shell's: tee x.sh bash.log writes x.sh too.
+                var writer = Copying(program, own);
+                var into = Into(program, writer || program == "find" ? own : given, puts);
                 if (!Setters.Contains(program) && !Silent.Contains(program))
                 {
-                    var copies = Copying(program, own);
                     if (into.Count > 0)
                     {
-                        Copies.Add(new Copy(into, this, seen, Prints: program == "tee", Sure: copies, level.PowerShell));
+                        Copies.Add(new Copy(into, this, seen, Prints: program == "tee", Sure: writer, level.PowerShell));
                     }
-                    if (!copies && NamedToWrite(given.Skip(1).Select(w => w.Text).Concat(bodies)) is { Count: > 0 } inText)
+                    if (!writer && NamedToWrite(given.Skip(1).Select(w => w.Text).Concat(bodies)) is { Count: > 0 } inText)
                     {
                         Copies.Add(new Copy(inText, this, seen, Prints: false, Sure: false, level.PowerShell));
                     }

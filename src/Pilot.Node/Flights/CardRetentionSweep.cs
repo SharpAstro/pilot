@@ -43,7 +43,7 @@ public sealed class CardRetentionSweep(NodeState state, TimeProvider time) : Bac
                 {
                     await SweepAsync(stopping);
                 }
-                catch (Exception ex) when (ex is not OperationCanceledException)
+                catch (Exception ex) when (ex is not OperationCanceledException || !stopping.IsCancellationRequested)
                 {
                     await Error.WriteLineAsync($"card retention sweep failed: {ex.Message}");
                 }

@@ -112,6 +112,11 @@ internal static class DashboardCommands
     public static Task<string?> TryActAsync(NodeClient client, FlightAction action, string who, CancellationToken cancellationToken, Action<ResponseEnvelope<Pilot.Contracts.CommandResult>>? answered = null) =>
         AskAsync(client, new CommandRequest { Verb = action.Verb, Target = action.Target, Args = action.Args, Who = who }, cancellationToken, answered);
 
+    /// <summary>
+    /// A window's Pair: <c>pilot connect</c> pairs this machine, so it is handed this machine's socket alone, whichever node the window shows (connect refuses a <c>--node</c> that names another).
+    /// </summary>
+    public static string[] ConnectArgs(string socketPath) => ["--node-socket", socketPath];
+
     /// <summary>As <see cref="RunAsync"/>, and whether it came to exit 0, so a refused grant is a refusal and not only text.</summary>
     public static async Task<(bool Ok, string Said)> TryRunAsync(string line, string[] node, string who, CancellationToken cancellationToken)
     {

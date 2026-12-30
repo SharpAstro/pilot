@@ -5,8 +5,14 @@ using Pilot.Contracts;
 
 namespace Pilot.Node.Flights;
 
-/// <summary>What the pins of a repo's open PR branches say: the (id, version) pairs, the ids pinned with a floating version, and whether every branch could be read.</summary>
-public sealed record RepoPins(IReadOnlySet<(string Id, string Version)> Pins, IReadOnlySet<string> FloatingIds, bool Complete, string? Why = null)
+/// <summary>A project or props file of an open PR's branch that is not valid XML, so no pin was read from it.</summary>
+public sealed record PassedOverFile(int Pr, string Path);
+
+/// <summary>
+/// What the pins of a repo's open PR branches say: the (id, version) pairs, the ids pinned with a floating version, whether every branch could be
+/// read, and the files passed over as not valid XML (which do not make the read incomplete).
+/// </summary>
+public sealed record RepoPins(IReadOnlySet<(string Id, string Version)> Pins, IReadOnlySet<string> FloatingIds, bool Complete, string? Why = null, IReadOnlyList<PassedOverFile>? PassedOver = null)
 {
     /// <summary>No open PR, nothing to rule out.</summary>
     public static RepoPins None { get; } = new(new HashSet<(string, string)>(), new HashSet<string>(StringComparer.OrdinalIgnoreCase), true);
@@ -18,7 +24,8 @@ public sealed record RepoPins(IReadOnlySet<(string Id, string Version)> Pins, IR
 /// In use is decided from files, never from names: every package and version in each <c>project.assets.json</c> (its libraries, transitives
 /// included) under the tracked repos and every plane of a flight not landed, plus the pins (<c>PackageVersion</c> and <c>PackageReference</c>
 /// versions) read with git from the head of each open PR's branch of a tracked repo. The newest version of every package is always kept.
-/// When in doubt, keep: an open PR's branch that cannot be read keeps every version of that repo's packages it cannot rule out.
+/// When in doubt, keep: an open PR's branch that cannot be read keeps every version of that repo's packages it cannot rule out. A file of a
+/// branch that is not valid XML is not such a doubt: MSBuild cannot load it either, so it is passed over and named in the run's note.
 /// </summary>
 public sealed class PackageCachePrune : IMaintenanceStep
 {
@@ -357,6 +364,11 @@ public sealed class PackageCachePrune : IMaintenanceStep
                 used.Add(pin);
             }
             floating.UnionWith(pins.FloatingIds);
+            // One note per file, not per PR: every branch cut from a default branch that has a broken file carries it too.
+            foreach (var broken in (pins.PassedOver ?? []).GroupBy(f => f.Path, StringComparer.Ordinal))
+            {
+                notes.Add($"{Path.GetFileName(Path.TrimEndingDirectorySeparator(repo))}: {broken.Key} is not valid XML, passed over ({PrList([.. broken.Select(f => f.Pr).Distinct()])})");
+            }
             if (!pins.Complete)
             {
                 // The branches' pins are unknown: every version of every package this repo restores stays.
@@ -366,6 +378,13 @@ public sealed class PackageCachePrune : IMaintenanceStep
         }
         return (used, floating, unreadable);
     }
+
+    /// <summary>The most PR numbers a note names before it counts the rest.</summary>
+    private const int NamedPrs = 3;
+
+    private static string PrList(IReadOnlyList<int> prs) =>
+        $"PR {string.Join(", ", prs.Take(NamedPrs).Select(n => n.ToString(CultureInfo.InvariantCulture)))}" +
+        (prs.Count > NamedPrs ? $" and {(prs.Count - NamedPrs).ToString(CultureInfo.InvariantCulture)} more" : "");
 
     /// <summary>Every folder one level under the parents of the tracked repos that holds a <c>.git</c> (a clone or a worktree), the repos themselves excluded.</summary>
     private static IEnumerable<string> SiblingClones(IReadOnlyList<string> repos)
@@ -490,10 +509,17 @@ public sealed class PackageCachePrune : IMaintenanceStep
     /// The default <see cref="PinSource"/>: the open PRs listed with <c>gh pr list</c>, each head fetched and its project and props files read with
     /// git show. Every child starts through <paramref name="run"/> (<see cref="MaintenanceProcess"/>: job priority, job object, cancellable).
     /// What the gh call saw is told to <paramref name="reach"/>, the node's shared <see cref="GitHubReach"/> when null (#1934).
+    /// The PRs are those of the repo origin names, never of an upstream remote; with no GitHub origin, gh is asked nothing and the read is
+    /// incomplete. A failed or cut-short git read makes it incomplete too; a file that is not valid XML is passed over and listed.
     /// </summary>
     public static Func<string, CancellationToken, Task<RepoPins>> PinsFromGit(MaintenanceProcess.Runner run, GitHubReach? reach = null) => async (repo, cancellationToken) =>
     {
-        string[] list = ["pr", "list", "--state", "open", "--limit", "100", "--json", "number,headRefName,isCrossRepository"];
+        // Asked with no repo, gh answers for an upstream remote where the clone has one, so there is nothing to ask without origin's.
+        if (RepoCatalog.GitHubOf(Path.Combine(repo, ".git")) is not { } origin)
+        {
+            return new RepoPins(new HashSet<(string, string)>(), new HashSet<string>(), false, "its origin names no GitHub repo");
+        }
+        string[] list = ["pr", "list", "--repo", origin, "--state", "open", "--limit", "100", "--json", "number,headRefName,isCrossRepository"];
         // While GitHub refuses, this read waits with every other gh caller (#1403); a refusal it meets holds them too.
         if (NodeTraffic.Shared.GhBudget.Holds(list) is { } held)
         {
@@ -520,24 +546,25 @@ public sealed class PackageCachePrune : IMaintenanceStep
         }
         var pins = new HashSet<(string, string)>(PairComparer.Instance);
         var floating = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var passedOver = new List<PassedOverFile>();
         foreach (var pr in prs)
         {
             cancellationToken.ThrowIfCancellationRequested();
             var fetched = await Git(run, ["fetch", "--quiet", "origin", "refs/heads/" + pr.Head], repo, cancellationToken);
             var reference = fetched.Ok ? "FETCH_HEAD" : "origin/" + pr.Head;
-            var listed = await Git(run, ["ls-tree", "-r", "--name-only", reference], repo, cancellationToken);
+            var listed = Whole(await Git(run, ["ls-tree", "-r", "--name-only", reference], repo, cancellationToken));
             if (!listed.Ok)
             {
-                return new RepoPins(pins, floating, false, $"PR {pr.Number.ToString(CultureInfo.InvariantCulture)}: {listed.Why}");
+                return new RepoPins(pins, floating, false, $"PR {pr.Number.ToString(CultureInfo.InvariantCulture)}: {listed.Why}", passedOver);
             }
             foreach (var path in listed.Output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
                 .Where(p => p.EndsWith(".props", StringComparison.OrdinalIgnoreCase) || p.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase)
                     || p.EndsWith(".targets", StringComparison.OrdinalIgnoreCase) || p.EndsWith(".fsproj", StringComparison.OrdinalIgnoreCase)))
             {
-                var shown = await Git(run, ["show", $"{reference}:{path}"], repo, cancellationToken);
+                var shown = Whole(await Git(run, ["show", $"{reference}:{path}"], repo, cancellationToken));
                 if (!shown.Ok)
                 {
-                    return new RepoPins(pins, floating, false, $"PR {pr.Number.ToString(CultureInfo.InvariantCulture)}: {shown.Why}");
+                    return new RepoPins(pins, floating, false, $"PR {pr.Number.ToString(CultureInfo.InvariantCulture)}: {shown.Why}", passedOver);
                 }
                 try
                 {
@@ -545,21 +572,28 @@ public sealed class PackageCachePrune : IMaintenanceStep
                 }
                 catch (System.Xml.XmlException)
                 {
-                    return new RepoPins(pins, floating, false, $"PR {pr.Number.ToString(CultureInfo.InvariantCulture)}: {path} is not readable xml");
+                    // ReadPins parses before it adds, so a broken file leaves no half-read pins behind.
+                    passedOver.Add(new PassedOverFile(pr.Number, path));
                 }
             }
         }
-        return new RepoPins(pins, floating, true);
+        return new RepoPins(pins, floating, true, PassedOver: passedOver);
     };
 
-    private sealed record GitAnswer(bool Ok, string Output, string Why);
+    private sealed record GitAnswer(bool Ok, string Output, string Why, bool Cut = false);
+
+    // For a read whose output is used: one cut short at a held-open pipe exits 0 with part of the text, which is not the file or the list.
+    // Not for git fetch, where a detached helper holding the pipe is normal (#1511).
+    private static GitAnswer Whole(GitAnswer answer) =>
+        answer.Ok && answer.Cut ? new GitAnswer(false, "", "git's answer was cut short: " + MaintenanceProcess.HeldOpenNote) : answer;
 
     private static async Task<GitAnswer> Git(MaintenanceProcess.Runner run, string[] args, string repo, CancellationToken cancellationToken)
     {
         try
         {
             var outcome = await run("git", args, repo, cancellationToken);
-            return new GitAnswer(outcome.ExitCode == 0, outcome.Output, outcome.ExitCode == 0 ? "" : outcome.Error.Trim());
+            return new GitAnswer(outcome.ExitCode == 0, outcome.Output, outcome.ExitCode == 0 ? "" : outcome.Error.Trim(),
+                outcome.Error.Contains(MaintenanceProcess.HeldOpenNote, StringComparison.Ordinal));
         }
         catch (System.ComponentModel.Win32Exception ex)
         {

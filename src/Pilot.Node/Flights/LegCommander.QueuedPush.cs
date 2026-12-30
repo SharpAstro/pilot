@@ -148,7 +148,9 @@ public sealed partial class LegCommander
         {
             // A review that stopped being passed meanwhile is left as it is when only a passed one is asked for.
             Review = f.Review is { } held && (!passedOnly || held.State == ReviewState.Passed)
-                ? held with { State = ReviewState.Changes, Report = changes, FinishedAt = time.GetUtcNow(), ReviewUrl = null, MarksWhy = null }
+                ? held with { State = ReviewState.Changes, Report = changes, FinishedAt = time.GetUtcNow(), ReviewUrl = null, MarksWhy = null,
+                    // A verdict's own fix round stays due when its checks fail beside it; a send-back of a passed review follows no verdict.
+                    FixDue = held.State == ReviewState.Changes ? held.FixDue : null }
                 // A flight with no review yet whose checks failed (PIL270) is recorded as changes too, by the node itself, under the flight's own reviewer name.
                 : f.Review is null && !passedOnly
                     ? new ReviewRow { State = ReviewState.Changes, Reviewer = ReviewerName(f), Report = changes, StartedAt = time.GetUtcNow(), FinishedAt = time.GetUtcNow() }

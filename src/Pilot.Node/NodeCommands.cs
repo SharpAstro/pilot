@@ -786,9 +786,9 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
         NoteWork(command);
         if (command.Verb == Verbs.Run)
         {
-            if (await MergeOfRunAsync(command) is { } merges)
+            if (await GuardOfRunAsync(command) is { } guarded)
             {
-                return state.Complete(command, merges);
+                return state.Complete(command, guarded);
             }
             // A session's run for another node (pilot #229): handed to that node, with a mirror row kept here. Awaited, never the synchronous Run.
             if (command.Args is [Verbs.PeerArg, ..])
@@ -810,9 +810,11 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
                     : state.Sessions().FirstOrDefault(s => s.Name == command.Who)?.Id;
                 var gate = Get<ScriptGate>();
                 var files = new List<ScriptReviewFile>();
+                // A session's scratch folder is for its own run only: not a peer's, and not a sender the node only knows by name (#2152).
+                var ownScratch = command.Grant is null && command.Target.StartsWith(Verbs.SessionTargetPrefix, StringComparison.Ordinal);
                 foreach (var script in restartIf is null ? new[] { line } : [line, restartIf])
                 {
-                    var outcome = await gate.ForJobAsync(script, cwd, command.Who, key, cancellationToken, command.Args ?? []);
+                    var outcome = await gate.ForJobAsync(script, cwd, command.Who, key, cancellationToken, command.Args ?? [], ownScratch: ownScratch);
                     if (!outcome.Runs)
                     {
                         return state.Complete(command, outcome.Stopped);
@@ -838,7 +840,7 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
         }
         if (command.Verb == Verbs.Bench)
         {
-            return await Get<BenchRun>().RunAsync(command, cancellationToken, ReviewedSender(command) ? Get<ScriptGate>() : null, (line, folder) => MergeOfLineAsync(command, line, folder));
+            return await Get<BenchRun>().RunAsync(command, cancellationToken, ReviewedSender(command) ? Get<ScriptGate>() : null, (line, folder) => GuardOfLineAsync(command, line, folder));
         }
         if (command.Verb == Verbs.CancelJob)
         {

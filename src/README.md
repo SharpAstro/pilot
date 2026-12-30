@@ -133,7 +133,9 @@ curl --unix-socket <path> http://localhost/api/v1/node
   each rolled to `<name>.1.log` at 4 MB (one old file is kept). Neither writes to stderr; only a catastrophic error the
   log cannot take (the log cannot be opened, or the process dies before it can write) goes there. `pilot logs [gui|node]
   [--tail N]` prints the last 50 lines (or N, taking the rest from the rolled file when the current one is short) of
-  each, under a heading with its path; it reads the files locally and needs no node.
+  each, under a heading with the machine's name and its path. This machine's are read from the files and need no node;
+  with `--node` (or `PILOT_NODE`) another node's are read through its `GET /api/v1/logs`, and a node too old to have it
+  is an error saying so.
 - **Every end leaves evidence (#1377):** `node-run.json` in the data folder is the run record: written at start (pid, start,
   version, parent, how it was started, whether it sits in a kill-on-close job) and given an exit reason by each planned way
   out (the stop, a restart, an update swap, a rollback, a store too new, a signal, an unhandled exception). `node.log` also
@@ -177,12 +179,18 @@ curl --unix-socket <path> http://localhost/api/v1/node
   handle (never a poll of the node; a one-minute timer only looks at whether the Run entry is still there, so `autostart
   remove` ends it), and when the node ends gives a successor (an update, a restart, `--after`) 30 s to answer on the socket.
   If none does it starts the node again, outside its own job and process group (`CREATE_BREAKAWAY_FROM_JOB`; a job that
-  forbids breakaway gets a plain start), and logs the exit code seen in `node-start.log`. Exit codes 3 (another node holds the
-  socket) and 4 (the store is a newer node's) are not retried and end the watchdog. Three deaths within 5 min wait 5 min
+  forbids breakaway gets a plain start), and logs the exit code seen in `node-start.log`. Exit code 3 (another node holds the
+  socket) does not end it: it asks the socket for 30 s and follows the node that answers (one ask takes at most 5 s), and if none
+  does it tries a start again after 30 s, which is not counted as a death. Exit code 4 (the store is a newer node's) is not
+  retried and ends the watchdog. Three deaths within 5 min wait 5 min
   before the next start. The restarted node reads `PILOT_WATCHDOG` (`down=<s>;exit=<code>;fast=<n>`, cleared at start so
   its own successors do not inherit it): its run record says "restarted by the watchdog after N s", the "node was down N
   min" card names the gap, and `fast=3` or more rings "The node keeps dying and the watchdog keeps restarting it". A Run
   entry that starts the node with no watchdog is out of date: the setup check says so and Rewrite keeps its options.
+  A watchdog that is gone is said too (#2240): where the entry is current, the setup row **Node restarts when it dies** looks for a
+  watchdog of this socket in the process table and offers **Start the watchdog** (`setup node watchdog`, the entry's own node
+  and options), and the machine's own node on Windows looks every 5 min and, after two looks with none, raises one For you card that
+  closes once a watchdog lives or the entry is gone (a `pilot-node` process that cannot be read says nothing).
   The setup row **Crash dumps** (optional, Windows) says in words what it does, and its **Install** button asks Windows once for
   administrator rights, for one elevated script that sets both values: `HKLM\...\LocalDumps\pilot-node.exe`, `DumpFolder`
   `<data>\crash-dumps` and `DumpType` 1. The row is done when the registry reads so afterwards, never because the button was
@@ -516,7 +524,11 @@ A node says what it has with **labels** and what it keeps flights away with **ta
 
 Admission, `flight-order` and the queue every client shows (`pilot status`, Home, the Planned list) go by one order, `QueueOrder.Of`, taken over every flight that is not landed. Levels come most urgent first (Urgent, High, Medium, unset, Low). Inside a level the flights you gave no place follow the rules: the ones more flights wait for first (directly or through others), then those whose only step left is their review, then age, then code. A flight goes no later than the best placed flight that waits for it, across levels too: it then goes at that flight's level, stands in that band of the Planned list and says why (`goes before PIL261, which waits for it`). A peer's flight that waits for one of this node's counts the same way (`AdmissionRow.PeerWaiters`).
 
-`flight-order flight/<code> <urgent|high|medium|low|none> [before|after <code>]` (`pilot flight order <code> <level> [--before <code> | --after <code>]`, pilot #260) puts a flight at a level, writing the issue's Priority field as `flight-priority` does when the level changes, and before or after another flight of this node at that level, or first in the level with none named. Only the flight named has a place (`QueuePlace.Given`), and it keeps it when others are ordered later; every other flight of the level keeps following the rules as they change. The node does number every not-landed flight of the level (`FlightRow.QueuePlace`: the level and a rank, 0 first), but a rank that is not given only records which flights stood ahead of the given ones and which behind. A given flight goes where the most unplaced flights of its own node and level stay on their side of it (of places that are as good, the last one right behind a flight numbered ahead of it that still has one numbered behind it after it, else the first), before any rule about dependents or review: one of them that moves alone, say a flight whose review asks for changes, does not take the given flight along. So a flight numbered behind it, or never numbered (made since, or moved into the level), gets ahead of the given flight only where the rules now sort it before one numbered ahead that the given flight stays behind. A place counts only while the flight's level is still the one it was made at, so a level set any other way stops it counting: `flight-priority` (the picker) clears it, and a level GitHub or the label changes leaves it asleep, counting again only if the level returns to the one it was made at. The call is refused, with nothing written, for a landed flight, for a neighbour that is the flight itself, is not on this node, has landed or is at another level, and for a place the order could not hold: behind a flight that waits for this one, ahead of one it waits for (with no neighbour, one that would go ahead of it at that level; a wait for a flight that goes at a more urgent level is no bar), or before a neighbour that another flight's wait would still bring ahead of it. A peer's flight counts only where the node holds it, which is where it waits for one of this node's, directly or through others: a wait that runs through such a flight bars a place like any other, while a peer's flight that this one only waits for bars none, and goes ahead of it all the same. The Planned list asks the same question over the same flights before it sends a drop or a move. When a third flight that waits for it brings it earlier than the place asked for, the reply says so, and a reply that says it is first names the flight actually behind it. The job queue is not affected: it goes by level alone.
+`flight-order flight/<code> <urgent|high|medium|low|none> [before|after <code>]` (`pilot flight order <code> <level> [--before <code> | --after <code>]`, pilot #260) puts a flight at a level, writing the issue's Priority field as `flight-priority` does when the level changes, and before or after another flight of this node at that level, or first in the level with none named. Only the flight named has a place (`QueuePlace.Given`), and it keeps it when others are ordered later; every other flight of the level keeps following the rules as they change. The node does number every not-landed flight of the level (`FlightRow.QueuePlace`: the level and a rank, 0 first), but a rank that is not given only records which flights stood ahead of the given ones and which behind. A given flight goes where the most unplaced flights of its own node, level and repo stay on their side of it (of places that are as good, the last one right behind a flight numbered ahead of it that still has one numbered behind it after it, else the first), before any rule about dependents or review: one of them that moves alone, say a flight whose review asks for changes, does not take the given flight along. So a flight numbered behind it, or never numbered (made since, or moved into the level), gets ahead of the given flight only where the rules now sort it before one numbered ahead that the given flight stays behind. A place counts only while the flight's level is still the one it was made at, so a level set any other way stops it counting: `flight-priority` (the picker) clears it, and a level GitHub or the label changes leaves it asleep, counting again only if the level returns to the one it was made at. The call is refused, with nothing written, for a landed flight, for a neighbour that is the flight itself, is not on this node, has landed or is at another level, and for a place the order could not hold: behind a flight that waits for this one, ahead of one it waits for (with no neighbour, one that would go ahead of it at that level; a wait for a flight that goes at a more urgent level is no bar), or before a neighbour that another flight's wait would still bring ahead of it. A peer's flight counts only where the node holds it, which is where it waits for one of this node's, directly or through others: a wait that runs through such a flight bars a place like any other, while a peer's flight that this one only waits for bars none, and goes ahead of it all the same. The Planned list asks the same question over the same flights before it sends a drop or a move. When a third flight that waits for it brings it earlier than the place asked for, the reply says so, and a reply that says it is first names the flight actually behind it. The job queue is not affected: it goes by level alone.
+
+A repo's waiting flights are ordered by that repo's own flights (#2255): each repo has its own line inside a level, so a given place holds there however many flights of other repos are numbered ahead of it, and a repo's turn, `pilot status` and the Planned list go by that line. With no wait between two repos, one repo's flights come out in the order they would have alone. A flight of another repo still decides these things: a flight it waits for goes before it, and no flight goes later than one that waits for it; one at a more urgent level still lifts what it waits for to that level; its flights still count among the dependents that order the unplaced ones; and the list of a whole level still interleaves the repos, which decides who asks for an Opus slot first. Inside one level, though, another repo's wait carries no flight past a given flight of its own repo, unless that given flight itself waits, directly or through others, for a flight still on its way out: there the wait wins over the given place. What changed across repos: a given flight keeps the place it has over the whole level, and a flight that must stay behind it goes right behind it, where before other repos' flights could push it back. The flights its own repo's line puts ahead of it come out in front of it. `flight-order` with `before` or `after` a flight of another repo is refused when the lines cannot give that side, and the refusal names the flight that keeps it back.
+
+A review's fix goes before all of this: with one-flight-per-repo on, the flight keeps the repo's turn from a verdict that owes a fix until the fix's worker has started, ahead of a given place and of a more urgent level, though not ahead of a `pilot: priority` flight (#2134, see "A review's fix keeps the repo's turn").
 
 Places stored before `Given` carry no mark, and were mostly made by renumbering a whole level. On starting, a node counts such a place as given only when the flight's newest priority decision in `decisions.jsonl` is a direct `flight-order` call (`Order at <level>`) at the place's level; every other one follows the rules. The mark is made in memory and written with the flight's next change.
 
@@ -874,6 +886,9 @@ A PR pilot did not make, in a repo it may not fly, is reviewed from its link (#1
   given what it needs, and at most reads files (`OneShotCall`).
 - **What a reviewer goes by.** The repo's rules are the base's (`CLAUDE.md`, `PILOT.md`): the branch's own changes to them, to a skill, an agent, a hook or a setting are part of what
   is judged. The sessions that judge a branch (a flight's reviewer, a PR's, a leg's validator) load the person's settings alone (`--setting-sources user`).
+- **Searches (the owner's rule, 2026-12-30).** Every brief says the same, and so do the watchtower's rules (`Briefs.SearchRule`): no recursive search at a drive's root, in the
+  home folder itself or in a OneDrive folder itself, but one in the closest subfolder with the file extensions named; in OneDrive a file that is online only is skipped, since
+  reading any part of it downloads it. The **search guard** (below, with the merge guard) refuses such a search in every session.
 - **While GitHub refuses GraphQL (#1464).** GraphQL and REST are separate buckets, and the node holds every gh call that spends GraphQL points
   once GitHub's limit (or the node's own hold, #1403) says "rate limit". The merge path's PR and checks reads (`PullRequestAsync`,
   `PullRequestOfAsync`, `ChecksSummaryAsync`, `FailedChecksAsync` and the two reads of a rerun or a failed run) then answer over REST
@@ -1212,6 +1227,8 @@ The hold ends when the fresh reviewer starts on a head past the last round's, ev
 A review dropped because the flight changed while it started keeps the earlier review and is started again by the next look (#1408); a review-notes leg planned meanwhile is removed by the node when the start records, the fresh review answering its notes (#1410).
 A review-notes leg the owner removes during a hold is not planned again for the same notes in that hold (#1408): the hold records the removed notes' ids (`FlightHolding.RemovedNotes`) and the notes-unmade card asks instead (plan a leg by hand, or clear the hold); a note not among them, or a new hold from a new pass, plans as before.
 
+A review's fix keeps the repo's turn (#2134). From a verdict that asks for changes, or a pass with Not blocking notes, until the worker of its fix has started, the flight keeps the turn of its repo: no other flight's leg starts while the verdict is written on GitHub or while the review-notes leg is planned and validated. The review row carries it (`ReviewRow.FixDue`), written with the verdict, so a peer reads it from the flight's row, and another flight's wait says `its review's fix starts next`. The order is: a flight with a leg, a planner or a review running; then the flight whose fix is due (of several, the first in the queue's order); then the queue's order. Waiting for an Opus slot, for memory or for the 5-hour window keeps the turn. It is kept only while the node itself brings the fix, so each of these ends it: the worker started or failed to start; a review-changes, review-loop, review-notes-cap or notes-unmade card; the Ring card for a validator that will not answer (two starts with no first turn, or stopped without an answer; a validator the node only told once, or started again by itself, keeps the turn); a latched step; a no-go; a leg held for a package, an unblocker or a follow-up; the review-notes leg removed or the hold cleared; a pause or outage of GitHub that keeps the leg from being planned (planning it later keeps the turn again). A flight the owner holds, one with a question open, or one waiting for another flight takes no turn. A flight with an overlap card open takes none for a review-notes leg; after a verdict that asks for changes it keeps the turn. A node restarted between the verdict and the round holds the repo for nobody: its first sweep raises the findings card, or the hold's settling plans the review-notes leg. A round for failed checks or a conflict follows no verdict and takes its turn by the order as before.
+
 The restore sweep (#1338): a flight with every leg done, a passed review at its PR head and no merge card gets its PR-ready card at every
 look. A restore that fails (gh could not reach api.github.com, any exception) is logged, marks the PR due so the next look reads it
 afresh, and is tried again at the next look. Past `PrChecks.HoldingBound` of failing, one Ring card (`pr-ready-restore-failed`) names the
@@ -1431,7 +1448,9 @@ The steps:
 - **packages**: NuGet package versions in the global packages folder (`NUGET_PACKAGES`, else `~/.nuget/packages`) that nothing in use
   restores and that have not been read for `package-age-days` (default 14). In use is read from files: every package and version in each
   `project.assets.json` under the tracked repos, their sibling clones (one level under the same parent folders) and the planes of flights not landed, plus the pins read with git from the head of each
-  open PR's branch. The newest version of every package is always kept, and a branch that cannot be read keeps what it might need.
+  open PR's branch; the PRs are those of the repo origin names, never of an upstream remote. The newest version of every package is always
+  kept, and a branch that cannot be read keeps what it might need. A project or props file that is not valid XML is named in the note and
+  passed over, as MSBuild cannot load it either.
 - **jobs**: the Claude transcript folders under `~/.claude/projects` of archived flights' planes. A folder goes when its flight is
   archived, its newest write is older than `scratch-days`, no live session has a cwd inside the plane, and it holds no `memory/`
   folder. The folders under `~/.claude/jobs` are not this step's: the job sweep (`claude stop` and `claude rm`) owns them and
@@ -1562,7 +1581,7 @@ pilot git status|diff|log|commit|fetch|merge|sync [...]       # git in this plan
 pilot jobs                                     # the node's jobs, running first
 pilot job <id>                                 # one job: its output's path, and while it runs its pid and process tree (on Windows with its job object's members)
 pilot job <id> cancel [--force]                # stops it, running or waiting; its owner is told. --force kills the whole tree at once (see Jobs)
-pilot job <id> pause                           # freezes a running job's processes; it keeps its slot and its timeout stops
+pilot job <id> pause [--why <why>]             # freezes a running job's processes; it keeps its slot and its timeout stops
 pilot job <id> resume                          # lets a paused job run on
 pilot mcp                                      # these commands as an MCP server over stdio (see The MCP server)
 ```
@@ -1745,7 +1764,7 @@ nothing. Only the node `--node` names is used, else this machine's. The picking 
 
 ### Jobs
 
-From a session, `pilot run --node <X> --cwd <full path on X> -- <command>` runs the job on another node. The session's own node hands it to X, which runs it as a node-owned job (so X never tries to tell a session it does not hold), and keeps a mirror row for it: X's name and the job's id there, owned by the session, with its flight and leg. The mirror is counted as something the owner waits on, so the leg is not nudged while the job is queued or running; the node follows the job on X, keeps the row's state, and wakes the session once when it ends there, with how it ended and its last lines. A peer silent past the job's timeout ends the row failed and tells the session. The Background tasks page and the flight's details say `on X as <id>`, and `pilot job <id>` names `pilot job <id on X> log --node X` to read it; a page merging nodes shows the job once, as X's row saying whose it is, and the mirror stands in only while X is not shown or cannot be reached.
+From a session, `pilot run --node <X> --cwd <full path on X> -- <command>` runs the job on another node. The session's own node hands it to X, which runs it as a node-owned job (so X never tries to tell a session it does not hold), and keeps a mirror row for it: X's name and the job's id there, owned by the session, with its flight and leg. The mirror is counted as something the owner waits on, so the leg is not nudged while the job is queued or running; the node follows the job on X, keeps the row's state, and wakes the session once when it ends there, with how it ended and its last lines. The node follows the job over one stream: a drop resumes after the last change applied and takes X's whole copy only when X no longer holds the changes since, and a ping unanswered for 15 s ends the stream. A peer silent past the job's timeout ends the row failed and tells the session. The Background tasks page and the flight's details say `on X as <id>`, and `pilot job <id>` names `pilot job <id on X> log --node X` to read it; a page merging nodes shows the job once, as X's row saying whose it is, and the mirror stands in only while X is not shown or cannot be reached.
 
 On Windows a line headed `bash` or `sh` (a job's, a check's, a kept job's `--restart-if`) is written as it is to a `.sh` beside the job's script and run by Git Bash from that file, so bash's own quoting (`'\''`) holds and no command-line length applies (MSYS cut arguments at 8,186 characters and still exited 0, #2064). A multi-word one, such as `pilot run -- bash -c "echo it's"`, is quoted for sh, not pwsh, by `ShellLine.JoinForJob`, so the job's row, the script review and a forwarded run's scope hold the one text the `.sh` holds. Everything on such a line is bash text, a tail after `;`, `&&` or `|` included: a pwsh tail (`| Tee-Object log`, `if ($?) {...}`) is not run by pwsh and fails in bash. The script review refuses a PowerShell cmdlet or a pwsh-only variable there before the job starts (#2074, "Script review").
 
@@ -1838,6 +1857,8 @@ runtime's processor count, a test host's default parallelism among it. It does n
 `-maxcpucount:4` or a `Directory.Build.rsp`, which edit the build.
 
 `pause-job job/<id>` freezes a running job's whole process tree (every process the node reads under it, on Windows the members of its job object too, which a walk by parent id misses under git-bash (#2093), and on Linux the job's process group; `pilot job <id> pause`, the `job_pause` MCP tool, **Pause** in the GUI) and `resume-job` thaws it (`pilot job <id> resume`, `job_resume`). A paused job stays Running, so it keeps its slot. Its row records `PausedAt` and `PausedFor` and is the truth: a restarted node finds a paused job still frozen and reading paused, and resume, cancel and the timeout reach it by pid as for any job. Its timeout does not count the time it is paused, and cancel or a timeout thaw the tree before they kill it, so nothing is left frozen behind.
+
+A pause keeps who paused and, with `pause --why`, why it waits and what would let it go on (`PausedBy`, `PausedWhy` on the row, one line); the `ok` line repeats the reason, so a node that dropped it shows. `pilot jobs` says `paused since Thu 17 Dec 09:03 by <who>: <why>` (the date only on another day, `LocalMoment`; the reason cut there and whole in `pilot job <id>`), and the Background tasks page and the flight page say the same beside `paused`. Resume, cancel and the job's end clear them. A job paused for 12 hours or more raises one For-you `job-paused` card, once per pause, offering Resume and Cancel; it closes when the job is resumed or ends.
 
 A worker that finishes its own leg is stopped after 90 s, once it has said its report. Claude Code tears down a worktree
 its `-w` session entered when that job ends by itself, keeping the branch; the node checks a plane out again from its
@@ -2045,6 +2066,9 @@ claude mcp add --scope user pilot-desk -- pilot mcp --node desk:7700   # a node 
 
 Every tool also takes an optional `node` argument (a name such as `DE1`, a host, or `host:port`, as `pilot nodes` lists
 them): a call with it runs on that node, a call without it on the server's own node. Resources stay on the server's node.
+The exceptions offer no `node` and refuse one: `nodes`, `nodes_add`, `nodes_remove` and `gui_overlaps` are about the
+server's own machine and run there even when the server was started with `--node`, and `node_label` and `node_taint`
+name their node in their first argument. `connect` keeps its own `node` argument, the node to pair with.
 A command that needs a path on the target machine (`--repo` of `flight_create` and the issue tools) says in its schema
 that on another node it is required and is that machine's checkout path; the refusal for a missing one names the node and
 points to the `repos` tool (`pilot repos --node <node>`) to learn it.
@@ -2691,8 +2715,9 @@ is tried again in 10 min. Five refusals in a row for one reason, over at least t
     push's message; a repeat updates it, and a push that goes through closes it. Once closed, the same reason raises no second card until a
     fresh watchtower starts; the node's log has every refusal. The watchtower is not told of it.
 - **The digest**, at 08:00 and 18:00 local time (`pilot digest` for one now): a For-you card of what landed, what the
-  node and the watchtower handled, line by line, and what is parked (held flights, failed legs, open cards). A newer
-  digest closes the last. It needs nothing of you, so it is not pushed.
+  node and the watchtower handled, line by line, and what is parked (held flights, failed legs, open cards). Each one is
+  raised, whatever was dismissed before, and covers everything since the last digest, also after a restart (12 hours with
+  none before it). A newer digest closes the last. It needs nothing of you, so it is not pushed.
 - **Budgets** are applied by the node: a worker past its leg's budget rings with **Extend** (by half) and **Redo leg**,
   and keeps working until you choose. `pilot leg extend <tokens>` raises it by hand.
 
@@ -2773,6 +2798,17 @@ what goes on here (`NodeLan.OpenInfo`, `NodeInfo.Unpaired`): no sessions, no eve
 under the name of the machine it comes from (`SE2/gui`), so it passes for nobody here, the watchtower least. Hooks and the list of
 grants stay this machine's, and so does answering or revoking a grant. A grant is given by **pairing** the two machines and in no other way,
 over SSH too, and after that all they say to each other is encrypted (below).
+
+With `--node`, the reads of a paired machine answer for that node, and what they print names it where it would otherwise read as this
+machine's (#2023). `pilot spend`, `decisions`, `settings` and `job <id>` print the named node's own. The commands `job <id>` prints
+to copy, and the one `strays` (and the strays line of `status`) gives to end a process, carry `--node <name>`, since the same id on
+this machine is something else. `grants` says to run it on that node, and `grants revoke`, `settings set` and `settings setup` are
+refused there with the same advice (`settings set maintenance` excepted). A node too old to open one of these reads is an error that
+names it, its version and `pilot update --node <name>`; this machine never answers in its place.
+No command takes `--node` and ignores it. `pilot connect`, `nodes`, `nodes add`, `nodes remove` and `gui overlaps` are about
+this machine only: a `--node` naming another machine is refused, saying to run the command there, before anything is done
+(looking up a name it does not know may listen on the LAN). `PILOT_NODE` does not stop them, so they run here with it set.
+`node label` and `node taint` name their node first, and a `--node` naming another one is refused.
 **Taking a grant back ends what that machine is reading at once** (`NodeLan.EndGrantAsync`), an event stream it has open too.
 
 **A card's button gives another machine no more than the command behind it.** The person there answers this node's cards from their window,
@@ -3002,7 +3038,7 @@ beacon too; the address route works either way.
 pilot nodes                                    # the nodes announcing themselves on the LAN, by host:port; a paired one where it was proved, or that it was not reached
 pilot connect 192.168.1.20:47731               # pairs this machine with that node: each shows a code to type on the other
 pilot connect --code 123456                    # on the machine that was asked: types the code the other one shows
-pilot --node 192.168.1.20:47731 status         # any command, against that node (or PILOT_NODE=...)
+pilot --node 192.168.1.20:47731 status         # a command against that node (or PILOT_NODE=...); connect and nodes stay here
 pilot-gui --node 192.168.1.20:47731            # the whole window, its buttons and chat, on that node
 pilot grants / pilot grants revoke <id>        # on the node: which machines may command it, and taking that back
 ```
@@ -3139,8 +3175,8 @@ node's own state alone, so it answers at once: the settings rows, `Restart` and 
 checks run programs (`netsh`, `gh`), so they have their own route, `GET /api/v1/settings/checks`: `SetupChecks`, the
 checks as the node last measured them with `CheckedAt`, the time they were measured, and per check `Runs`, what reading it
 runs (`runs netsh`, `runs gh, which asks GitHub`) for a page's "checking…" line. They are cached for 10 seconds;
-`?refresh=true` runs them again, and `setup node <check>` refreshes them after its fix. Both routes are this machine's
-alone. `set node <key> …` answers with the changed setting's new row in `CommandResult.Setting` (a `SettingRow`, as the page
+`?refresh=true` runs them again, and `setup node <check>` refreshes them after its fix. A paired machine reads both routes
+too (a grant's on the LAN): a secret's row says only that it is set. Changing a setting stays this machine's. `set node <key> …` answers with the changed setting's new row in `CommandResult.Setting` (a `SettingRow`, as the page
 would show it after the change, on every path that saved it, the command-line-wins one included), so a page shows the new
 value from the answer and need not read the page again. `pilot settings` reads both routes and prints the checklist and
 the settings.
@@ -3228,7 +3264,7 @@ not say it again, and a move of the flight starts a new one; a restarted node on
 is said again either. **Opus
 thinks**: the `investigator` role (`investigator-range`, `opus..opus-high` unless set, separate from the watchtower's range) is a short
 session the node starts with the evidence in its brief, on a find-the-cause task, a flight past its stale bound, a card about to ring the
-person, and the digest (#1701): an open digest is taken only when it carries news, an item (a landed flight, a Handled line of a kind that is not routine, a Parked flight, failed leg, open card or follow-up, a stale item, each keyed by what it is about) that the digest an investigator last decided did not already list. Routine is the investigator's own Handled lines (start, join, outcome, gate, allowance), a peer going away and coming back, an idle-maintenance run, an archive-sweep summary, a successful self-update, a branches line that deleted and failed nothing and the whole part about what the node did and spent; a digest with none but those starts no run (the log says which digest it was compared with), so a run no longer feeds the next digest's run. A run released with no outcome decided nothing, and a restart reads the decided digest back from the store. A run ends with exactly one outcome: an issue plus a flight (`pilot investigated <subject> issue`), an action
+person, and the digest (#1701): an open digest is taken only when it carries news, an item (a landed flight, a Handled line of a kind that is not routine, a Parked flight, failed leg, open card or follow-up, a stale item, each keyed by what it is about) that the digest an investigator last decided did not already list. Routine is the investigator's own Handled lines (start, join, outcome, gate, allowance), a peer going away and coming back, an idle-maintenance run, an archive-sweep summary, a successful self-update, a disk sweep, a fresh watchtower and its wait to start, a branches line that deleted and failed nothing and the whole part about what the node did and spent; a digest with none but those starts no run (the log says which digest it was compared with), so a run no longer feeds the next digest's run. A low disk, a failed watchtower start and anything that rings stay news. A run released with no outcome decided nothing, and a restart reads the decided digest back from the store. A run ends with exactly one outcome: an issue plus a flight (`pilot investigated <subject> issue`), an action
 recorded with its reason (`action`; on a card about a process, an issue or action outcome also holds that process for a day as a person's dismissal does, PIL1709; likewise a worker's wait on a person, until the wait changes or the worker works again, PIL1768; a person's dismissal of such a card holds only that one wait, so a changed question or a later wait rings again; likewise a worker's stall (worker-idle), until the worker takes a turn, PIL1988), or one notification to the person that says what was tried (`ring`). A nothing-to-plan card whose report still stands (no wait for a PR) is not closed by `issue` or `action`: it moves to For you with the run's words, as only the person can withdraw the flight, and the watch raises such a card again, once per node run, when the node had closed it (#2167). An issue outcome naming a flight it made holds the stuck leg for it only when that flight is in the leg's own repo, the leg was started before the run and its worker is stuck (not working); a leg it started again during the run, a working worker or a flight of another repo holds nothing without `flight create --unblocks` (#1721, #1768, #1939). With autopilot on nothing rings
 the person unless a run decided it. What a run's own session flags (`raise <subject> for-you`) is raised held (`CardRow.Held`: open, in Handled, shown, counted and notified by no client) until the run ends: with `issue` or `action` its title and words are quoted in the run's one Handled line and the card is closed and taken out of the live state (`pilot card show` still finds it); with `ring`, a timeout, an ended or crashed session, the switch turned off or a node restart with no live run it is shown in For you, with one line saying why (pilot #2220; a restart that adopts the run gives it its flags back). So a run ends with `ring` when the person has to do something (a run live when the node restarts is taken up again by the next node from its start line and its live session, its outcome accepted and its time counted from its start; a session whose outcome was in already is ended; a card waiting with no live run still rings at the next node's first look, saying so; the day's
 count and the triggers taken are read back from the start lines the runs leave). An investigator runs `create-issue`, `create-flight`, `go-around` and
@@ -3391,7 +3427,7 @@ under the repo roots too. Defender shows its exclusions to an elevated process o
 to tell and says so, offering the (idempotent) fix.
 
 The **Merge guard** check (`setup node merge-guard`, not optional) says whether `~/.claude/settings.json` has the merge
-guard for this binary: a user-wide `PreToolUse` hook on the tools that run a shell line (matcher `Bash|PowerShell|Monitor`) running
+guard for this binary: a user-wide `PreToolUse` hook on the tools that run a shell line, and on `Grep`, `Glob` and `Read` (matcher `Bash|PowerShell|Monitor|Grep|Glob|Read`) running
 `pilot-node merge-guard` (see Hooks). It is TODO until its button (or `pilot-node setup`, or `pilot settings setup
 merge-guard`) installs it; a guard for another path of the binary, or an older one on fewer tools, fails it until the
 fix replaces it, and a second install changes nothing.
@@ -3469,6 +3505,27 @@ Every job a session, an assistant, the lookout or the watchtower hands the node 
 command) and every leg check is reviewed before it runs (#224). `ScriptGate` asks `IScriptReviewer`: the shell's own parser first, then one Haiku
 call with a fixed prompt. A destructive line (`rm -rf`, `Remove-Item -Recurse`, `git branch -D`, a force push, `git reset --hard`, `gh pr close`, a
 kill) needs an `# evidence:` comment naming the thing and how it was shown safe, or a guard that exits before it.
+**An overwrite in the scratch folder needs none** (#2152): `>`, `2>`, `Set-Content`, `Out-File`, a file opened to write or a program's `-o`, when
+the text shows by full path that the target is inside the scratch folder of the session that hands the script over
+(`<Claude profile>/jobs/<id>/tmp`), or inside a folder the script itself makes new in this run (`mktemp -d`, `tempfile.mkdtemp`, a `mkdir` that
+fails when the folder is there and stops the script). Refused without evidence, as before: a delete or a move away, there too; another session's
+jobs folder; a path that leaves by `..`; a target the text does not show; one under `$CLAUDE_JOB_DIR` (a job does not have it set); and every
+other target. Which folder is the session's comes from the node's own session row (its job now and the ones it ran as before, those on disk),
+never from the script or the model. A leg check, a peer node's hand-over and a sender the node only knows by name get none; the new-folder rule
+holds for every script.
+Three things need no evidence (#2124, #2147). Each is judged by what the text does, never by where it came from: a committed file is not trusted,
+since a worker can commit anything to its plane.
+- **A variable of the job's own process** removed or changed (`Env:`, `unset`, `env -u`, `os.environ`, `SetEnvironmentVariable` with no target or
+  `Process`). The node's scan takes a `Remove-Item` whose every path is on the `Env:` drive for no delete (one more path elsewhere makes it one),
+  reads the program behind a wrapper (`env -u NAME rm -rf build` is an `rm -rf`), and names each such line to the model. A lasting variable
+  (`setx`, `SetEnvironmentVariable` for User or Machine, `HKCU:\Environment`) needs evidence.
+- **A child the script started.** The node's scan accepts `kill $!`, or `kill` with signal switches and one variable set nowhere but by `=$!`, and
+  `Stop-Process` or `taskkill` on the `Id` of a variable set nowhere but by `Start-Process -PassThru`. In PowerShell that variable may stand only
+  before a member (`$p.HasExited`) or as the test of an `if` or `while`, since a parameter list or `($p) = ` binds it too. Anything else on the
+  line, another target or a variable also set or bound some other way is refused. For what it cannot read (a Python `Popen`) the model has the same rule: a kill by the handle or id
+  that starting the process gave is fine, one by name, pattern, argument, file or listing is not.
+- **A file put back.** An overwrite of a file inside the job's folder whose bytes the script read first and writes back in a `finally` or `trap`.
+  Only the model judges this.
 A line that runs something the script decoded (`base64 -d | bash`, `pwsh -EncodedCommand`) goes to the model only when the review can read what
 runs (#2127, below). Else it is refused with no model call, whatever a kept run said, since nobody can read what runs (#2073), and the reason says
 what was not read: write the script out as plain text, or press Overrule and run on the card. Decoded data that is never run is not held.
@@ -3510,10 +3567,26 @@ result is taken over only when it read the same files with the same text. The fi
 - **Refuse:** nothing runs. A session's run is answered at once with the line and the reason, and a For-you card (`script-refused`) names the
   session, folder and line: one per session and folder, closed by a later reviewed run from it in that folder or by its end. A leg check becomes a
   failed `CheckRun` (its `Review` member set, its tail naming the line), which the finish does not retry; the leg-failed ring's cause names the line.
+- **Every refused line at once** (#2107), so a script with two problems is refused once. The model is asked for one list,
+  `"refused": [{"line": 7, "reason": "..."}]`; an answer of the older one `line` and `reason` is still read, a `destructive` entry it marked
+  `safe: false` and left out is taken too (not for a script with decoded files, whose entries may count a file's lines), and a `run` that names a
+  refused line is a refusal. The node adds its own lines: each destructive line with no evidence and no guard (those of decoded files too), and,
+  where it refuses with no model call, each PowerShell line in a bash script and each thing it cannot read. A syntax error stays one line, as what a
+  parser says after the first is not reliable. Lines are in order, one entry a line, except that several findings in a decoded file share the
+  script's line. The refusal's text stays one line (`refused by the script review: line 7 (...): why; line 14 (...): why. ...`), the card's title
+  names the lines, its detail holds a `Refused line N:` and `Reason:` pair for each, and a job's row keeps the list (`ScriptReviewRow.Refused`,
+  only for two or more; `Line`, `LineText` and `Reason` stay the first, so an older reader still sees it). Ten are written out
+  (`ScriptReviewWords.MaxRefused`) and the rest counted. node.log names the line numbers only.
 - **Skips:** the person's own CLI and the GUI (`Standing.Person`), the node's own steps, and the `plane-test` and `plane-build` lines the node
   composes from CI's commands. An `--on-node` hand-over is reviewed by the node that receives it.
 - **Cache:** run and refuse verdicts are kept by SHA-256 of shell, folder and text (for a script file also its path and command; `script-reviews.json`, at most 500), so a repeat of the same
   text in the same folder makes no call. A kept refusal of a parser or of one of the node's scans is looked at again, so a fix to them frees a script.
+  Beside each verdict is what it was judged under (`judged`, today a rules number, `ScriptJudged`): a kept refusal judged under other rules is
+  asked again once. A kept run judged under rules older than the last change that refuses more (the search rule, #2256) is asked again once too; an
+  overrule stands. Raise the number when the rules loosen or tighten, and the oldest a run stands under (`RunsStandFrom`) only when they tighten.
+  `judged` also names the scratch folders the model was told of (#2152): a kept refusal stands only for the same folders, and a kept run that had
+  folders only for the same ones, so the same text from another session is reviewed again. The key and the card's detail do not hold them.
+  `ScriptReviewLiveTests` asks the real model the rules' pairs (`PILOT_LIVE_CLAUDE=1`).
 - **Two tries:** how long the model thinks varies several-fold between runs of the same prompt, so a slow review gets a second call before any card
   (#2092). A second call starts beside the first once it has run 35 s, or at once when it ends sooner with an answer that cannot be read (#2101), if
   any time is left. There are never more than two, and the first readable verdict of either decides while the other call is cancelled. Both end 80 s
@@ -3697,7 +3770,9 @@ rest of what its programs send is done as the session's. A job is started for a 
 
 **Over MCP** it is the session whose process holds the connection to the node's port (`McpCallers`), whatever the client calls itself and whichever
 token it brings: a call from another session's process is that other session's. One from a process of no session's that is known is refused with a
-session's token, and with the person's it counts as sent by nobody that was seen.
+session's token, and with the person's it counts as sent by nobody that was seen. The watchtower is known by the process that the node started,
+as the listing leaves its stream session out, and only the newest one counts: one replaced in the middle of its turn is refused. Where `claude`
+on the PATH is `claude.cmd` (an npm install on Windows) the node starts `cmd.exe`, and the watchtower is the Claude Code that one runs.
 
 A refusal that rests on this says what the node went by, and so do the Handled line and `node.log`. A window or a terminal that a session
 opened is the session's as long as that one stands above it, so open your own for a yes that is yours. On Windows an id is handed out
@@ -3899,7 +3974,7 @@ node, a slow one or a hook it cannot read prints nothing, which lets the stop th
 
 **The merge guard: merges lead back to the node.** `pilot-node merge-guard` is a second hook, installed user-wide by
 `pilot-node setup` (the **Merge guard** check; `pilot-node hooks remove` takes it out with the others) as a `PreToolUse`
-HTTP hook on the tools that run a shell line (`Bash`, `PowerShell`, the sessions' main shell on Windows, and `Monitor`) to
+HTTP hook on the tools that run a shell line (`Bash`, `PowerShell`, the sessions' main shell on Windows, and `Monitor`), and on `Grep`, `Glob` and `Read` for the search rule, to
 `POST /api/v1/hooks/guard` on the hooks port, with the same token and `X-Pilot-Session: $PILOT_SESSION` (`allowedEnvVars`), timeout 5 s:
 above what the guard gives git in all (2 s a call, and no further one once they took 2 s), as a deny that arrives after the timeout is
 lost and the call runs. The `pilot-node merge-guard` command stays for a node that serves no hooks port. It binds the sessions the node
@@ -3925,8 +4000,9 @@ button on the flight's card), a command with a part that merges, or writes to `m
 
 **A job is read as the shell is.** What a session of the node's hands it to run (`pilot run`, a `--restart-if`, a run for another node,
 `pilot bench`, a leg's check) the node reads in the same way before it is reviewed or queued, and refuses in the same words
-(`MergeGuard.DecideJob`). The person's own runs, and their own sessions', are not read. The guard covers the ways that come up, never all
-there are: it keeps a session to the node's way of merging, and what the account may do at all is GitHub's to say.
+(`MergeGuard.DecideJob`). The merge rule does not read the person's own runs, nor their own sessions'; the search rule below does read their
+sessions'. The guard covers the ways that come up, never all there are: it keeps a session to the node's way of merging, and what the account
+may do at all is GitHub's to say.
 
 A line is split on `&&`, `||`, `;`, `|`, `&`, newlines, backticks and parentheses outside quotes and each part is matched, after
 leading `VAR=x`, shell keywords (`if`, `then`, `do`, `!`, `{`…) and wrappers (`sudo`/`env`/`command`/`nice`, `timeout <duration>`,
@@ -3948,6 +4024,36 @@ resolved as the node does, without asking it: the `machine` it saved in `setting
 `PILOT_MACHINE`, else the machine name's; a `claude` call without `--bg` or a name passes. Every brief (worker, validator, planner,
 reviewer, PR reviewer, watchtower) tells the session the same rule, with the node's machine code written out. Everything else, a push of a
 flight branch included, passes untouched.
+
+**The search guard** is a third rule of the same handler (#2256; `MergeGuard.Search.cs`, `MergeGuard.SearchTools.cs`, `SearchPlaces`). Unlike
+the other two it binds **every session on the machine, the person's own too**, and never a line the person types themselves. It refuses:
+
+- a recursive search (`find`, `Get-ChildItem -Recurse`, `ls -R`, `dir /s`, `grep -r`, `rg`, `fd`, `findstr /s`) that starts at a drive's root,
+  at the folder of all home folders, at a home folder or a OneDrive folder, or at any folder that holds one of these;
+- anywhere under OneDrive, a search of contents (`grep`, `rg`, `Select-String`, `findstr`, and a listing handed by `-exec`, `xargs` or a
+  PowerShell pipe to one of these or to `cat`, `head`, `tail`, `wc`, `strings`, `file`, `md5sum`, `sha1sum`, `sha256sum`, `7z`, `unzip`,
+  `zipinfo`, `tar`, `exiftool`, `Get-Content` or `Get-FileHash`; any other program, and a `ForEach-Object` block, is not seen) and a
+  recursive listing that names no file extension, since reading any part of a file that is online only downloads it;
+- with Claude Code's own tools: a `Grep` or `Glob` that searches as widely (a `Grep` anywhere under OneDrive, a `Glob` there that names no
+  extension), and a `Read` of a file with the attribute `0x400000` (recall on data access, which only Windows sets; a network path is not asked).
+
+A search of a closer subfolder passes, as does any line the reader cannot make out (fail-open). The refusal names the better command. The shell
+line is read by the merge guard's own reader, so wrappers, `bash -c`, `cd`, variables set in the line (one that holds only a place, such as
+`$HOME`, `~` or `/`, included) and the words of a `for` or `foreach` count, and `find` is read as Git Bash's or as Windows' own by its switches.
+After a `cd` to a folder the line does not say (`cd -`, `cd "$(mktemp -d)"`) a relative path is not read. A folder is OneDrive's when it is one
+the client's variables name or lies in one, or is called `OneDrive`, `OneDrive - ...` or `OneDrive-...` (the last as written here, so a clone
+named `onedrive-sync` is not). A node whose installed hook has the older matcher (no `Grep`, `Glob` or `Read`) is told so on the **Merge
+guard** check, and the guard must be installed again (`pilot settings setup merge-guard`).
+
+A job is read too (`pilot run` and its `--restart-if`, a bench's lines, a leg's check), before anything is reviewed or queued, whoever's session
+hands it over, from this machine or another. A run for another node (`--node`) is read by that node, which alone knows its home and OneDrive
+folders, and its refusal comes back to the sender. What a line reader cannot see (`os.walk`, `Path.rglob`, a recursive glob in a script) is the
+script review's to refuse; a run verdict it kept from before this rule is asked again once.
+
+Time per shell line, the guard's median of 5000 calls on DE1 (Release), without the search rule and with it: in a plane, `git status` 45 and
+46 µs, `rg x src` 46 and 75 µs, a 40-line heredoc commit 67 and 68 µs; in a person's own session, `git status` 4 and 9 µs, `rg x src` 3 and
+11 µs, the heredoc commit 23 and 59 µs. A `Read` through `pilot-node merge-guard` took 222 ms (median of 30, process start included; the HTTP
+hook was not timed).
 
 **The test guard** is a second rule of the same handler (one entry installed and checked, not two; `TestGuard`). In a session the node
 started (worker, validator, planner, reviewer, fixer, watchtower) it refuses a direct `dotnet test` and a `dotnet build` of a `.sln`,
@@ -3998,7 +4104,7 @@ runs (in `devenv` and MSBuild `/nodemode` workers) is not seen; and a solution-w
 direct child, though other projects may still compile. A shared helper can so be ended under such a build. The node's own jobs are no
 clients of one (`BuildEnvironment` turns node reuse and shared compilation off). The strays also ride on the machine row (`MachineRow.Strays`, optional, so `NodeWire.Version`
 stays), which `pilot strays` lists with each one's why, command line and kill command, and the Machine part of `pilot status` shows
-as a `strays` line with one line under it for each. The sweep remembers a session's last process (pid and start, the first start seen for
+as a `strays` line with one line under it for each (with `--node`, both name the node and their commands carry `--node`). The sweep remembers a session's last process (pid and start, the first start seen for
 that pid) in memory only, so that a leftover of a session that ended can be tied to it by the lost parent's pid; a pid whose start
 changes while the session lives is forgotten, and a session that ends across a node restart is tied only by its folder or command line,
 so it is named on a card and never ended: a safe limitation.
@@ -4016,6 +4122,11 @@ A session the API stopped (its transcript's `apiError`, `usage_limit_reached` wi
 | (cards) | `answer card/<id> <choice>`, `dismiss card/<id> [why]`: verbs on `POST /api/v1/commands`. |
 | `GET /api/v1/sessions/<id>/transcript?after=<n>` | A session's transcript as entries after the n-th (its last 300 without one); a grant's on the LAN. |
 | `GET /api/v1/chat?after=<n>` | The watchtower's conversation as one feed across every watchtower there has been: a `ChatPage` of entries after the n-th (the last 300 without one) with a `divider` entry where a fresh watchtower began, whether it is working, its pending question and choices, and what is queued for it (see The chat); a grant's on the LAN. |
+| `GET /api/v1/jobs/<id>` | One job's row, live or kept on the node's disk after it left the live state; 404 when there is none; a grant's on the LAN. |
+| `GET /api/v1/spend?window=` | What the token ledger says was spent over `5h`, `today` or `week`; `/spend/waste`, `/spend/flight?code=` and `/spend/tokens` read the same ledger; a grant's on the LAN. |
+| `GET /api/v1/logs?which=gui\|node&tail=` | The end of the node's `logs/gui.log` and `logs/node.log` (both without `which`, 50 lines without `tail`), with the machine's name; a grant's on the LAN. |
+| `GET /api/v1/decisions?flight=&kind=&since=` | The black box's decisions, oldest first; a grant's on the LAN. |
+| `GET /api/v1/settings`, `/api/v1/settings/checks` | The node's settings and setup checks (see Settings); a grant's on the LAN, read only. |
 | `GET /api/v1/jobs/<id>/log` | The end of a job's output: its last 200 lines from its last 64 KiB, the log's length, and whether it was clipped; a grant's on the LAN. |
 | `GET /api/v1/repos` | The repos a flight can be made in, with their GitHub names; a grant's on the LAN. |
 | `GET /api/v1/repos/status` | Each repo's state, a `RepoStatus[]` from the node's cache (see Repo status); `?refresh=true` waits for a fresh read. A grant's on the LAN. |
@@ -4026,7 +4137,7 @@ A session the API stopped (its transcript's `apiError`, `usage_limit_reached` wi
 | `POST /api/v1/pair-back` | The end of a pairing, over the encrypted connection: the asker says that this node's code was typed right there, and is let in. |
 | `GET /api/v1/caller` | Whether the node sees an assistant in the program that asks (Who is speaking), for a command of that program to another machine's node. This machine only. |
 | `POST /api/v1/hooks` | One Claude Code hook's stdin, as `pilot-node hook` forwards it, or as Claude Code's HTTP hook posts it to the loopback hooks port 47733 (from a program of the node's own user, with the bearer token from `hook-token`, 401 without); 204, or the answer to a Stop it holds or a permission it allows. |
-| `POST /api/v1/hooks/guard` | A shell call's PreToolUse (Bash, PowerShell, Monitor), on the hooks port like the route above: the merge guard's or the test guard's deny, or 204. |
+| `POST /api/v1/hooks/guard` | The PreToolUse of a shell call (Bash, PowerShell, Monitor) or of a Grep, Glob or Read, on the hooks port like the route above: the merge guard's, the search rule's or the test guard's deny, or 204. |
 
 HTTP responses come in a `ResponseEnvelope` (`response`, `error`, `statusCode`, `success`); stream events are sent
 bare, each with its `kind` and `seq`. A client that falls behind is closed and resumes with `since`.

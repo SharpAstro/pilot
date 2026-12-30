@@ -59,7 +59,7 @@ public sealed class RepeatDetector(NodeState state, FailureLedger failures, Time
         "pr-fix-failed", "pr-fix-capped", "pr-fix-ended", "pr-fix-follow-up-failed", "pr-fix-follow-up-conflict", "pr-recheck-failed", "open-pr-review-failed",
         // The node, its watchtower, designer or jobs, or the machine it runs on.
         "watchtower-down", "watchtower-refused", "push-unsent", "watchtower-churning", "watchtower-still-full", Compactor.RefusedKind, "store", "designer-say-failed",
-        "node-down", "node-in-job", "node-restart-loop", "busy-process", "stray-process", "poller-caller", "toasts-broken",
+        "node-down", "node-in-job", "node-restart-loop", "busy-process", "stray-process", "poller-caller", "toasts-broken", WatchdogWatch.Kind,
         "job-idle", "job-long", "job-told-unanswered", "job-untold",
         // A create cut off by a restart or a crash, or a successor node that did not start: neither is scheduled, so twice on one subject is a cause that came back (#2126).
         FlightCommander.CutOffCreateKind, NodeRestarter.FailedKind,
@@ -87,7 +87,7 @@ public sealed class RepeatDetector(NodeState state, FailureLedger failures, Time
         "branch-kept", "adopt-at-risk", "overlap", "pr-review-ready", "pr-review-merge", "pr-review-waiting", "pr-fix-offer",
         "pr-fix-head-moved", "pr-closed-issue", "pr-recheck-conflicts", "pr-review-no-fixer", "follow-up-no-flight", "landed-follow-up-no-flight",
         // A question or a wait on a person, one card per ask.
-        CardKinds.SessionWaiting, "worker-waiting", "owner-decision", "pr-review-design", "assistant-ask", "watchtower-ask", CardKinds.PairAsked, CardKinds.PairReply, CardKinds.PairCode, CardKinds.FleetUnheard,
+        JobRunner.PausedKind, CardKinds.SessionWaiting, "worker-waiting", "owner-decision", "pr-review-design", "assistant-ask", "watchtower-ask", CardKinds.PairAsked, CardKinds.PairReply, CardKinds.PairCode, CardKinds.FleetUnheard,
         // A planner's question, or its report that the flight has nothing to plan (#1929): a question to the person, one card per ask, not a fault.
         LegCommander.NothingToPlanKind, "planner-asks",
         // A flight made without all its needs (#255): the person's choice for that create (withdraw it or keep it), one card per create. Its

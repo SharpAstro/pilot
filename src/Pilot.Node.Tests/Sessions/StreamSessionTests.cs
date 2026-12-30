@@ -14,6 +14,8 @@ public sealed class StreamSessionTests
 
     private sealed class FakeProcess : IStreamProcess
     {
+        public int Id => 4100;
+
         private readonly Channel<string> _out = Channel.CreateUnbounded<string>();
         private readonly TaskCompletionSource<int> _exit = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private readonly List<string> _written = [];

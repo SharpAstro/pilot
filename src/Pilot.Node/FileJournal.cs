@@ -171,12 +171,16 @@ public sealed class FileJournal : INodeJournal, IDisposable
     /// Not bumped for <c>failing</c> on the repos row (#2090): nullable, and an older node that drops it only loses the line saying why the repos read is old, which a failing read says again.
     /// Not bumped for <c>decoded</c> and <c>notRead</c> on a job row's script review (pilot #2127): nullable, and an older node that drops them only loses the names of the decoded files and what was not read.
     /// Not bumped for <c>files</c> on a job row's script review (pilot #2128): nullable, and an older node checks no file against it anyway, so one that drops it only loses which file the review read.
+    /// Not bumped for <c>refused</c> on a job row's script review (pilot #2107): nullable, and an older node that drops it keeps the first refused line, which the row holds apart.
     /// Not bumped for <c>outsideIdleCpuPercent</c> and <c>outsideBelowNormalCpuPercent</c> on the machine row (pilot #2156): nullable, and an older node that drops the two only counts all outside load again.
     /// Not bumped for <c>machine</c> on a job row: nullable, and an older node ends no job with the machine that asked for it, as before.
     /// Not bumped for <c>madeOn</c> on a leg's artifact: nullable, and an older node that drops it when it compacts the snapshot opens every artifact as one made here, as it did before there was a name; nothing breaks.
     /// Not bumped for <c>fixPr</c> on a planner question (pilot #2167): nullable, and an older node that drops it shows the wait as a nothing-to-plan report, whose card it never raised, so Plan again or Withdraw still end it.
     /// Not bumped for <c>given</c> on a flight's queue place (pilot #2188): nullable, and an older node that drops it ranks every placed flight ahead of the unplaced ones of its level, as before, and leaves places unmarked when it compacts the snapshot, which the next start of a newer node marks again from the decisions; nothing breaks.
     /// Not bumped for <c>peerWaiters</c> on the admission (pilot #2188): defaulted, and an older node that drops it only orders its flights by its own rows.
+    /// Not bumped for <c>pausedBy</c>, <c>pausedWhy</c> and <c>pauseCarded</c> on a job row (pilot #2015): nullable, and an older node that drops them only loses who paused a job and why, and may raise its job-paused card once more.
+    /// Not bumped for <c>repo</c> on a peer waiter (pilot #2255): nullable, the list is rewritten by every sweep, and an older node that drops it orders the peers' waiting flights as one repo's, as before; nothing breaks.
+    /// Not bumped for <c>fixDue</c> on a review (pilot #2134): nullable, and an older node that drops it only gives the repo's turn by the queue's order between a verdict and its fix, as before; nothing breaks.
     /// 21: <c>raisedBy</c>, <c>held</c> and <c>settledBy</c> on a card row (pilot #2220; <c>settledBy</c> is nullable, and an older node that drops it leaves the card open): an older node that dropped <c>held</c> would leave a held card hidden in Handled for good, and one
     /// that dropped <c>raisedBy</c> would lose whose card it was.
     /// </remarks>

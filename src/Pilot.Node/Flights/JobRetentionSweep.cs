@@ -39,7 +39,7 @@ public sealed class JobRetentionSweep(NodeState state, TimeProvider time) : Back
                 {
                     await SweepAsync(stopping);
                 }
-                catch (Exception ex) when (ex is not OperationCanceledException)
+                catch (Exception ex) when (ex is not OperationCanceledException || !stopping.IsCancellationRequested)
                 {
                     await Error.WriteLineAsync($"job retention sweep failed: {ex.Message}");
                 }

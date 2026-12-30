@@ -140,7 +140,7 @@ public sealed class PlaneOutputTests : JobTestsBase
         Row(second).WaitsOnSibling.ShouldBe(true);
         // The second slot stands idle for the hold, and the line says so and since when (PIL802).
         var idleSince = Row(second).HoldIdleSince.ShouldNotBeNull();
-        JobQueue.SlotsLine(_state.Jobs()).ShouldBe($"1 running of 2 slots, 1 idle behind the sibling hold since {LocalTime(idleSince)}, 1 waiting on a sibling hold");
+        JobQueue.SlotsLine(_state.Jobs(), idleSince).ShouldBe($"1 running of 2 slots, 1 idle behind the sibling hold since {LocalTime(idleSince)}, 1 waiting on a sibling hold");
         await CancelAll(jobs, first);
         jobs.Dispatch(JobRunner.LookAgain.Instance);
         await Until(second, j => j.State == JobState.Running);
@@ -256,21 +256,21 @@ public sealed class PlaneOutputTests : JobTestsBase
         // 1 of 3 slots runs and the head waits only on the hold: 2 stand idle, since the moment it began.
         Row(second).State.ShouldBe(JobState.Queued);
         Row(second).HoldIdleSince.ShouldBe(began);
-        JobQueue.SlotsLine(_state.Jobs()).ShouldBe($"1 running of 3 slots, 2 idle behind the sibling hold since {LocalTime(began)}, 1 waiting on a sibling hold");
+        JobQueue.SlotsLine(_state.Jobs(), began).ShouldBe($"1 running of 3 slots, 2 idle behind the sibling hold since {LocalTime(began)}, 1 waiting on a sibling hold");
 
         // The hold goes on: a later job it shares the clone with joins it, and the time stays the first one.
         clock.Advance(TimeSpan.FromHours(1));
         var third = Hand(jobs, "echo 'three'; sleep 20", PlaneIn("pil3"));
         Row(third).HoldIdleSince.ShouldBe(began);
         Row(second).HoldIdleSince.ShouldBe(began);
-        JobQueue.SlotsLine(_state.Jobs()).ShouldBe($"1 running of 3 slots, 2 idle behind the sibling hold since {LocalTime(began)}, 2 waiting on a sibling hold");
+        JobQueue.SlotsLine(_state.Jobs(), began).ShouldBe($"1 running of 3 slots, 2 idle behind the sibling hold since {LocalTime(began)}, 2 waiting on a sibling hold");
 
         // A job that holds no clone starts ahead of the held ones and takes a slot; one idle is still the hold's doing.
         var free1 = Hand(jobs, "echo 'free1'; sleep 20", PlaneIn("pil4"));
         await Until(free1, j => j.State == JobState.Running);
         Row(free1).HoldIdleSince.ShouldBeNull();
         Row(second).HoldIdleSince.ShouldBe(began);
-        JobQueue.SlotsLine(_state.Jobs()).ShouldBe($"2 running of 3 slots, 1 idle behind the sibling hold since {LocalTime(began)}, 2 waiting on a sibling hold");
+        JobQueue.SlotsLine(_state.Jobs(), began).ShouldBe($"2 running of 3 slots, 1 idle behind the sibling hold since {LocalTime(began)}, 2 waiting on a sibling hold");
 
         // The last slot is taken: nothing stands idle, so the field is cleared and the line is as it was before.
         var free2 = Hand(jobs, "echo 'free2'; sleep 20", PlaneIn("pil5"));
@@ -284,7 +284,7 @@ public sealed class PlaneOutputTests : JobTestsBase
         await CancelAll(jobs, free2);
         jobs.Dispatch(JobRunner.LookAgain.Instance);
         Row(second).HoldIdleSince.ShouldBe(clock.GetUtcNow());
-        JobQueue.SlotsLine(_state.Jobs()).ShouldBe($"2 running of 3 slots, 1 idle behind the sibling hold since {LocalTime(clock.GetUtcNow())}, 2 waiting on a sibling hold");
+        JobQueue.SlotsLine(_state.Jobs(), clock.GetUtcNow()).ShouldBe($"2 running of 3 slots, 1 idle behind the sibling hold since {LocalTime(clock.GetUtcNow())}, 2 waiting on a sibling hold");
 
         await CancelAll(jobs, first, free1);
     }
@@ -319,10 +319,10 @@ public sealed class PlaneOutputTests : JobTestsBase
         };
 
         // Idle slots, a hold that began at 22:43, and every queued job on a sibling hold: the sibling hold, with the count of the waiting.
-        JobQueue.SlotsLine([Make("j1", JobState.Running), Make("j2", JobState.Running), Make("j3", JobState.Queued, true, since), Make("j4", JobState.Queued, true, since)])
+        JobQueue.SlotsLine([Make("j1", JobState.Running), Make("j2", JobState.Running), Make("j3", JobState.Queued, true, since), Make("j4", JobState.Queued, true, since)], since)
             .ShouldBe($"2 running of 4 slots, 2 idle behind the sibling hold since {LocalTime(since)}, 2 waiting on a sibling hold");
         // A queued test that waits for its own plane's build only: the build hold, and no sibling count.
-        JobQueue.SlotsLine([Make("j1", JobState.Running), Make("j3", JobState.Queued, false, since.AddMinutes(3)), Make("j4", JobState.Queued, false, since)])
+        JobQueue.SlotsLine([Make("j1", JobState.Running), Make("j3", JobState.Queued, false, since.AddMinutes(3)), Make("j4", JobState.Queued, false, since)], since)
             .ShouldBe($"1 running of 4 slots, 3 idle behind the build hold since {LocalTime(since)}");
         // The field says a hold left a slot idle, but none is free by the rows: the old text.
         JobQueue.SlotsLine([Make("j1", JobState.Running), Make("j2", JobState.Running), Make("j5", JobState.Running), Make("j6", JobState.Running), Make("j3", JobState.Queued, true, since)])

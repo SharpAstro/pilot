@@ -1,4 +1,5 @@
 using Pilot.Contracts;
+using Pilot.Node.Sessions;
 
 namespace Pilot.Node.Flights;
 
@@ -20,13 +21,40 @@ public sealed record GateOutcome(ScriptReviewRow? Review, string? Stopped)
 /// (<see cref="StandingKind.Person"/>), the node's own steps (BuildSeed) and the plane-test and plane-build lines, which the node composes from
 /// CI's own commands rather than being handed them.
 /// </summary>
-public sealed class ScriptGate(NodeState state, IScriptReviewer reviewer, ScriptReviewCache? overruled = null)
+/// <param name="profile">Claude Code's profile folder, under whose <c>jobs</c> a session's scratch folder is (#2152); with none, no session has one.</param>
+public sealed class ScriptGate(NodeState state, IScriptReviewer reviewer, ScriptReviewCache? overruled = null, ClaudeProfile? profile = null)
 {
     /// <summary>The kept overrules (Run anyway, #224) the gate looks at before it asks for a review; a gate made with none keeps them in memory only.</summary>
     private readonly ScriptReviewCache _overruled = overruled ?? new ScriptReviewCache(null);
 
     /// <summary>The label of the choice that overrules a refused or unreviewed script (#224); the verb is <see cref="Verbs.RunAnyway"/>.</summary>
     public const string RunAnywayLabel = "Overrule and run";
+
+    /// <summary>
+    /// The <c>tmp</c> folder of each Claude Code job the session of <paramref name="sessionKey"/> runs or ran as (#2152), read from the node's own
+    /// row for it; null when there is no row here, or none of the folders is there.
+    /// </summary>
+    private string[]? ScratchOf(string? sessionKey)
+    {
+        if (profile is null || sessionKey is not { Length: > 0 })
+        {
+            return null;
+        }
+        var rows = state.Sessions().ToList();
+        var row = rows.FirstOrDefault(r => r.Id == sessionKey) ?? rows.FirstOrDefault(r => r.SessionId == sessionKey || r.EarlierSessionIds?.Contains(sessionKey) == true);
+        if (row is null)
+        {
+            return null;
+        }
+        var folders = (row.EarlierSessionIds ?? []).Select(id => id.Length > 8 ? id[..8] : id)
+            .Prepend(SessionJobs.CurrentJobOf(row))
+            .Where(ClaudeProfile.IsSafeId)
+            .Distinct(StringComparer.Ordinal)
+            .Select(job => Path.GetFullPath(Path.Combine(profile.Root, "jobs", job, "tmp")))
+            .Where(Directory.Exists)
+            .ToArray();
+        return folders.Length > 0 ? folders : null;
+    }
 
     /// <summary>The overrule kept for <paramref name="request"/>, as the review that lets it run; null when the person never overruled it.</summary>
     private ScriptReviewResult? OverruleOf(ScriptReviewRequest request) =>
@@ -79,7 +107,11 @@ public sealed class ScriptGate(NodeState state, IScriptReviewer reviewer, Script
     /// session's id (or name when it has no row), the subject of the cards; null for a sender that is no session.
     /// </summary>
     /// <param name="readFiles">False for a line whose script file is not the one a review would find from <paramref name="cwd"/> (a bench's).</param>
-    public async Task<GateOutcome> ForJobAsync(string line, string cwd, string handedBy, string? sessionKey, CancellationToken cancellationToken, string[]? runArgs = null, bool readFiles = true)
+    /// <param name="ownScratch">
+    /// False for a sender <paramref name="sessionKey"/> does not surely name a session of this node (another node's session, or one known by its name
+    /// only): the review is then told of no scratch folder.
+    /// </param>
+    public async Task<GateOutcome> ForJobAsync(string line, string cwd, string handedBy, string? sessionKey, CancellationToken cancellationToken, string[]? runArgs = null, bool readFiles = true, bool ownScratch = true)
     {
         var (request, unshown) = Handed(line, cwd, handedBy, readFiles);
         if (unshown is not null)
@@ -97,6 +129,7 @@ public sealed class ScriptGate(NodeState state, IScriptReviewer reviewer, Script
         {
             return new GateOutcome(RowOf(overruledReview, request), null);
         }
+        request = request with { Scratch = ownScratch ? ScratchOf(sessionKey) : null };
         var result = await reviewer.ReviewAsync(request, cancellationToken);
         var row = RowOf(result, request);
         var named = request.File is { } read ? $"script {Path.GetFileName(read.Path)}" : "script";
@@ -111,7 +144,7 @@ public sealed class ScriptGate(NodeState state, IScriptReviewer reviewer, Script
                 return new GateOutcome(row, null);
             case ScriptVerdict.Refuse:
                 CloseOwn(CardKinds.ScriptRefused, subject, cwd, "refused again");
-                var refused = state.RaiseCard(CardBin.ForYou, CardKinds.ScriptRefused, subject, $"{handedBy}'s {named} in {FolderName(cwd)} was refused at line {result.Line}",
+                var refused = state.RaiseCard(CardBin.ForYou, CardKinds.ScriptRefused, subject, $"{handedBy}'s {named} in {FolderName(cwd)} was refused at {ScriptReviewWords.LinesSaid(result.RefusedLines())}",
                     DetailOf(request, result),
                     [new CardChoice { Label = "Mark it read", Verb = Verbs.Dismiss, Target = "" }]);
                 if (runArgs is not null)
@@ -183,14 +216,32 @@ public sealed class ScriptGate(NodeState state, IScriptReviewer reviewer, Script
         return (new CheckRun(NotRunExit, UnreviewedText(result)) { Review = row }, row);
     }
 
-    /// <summary>A refusal's text: the line, its text, the reason and what to do. A long line is cut, so a blob in it does not fill the reader.</summary>
-    public static string RefusalText(ScriptReviewResult result) =>
-        $"{RefusedWords}line {result.Line} ({ScriptText.CutLine(result.LineText)}): {ScriptText.Collapse(result.Reason)}. {result.Source switch
+    /// <summary>
+    /// A refusal's text, on one line: each refused line, its text and its reason, then what to do. A long line is cut, so a blob in it does not
+    /// fill the reader; lines past <see cref="ScriptReviewWords.MaxRefused"/> are counted.
+    /// </summary>
+    public static string RefusalText(ScriptReviewResult result)
+    {
+        var refused = result.RefusedLines();
+        var named = refused.Take(ScriptReviewWords.MaxRefused)
+            .Select((r, i) =>
+            {
+                var reason = OneLine(ScriptText.Collapse(r.Reason));
+                // The last one's full stop is the sentence's own; an earlier one would stand before the semicolon.
+                return $"line {r.Line} ({ScriptText.CutLine(r.LineText)}): {(i + 1 < refused.Count ? reason.TrimEnd('.') : reason)}";
+            })
+            .ToList();
+        if (refused.Count > ScriptReviewWords.MaxRefused)
+        {
+            named.Add(ScriptReviewWords.MoreRefused(refused.Count - ScriptReviewWords.MaxRefused));
+        }
+        return $"{RefusedWords}{string.Join("; ", named)}. {result.Source switch
         {
             ReviewSource.Unreadable => PlainTextWords,
             ReviewSource.Parser => ParserWords,
             _ => FixWords,
         }}";
+    }
 
     private static string UnreviewedText(ScriptReviewResult result) =>
         $"the script review could not be made: {ScriptText.Collapse(result.Reason)}. Nothing ran.";
@@ -217,15 +268,24 @@ public sealed class ScriptGate(NodeState state, IScriptReviewer reviewer, Script
     {
         // The header is read back by its lines (RequestOf, CloseOwn): a reason or line text the model wrote over several lines is made one,
         // so a line in it such as "Folder: ..." or a blank line then "Script:" cannot be read as the header's own.
-        var reason = OneLine(ScriptText.Collapse(result.Reason));
-        if (result.Source == ReviewSource.Unreadable)
-        {
-            reason = $"{reason}. {PlainTextWords}";
-        }
+        var plain = result.Source == ReviewSource.Unreadable ? $". {PlainTextWords}" : "";
         // The header is for reading: the script after it is kept exactly, since it is what Overrule and run reads back and runs.
-        var what = result.Verdict == ScriptVerdict.Refuse
-            ? $"Refused line {result.Line}: {ScriptText.CutLine(result.LineText)}\nReason: {reason}"
-            : $"Not reviewed: {reason}";
+        string what;
+        if (result.Verdict == ScriptVerdict.Refuse)
+        {
+            var refused = result.RefusedLines();
+            // A pair a line; the way out of an unreadable script is said once, with the first.
+            what = string.Join('\n', refused.Take(ScriptReviewWords.MaxRefused).Select((r, i) =>
+                $"Refused line {r.Line}: {ScriptText.CutLine(r.LineText)}\nReason: {OneLine(ScriptText.Collapse(r.Reason))}{(i == 0 ? plain : "")}"));
+            if (refused.Count > ScriptReviewWords.MaxRefused)
+            {
+                what += string.Create(System.Globalization.CultureInfo.InvariantCulture, $"\n{ScriptReviewWords.MoreRefusedLabel}{refused.Count - ScriptReviewWords.MaxRefused}");
+            }
+        }
+        else
+        {
+            what = $"Not reviewed: {OneLine(ScriptText.Collapse(result.Reason))}{plain}";
+        }
         // What the script's encoded text unpacks to (#2127): names and reasons only, never a file's text.
         var files = (result.Decoded ?? []).Where(f => f.Line > 0).Select(f => (f.Name, f.Size, f.Line, f.RunOn.Count > 0)).ToList();
         foreach (var line in ScriptReviewWords.DecodedHeader(files, result.NotRead))

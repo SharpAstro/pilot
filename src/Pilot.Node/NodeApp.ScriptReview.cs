@@ -22,10 +22,11 @@ public static partial class NodeApp
             Ledger = services.GetRequiredService<SpendLedger>(),
             Log = line => logWriter.WriteLine(line),
         });
-        builder.Services.AddSingleton(services => new ScriptGate(services.GetRequiredService<NodeState>(), services.GetRequiredService<IScriptReviewer>(), services.GetRequiredService<ScriptReviewCache>()));
+        builder.Services.AddSingleton(services => new ScriptGate(services.GetRequiredService<NodeState>(), services.GetRequiredService<IScriptReviewer>(), services.GetRequiredService<ScriptReviewCache>(),
+            services.GetRequiredService<SessionTrackerOptions>().Profile));
         builder.Services.AddSingleton(services => new ScriptOverrule(services.GetRequiredService<NodeState>(), services.GetRequiredService<ScriptReviewCache>(),
             services.GetRequiredService<TimeProvider>(), services));
         // Every LegCommander call site (Finish, Stale, Unrelated) reviews the line it runs, in place of the bare JobCheckRunner.
-        builder.Services.AddSingleton<ICheckRunner>(services => new ReviewedCheckRunner(new JobCheckRunner(services.GetRequiredService<JobRunner>()), services.GetRequiredService<ScriptGate>(), services.GetRequiredService<MergeGuard.GitQuery>()));
+        builder.Services.AddSingleton<ICheckRunner>(services => new ReviewedCheckRunner(new JobCheckRunner(services.GetRequiredService<JobRunner>()), services.GetRequiredService<ScriptGate>(), services.GetRequiredService<MergeGuard.GitQuery>(), services.GetRequiredService<SearchPlaces>()));
     }
 }

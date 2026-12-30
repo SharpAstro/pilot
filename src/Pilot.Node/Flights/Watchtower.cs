@@ -94,6 +94,9 @@ public sealed partial class Watchtower(
 
     public const string Stopped = "watchtower-stopped";
 
+    /// <summary>The Handled card that says a fresh watchtower was started, and why.</summary>
+    public const string Started = "watchtower-started";
+
     /// <summary>The Handled card that says its start waits for the 5-hour window.</summary>
     public const string Waits = "watchtower-waits";
 
@@ -1324,7 +1327,7 @@ public sealed partial class Watchtower(
         TellAllOpen();
         CountSummaryAsRetell(alreadyTold);
         state.CloseCardsAbout(Verbs.WatchtowerTarget, "a fresh one started", Down, Stopped);
-        state.RaiseCard(CardBin.Handled, "watchtower-started", Verbs.WatchtowerTarget, $"Started a fresh watchtower: {why}");
+        state.RaiseCard(CardBin.Handled, Started, Verbs.WatchtowerTarget, $"Started a fresh watchtower: {why}");
         Gate.Taken(WatchtowerGateKey);
         await StopOthersAsync(_job, cancellationToken);
         return true;
