@@ -949,7 +949,9 @@ public sealed partial class PairingTests : IAsyncLifetime
         // A relay stands where SE1 answers from here on, to read what the new stream puts on the wire.
         await using var relay = new RecordingRelay(Se1.Options.LanPort);
         var held = NodeTargets.Held();
-        held.KeepProved(held.Entries.ShouldHaveSingleItem(), relay.Endpoint);
+        // Saved as the only address: KeepProved would keep SE1's own as the earlier one, which is tried beside the relay and can win.
+        var paired = held.Entries.ShouldHaveSingleItem();
+        held.SavePaired(paired.Name, relay.Endpoint, paired.Token, paired.Host);
 
         var after = fleet.Peers().ShouldHaveSingleItem();
         after.Endpoint.ShouldBe(relay.Endpoint);
