@@ -355,6 +355,52 @@ public sealed class FlightQueueOrderTests
         }
     }
 
+    [Fact]
+    public void AGivenFlightThatWaitsForOneStillBeingPlacedIsNotLetOutBeforeIt() =>
+        // Waits both ways between two repos: f1 pulls f3 forward, whose repo's line has the given f4 and then others ahead, while f0's chain is still open.
+        NoFlightGoesBeforeOneItWaitsFor(
+        [
+            In("x", Given(Item("f0", waits: "f2"), 2)), In("y", Given(Item("f1", waits: "f3"), 2)), In("x", Given(Item("f2", waits: "f4"), 1)),
+            In("x", Item("f3", age: 0)), In("y", Given(Item("f4"), 3)),
+        ], "the reviewer's case");
+
+    [Fact]
+    public void WithWaitsBetweenReposNoFlightGoesLaterThanOneThatWaitsForIt()
+    {
+        var random = new Random(2255);
+        IssuePriority?[] levels = [IssuePriority.High, IssuePriority.High, IssuePriority.High, IssuePriority.High, IssuePriority.Urgent, null];
+        // Most flights are given and at one level: a wait only meets a given place through a chain of those.
+        for (var run = 0; run < 5000; run++)
+        {
+            var count = random.Next(5, 8);
+            // A wait only ever names a flight further along a shuffled order, so there is no cycle.
+            var order = Enumerable.Range(0, count).OrderBy(_ => random.Next()).ToArray();
+            List<QueueItem> items = [];
+            for (var i = 0; i < count; i++)
+            {
+                var at = Array.IndexOf(order, i);
+                string[] waits = [.. order.Skip(at + 1).Where(_ => random.Next(4) == 0).Select(n => "f" + n)];
+                var item = In(random.Next(2) == 0 ? "x" : "y", Item("f" + i, age: random.Next(10), level: levels[random.Next(levels.Length)], waits: waits));
+                int? rank = random.Next(5) == 0 ? null : random.Next(8);
+                items.Add(item with { Rank = rank, Given = rank is not null && random.Next(5) != 0, ReviewNext = random.Next(10) == 0 });
+            }
+
+            NoFlightGoesBeforeOneItWaitsFor(items, $"run {run}");
+        }
+    }
+
+    private static void NoFlightGoesBeforeOneItWaitsFor(IReadOnlyList<QueueItem> items, string what)
+    {
+        var at = QueueOrder.Of(items).ToDictionary(s => s.Code, s => s.Position, StringComparer.Ordinal);
+        foreach (var item in items)
+        {
+            foreach (var (_, waited) in item.Waits)
+            {
+                at[waited].ShouldBeLessThan(at[item.Code], $"{what}: {item.Code} waits for {waited}");
+            }
+        }
+    }
+
     // A level numbered over two repos: repo x's A and B are ahead of its given H, repo z's older N1 to N3 behind it, and F is not placed yet.
     private static QueueItem[] TwoRepos() =>
     [

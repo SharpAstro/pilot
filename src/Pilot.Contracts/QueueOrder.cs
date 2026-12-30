@@ -94,7 +94,7 @@ public static class QueueOrder
     /// <para>
     /// The levels are joined, most urgent first, and read from the front, each flight letting out first the flights it waits for that are not out yet.
     /// Where a flight of another repo pulls one forward inside its own level, the given flights ahead of that one in its repo's line go out before it,
-    /// except those that wait for it. So only a given place is fixed, everything else follows the rules as they change, and no flight goes later than
+    /// except those that wait for it or for another flight still on its way out: there the wait wins over the given place. So only a given place is fixed, everything else follows the rules as they change, and no flight goes later than
     /// one that waits for it, across levels too. The order of the input does not matter.
     /// </para>
     /// </summary>
@@ -114,12 +114,15 @@ public static class QueueOrder
 
         var spots = new List<QueueSpot>(listed.Length);
         var seen = new HashSet<string>(StringComparer.Ordinal);
+        // The flights Let has begun on and not yet placed: whatever waits for one of these cannot go out now.
+        var placing = new HashSet<string>(StringComparer.Ordinal);
         void Let(string key, QueueItem first)
         {
             if (!seen.Add(key))
             {
                 return;
             }
+            placing.Add(key);
             foreach (var waited in waits[key].OrderBy(k => listedAt[k]))
             {
                 Let(waited, first);
@@ -130,13 +133,14 @@ public static class QueueOrder
             if (forced && !SameRepo(item.Repo, first.Repo) && IssuePriorities.Rank(item.Level) == IssuePriorities.Rank(first.Level))
             {
                 var (line, at) = lineOf[key];
-                foreach (var ahead in line.Take(at).Where(x => IsGiven(x) && !WaitsOn(waits, KeyOf(x.Node, x.Code), key)))
+                foreach (var ahead in line.Take(at).Where(x => IsGiven(x) && !placing.Any(p => WaitsOn(waits, KeyOf(x.Node, x.Code), p))))
                 {
                     Let(KeyOf(ahead.Node, ahead.Code), ahead);
                 }
             }
             spots.Add(new QueueSpot(item.Node, item.Code, spots.Count, listedAt[key], forced ? first.Level : item.Level, dependents[key],
                 forced ? first.Code : null, forced ? first.Node : null));
+            placing.Remove(key);
         }
         foreach (var item in listed)
         {

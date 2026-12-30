@@ -24,7 +24,10 @@ public sealed partial class LegCommander
         return new Coming(_fixComing, code);
     }
 
-    private void EndFixDue(string code) =>
+    private void EndFixDue(string code) => EndFixDue(state, code);
+
+    // The watch's way in: it raises the card for a validator that will not answer.
+    internal static void EndFixDue(NodeState state, string code) =>
         state.UpdateFlight(code, f => f.Review is { FixDue: true } review ? f with { Review = review with { FixDue = null } } : null);
 
     // For a notes leg the node plans: only a review that still asks for something is marked.

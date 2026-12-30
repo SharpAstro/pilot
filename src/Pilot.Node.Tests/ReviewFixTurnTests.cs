@@ -225,6 +225,36 @@ public sealed class ReviewFixTurnTests : ReviewTestsBase
         await TheOtherGoes();
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AValidatorThatStopsWithoutAnAnswerGivesTheTurnUp(bool failed)
+    {
+        var flight = await NotesPlanned();
+        await Sweep();
+        var job = NotesLeg().ValidatorJob.ShouldNotBeNull();
+        var watch = new LegWatch(_state, (c, _) => Task.FromResult(_state.Complete(c, null)), _clock);
+        if (failed)
+        {
+            _state.PutSession(new SessionRow
+            {
+                Id = job, SessionId = job + "-0000-4000-8000-000000000000", Name = NotesLeg().Validator.ShouldNotBeNull(), Kind = SessionKind.Background, Cwd = "/work/tia1",
+                Role = SessionRole.AdHoc, Flight = flight.Code, State = SessionState.Failed, ContextTokens = 1_000, ContextWindow = 200_000, SpendWeighted = 0, Model = "claude-opus-5-5",
+                Account = "a@example.org", StartedAt = _clock.GetUtcNow(), LastRequestAt = _clock.GetUtcNow(), LastResponseAt = _clock.GetUtcNow(),
+            });
+        }
+
+        // With no session row the node starts it once more before it rings.
+        foreach (var _ in Enumerable.Range(0, failed ? 1 : 2))
+        {
+            _clock.Advance(TimeSpan.FromMinutes(10));
+            await watch.LookAsync(Ct);
+        }
+
+        Open().ShouldContain(c => c.Kind == LegWatch.ValidationStalled);
+        await TheOtherGoes();
+    }
+
     [Fact]
     public async Task ALatchedStepGivesTheTurnUp()
     {
