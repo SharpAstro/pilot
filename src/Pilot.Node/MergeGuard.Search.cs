@@ -89,7 +89,7 @@ public static partial class MergeGuard
         }
 
         // Each reading of <path> as a full path, from the folder of <command>, with what stands after a wildcard; none for a relative one where that folder is not known.
-        private IEnumerable<(string Full, string Rest)> At(Command command, string path, SearchPlaces places) =>
+        private IEnumerable<(string Full, string Pattern)> At(Command command, string path, SearchPlaces places) =>
             Expanded(path, command.PowerShell)
                 .Where(reading => !command.Lost || places.Rooted(reading))
                 .Select(BeforeWildcard)
