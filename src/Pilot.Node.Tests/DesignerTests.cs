@@ -699,6 +699,7 @@ public sealed class DesignerTests : IDisposable
         settings.ShouldContain("\"command\"");
         settings.ShouldNotContain("\"http\"");
         settings.ShouldNotContain("secret");
+        JsonDocument.Parse(settings).RootElement.GetProperty("remoteControlAtStartup").GetBoolean().ShouldBeFalse();
         NodeApp.HooksBoundPort(serving: true, options).ShouldBe(NodeWire.DefaultHooksPort);
 
         // The argument for an unbound port is the inline command entry, and a settings file left by an earlier start loses its token.
@@ -724,11 +725,12 @@ public sealed class DesignerTests : IDisposable
         var start = _workers.Started.Last();
         start.Settings.ShouldBe(settings);
         var args = ClaudeWorkerLauncher.SessionArguments(start);
-        args.ShouldContain("--settings");
+        args.Count(a => a == "--settings").ShouldBe(1);
         args[args.ToList().IndexOf("--settings") + 1].ShouldBe(settings);
         args.ShouldAllBe(a => !a.Contains(token));
 
         using var doc = JsonDocument.Parse(File.ReadAllText(settings));
+        doc.RootElement.GetProperty("remoteControlAtStartup").GetBoolean().ShouldBeFalse();
         var entry = doc.RootElement.GetProperty("hooks").GetProperty("PreToolUse")[0];
         entry.GetProperty("matcher").GetString().ShouldBe(DesignerGuard.Matcher);
         var handler = entry.GetProperty("hooks")[0];
