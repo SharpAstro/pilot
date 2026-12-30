@@ -888,7 +888,7 @@ A PR pilot did not make, in a repo it may not fly, is reviewed from its link (#1
   is judged. The sessions that judge a branch (a flight's reviewer, a PR's, a leg's validator) load the person's settings alone (`--setting-sources user`).
 - **Searches (the owner's rule, 2026-12-30).** Every brief says the same, and so do the watchtower's rules (`Briefs.SearchRule`): no recursive search at a drive's root, in the
   home folder itself or in a OneDrive folder itself, but one in the closest subfolder with the file extensions named; in OneDrive a file that is online only is skipped, since
-  reading any part of it downloads it.
+  reading any part of it downloads it. The **search guard** (below, with the merge guard) refuses such a search in every session.
 - **While GitHub refuses GraphQL (#1464).** GraphQL and REST are separate buckets, and the node holds every gh call that spends GraphQL points
   once GitHub's limit (or the node's own hold, #1403) says "rate limit". The merge path's PR and checks reads (`PullRequestAsync`,
   `PullRequestOfAsync`, `ChecksSummaryAsync`, `FailedChecksAsync` and the two reads of a rerun or a failed run) then answer over REST
@@ -3427,7 +3427,7 @@ under the repo roots too. Defender shows its exclusions to an elevated process o
 to tell and says so, offering the (idempotent) fix.
 
 The **Merge guard** check (`setup node merge-guard`, not optional) says whether `~/.claude/settings.json` has the merge
-guard for this binary: a user-wide `PreToolUse` hook on the tools that run a shell line (matcher `Bash|PowerShell|Monitor`) running
+guard for this binary: a user-wide `PreToolUse` hook on the tools that run a shell line, and on `Grep`, `Glob` and `Read` (matcher `Bash|PowerShell|Monitor|Grep|Glob|Read`) running
 `pilot-node merge-guard` (see Hooks). It is TODO until its button (or `pilot-node setup`, or `pilot settings setup
 merge-guard`) installs it; a guard for another path of the binary, or an older one on fewer tools, fails it until the
 fix replaces it, and a second install changes nothing.
@@ -3582,7 +3582,8 @@ result is taken over only when it read the same files with the same text. The fi
 - **Cache:** run and refuse verdicts are kept by SHA-256 of shell, folder and text (for a script file also its path and command; `script-reviews.json`, at most 500), so a repeat of the same
   text in the same folder makes no call. A kept refusal of a parser or of one of the node's scans is looked at again, so a fix to them frees a script.
   Beside each verdict is what it was judged under (`judged`, today a rules number, `ScriptJudged`): a kept refusal judged under other rules is
-  asked again once. A kept run and an overrule stand. Raise the number when the rules loosen.
+  asked again once. A kept run judged under rules older than the last change that refuses more (the search rule, #2256) is asked again once too; an
+  overrule stands. Raise the number when the rules loosen or tighten, and the oldest a run stands under (`RunsStandFrom`) only when they tighten.
   `judged` also names the scratch folders the model was told of (#2152): a kept refusal stands only for the same folders, and a kept run that had
   folders only for the same ones, so the same text from another session is reviewed again. The key and the card's detail do not hold them.
   `ScriptReviewLiveTests` asks the real model the rules' pairs (`PILOT_LIVE_CLAUDE=1`).
@@ -3973,7 +3974,7 @@ node, a slow one or a hook it cannot read prints nothing, which lets the stop th
 
 **The merge guard: merges lead back to the node.** `pilot-node merge-guard` is a second hook, installed user-wide by
 `pilot-node setup` (the **Merge guard** check; `pilot-node hooks remove` takes it out with the others) as a `PreToolUse`
-HTTP hook on the tools that run a shell line (`Bash`, `PowerShell`, the sessions' main shell on Windows, and `Monitor`) to
+HTTP hook on the tools that run a shell line (`Bash`, `PowerShell`, the sessions' main shell on Windows, and `Monitor`), and on `Grep`, `Glob` and `Read` for the search rule, to
 `POST /api/v1/hooks/guard` on the hooks port, with the same token and `X-Pilot-Session: $PILOT_SESSION` (`allowedEnvVars`), timeout 5 s:
 above what the guard gives git in all (2 s a call, and no further one once they took 2 s), as a deny that arrives after the timeout is
 lost and the call runs. The `pilot-node merge-guard` command stays for a node that serves no hooks port. It binds the sessions the node
@@ -3999,8 +4000,9 @@ button on the flight's card), a command with a part that merges, or writes to `m
 
 **A job is read as the shell is.** What a session of the node's hands it to run (`pilot run`, a `--restart-if`, a run for another node,
 `pilot bench`, a leg's check) the node reads in the same way before it is reviewed or queued, and refuses in the same words
-(`MergeGuard.DecideJob`). The person's own runs, and their own sessions', are not read. The guard covers the ways that come up, never all
-there are: it keeps a session to the node's way of merging, and what the account may do at all is GitHub's to say.
+(`MergeGuard.DecideJob`). The merge rule does not read the person's own runs, nor their own sessions'; the search rule below does read their
+sessions'. The guard covers the ways that come up, never all there are: it keeps a session to the node's way of merging, and what the account
+may do at all is GitHub's to say.
 
 A line is split on `&&`, `||`, `;`, `|`, `&`, newlines, backticks and parentheses outside quotes and each part is matched, after
 leading `VAR=x`, shell keywords (`if`, `then`, `do`, `!`, `{`…) and wrappers (`sudo`/`env`/`command`/`nice`, `timeout <duration>`,
@@ -4022,6 +4024,36 @@ resolved as the node does, without asking it: the `machine` it saved in `setting
 `PILOT_MACHINE`, else the machine name's; a `claude` call without `--bg` or a name passes. Every brief (worker, validator, planner,
 reviewer, PR reviewer, watchtower) tells the session the same rule, with the node's machine code written out. Everything else, a push of a
 flight branch included, passes untouched.
+
+**The search guard** is a third rule of the same handler (#2256; `MergeGuard.Search.cs`, `MergeGuard.SearchTools.cs`, `SearchPlaces`). Unlike
+the other two it binds **every session on the machine, the person's own too**, and never a line the person types themselves. It refuses:
+
+- a recursive search (`find`, `Get-ChildItem -Recurse`, `ls -R`, `dir /s`, `grep -r`, `rg`, `fd`, `findstr /s`) that starts at a drive's root,
+  at the folder of all home folders, at a home folder or a OneDrive folder, or at any folder that holds one of these;
+- anywhere under OneDrive, a search of contents (`grep`, `rg`, `Select-String`, `findstr`, and a listing handed by `-exec`, `xargs` or a
+  PowerShell pipe to one of these or to `cat`, `head`, `tail`, `wc`, `strings`, `file`, `md5sum`, `sha1sum`, `sha256sum`, `7z`, `unzip`,
+  `zipinfo`, `tar`, `exiftool`, `Get-Content` or `Get-FileHash`; any other program, and a `ForEach-Object` block, is not seen) and a
+  recursive listing that names no file extension, since reading any part of a file that is online only downloads it;
+- with Claude Code's own tools: a `Grep` or `Glob` that searches as widely (a `Grep` anywhere under OneDrive, a `Glob` there that names no
+  extension), and a `Read` of a file with the attribute `0x400000` (recall on data access, which only Windows sets; a network path is not asked).
+
+A search of a closer subfolder passes, as does any line the reader cannot make out (fail-open). The refusal names the better command. The shell
+line is read by the merge guard's own reader, so wrappers, `bash -c`, `cd`, variables set in the line (one that holds only a place, such as
+`$HOME`, `~` or `/`, included) and the words of a `for` or `foreach` count, and `find` is read as Git Bash's or as Windows' own by its switches.
+After a `cd` to a folder the line does not say (`cd -`, `cd "$(mktemp -d)"`) a relative path is not read. A folder is OneDrive's when it is one
+the client's variables name or lies in one, or is called `OneDrive`, `OneDrive - ...` or `OneDrive-...` (the last as written here, so a clone
+named `onedrive-sync` is not). A node whose installed hook has the older matcher (no `Grep`, `Glob` or `Read`) is told so on the **Merge
+guard** check, and the guard must be installed again (`pilot settings setup merge-guard`).
+
+A job is read too (`pilot run` and its `--restart-if`, a bench's lines, a leg's check), before anything is reviewed or queued, whoever's session
+hands it over, from this machine or another. A run for another node (`--node`) is read by that node, which alone knows its home and OneDrive
+folders, and its refusal comes back to the sender. What a line reader cannot see (`os.walk`, `Path.rglob`, a recursive glob in a script) is the
+script review's to refuse; a run verdict it kept from before this rule is asked again once.
+
+Time per shell line, the guard's median of 5000 calls on DE1 (Release), without the search rule and with it: in a plane, `git status` 45 and
+46 µs, `rg x src` 46 and 75 µs, a 40-line heredoc commit 67 and 68 µs; in a person's own session, `git status` 4 and 9 µs, `rg x src` 3 and
+11 µs, the heredoc commit 23 and 59 µs. A `Read` through `pilot-node merge-guard` took 222 ms (median of 30, process start included; the HTTP
+hook was not timed).
 
 **The test guard** is a second rule of the same handler (one entry installed and checked, not two; `TestGuard`). In a session the node
 started (worker, validator, planner, reviewer, fixer, watchtower) it refuses a direct `dotnet test` and a `dotnet build` of a `.sln`,
@@ -4105,7 +4137,7 @@ A session the API stopped (its transcript's `apiError`, `usage_limit_reached` wi
 | `POST /api/v1/pair-back` | The end of a pairing, over the encrypted connection: the asker says that this node's code was typed right there, and is let in. |
 | `GET /api/v1/caller` | Whether the node sees an assistant in the program that asks (Who is speaking), for a command of that program to another machine's node. This machine only. |
 | `POST /api/v1/hooks` | One Claude Code hook's stdin, as `pilot-node hook` forwards it, or as Claude Code's HTTP hook posts it to the loopback hooks port 47733 (from a program of the node's own user, with the bearer token from `hook-token`, 401 without); 204, or the answer to a Stop it holds or a permission it allows. |
-| `POST /api/v1/hooks/guard` | A shell call's PreToolUse (Bash, PowerShell, Monitor), on the hooks port like the route above: the merge guard's or the test guard's deny, or 204. |
+| `POST /api/v1/hooks/guard` | The PreToolUse of a shell call (Bash, PowerShell, Monitor) or of a Grep, Glob or Read, on the hooks port like the route above: the merge guard's, the search rule's or the test guard's deny, or 204. |
 
 HTTP responses come in a `ResponseEnvelope` (`response`, `error`, `statusCode`, `success`); stream events are sent
 bare, each with its `kind` and `seq`. A client that falls behind is closed and resumes with `since`.

@@ -58,8 +58,8 @@ public sealed class BenchRun(NodeState state, NodeOptions options, RepoCatalog r
     private sealed record Spec(string Repo, string? Ref, string? Baseline, string? Candidate, string? Fetch, int? Pr, TimeSpan Timeout, string[] Command, bool Local = false);
 
     /// <summary>Queues the benchmark; its result's <c>Made</c> is the job's id. The post follows when the job ends.</summary>
-    /// <param name="merges">Says why a line may not run in a folder at all (<see cref="NodeCommands"/>, the merge guard), asked before anything is reviewed; null for a bench with no such rule.</param>
-    public async Task<CommandResult> RunAsync(CommandRequest command, CancellationToken cancellationToken, ScriptGate? gate = null, Func<string, string, Task<string?>>? merges = null)
+    /// <param name="guard">Says why a line may not run in a folder at all (<see cref="NodeCommands"/>, the merge guard and the search rule), asked before anything is reviewed; null for a bench with no such rule.</param>
+    public async Task<CommandResult> RunAsync(CommandRequest command, CancellationToken cancellationToken, ScriptGate? gate = null, Func<string, string, Task<string?>>? guard = null)
     {
         if (Parse(command.Args ?? []) is not { } spec)
         {
@@ -104,7 +104,7 @@ public sealed class BenchRun(NodeState state, NodeOptions options, RepoCatalog r
         var lines = new[] { spec.Fetch, ShellLine.Join(spec.Command, OperatingSystem.IsWindows()) }.OfType<string>().Where(h => h.Length > 0).ToList();
         foreach (var handed in lines)
         {
-            if (merges is not null && await merges(handed, repo.Path) is { } why)
+            if (guard is not null && await guard(handed, repo.Path) is { } why)
             {
                 return state.Complete(command, why);
             }

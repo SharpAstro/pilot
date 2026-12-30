@@ -175,17 +175,45 @@ public sealed partial class ScriptReviewTests
         cache.TryGet(hash).ShouldNotBeNull().Judged.ShouldBe(ScriptJudged.Now);
     }
 
+    // A run kept from rules that let through what the search rule refuses (#2256) is asked again, once.
+    [Theory]
+    [InlineData(null)]
+    [InlineData(2)]
+    public async Task ARunKeptFromRulesBeforeTheSearchRuleIsAskedAgainOnce(int? rules)
+    {
+        var (request, cache, hash) = Kept(ScriptVerdict.Run, rules is { } n ? new ScriptJudged(n) : null);
+        var (reviewer, model, _) = Make(cache: cache);
+
+        var first = await reviewer.ReviewAsync(request, TestContext.Current.CancellationToken);
+        var second = await reviewer.ReviewAsync(request, TestContext.Current.CancellationToken);
+
+        (first.Source, second.Source).ShouldBe((ReviewSource.Model, ReviewSource.Cache));
+        model.Calls.Count.ShouldBe(1);
+        cache.TryGet(hash).ShouldNotBeNull().Judged.ShouldBe(ScriptJudged.Now);
+    }
+
     [Theory]
     [InlineData(ScriptVerdict.Run)]
     [InlineData(ScriptVerdict.Refuse)]
-    public async Task AKeptRunFromOlderRulesAndARefusalFromTheseStand(ScriptVerdict verdict)
+    public async Task AKeptVerdictFromTheseRulesStands(ScriptVerdict verdict)
     {
-        var (request, cache, _) = Kept(verdict, verdict == ScriptVerdict.Run ? null : ScriptJudged.Now);
+        var (request, cache, _) = Kept(verdict, ScriptJudged.Now);
         var (reviewer, model, _) = Make(cache: cache);
 
         var review = await reviewer.ReviewAsync(request, TestContext.Current.CancellationToken);
 
         (review.Verdict, review.Source).ShouldBe((verdict, ReviewSource.Cache));
+        model.Calls.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task ARunTheyAllowedWithRunAnywayStandsWhateverRulesItWasJudgedUnder()
+    {
+        var (request, cache, hash) = Kept(ScriptVerdict.Run, null);
+        cache.Overrule(hash, "person", DateTimeOffset.UnixEpoch);
+        var (reviewer, model, _) = Make(cache: cache);
+
+        (await reviewer.ReviewAsync(request, TestContext.Current.CancellationToken)).Source.ShouldBe(ReviewSource.RunAnyway);
         model.Calls.ShouldBeEmpty();
     }
 
