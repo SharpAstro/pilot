@@ -53,7 +53,7 @@ public static class SessionStates
 
     private const string Busy = "busy";
     private const string Shell = "shell";
-    private const string WaitingStatus = "waiting";
+    internal const string WaitingStatus = "waiting";
     private const string Idle = "idle";
 
     /// <summary>What a blocked background session waits on, when nothing more precise says.</summary>

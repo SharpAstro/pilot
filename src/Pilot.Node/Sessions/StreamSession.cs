@@ -1085,7 +1085,7 @@ public sealed class StreamSession : IAsyncDisposable
         return null;
     }
 
-    private static IReadOnlyList<AskQuestion> QuestionsOf(JsonElement input)
+    internal static IReadOnlyList<AskQuestion> QuestionsOf(JsonElement input)
     {
         var questions = new List<AskQuestion>();
         if (input.TryGetProperty("questions", out var list) && list.ValueKind == JsonValueKind.Array)

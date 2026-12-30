@@ -46,7 +46,7 @@ public sealed class GuardRouteTests : IDisposable
         _lines = new ShellLines(_time);
         var tracker = new SessionTracker(_state, new FakeClaudeAgents(), _profile.Options(), () => false, TimeProvider.System, NullLogger<SessionTracker>.Instance);
         _http = new HookHttp(_options, _book, new StopGate(_state, new Planes(new FakeRepoGit(_root)), TimeProvider.System), new PermissionGate(_state),
-            new DesignerGuard(_state, new DesignStore(Path.Combine(data, "designs"))), tracker, TimeProvider.System, _lines, NullLogger<HookHttp>.Instance, FakePlaces.Linux, (cwd, args) =>
+            new DesignerGuard(_state, new DesignStore(Path.Combine(data, "designs"))), tracker, TimeProvider.System, new SessionAsks(_book, TimeProvider.System), _lines, NullLogger<HookHttp>.Instance, FakePlaces.Linux, (cwd, args) =>
             {
                 _whileDeciding?.Invoke();
                 return Git("main")(cwd, args);

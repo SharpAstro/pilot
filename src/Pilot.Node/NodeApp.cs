@@ -100,6 +100,19 @@ public static partial class NodeApp
         builder.Services.AddSingleton<MergeGuard.GitQuery>(MergeGuard.RunGit);
         builder.Services.AddSingleton<ShellLines>();
         builder.Services.AddSingleton(SearchPlaces.Real());
+        builder.Services.AddSingleton(services =>
+        {
+            var tracker = services.GetRequiredService<SessionTracker>();
+            var asks = new SessionAsks(services.GetRequiredService<HookBook>(), services.GetRequiredService<TimeProvider>())
+            {
+                Kick = tracker.Kick,
+                IsWatchtower = id => services.GetRequiredService<Watchtower>().IsWatchtowerSession(id),
+            };
+            tracker.Looked += asks.Looked;
+            // A held request is answered as the node begins to stop, so its shutdown waits for none.
+            services.GetRequiredService<IHostApplicationLifetime>().ApplicationStopping.Register(asks.Stop);
+            return asks;
+        });
         builder.Services.AddSingleton<HookHttp>();
         builder.Services.AddSingleton<IsOwnUsers>(OwnUserOnly.Asked);
         configure?.Invoke(builder);

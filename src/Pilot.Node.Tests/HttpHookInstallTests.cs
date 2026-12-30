@@ -54,7 +54,8 @@ public sealed class HttpHookInstallTests : IDisposable
             var http = hooks[name].ShouldNotBeNull().AsArray().SelectMany(e => e.ShouldNotBeNull()["hooks"].ShouldNotBeNull().AsArray()).Select(h => h.ShouldNotBeNull().AsObject())
                 .Single(h => h["type"].ShouldNotBeNull().GetValue<string>() == "http" && h["url"].ShouldNotBeNull().GetValue<string>() == Url(NodeWire.HooksRoute));
             http["headers"].ShouldNotBeNull()["Authorization"].ShouldNotBeNull().GetValue<string>().ShouldBe("Bearer " + Token);
-            http["timeout"].ShouldNotBeNull().GetValue<int>().ShouldBe(2);
+            // The node holds a PermissionRequest until the person answers its card (pilot #2243), so that entry alone may run for the hold.
+            http["timeout"].ShouldNotBeNull().GetValue<int>().ShouldBe(name == "PermissionRequest" ? 12 * 60 * 60 : 2);
             http.ContainsKey("async").ShouldBeFalse();
         }
 

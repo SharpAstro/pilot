@@ -3939,6 +3939,48 @@ of the wait the request gave. An `AskUserQuestion` call waits on its first quest
 when it ends a prompt by itself, so a PermissionRequest wait more than 10 s old gives way to a listing that says the
 session is busy or in a shell, and the row reads as working before the session's next hook.
 
+**Held prompts** (pilot #2243). The node holds the PermissionRequest hook of a session it started and answers it with
+what the person decides, so nobody opens the session:
+
+```bash
+# <row id> is the session's row; <ask id> names the held ask
+answer-ask session/<row id> <ask id> allow | deny [words] | answer <json of question to answer>
+```
+
+`allow` runs the call, `deny` gives the model the words as the tool's result, and `answer` allows an `AskUserQuestion`
+with its input's own fields and an `answers` object. There is no `always`: always-allow rules are the watchtower's. It is
+the person's command (or their grant's from another node), never a session's. The verb is sent by the node's clients;
+the card that shows an ask and sends it is not part of this yet.
+
+- **Held:** a PermissionRequest the node does not allow itself, from a session on the node's roster (`SessionRoster`, or
+  `PILOT_SESSION`), its subagents included, as the parent stands still meanwhile. Several asks of a session can be open at
+  once. A person's own session and the watchtower (whose prompts come over its stream) get their 204 at once.
+- **For how long:** a minute under the 12 hours that the entry's `timeout` allows, on the HTTP and the command form
+  alike; `pilot-node hook` waits that long for this event only, and every other event keeps 2 s. An install made before
+  has the 2 s timeout until setup or `hooks install` writes the new entry: Claude Code then closes the request after 2 s,
+  which ends the ask, and the prompt stays in the session.
+- **How it ends, once each:** answered; the request closed; a `Stop`, `StopFailure`, `UserPromptSubmit`, `SessionStart`
+  or `SessionEnd` hook of the session (not a subagent's; a `PreToolUse` is no sign, as calls run side by side); two looks
+  of the tracker in a row, each more than 10 s after the hook, that find the session unlisted, without a process or with a
+  status other than `waiting`; the bound; the node stopping, which answers every held request with 204 as it begins to
+  stop. Only an answer says anything to Claude Code: the rest are a 204, which leaves the prompt as it was.
+- **After an answer** the hooks' state says working at once, as for a call the node allows itself, unless another ask of
+  the session is still open.
+
+Measured with Claude Code 2.1.358, `claude --bg --permission-mode auto`, HTTP hooks:
+
+1. An answer after 20 s, 40 s and 390 s of holding is taken: allow runs the call, deny gives the model the message as the
+   tool result.
+2. That includes the prompt of the built-in safety check in auto mode: allow after 20 s ran the call, though the docs say
+   that Claude Code can ignore it there.
+3. The safety check's 2 minute clock runs on while the hook is held: the call was denied at 120.0 s, and Claude Code did
+   **not** close the HTTP request, so an open connection does not mean that the prompt still stands.
+4. `claude agents --json` says status `waiting` for as long as the prompt stands, held or not.
+5. PermissionRequest alone answers `AskUserQuestion` too: `decision: {behavior: allow, updatedInput: {<the input's own
+   fields>, answers: {<question text>: <label>}}}`, and the session reads as waiting meanwhile (under a PreToolUse hook
+   it reads as busy).
+6. The input has no `tool_use_id` and nothing that says which kind of prompt it is.
+
 ```bash
 pilot-node hooks install [--settings <file>] [--node-socket <path>] [--data <folder>] [--hooks-port <port>]   # default: ~/.claude/settings.json
 pilot-node hooks remove  [--settings <file>]
@@ -3947,7 +3989,8 @@ pilot-node hooks remove  [--settings <file>]
 `install` adds one handler per event (SessionStart, UserPromptSubmit, PreToolUse, PermissionRequest, Notification,
 Stop, StopFailure, SessionEnd), beside whatever hooks the file has, and a second install changes nothing; `remove`
 takes out only pilot's, of both kinds below. Every event but SessionStart is an **HTTP hook** to the node's hooks port
-(`http://127.0.0.1:47733/api/v1/hooks`, `--hooks-port`) with `Authorization: Bearer <token>`, timeout 2 s, so a hook
+(`http://127.0.0.1:47733/api/v1/hooks`, `--hooks-port`) with `Authorization: Bearer <token>`, timeout 2 s (PermissionRequest:
+12 hours, see **Held prompts**), so a hook
 starts no process: before this each tool call started one to two `pilot-node` processes, and a Bash call waited for
 one. The token is the `hook-token` file in the data folder (made on first use, owner-only on Unix) and is written
 literally in the header, not through settings' `env`, which would export it to every tool process. A running node makes
@@ -3985,7 +4028,8 @@ per turn: a stop Claude Code marks `stop_hook_active` (one a Stop hook already s
 files are still there the node rings (`stopped-uncommitted`, about the flying leg, with **Tell it to commit**, **Tell it to revert them** when every file is a tracked modification, and **Tell it to delete them** when every file is untracked); a later
 stop with the plane clean closes the ring. Commits not yet pushed are not the flying leg's own worker or ticker's to be nudged or rung for at all (#1834): its leg's finish pushes them, and `LegWatch`'s idle ladder (`IdleGrace`, its nudges, `worker-idle`) catches a worker that stopped without finishing; an open `stopped-unpushed` ring is left as it is and a push closes it. A `stopped-unpushed` ring closes once its branch is on origin, whatever pushed it: at once on the node's own push (open-pr, leg finish, early push, review start), and at the next minute sweep for any other push (by hand or from another clone), the sweep also closing the ring of a landed flight or a gone plane (#2024). A session the node has no row for or a non-current session keeps the nudge then ring, once per newest unpushed commit (a later stop at the same commits is let through and the open card stays until a push closes it; new commits start a fresh nudge then ring). With no leg flying and every leg done, a session the node started for the flight (a worker, validator, ticker or planner of any leg) is never nudged or rung for, whatever `LegCommander.OpensPrItself` says, since the node's own open-PR step (pending, or held by the start gate) or its review start pushes; any other session is let through while the node opens the PR itself, and keeps the `flight_pr` nudge then ring only while it will not (the PR is open, the flight is on the owner's hold, the node is in maintenance or does not advance flights, or someone took out the last planned leg) (pilot #2024). The ring's choice is 'Tell it once more' and never tells a worker to push. The idle ladder also waits out a running background task of the worker (the same transcript reading, the same bound) as it does a job of its own: no nudge, no ring, one Handled line. A held stop is logged and recorded with its reason, `files not committed` or `commits not pushed` (a failed job's `EndedBecause` reads `stop held: <reason>`). Three exceptions let the flying leg's own worker or ticker stop in a dirty plane with no nudge, no ring, and an open ring left as it is: a job of the leg queued or running (#1533), one that ended during the session's current turn (since its previous stop) whose end is relayed to the session or still to be told (#1705), or a Claude Code background task of the session's own (a `run_in_background` Bash or PowerShell, a Monitor) that its transcript shows started and not ended (#1834): the node reads the transcript by offset (`BackgroundTasks`), a task's `<task-notification>` with a status or a successful `TaskStop` ends it, and it counts as live work for 15 minutes from its start (a Monitor's own timeout when shorter), so a task a crash left without a notification holds nothing for long. Only a plane the node flies counts, not Claude Code's own worktrees beside
 it under `.claude/worktrees`; every other session, a subagent and any other event get no answer. This is why Stop's
-handler is not `async`: Claude Code never reads an async hook's output. It waits for the node at most 2 s, and no
+handler is not `async`: Claude Code never reads an async hook's output. It waits for the node at most 2 s (a
+PermissionRequest longer, see **Held prompts**), and no
 node, a slow one or a hook it cannot read prints nothing, which lets the stop through.
 
 **The merge guard: merges lead back to the node.** `pilot-node merge-guard` is a second hook, installed user-wide by

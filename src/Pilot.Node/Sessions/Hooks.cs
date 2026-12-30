@@ -89,10 +89,24 @@ public sealed class HookBook
         return sessionId;
     }
 
-    private static HookState PermissionRequest(JsonElement hook, string name, DateTimeOffset at)
+    /// <summary>The node answered a prompt it held (<see cref="SessionAsks"/>): the session goes on, so it is working, not waiting.</summary>
+    public void Answered(string sessionId, DateTimeOffset at) => Set(sessionId, new HookState("PermissionRequest", at, SessionState.Working, null, null));
+
+    /// <summary>The session waits on another prompt that is still held, since <paramref name="at"/>.</summary>
+    public void Asks(string sessionId, string tool, JsonElement input, DateTimeOffset at) => Set(sessionId, Waits(tool, input, "PermissionRequest", at));
+
+    private void Set(string sessionId, HookState state)
     {
-        var tool = ClaudeAgentsJson.Text(hook, "tool_name");
-        var summary = tool is not null && hook.TryGetProperty("tool_input", out var input) ? TranscriptTail.Summarize(tool, input) : null;
+        _bySession[sessionId] = state;
+        Reports?.Heard(sessionId, state);
+    }
+
+    private static HookState PermissionRequest(JsonElement hook, string name, DateTimeOffset at) =>
+        Waits(ClaudeAgentsJson.Text(hook, "tool_name"), hook.TryGetProperty("tool_input", out var input) ? input : default, name, at);
+
+    private static HookState Waits(string? tool, JsonElement input, string name, DateTimeOffset at)
+    {
+        var summary = tool is not null && input.ValueKind != JsonValueKind.Undefined ? TranscriptTail.Summarize(tool, input) : null;
         var waitingFor = tool == PendingAsk.QuestionTool ? Question(summary) : tool is not null ? $"permission to use {tool}" : "a permission";
         return new HookState(name, at, SessionState.Waiting, waitingFor, null, Asking: PermissionAsks.Asking(tool, summary));
     }

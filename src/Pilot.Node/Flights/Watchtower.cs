@@ -349,6 +349,10 @@ public sealed partial class Watchtower(
         }
     }
 
+    /// <summary>Whether the Claude session <paramref name="sessionId"/> is a watchtower's (<see cref="KnowsId"/>, or its row's).</summary>
+    public bool IsWatchtowerSession(string sessionId) =>
+        KnowsId(sessionId) || state.Sessions().Any(r => (r.SessionId == sessionId || r.EarlierSessionIds?.Contains(sessionId) == true) && IsWatchtower(r));
+
     /// <summary>Whether <paramref name="id"/> is a row id or a session id of a watchtower the node has had, whatever it is called now.</summary>
     public bool KnowsId(string id)
     {

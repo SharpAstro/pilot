@@ -21,7 +21,7 @@ namespace Pilot.Node;
 /// the port that is not from loopback, or carries an <c>Origin</c> (a browser), is refused 403, one without the token 401, and
 /// neither is applied.
 /// </remarks>
-public sealed class HookHttp(NodeOptions options, HookBook hooks, StopGate stopGate, PermissionGate permissions, DesignerGuard designerGuard, SessionTracker tracker, TimeProvider time, ShellLines shellLines, ILogger<HookHttp> logger, SearchPlaces places, MergeGuard.GitQuery? gitQuery = null)
+public sealed class HookHttp(NodeOptions options, HookBook hooks, StopGate stopGate, PermissionGate permissions, DesignerGuard designerGuard, SessionTracker tracker, TimeProvider time, SessionAsks asks, ShellLines shellLines, ILogger<HookHttp> logger, SearchPlaces places, MergeGuard.GitQuery? gitQuery = null)
 {
     /// <summary>The file in the data folder that holds the hooks token.</summary>
     public const string TokenFile = "hook-token";
@@ -162,7 +162,8 @@ public sealed class HookHttp(NodeOptions options, HookBook hooks, StopGate stopG
     /// <summary>
     /// Answers one hook. On the hooks port: 403 off this machine or from a browser, 401 without the token. Then the hook is
     /// taken in; only PermissionRequest, Stop and PreToolUse can be answered with a decision, and every other event is applied and
-    /// answered 204 at once.
+    /// answered 204 at once. A PermissionRequest that the node does not allow itself, from a session the node started that is not the
+    /// watchtower, stays open (<see cref="SessionAsks"/>) until the person answers it or the prompt ends.
     /// </summary>
     public async Task<IResult> AnswerAsync(HttpContext context, CancellationToken cancellationToken)
     {
@@ -175,6 +176,11 @@ public sealed class HookHttp(NodeOptions options, HookBook hooks, StopGate stopG
             using var hook = await JsonDocument.ParseAsync(context.Request.Body, cancellationToken: cancellationToken);
             var root = hook.RootElement;
             var name = ClaudeAgentsJson.Text(root, "hook_event_name");
+            // The session's own turn went on: what it asked stands no more. Before the Stop is decided, which may hold it.
+            if (name is not null && ClaudeAgentsJson.Text(root, "agent_id") is null or "" && ClaudeAgentsJson.Text(root, "session_id") is { Length: > 0 } speaking)
+            {
+                asks.Heard(speaking, name);
+            }
             string? allow = null;
             string? designerDeny = null;
             if (name == "PermissionRequest")
@@ -216,11 +222,23 @@ public sealed class HookHttp(NodeOptions options, HookBook hooks, StopGate stopG
                 logger.LogInformation("permission allowed for {Session}: {Tool} in its plane", ClaudeAgentsJson.Text(root, "session_id"), ClaudeAgentsJson.Text(root, "tool_name"));
                 return Results.Text(allow, "application/json");
             }
+            if (name == "PermissionRequest" && Held(context, root) && await asks.HoldAsync(root, cancellationToken) is { } answer)
+            {
+                return Results.Text(answer, "application/json");
+            }
         }
         catch (JsonException)
         {
         }
         return Results.NoContent();
+    }
+
+    // Only a session of the node's waits for its card: a person's own answers in its terminal, and the watchtower over its stream.
+    private bool Held(HttpContext context, JsonElement hook)
+    {
+        var header = context.Request.Headers["X-Pilot-Session"].ToString();
+        return TestGuard.IsNodeSession(hook.GetRawText(), _ => header, SessionRoster.FileIn(options.DataFolder))
+            && ClaudeAgentsJson.Text(hook, "session_id") is { } session && !asks.IsWatchtower(session);
     }
 
     /// <summary>A hook refused before it was applied, counted as one label so a local process looping on a bad token shows in the hourly line.</summary>

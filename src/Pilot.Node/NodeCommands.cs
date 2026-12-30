@@ -713,9 +713,13 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
         }
         if (command.Verb == Verbs.AnswerAsk)
         {
+            if (command.Target.StartsWith(Verbs.SessionTargetPrefix, StringComparison.Ordinal))
+            {
+                return state.Complete(command, AnswerSessionAsk(command));
+            }
             if (command.Target != Verbs.WatchtowerTarget)
             {
-                return state.Complete(command, $"{Verbs.AnswerAsk} takes the watchtower as its target, not {command.Target}");
+                return state.Complete(command, $"{Verbs.AnswerAsk} takes the watchtower or session/<id> as its target, not {command.Target}");
             }
             return state.Complete(command, await Get<Watchtower>().AnswerAskAsync(command.Args ?? [], cancellationToken));
         }
@@ -1772,6 +1776,26 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
             }
         }
         return $"the node holds no image {wanted}.{kind}: upload it first ({upload})";
+    }
+
+    // answer-ask session/<row id>: what a session of the node's asks, whose PermissionRequest hook the node holds (pilot #2243).
+    private string? AnswerSessionAsk(CommandRequest command)
+    {
+        var id = command.Target[Verbs.SessionTargetPrefix.Length..];
+        if (SessionMessenger.Find(state.Sessions(), id) is not { } row)
+        {
+            return $"{command.Target} is not a session the node knows: {Verbs.AnswerAsk} takes the watchtower or session/<id>";
+        }
+        var (words, error) = AskWords.Read(command.Args ?? [], "allow, deny or answer");
+        if (words is not { } read)
+        {
+            return error;
+        }
+        if (read.Always)
+        {
+            return $"{Verbs.AnswerAsk} {command.Target} takes no always: the rules it keeps are the watchtower's, and a session asks by its own permission settings. Allow it once, or deny it";
+        }
+        return Get<SessionAsks>().Answer([row.SessionId, .. row.EarlierSessionIds ?? []], read.Id, read.Answer);
     }
 
     private T Get<T>() where T : notnull => services.GetRequiredService<T>();

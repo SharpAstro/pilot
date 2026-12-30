@@ -52,6 +52,28 @@ public sealed class WatchtowerAskNodeTests
     }
 
     [Fact]
+    public async Task ASessionsAskTakesNoAlwaysAndAnUnknownSessionOrAskIsRefused()
+    {
+        await using var node = await NodeHarness.StartAsync(Ct);
+        node.State.PutSession(new SessionRow
+        {
+            Id = "c1c2c3c4", SessionId = "c1c2c3c4-0000-4000-8000-000000000003", Name = "a worker", Kind = SessionKind.Background, Cwd = "/r",
+            Role = SessionRole.Worker, ContextTokens = 0, ContextWindow = 1, State = SessionState.Waiting, SpendWeighted = 0, StartedAt = DateTimeOffset.UnixEpoch,
+        });
+
+        async Task<string> Refused(string target, params string[] args)
+        {
+            var sent = await node.Client.SendAsync(new CommandRequest { Verb = Verbs.AnswerAsk, Target = target, Args = args, Who = "gui" }, Ct);
+            sent.Response.ShouldNotBeNull().Ok.ShouldBeFalse();
+            return sent.Response.Error.ShouldNotBeNull();
+        }
+
+        (await Refused(Verbs.SessionTargetPrefix + "c1c2c3c4", "p1", "always")).ShouldContain("takes no always");
+        (await Refused(Verbs.SessionTargetPrefix + "c1c2c3c4", "p1", "allow")).ShouldContain("not waiting on this session");
+        (await Refused(Verbs.SessionTargetPrefix + "nobody", "p1", "allow")).ShouldContain("not a session the node knows");
+    }
+
+    [Fact]
     public async Task NoSessionMayRevokeARuleOrAlwaysAllowAndThePersonsRevokeOfAnUnknownIdIsRefusedNamingTheKeptOnes()
     {
         var folder = Path.Combine(Path.GetTempPath(), "p2t", Guid.NewGuid().ToString("N")[..8]);

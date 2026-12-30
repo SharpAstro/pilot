@@ -342,6 +342,9 @@ public sealed record Standing(StandingKind Kind, string? Flight = null, string? 
     /// <summary>What a session is told when it sends <see cref="Verbs.AnswerAsk"/>, by the verb or by the ask's card.</summary>
     public const string AskIsThePersons = $"{Verbs.AnswerAsk} is the person's: the watchtower's permission prompts and questions are theirs to answer, from the chat or its card";
 
+    /// <summary>What a session is told when it sends <see cref="Verbs.AnswerAsk"/> for a session.</summary>
+    public const string SessionAskIsThePersons = $"{Verbs.AnswerAsk} is the person's: a session's permission prompts and questions are theirs to answer, and no session answers its own or another's";
+
     /// <summary>What a session is told when it sends <see cref="Verbs.RevokeAllow"/>: the always-allow list is the person's, as the answers that grow it are.</summary>
     public const string AllowListIsThePersons = $"{Verbs.RevokeAllow} is the person's: the watchtower's always-allow rules are theirs to keep and to drop";
 
@@ -404,7 +407,7 @@ public sealed record Standing(StandingKind Kind, string? Flight = null, string? 
             // The person at another node's GUI is still the person: their click comes in under that node's grant, and was refused as
             // if a session had sent it (DE1's question answered from SE1's chat, 2026-11-12). A session there says that it is one.
             case not (StandingKind.Person or StandingKind.Grant) when AnswersWatchtowerAsk(command, state):
-                return AskIsThePersons;
+                return command.Target.StartsWith(Verbs.SessionTargetPrefix, StringComparison.Ordinal) ? SessionAskIsThePersons : AskIsThePersons;
             case not (StandingKind.Person or StandingKind.Grant) when command.Verb == Verbs.RevokeAllow:
                 return AllowListIsThePersons;
             // The lookout may answer a ring card (a stall's Resume, Nudge or Go around): the chosen button's command is run again

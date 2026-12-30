@@ -188,37 +188,20 @@ public sealed partial class Watchtower
     /// </summary>
     public async Task<string?> AnswerAskAsync(IReadOnlyList<string> args, CancellationToken cancellationToken)
     {
-        if (args.Count < 2 || args[0].Trim().Length == 0)
+        var (words, error) = AskWords.Read(args, "allow, always, deny or answer");
+        if (words is not { } read)
         {
-            return $"{Verbs.AnswerAsk} takes the ask's id (the chat page's asks), then allow, always, deny [why] or answer <json of question to answer>";
+            return error;
         }
-        var id = args[0].Trim();
-        AskAnswer answer;
-        switch (args[1].Trim().ToLowerInvariant())
+        if (read.Always)
         {
-            case "allow":
-                answer = AskAnswer.Allowed;
-                break;
-            case "always":
-                return await AnswerAlwaysAsync(id, cancellationToken);
-            case "deny":
-                answer = AskAnswer.Denied(string.Join(' ', args.Skip(2)).Trim());
-                break;
-            case "answer":
-                if (args.Count < 3 || AnswersOf(string.Join(' ', args.Skip(2))) is not { } answers)
-                {
-                    return $"{Verbs.AnswerAsk} {id} answer takes a JSON object of each question's text to its answer";
-                }
-                answer = new AskAnswer(true, Answers: answers);
-                break;
-            default:
-                return $"{Verbs.AnswerAsk} {id} takes allow, always, deny or answer, not '{args[1]}'";
+            return await AnswerAlwaysAsync(read.Id, cancellationToken);
         }
         if (CurrentStream() is not { } stream)
         {
             return "the watchtower has no running process to answer: whatever it asked was called off when it ended";
         }
-        return await stream.AnswerAsync(id, answer, cancellationToken);
+        return await stream.AnswerAsync(read.Id, read.Answer, cancellationToken);
     }
 
     // Allows the call and keeps a rule no wider than what the prompt named, only once the allow went out.
@@ -259,32 +242,5 @@ public sealed partial class Watchtower
             return $"the call was allowed once, but the rule was not kept, so the next one asks again: {notKept}";
         }
         return null;
-    }
-
-    /// <summary>A question's answers from a JSON object (each value a label, or an array of labels joined by a comma); null when it is no such object.</summary>
-    private static Dictionary<string, string>? AnswersOf(string json)
-    {
-        try
-        {
-            if (JsonNode.Parse(json) is not JsonObject given)
-            {
-                return null;
-            }
-            var answers = new Dictionary<string, string>(StringComparer.Ordinal);
-            foreach (var (question, value) in given)
-            {
-                answers[question] = value switch
-                {
-                    JsonArray many => string.Join(", ", many.Select(v => v?.GetValue<string>() ?? "")),
-                    JsonValue one => one.GetValue<string>(),
-                    _ => throw new JsonException("an answer is text"),
-                };
-            }
-            return answers;
-        }
-        catch (Exception ex) when (ex is JsonException or InvalidOperationException or FormatException)
-        {
-            return null;
-        }
     }
 }

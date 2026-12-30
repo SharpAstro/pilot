@@ -284,6 +284,9 @@ public sealed class SessionTracker : BackgroundService
         return role;
     }
 
+    /// <summary>Told each listing a poll applied, with when it was taken: what the sessions' own status said.</summary>
+    public event Action<DateTimeOffset, IReadOnlyList<ClaudeAgentRow>>? Looked;
+
     /// <summary>Polls at the next second rather than at the end of the interval: a hook said something changed.</summary>
     public void Kick() => _kicked = true;
 
@@ -689,6 +692,7 @@ public sealed class SessionTracker : BackgroundService
 
         DropJobsOfEnded();
         CheckModels();
+        Looked?.Invoke(listedAt, listed);
         _logger.LogDebug("Polled {Count} sessions in {Elapsed} ms (listing {Listing} ms)", listed.Count, (long)clock.Elapsed.TotalMilliseconds, (long)listing.TotalMilliseconds);
     }
 
