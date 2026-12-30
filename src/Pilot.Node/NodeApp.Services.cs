@@ -381,6 +381,7 @@ public static partial class NodeApp
             services.GetRequiredService<FailureLedger>(), services.GetRequiredService<TimeProvider>())
         {
             Error = logWriter,
+            Planes = services.GetRequiredService<Planes>(),
             CreateFlight = (command, token) => services.GetRequiredService<FlightCommander>().RunAsync(command, token),
         });
         // What a failure under investigation does to its PR: retried once, then the tower on alert and the flights held. Its alerts are kept
@@ -726,7 +727,7 @@ public static partial class NodeApp
         // The follow-up backlog's counts per repo, and the ring for an issue with no flight after a day (pilot #1226).
         builder.Services.AddHostedService(services => new FollowUpSweep(services.GetRequiredService<NodeState>(), services.GetService<IGitHub>(), services.GetRequiredService<TimeProvider>())
         {
-            IssuesOff = services.GetRequiredService<IssuesOff>(),
+            IssuesOff = services.GetRequiredService<IssuesOff>(), Planes = services.GetRequiredService<Planes>(),
             Error = services.GetRequiredService<LogWriter>(), Machine = options.Machine, Fleet = () => services.GetRequiredService<FlightCommander>().Fleet,
             EnsureFlights = (code, ct) => services.GetRequiredService<FlightCommander>().EnsureFollowUpFlightsAsync(code, ct),
             // The repo watch's open-issue read, so a repo it reads is not listed again for its follow-ups; the repos pilot works in, as the
