@@ -26,14 +26,16 @@ public sealed class PeerJobStream(Func<long?, string?, TimeSpan, CancellationTok
     public static readonly TimeSpan KeepAlive = TimeSpan.FromSeconds(15);
 
     /// <summary>
-    /// How long with no event until a stream still open is said to be heard from (40 s): .NET ends one whose ping is unanswered within
-    /// twice <see cref="KeepAlive"/> and the quarter its heartbeat may add, so one still open after this has had a ping answered.
+    /// How long with no event until a stream still open is said to be heard from (40 s). .NET's heartbeat ticks every quarter of
+    /// <see cref="KeepAlive"/>, and both the ping and its deadline can slip a tick, so it ends a stream whose ping is unanswered within
+    /// 2.5 times <see cref="KeepAlive"/> (37.5 s): one still open after this has had a ping answered.
     /// </summary>
     public static readonly TimeSpan QuietAfter = KeepAlive * 8 / 3;
 
     /// <summary>
     /// The peer's job rows: its snapshot's, then each added or changed one, and for every other numbered event none, so the place keeps up with
-    /// a peer whose jobs are quiet. After <see cref="QuietAfter"/> with no event, none again, with the place as it is. Ends where the peer
+    /// a peer whose jobs are quiet. After <see cref="QuietAfter"/> with no event, none again, with the place as it is; a stream with no
+    /// place yet (its snapshot has not come) says nothing, as nothing has been heard from it. Ends where the peer
     /// closes the stream, or throws what ended it, after the rows read before. A number that is not the next one, or a delta before any
     /// place, ends it with an <see cref="InvalidDataException"/>, which is no lost connection: the reader has to take a snapshot.
     /// </summary>
@@ -78,9 +80,18 @@ public sealed class PeerJobStream(Func<long?, string?, TimeSpan, CancellationTok
                         next = await read.WaitAsync(QuietAfter, time, CancellationToken.None).ConfigureAwait(false);
                         break;
                     }
-                    catch (TimeoutException) when (!read.IsCompleted)
+                    catch (TimeoutException)
                     {
-                        rows.TryWrite(new PeerJobRows([], Snapshot: false, at));
+                        // An event that landed as the quiet time ran out is taken as any other, and a read that itself timed out throws here.
+                        if (read.IsCompleted)
+                        {
+                            next = await read.ConfigureAwait(false);
+                            break;
+                        }
+                        if (at is not null)
+                        {
+                            rows.TryWrite(new PeerJobRows([], Snapshot: false, at));
+                        }
                     }
                 }
                 if (next is null)

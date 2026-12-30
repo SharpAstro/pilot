@@ -176,7 +176,10 @@ public sealed class HeldTokenFleetTests : IDisposable
     /// <summary>The first rows that say something of a job after <paramref name="after"/>.</summary>
     private static async Task<PeerJobRows> RowsAfterAsync(IFleetPeer peer, PeerStreamPoint after)
     {
-        await using var rows = peer.JobsAsync(after, Ct).GetAsyncEnumerator(Ct);
+        // A quiet stream goes on saying it is there, so a change that never comes ends the wait here.
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        deadline.CancelAfter(TimeSpan.FromSeconds(20));
+        await using var rows = peer.JobsAsync(after, deadline.Token).GetAsyncEnumerator(deadline.Token);
         while (await rows.MoveNextAsync())
         {
             if (rows.Current.Snapshot || rows.Current.Rows.Length > 0)

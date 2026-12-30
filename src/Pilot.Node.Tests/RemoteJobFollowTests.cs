@@ -263,13 +263,13 @@ public sealed class RemoteJobFollowTests : IDisposable
         }
     }
 
-    private RemoteJobs Follow(Func<string, bool>? isAway = null)
+    private RemoteJobs Follow(Func<string, bool>? isAway = null, TimeSpan? maxBackoff = null)
     {
         _follow = new RemoteJobs(_state, _jobs, () => new ListFleet(_peer), _clock, isAway)
         {
             Rescan = TimeSpan.FromSeconds(30),
             Backoff = TimeSpan.FromSeconds(1),
-            MaxBackoff = TimeSpan.FromSeconds(4),
+            MaxBackoff = maxBackoff ?? TimeSpan.FromSeconds(4),
         };
         return _follow;
     }
@@ -918,6 +918,65 @@ public sealed class RemoteJobFollowTests : IDisposable
         (Row().State, Row().ExitCode).ShouldBe((JobState.Failed, 3));
         _said.Count.ShouldBe(1);
         (_peer.FindCalls, _peer.Opened).ShouldBe((3, 1));
+    }
+
+    [Fact]
+    public async Task AHistoryReadThatKeepsFailingIsAskedLessAndLessOften()
+    {
+        _state.PutJob(Mirror());
+        _peer.FindThrows = new HttpRequestException("connection refused");
+        var follow = Follow(maxBackoff: TimeSpan.FromMinutes(1));
+        await StartedAndOpenAsync(follow);
+        _peer.SnapshotAt(5);
+
+        // The waits before the second, third and fourth read, counted in rescans: one, then doubled, then held at the longest.
+        var calls = 1;
+        foreach (var rescans in new[] { 1, 2, 2 })
+        {
+            await _peer.When(() => _peer.FindCalls == calls).WaitAsync(Ceiling, Ct);
+            for (var passed = 1; passed <= rescans; passed++)
+            {
+                // The rescan's timer and the asking's.
+                await _clock.WhenWaiting(2).WaitAsync(Ceiling, Ct);
+                _peer.FindCalls.ShouldBe(calls);
+                _clock.Advance(follow.Rescan);
+            }
+            calls++;
+        }
+        await _peer.When(() => _peer.FindCalls == calls).WaitAsync(Ceiling, Ct);
+    }
+
+    [Fact]
+    public async Task AStreamThatNeverSendsItsSnapshotEndsTheRowWithLostTouch()
+    {
+        _state.PutJob(Mirror(timeout: TimeSpan.FromMinutes(10)));
+        var follow = Follow();
+        await StartedAndOpenAsync(follow);
+        await _clock.WhenWaiting(1).WaitAsync(Ceiling, Ct);
+
+        _clock.Advance(TimeSpan.FromMinutes(11) + RemoteJobs.LostMargin);
+        await Told();
+
+        Row().Error.ShouldBe($"lost touch with BB1 since {Noon.ToLocalTime():HH:mm}");
+    }
+
+    [Theory]
+    [InlineData(JobState.Running)]
+    [InlineData(JobState.Succeeded)]
+    public async Task ARowThePeerNamesAfterASilenceKeepsNoStepFromBeforeIt(JobState state)
+    {
+        _state.PutJob(Mirror());
+        var follow = Follow();
+        await StartedAndOpenAsync(follow);
+        _peer.SnapshotAt(5, There(JobState.Running, step: "compiling"));
+        await Until(() => Row().Step == "compiling", "the running step");
+        await ReopenAsync(follow, new IOException("connection reset"));
+        await Until(() => Row().Step == Silent(Noon), "the row saying the peer is silent");
+        follow.StepsKept.ShouldBe(1);
+
+        _peer.PushAt(6, There(state, step: "testing"));
+
+        await Until(() => follow.StepsKept == 0 && Row().Step == "testing", "the peer's step, with none kept");
     }
 
     [Fact]

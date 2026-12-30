@@ -75,7 +75,10 @@ public sealed class PeerJobStreamTests
     public async Task APongFiveSecondsLateLeavesTheStreamOpen()
     {
         _pongDelay = TimeSpan.FromSeconds(5);
-        await using var rows = Jobs().RowsAsync(after: null, Ct).GetAsyncEnumerator(Ct);
+        // A quiet stream goes on saying it is there, so rows that never come end the wait here.
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        deadline.CancelAfter(TimeSpan.FromSeconds(20));
+        await using var rows = Jobs().RowsAsync(after: null, deadline.Token).GetAsyncEnumerator(deadline.Token);
         var events = await UpAsync(rows);
 
         Pass(TimeSpan.FromSeconds(100));
@@ -154,6 +157,86 @@ public sealed class PeerJobStreamTests
             said.Rows.ShouldBeEmpty();
             said.Snapshot.ShouldBeFalse();
             said.At.ShouldBe(new PeerStreamPoint("s1", 10));
+        }
+    }
+
+    [Fact]
+    public async Task AStreamThatHasSentNoSnapshotSaysNothingHoweverLongItIsQuiet()
+    {
+        await using var rows = Jobs().RowsAsync(after: null, Ct).GetAsyncEnumerator(Ct);
+        var first = NextAsync(rows);
+        var events = await _opened.Task.WaitAsync(Ct);
+        await events.WhenReading(1).WaitAsync(Ct);
+
+        Pass(PeerJobStream.QuietAfter * 3);
+        first.IsCompleted.ShouldBeFalse();
+        events.FailedAt.ShouldBeNull();
+        events.Send(Snapshot(10, Job("j1")));
+
+        (await first).Snapshot.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task AnEventThatLandsAsTheQuietTimeRunsOutIsTakenAndTheStreamGoesOn()
+    {
+        var events = new QuietAsItLands();
+        var stream = new PeerJobStream((_, _, _, _) => Task.FromResult<IPeerEvents>(events), events);
+        await using var rows = stream.RowsAsync(after: null, Ct).GetAsyncEnumerator(Ct);
+        var first = NextAsync(rows);
+        await events.Waiting.WaitAsync(Ct);
+
+        events.Land(Snapshot(10, Job("j1")));
+
+        (await first).At.ShouldBe(new PeerStreamPoint("s1", 10));
+    }
+
+    /// <summary>
+    /// A clock and a stream in one, for the one order a test cannot reach by passing time: the quiet time's timer fires after the read has its
+    /// event and before the wait on the read has seen it.
+    /// </summary>
+    private sealed class QuietAsItLands : TimeProvider, IPeerEvents
+    {
+        private readonly TaskCompletionSource<NodeEvent?> _first = new();
+        private readonly TaskCompletionSource _waiting = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private Action? _quiet;
+        private int _reads;
+
+        /// <summary>Completes once the quiet time of a read is being waited for.</summary>
+        public Task Waiting => _waiting.Task;
+
+        public void Land(NodeEvent next) => _first.SetResult(next);
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            _quiet ??= () => callback(state);
+            _waiting.TrySetResult();
+            return new Unfired();
+        }
+
+        public ValueTask<NodeEvent?> ReadAsync(CancellationToken cancellationToken)
+        {
+            if (_reads++ > 0)
+            {
+                var never = new TaskCompletionSource<NodeEvent?>(TaskCreationOptions.RunContinuationsAsynchronously);
+                cancellationToken.Register(() => never.TrySetCanceled(cancellationToken));
+                return new(never.Task);
+            }
+            // Registered before the reader's wait, so it runs first when the event lands.
+            _ = _first.Task.ContinueWith(_ => _quiet?.Invoke(), CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+            return new(_first.Task);
+        }
+
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+
+        private sealed class Unfired : ITimer
+        {
+            public bool Change(TimeSpan dueTime, TimeSpan period) => true;
+
+            public void Dispose()
+            {
+            }
+
+            public ValueTask DisposeAsync() => ValueTask.CompletedTask;
         }
     }
 
