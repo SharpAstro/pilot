@@ -120,6 +120,30 @@ public sealed class OneQueueOrderTests
     }
 
     [Fact]
+    public async Task WithTwoReposBothKeepTheGivenFlightsPlaceInItsReposLine()
+    {
+        // Three older flights of dir numbered ahead of the given TIA1; TIA2, numbered behind it, has a dependent. A peer's pilot flight waits for one of dir.
+        static FlightRow Numbered(string code, int age, int rank) => Row(code, IssuePriority.High, age) with { QueuePlace = new QueuePlace(IssuePriority.High, rank) };
+        foreach (var row in new[]
+        {
+            Numbered("DIR1", 90, 0) with { Repo = "dir" }, Numbered("DIR2", 89, 1) with { Repo = "dir" }, Numbered("DIR3", 88, 2) with { Repo = "dir" },
+            Row("TIA1", IssuePriority.High, 3, place: 3), Numbered("TIA2", 2, 4),
+            Row("TIA3", IssuePriority.High, 1, connections: ["TIA2"]) with { QueuePlace = new QueuePlace(IssuePriority.High, 5) },
+        })
+        {
+            _state.PutFlight(row);
+        }
+        _fleet.Peers.Add(new MergedHoldCrossRepoTests.FakePeer("SE1") { Flights = [Row("SEA1", IssuePriority.High, 1, peers: [On("DE1", "DIR3")]) with { Repo = "pilot" }] });
+
+        var admission = await PublishAsync();
+
+        admission.PeerWaiters.ShouldHaveSingleItem().Repo.ShouldBe("pilot");
+        var listed = Listed(admission);
+        listed.ShouldBe(Admitted());
+        listed.Where(c => c.StartsWith("TIA", StringComparison.Ordinal)).ShouldBe(["TIA1", "TIA2", "TIA3"]);
+    }
+
+    [Fact]
     public void AnAdmissionWrittenWithoutTheListReadsAsAnEmptyOne() =>
         System.Text.Json.JsonSerializer.Deserialize("""{"OpusCount":1,"OpusCap":3}""", PilotJsonContext.Default.AdmissionRow).ShouldNotBeNull().PeerWaiters.ShouldBeEmpty();
 }
