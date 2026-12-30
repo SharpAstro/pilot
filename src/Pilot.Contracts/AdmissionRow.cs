@@ -142,6 +142,16 @@ public sealed record QueuedFlight(string Code, string? Title, string Why, bool P
     }
 
     /// <summary>
+    /// Whether the node owes <paramref name="flight"/> the fix of its review (pilot #2134): a flying flight, not on hold and not being
+    /// moved, whose review asks for changes, or passed with notes it still holds for, and is marked <see cref="ReviewRow.FixDue"/>. A
+    /// notes leg waits while an overlap card is open, so such a flight is owed nothing until it is answered.
+    /// </summary>
+    public static bool FixDue(FlightRow flight) =>
+        flight is { State: FlightState.Flying, FoldedInto: null, OnHold: null, MoveUnknown: null, Review: { FixDue: true } review }
+        && (review.State == ReviewState.Changes
+            || review.State == ReviewState.Passed && flight.Holding is not null && !flight.Overlaps.Any(o => o.Answer == OverlapAnswer.Pending));
+
+    /// <summary>
     /// A flight's level: the Priority field's value where its repo has the field; without it, a flight in the admission's Priority
     /// list (marked <c>pilot: priority</c>) ranks as High, and any other as unset (null). Shared by the admission queue and the job queue.
     /// </summary>

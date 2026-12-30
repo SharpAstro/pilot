@@ -168,6 +168,8 @@ public sealed partial class LegCommander
 
     private void RaiseReviewChanges(FlightRow flight, string changes, SendBackReason reason = SendBackReason.Findings)
     {
+        // The card is the person's to press: the node brings no fix by itself from here.
+        EndFixDue(flight.Code);
         var last = state.Legs(flight.Code).OrderBy(l => l.Order).LastOrDefault();
         var leg = last is null ? flight.Code : $"{flight.Code}/{last.Name}";
         // Each card says what happened, not a review's findings it did not have (the review of #453): a check that failed and a

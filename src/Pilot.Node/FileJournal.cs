@@ -180,6 +180,7 @@ public sealed class FileJournal : INodeJournal, IDisposable
     /// Not bumped for <c>peerWaiters</c> on the admission (pilot #2188): defaulted, and an older node that drops it only orders its flights by its own rows.
     /// Not bumped for <c>pausedBy</c>, <c>pausedWhy</c> and <c>pauseCarded</c> on a job row (pilot #2015): nullable, and an older node that drops them only loses who paused a job and why, and may raise its job-paused card once more.
     /// Not bumped for <c>repo</c> on a peer waiter (pilot #2255): nullable, the list is rewritten by every sweep, and an older node that drops it orders the peers' waiting flights as one repo's, as before; nothing breaks.
+    /// Not bumped for <c>fixDue</c> on a review (pilot #2134): nullable, and an older node that drops it only gives the repo's turn by the queue's order between a verdict and its fix, as before; nothing breaks.
     /// 21: <c>raisedBy</c>, <c>held</c> and <c>settledBy</c> on a card row (pilot #2220; <c>settledBy</c> is nullable, and an older node that drops it leaves the card open): an older node that dropped <c>held</c> would leave a held card hidden in Handled for good, and one
     /// that dropped <c>raisedBy</c> would lose whose card it was.
     /// </remarks>
