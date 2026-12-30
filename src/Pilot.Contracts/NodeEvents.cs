@@ -63,6 +63,12 @@ public abstract record NodeEvent
 
     /// <summary>When the node made it.</summary>
     public required DateTimeOffset At { get; init; }
+
+    /// <summary>
+    /// Whether <paramref name="nodeEvent"/> takes a number of its stream, so that a reader's place moves with it: every one but the chat
+    /// nudge, the word on who shows the cards and a page of history, which carry the last delta's number or none.
+    /// </summary>
+    public static bool IsNumbered(NodeEvent nodeEvent) => nodeEvent is not (ChatChangedEvent or OthersShowCardsEvent or SnapshotHistoryEvent);
 }
 
 /// <summary>

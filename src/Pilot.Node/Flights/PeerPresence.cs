@@ -351,10 +351,10 @@ public sealed class PresenceFleet(IFleet inner, PeerPresence presence) : IFleet
         }
 
         // The peer's job rows (pilot #229), watched as its PR rows are: an away peer is skipped, a drop starts its away clock, a row is an answer.
-        public async IAsyncEnumerable<PeerJobRows> JobsAsync([System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken)
+        public async IAsyncEnumerable<PeerJobRows> JobsAsync(PeerStreamPoint? after, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken)
         {
             Guard();
-            await using var rows = peer.JobsAsync(cancellationToken).GetAsyncEnumerator(cancellationToken);
+            await using var rows = peer.JobsAsync(after, cancellationToken).GetAsyncEnumerator(cancellationToken);
             while (true)
             {
                 bool more;
