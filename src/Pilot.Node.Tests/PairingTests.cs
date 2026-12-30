@@ -938,7 +938,11 @@ public sealed partial class PairingTests : IAsyncLifetime
         Se1.State.PutJob(new JobRow { Id = "j1", Command = "dotnet test", Cwd = "/w", Kind = JobKind.Run, State = JobState.Running, LogPath = "", Timeout = TimeSpan.FromMinutes(5), QueuedAt = _time.GetUtcNow(), StartedAt = _time.GetUtcNow() });
         Se1.State.PutPullRequests(new PullRequestsRow { ReadAt = _time.GetUtcNow(), PullRequests = [], RepoReads = [] });
 
-        (await nextJobs.WaitAsync(TimeSpan.FromSeconds(20), Ct)).ShouldBeFalse("what comes over the old stream is not taken");
+        // Events the node made before the new pairing was held give rows with no job (#2265); the job put since does not come over the old stream.
+        for (var more = await nextJobs.WaitAsync(TimeSpan.FromSeconds(20), Ct); more; more = await jobs.MoveNextAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(20), Ct))
+        {
+            jobs.Current.Rows.ShouldBeEmpty("what comes over the old stream is not taken");
+        }
         (await nextRow.WaitAsync(TimeSpan.FromSeconds(20), Ct)).ShouldBeFalse();
         (await before.JobsAsync(after: null, Ct).GetAsyncEnumerator(Ct).MoveNextAsync()).ShouldBeFalse("nor is it opened again as it was");
 
