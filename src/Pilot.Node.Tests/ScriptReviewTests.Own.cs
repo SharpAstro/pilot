@@ -51,6 +51,15 @@ public sealed partial class ScriptReviewTests
     public void LookingAProgramUpIsNoKill() => DestructiveScan.Scan("command -v kill", "/bin/sh").ShouldBeEmpty();
 
     [Fact]
+    public void TheShapesOwnRefusedEntryReadsAsARun()
+    {
+        var prompt = ClaudeScriptReviewer.Prompt(new ScriptReviewRequest("echo a", "/bin/sh", Cwd, "se1"), []);
+        var entries = System.Text.RegularExpressions.Regex.Matches(prompt, "\"refused\": \\[[^\\]]*\\]").Single().Value;
+
+        ClaudeScriptReviewer.Read($"{{\"verdict\":\"run\",{entries}}}", 1).ShouldNotBeNull().Verdict.ShouldBe(ScriptVerdict.Run);
+    }
+
+    [Fact]
     public void ThePromptNamesEachRemovedVariableByLine()
     {
         var request = new ScriptReviewRequest("echo a\nRemove-Item Env:X; ls", "pwsh", Cwd, "se1");
@@ -68,6 +77,9 @@ public sealed partial class ScriptReviewTests
     [InlineData("$p = Start-Process pwsh -PassThru\nStop-Process -Id $p.Id -Force", "pwsh")]
     [InlineData("$Server = Start-Process pwsh -ArgumentList '-File','x.ps1' -PassThru\nStop-Process $server.Id -ErrorAction SilentlyContinue", "pwsh")]
     [InlineData("$p = Start-Process pwsh -PassThru\ntaskkill /PID $p.Id /T /F", "pwsh")]
+    [InlineData("$p = Start-Process x -PassThru\nif ($p -and !$p.HasExited) { Stop-Process -Id $p.Id }", "pwsh")]
+    [InlineData("$p = Start-Process x -PassThru\nif (-not $p) { exit 1 }\nStop-Process -Id $p.Id", "pwsh")]
+    [InlineData("sleep 9 &\npid=$!\nif [ $pid = 4 ]; then echo \"pid is $pid\"; fi\ntail --pid=$pid -f log\nkill $pid", "/bin/sh")]
     public async Task AKillOfAChildTheScriptStartedNeedsNoEvidence(string script, string shell)
     {
         DestructiveScan.Scan(script, shell).ShouldAllBe(f => f.Child != null);
@@ -101,6 +113,24 @@ public sealed partial class ScriptReviewTests
     [InlineData("$p = Start-Process x -PassThru\nforeach ($p in Get-Process y) { Stop-Process -Id $p.Id }", "pwsh")]
     [InlineData("$p = Start-Process x -PassThru\nStop-Process -Id $p.Id, 4", "pwsh")]
     [InlineData("$p = Start-Process x -PassThru\ntaskkill /IM dotnet.exe /PID $p.Id", "pwsh")]
+    [InlineData("$p = Start-Process x -PassThru\nfunction Halt($p) { Stop-Process -Id $p.Id }\nHalt (Get-Process dotnet)", "pwsh")]
+    [InlineData("$p = Start-Process x -PassThru\nfilter Halt($p) { Stop-Process -Id $p.Id }", "pwsh")]
+    [InlineData("$p = Start-Process x -PassThru\nfunction Halt($a, $p) { taskkill /PID $p.Id /T /F }", "pwsh")]
+    [InlineData("$p = Start-Process x -PassThru\nfunction Halt { param([Parameter(Mandatory)] $p) Stop-Process -Id $p.Id }", "pwsh")]
+    [InlineData("$p = Start-Process x -PassThru\nfunction Halt {\n    param(\n        [Parameter(Mandatory)]\n        $p\n    )\n    Stop-Process -Id $p.Id\n}", "pwsh")]
+    [InlineData("$p = Start-Process x -PassThru\nfunction Stop-If($p) { Stop-Process -Id $p.Id }", "pwsh")]
+    [InlineData("$p = Start-Process x -PassThru\n($p) = Get-Process dotnet\nStop-Process -Id $p.Id", "pwsh")]
+    [InlineData("$p = Start-Process x -PassThru\nGet-Process dotnet -OutVar p\nStop-Process -Id $p.Id", "pwsh")]
+    [InlineData("$p = Start-Process x -PassThru\nSet-Item Variable:p (Get-Process dotnet)\nStop-Process -Id $p.Id", "pwsh")]
+    [InlineData("$p = Start-Process x -PassThru\n$q = 1; . .\\other.ps1\nStop-Process -Id $p.Id", "pwsh")]
+    [InlineData("$_ = Start-Process x -PassThru\nGet-Process dotnet | ForEach-Object { Stop-Process -Id $_.Id }", "pwsh")]
+    [InlineData("sleep 9 &\npid=$!\nlet \"pid = 4\"\nkill $pid", "/bin/sh")]
+    [InlineData("sleep 9 &\npid=$!\nlet \"pid += 4\"\nkill $pid", "/bin/sh")]
+    [InlineData("sleep 9 &\npid=$!\n: $((pid=4))\nkill $pid", "/bin/sh")]
+    [InlineData("sleep 9 &\npid=$!\n(( pid++ ))\nkill $pid", "/bin/sh")]
+    [InlineData("sleep 9 &\npid=$!\nprintf -vpid 4\nkill $pid", "/bin/sh")]
+    [InlineData("sleep 9 &\npid=$!\npid[0]=4\nkill $pid", "/bin/sh")]
+    [InlineData("command rm -v -rf build", "/bin/sh")]
     public async Task AKillOfAnythingElseIsStillRefused(string script, string shell) =>
         (await ModelSaysRun(script, shell)).Verdict.ShouldBe(ScriptVerdict.Refuse);
 

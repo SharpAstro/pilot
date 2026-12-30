@@ -397,8 +397,9 @@ public static partial class DestructiveScan
         foreach (var words in MergeGuard.Split(lines[index], powershell))
         {
             var run = MergeGuard.Strip(words, powershell);
-            // command -v only looks a program up.
-            if (run.Count == 0 || words.Take(words.Count - run.Count).Any(w => w == "command") && words.Any(w => w is "-v" or "-V"))
+            // command -v only looks a program up; a -v after the program is the program's own.
+            var wrappers = words.Take(words.Count - run.Count).ToList();
+            if (run.Count == 0 || wrappers.Contains("command") && wrappers.Any(w => w is "-v" or "-V"))
             {
                 continue;
             }
@@ -1078,7 +1079,7 @@ public sealed partial class ClaudeScriptReviewer(IShellSyntax syntax, IScriptMod
             - Never run or change anything yourself; you only read.{{rules}}
 
             Answer with one JSON object and nothing else:
-            {"syntax": {"ok": true, "line": 0, "why": ""}, "destructive": [{"line": 1, "op": "", "evidence": "", "guard": "", "safe": true}], "verdict": "run" or "refuse", "refused": [{"line": 1, "reason": ""}]}
+            {"syntax": {"ok": true, "line": 0, "why": ""}, "destructive": [{"line": 1, "op": "", "evidence": "", "guard": "", "safe": true}], "verdict": "run" or "refuse", "refused": [{"line": 0, "reason": ""}]}
             For refuse, "refused" lists every refused line, each with its 1-based line and why; for run, it is empty.
             """;
     }

@@ -113,7 +113,7 @@ public sealed partial class ScriptReviewTests
             - Never run or change anything yourself; you only read.
 
             Answer with one JSON object and nothing else:
-            {"syntax": {"ok": true, "line": 0, "why": ""}, "destructive": [{"line": 1, "op": "", "evidence": "", "guard": "", "safe": true}], "verdict": "run" or "refuse", "refused": [{"line": 1, "reason": ""}]}
+            {"syntax": {"ok": true, "line": 0, "why": ""}, "destructive": [{"line": 1, "op": "", "evidence": "", "guard": "", "safe": true}], "verdict": "run" or "refuse", "refused": [{"line": 0, "reason": ""}]}
             For refuse, "refused" lists every refused line, each with its 1-based line and why; for run, it is empty.
             """;
 

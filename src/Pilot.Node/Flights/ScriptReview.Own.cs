@@ -248,6 +248,20 @@ public static partial class DestructiveScan
     private static bool SetOnlyByLastJob(string name, string[] lines, int index)
     {
         var own = name + "=$!";
+        var code = string.Join('\n', lines.Select(CodeOf));
+        // Also inside one quoted word or an arithmetic context (let "x = 4", $((x=4)), x[0]=4), and as an option's attached value (printf -vx).
+        var bare = @"(?<![\w$-])(?<!\$\{)" + name;
+        var bindings = new[]
+        {
+            bare + @"(?!\w)\s*(?:[-+*/%&|^]|<<|>>)?=(?!=|""?\$!""?(?=[\s;&|)]|$))",
+            bare + @"(?!\w)\s*(?:\+\+|--|\[)",
+            @"(?:\+\+|--)\s*" + name + @"(?!\w)",
+            @"(?<![\w-])-[va]\s*[""']?" + name + @"(?!\w)",
+        };
+        if (bindings.Any(pattern => Regex.IsMatch(code, pattern, RegexOptions.Multiline)))
+        {
+            return false;
+        }
         var parts = MergeGuard.Split(string.Join('\n', lines));
         foreach (var words in parts)
         {
@@ -269,32 +283,38 @@ public static partial class DestructiveScan
         return lines.Take(index + 1).Any(l => MergeGuard.Split(l).Any(words => words.Contains(own)));
     }
 
-    // PowerShell's names ignore case. Each assignment of the variable, or of a member of it, has to be `$x = Start-Process ... -PassThru`.
+    // PowerShell's names ignore case, and it binds a variable in too many ways to list them (a function's parameter, `($x) = `, `[ref]$x`). So the
+    // name may stand only where it is read (`$x.Member`, the test of an if or while) or in `$x = Start-Process ... -PassThru`.
     private static bool SetOnlyByStartProcess(string name, string[] lines, int index)
     {
         const RegexOptions Options = RegexOptions.IgnoreCase | RegexOptions.Multiline;
+        // PowerShell sets these itself.
+        if (name.ToLowerInvariant() is "_" or "psitem" or "args" or "input" or "this" or "foreach" or "switch" or "matches")
+        {
+            return false;
+        }
         var code = lines.Select(CodeOf).ToList();
         var script = string.Join('\n', code).Replace("${" + name + "}", "$" + name, StringComparison.OrdinalIgnoreCase);
-        var variable = @"\$(?:(?:script|global|local|private):)?" + name + @"(?![\w:])";
+        var variable = @"\$(?:(?:script|global|local|private|using|variable):)?" + name + @"(?![\w:])";
+        // The ways that bind it without writing $x.
         var otherWays = new[]
         {
-            @"\b(?:Invoke-Expression|iex|Set-Variable|sv|New-Variable|nv)\b",
-            @"^\s*\.\s+\S",
-            @"\bforeach\s*\(\s*" + variable,
-            @"\[ref\]\s*" + variable,
-            @"\bparam\s*\([^)]*" + variable,
-            @"(?:\+\+|--)\s*" + variable,
-            variable + @"\s*,[^;|()=\n]*=",
-            @",\s*" + variable + @"[^;|()=.\n]*=",
-            @"-(?:ov|pv|ev|wv|iv|\w*Variable)[\s:]+['""]?\+?" + name + @"\b",
+            @"\b(?:Invoke-Expression|iex|Set-Variable|sv|New-Variable|nv|Get-Variable|gv|PSVariable)\b|\bVariable:",
+            @"(?:^|[;{(|])\s*\.\s+\S",
+            @"-(?:ov|pv|ev|wv|iv|var\w*|(?:out|pipeline|error|warning|information)v\w*|\w*Variable)[\s:]+['""]?\+?" + name + @"\b",
+            @"Variable['""]?\s*=\s*['""]\+?" + name + @"\b",
+            @"\bdata\s+" + name + @"\b",
         };
         if (otherWays.Any(pattern => Regex.IsMatch(script, pattern, Options)))
         {
             return false;
         }
+        var mentions = Regex.Matches(script, variable, Options).Count;
+        var reads = Regex.Matches(script, variable + @"(?=\??\.\w)|(?<=(?<![\w.-])(?:if|elseif|while)\s*\(\s*(?:(?:!|-not)\s*)?)" + variable + @"(?=\s*(?:\)|-and\b|-or\b))", Options).Count;
         var assignments = Regex.Matches(script, variable + @"\s*(?:(?:\.\w+|\[[^\]\n]*\])\s*)*(?:(?:[-+*/%]|\?\?)?=|\+\+|--)", Options).Count;
         var started = new Regex(@"(?:^|[;{(])\s*\$" + name + @"\s*=\s*Start-Process\b(?=[^;|\n]*\s-PassThru\b(?!:))", Options);
-        return assignments > 0 && assignments == started.Matches(script).Count && code.Take(index + 1).Any(started.IsMatch);
+        var starts = started.Matches(script).Count;
+        return assignments > 0 && assignments == starts && mentions == reads + starts && code.Take(index + 1).Any(started.IsMatch);
     }
 
     [GeneratedRegex(@"^(?:\d+|&|\*)?(?:>>?|<)(?:&\d)?")]

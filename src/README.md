@@ -3493,8 +3493,9 @@ since a worker can commit anything to its plane.
   reads the program behind a wrapper (`env -u NAME rm -rf build` is an `rm -rf`), and names each such line to the model. A lasting variable
   (`setx`, `SetEnvironmentVariable` for User or Machine, `HKCU:\Environment`) needs evidence.
 - **A child the script started.** The node's scan accepts `kill $!`, or `kill` with signal switches and one variable set nowhere but by `=$!`, and
-  `Stop-Process` or `taskkill` on the `Id` of a variable set nowhere but by `Start-Process -PassThru`. Anything else on the line, another target or
-  a variable also set some other way is refused. For what it cannot read (a Python `Popen`) the model has the same rule: a kill by the handle or id
+  `Stop-Process` or `taskkill` on the `Id` of a variable set nowhere but by `Start-Process -PassThru`. In PowerShell that variable may stand only
+  before a member (`$p.HasExited`) or as the test of an `if` or `while`, since a parameter list or `($p) = ` binds it too. Anything else on the
+  line, another target or a variable also set or bound some other way is refused. For what it cannot read (a Python `Popen`) the model has the same rule: a kill by the handle or id
   that starting the process gave is fine, one by name, pattern, argument, file or listing is not.
 - **A file put back.** An overwrite of a file inside the job's folder whose bytes the script read first and writes back in a `finally` or `trap`.
   Only the model judges this.
