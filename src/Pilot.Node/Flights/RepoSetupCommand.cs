@@ -177,7 +177,7 @@ public sealed class RepoSetupCommand(NodeState state, Planes planes, RepoCatalog
             {
                 Item = PilotMdItem,
                 Status = RepoSetupStatus.Made,
-                Detail = $"wrote a starter to {file}, not committed: fill in its TODO lines and commit it through a PR; the repo flies once the file is on the default branch, briefs quote it only from there, and pilot repos sync leaves this checkout alone until then",
+                Detail = $"wrote a starter to {file}, not committed: fill in its TODO lines and commit it through a PR; the repo flies once the file is on the default branch, briefs quote it only from the default branch, and pilot repos sync leaves this checkout alone until then",
             };
         }
         catch (IOException) when (File.Exists(file))
