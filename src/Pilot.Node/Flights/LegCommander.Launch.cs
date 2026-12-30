@@ -186,6 +186,10 @@ public sealed partial class LegCommander
                     if (current)
                     {
                         failure = record(job);
+                        if (failure is not null)
+                        {
+                            EndFixDueOfStart(key);
+                        }
                         if (failure is null)
                         {
                             state.CloseCardsAbout(subject, $"{what} started", StartFailedKind);
@@ -213,6 +217,11 @@ public sealed partial class LegCommander
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
+                // Before the start is let go, so no sweep finds it over with the turn still kept.
+                if (_starting.TryGetValue(key, out var mine) && ReferenceEquals(mine, token))
+                {
+                    EndFixDueOfStart(key);
+                }
                 EndStart(key, token);
                 Slots.End(key, token);
                 failure = ex.Message;

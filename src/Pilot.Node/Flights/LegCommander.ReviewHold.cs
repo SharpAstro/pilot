@@ -561,6 +561,7 @@ public sealed partial class LegCommander
         // In a reader's words, not pilot's (#1435): a note is "made" when the reviewer writes it, so "notes nobody has made" said the opposite.
         var title = $"{flight.Code}'s review notes are not done, and no leg is doing them";
         var one = unmade.Count == 1;
+        EndFixDue(flight.Code);
         var card = state.RaiseCard(CardBin.Ring, NotesUnmadeKind, subject, title,
             $"{(removed ? "The owner removed the review-notes leg, so the node plans none again for these notes" : why)}. Notes not done: {string.Join("; ", unmade.Select(p => $"{p.Id} {p.Text.ReplaceLineEndings(" ")}"))}. The flight does not merge with them: plan a review-notes leg by hand (plan-leg), end a note that needs no change or is done with `flight note-end {flight.Code} <id> <not work|addressed> <evidence>`, or give the owner's word with a reason (flight clear {flight.Code} <why>).",
             link: flight.PullRequestUrl,
@@ -594,6 +595,7 @@ public sealed partial class LegCommander
         // Advances is on for every real node: planning the leg is pilot's normal behaviour (#1271).
         if (!Models.Advances)
         {
+            EndFixDue(flight.Code);
             return (null, false);
         }
         var legs = state.Legs(flight.Code);
@@ -607,6 +609,7 @@ public sealed partial class LegCommander
         // The cap counts legs in a row since the last pass with no notes (#1560); the name keeps the lifetime count.
         if (ReviewNotesLegsInARow(flight) >= MaxReviewNotesLegs)
         {
+            EndFixDue(flight.Code);
             return (null, false);
         }
         var name = taken == 0 ? ReviewNotesLeg : $"{ReviewNotesLeg}-{taken + 1}";
@@ -669,6 +672,8 @@ public sealed partial class LegCommander
         try
         {
             await PlanAsync(new CommandRequest { Verb = Verbs.PlanLeg, Target = Verbs.FlightTarget(flight.Code), Who = "node", Args = [.. args] }, cancellationToken);
+            // Planned after a pause or by the hold's settling, the turn is kept again (#2134).
+            KeepFixDue(flight.Code);
             return (name, false);
         }
         catch (RateLimitedException ex)
@@ -677,17 +682,20 @@ public sealed partial class LegCommander
             // once it is over (PIL1438).
             var at = time.GetUtcNow();
             _stepHeldUntil[flight.Code] = ex.ResetAt is { } reset && reset > at ? reset : at + GhBudget.UnknownReset;
+            EndFixDue(flight.Code);
             await Error.WriteLineAsync($"review: {flight.Code}'s review-notes leg waits for GitHub's pause: {ex.Message}");
             return (null, true);
         }
         catch (GitHubUnreachableException ex)
         {
             // An outage is a pause, not "no leg could be planned": the sweep asks again once GitHub answers, and nobody is told (#1934).
+            EndFixDue(flight.Code);
             await Error.WriteLineAsync($"review: {flight.Code}'s review-notes leg waits for GitHub to be reachable: {ex.Message}");
             return (null, true);
         }
         catch (FlightException ex)
         {
+            EndFixDue(flight.Code);
             await Error.WriteLineAsync($"review: {flight.Code}'s review-notes leg was not planned, the watchtower is told instead: {ex.Message}");
             return (null, false);
         }

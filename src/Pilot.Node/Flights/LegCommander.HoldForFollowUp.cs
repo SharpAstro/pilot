@@ -155,6 +155,7 @@ public sealed partial class LegCommander
             State = LegState.Planned, Hold = null, Wait = null, HeldFinish = null, Recheck = null, WorkerJob = null, TickerJob = null, FinishedAt = null,
             Report = string.Join("\n", new[] { $"{HeldForFollowUpLead}{names}" }.Concat(peerLines).Append(leg.Report).Where(s => !string.IsNullOrEmpty(s))),
         });
+        EndFixDue(flight.Code);
         state.CloseCardsAbout(target, $"{flight.Code}/{leg.Name} holds for a follow-up", "leg-failed", NoGoKind, ValidatingKind);
         var settled = FlightOf(legTarget);
         var detail = $"{flight.Code} is {FlightPlaces.Lower(FlightPlaces.Of(settled, state.Legs()))} until {names} lands and its package is on nuget.org; the leg then starts again with a fresh worker and the pin bumped."

@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 namespace Pilot.Contracts;
 
 /// <summary>
@@ -67,15 +68,20 @@ public sealed record PeerWaiter
 
     public QueueWait[] Waits { get; init => field = value ?? []; } = [];
 
+    /// <summary>The repo the flight flies in (<see cref="QueueItem.Repo"/>); null from a node that does not say.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Repo { get; init; }
+
     /// <summary>The item of the order, with the waits on the listing node named <paramref name="listingNode"/>.</summary>
     public QueueItem ToItem(string listingNode) =>
-        new(Node, Code, Level, Rank, Given, ReviewNext, Since, [.. Waits.Select(w => (w.Node.Length == 0 ? listingNode : w.Node, w.Code))]);
+        new(Node, Code, Level, Rank, Given, ReviewNext, Since, [.. Waits.Select(w => (w.Node.Length == 0 ? listingNode : w.Node, w.Code))])
+        { Repo = Repo ?? "" };
 
     // By value, waits included, so a sweep that finds the same list adds no delta.
     public bool Equals(PeerWaiter? other) => other is not null && Node == other.Node && Code == other.Code && Level == other.Level && Rank == other.Rank
-        && Given == other.Given && ReviewNext == other.ReviewNext && Since == other.Since && Waits.SequenceEqual(other.Waits);
+        && Given == other.Given && ReviewNext == other.ReviewNext && Since == other.Since && Repo == other.Repo && Waits.SequenceEqual(other.Waits);
 
-    public override int GetHashCode() => HashCode.Combine(Node, Code, Level, Rank, Given, ReviewNext, Since, Waits.Length);
+    public override int GetHashCode() => HashCode.Combine(Node, Code, Level, Rank, Given, ReviewNext, Since, HashCode.Combine(Repo, Waits.Length));
 }
 
 /// <summary>One flight waiting for admission and why: its own planner or reviewer's wait, else its first queued leg's. <c>AskedAt</c> is when the node last asked for that reason (PIL1749), for <see cref="FlightPhases.WithAsOf"/>.</summary>
@@ -134,6 +140,16 @@ public sealed record QueuedFlight(string Code, string? Title, string Why, bool P
         }
         return any;
     }
+
+    /// <summary>
+    /// Whether the node owes <paramref name="flight"/> the fix of its review (pilot #2134): a flying flight, not on hold and not being
+    /// moved, whose review asks for changes, or passed with notes it still holds for, and is marked <see cref="ReviewRow.FixDue"/>. A
+    /// notes leg waits while an overlap card is open, so such a flight is owed nothing until it is answered.
+    /// </summary>
+    public static bool FixDue(FlightRow flight) =>
+        flight is { State: FlightState.Flying, FoldedInto: null, OnHold: null, MoveUnknown: null, Review: { FixDue: true } review }
+        && (review.State == ReviewState.Changes
+            || review.State == ReviewState.Passed && flight.Holding is not null && !flight.Overlaps.Any(o => o.Answer == OverlapAnswer.Pending));
 
     /// <summary>
     /// A flight's level: the Priority field's value where its repo has the field; without it, a flight in the admission's Priority

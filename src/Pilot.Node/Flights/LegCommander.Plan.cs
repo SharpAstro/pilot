@@ -382,6 +382,10 @@ public sealed partial class LegCommander
             Record(flight.Code, f => f.Holding is { } h ? f with { Holding = h with { RemovedNotes = [.. (h.RemovedNotes ?? []).Union(removedNotes.Select(p => p.Id))] } } : f);
         }
         state.RemoveLeg(flight.Code, leg.Name);
+        if (leg.Name.StartsWith(ReviewNotesLeg, StringComparison.Ordinal))
+        {
+            EndFixDue(flight.Code);
+        }
         // A hold that named the leg waits on it no more: it is the watchtower's again (or the node's, with none running).
         HoldForWatchtower(flight.Code, leg.Name);
         // The legs after it close up the order, so a plan's numbered list and the next order Plan takes stay contiguous.

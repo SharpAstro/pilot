@@ -172,6 +172,48 @@ public sealed class PeerLoadStreamTests
     }
 
     [Fact]
+    public async Task AStreamWhosePeerStopsAnsweringIsDroppedWithinTheReadBudgetAndNoAskReadsItsMirror()
+    {
+        var opened = Channel.CreateUnbounded<KeptAlivePeerEvents>();
+        var connections = 0;
+        await using var loads = new PeerLoadStream((_, _, _) =>
+        {
+            // The first peer stops answering pings; the one the stream is resumed with answers.
+            var events = new KeptAlivePeerEvents(_time, PeerLoadStream.KeepAlive) { PongDelay = connections++ == 0 ? null : TimeSpan.FromSeconds(1) };
+            opened.Writer.TryWrite(events);
+            return Task.FromResult<IPeerEvents>(events);
+        }, _time) { ResumeAfter = TimeSpan.Zero };
+        var first = loads.LoadAsync(Ct);
+        var silent = await opened.Reader.ReadAsync(Ct);
+        silent.Send(Snapshot(10, Flight("PIL1")));
+        await first;
+        await silent.WhenReading(2).WaitAsync(Ct);
+
+        for (var passed = TimeSpan.Zero; passed < HeldTokenFleet.ReadBudget - TimeSpan.FromSeconds(1); passed += TimeSpan.FromSeconds(1))
+        {
+            _time.Advance(TimeSpan.FromSeconds(1));
+        }
+
+        var dropped = silent.FailedAt.ShouldNotBeNull();
+        (dropped - T0).ShouldBeLessThan(HeldTokenFleet.ReadBudget);
+        // The next open follows the drop, so the mirror's stream is known down once it is asked for.
+        var answering = await opened.Reader.ReadAsync(Ct);
+        var waiting = loads.LoadAsync(Ct);
+        waiting.IsCompleted.ShouldBeFalse("a mirror whose stream is down is not read");
+
+        answering.Send(new FlightAddedEvent { Seq = 11, At = T0, Flight = Flight("PIL2") });
+        (await waiting).Flights.Length.ShouldBe(2);
+    }
+
+    // .NET ends a stream whose ping is unanswered within twice the keep-alive and the quarter of it its heartbeat may add.
+    [Fact]
+    public void TheKeepAliveEndsASilentPeersStreamInsideTheReadBudget()
+    {
+        PeerLoadStream.KeepAlive.ShouldBe(TimeSpan.FromSeconds(3));
+        (PeerLoadStream.KeepAlive * 2 + PeerLoadStream.KeepAlive / 4).ShouldBeLessThan(HeldTokenFleet.ReadBudget);
+    }
+
+    [Fact]
     public void TheFleetMirrorKeepsWhatTheLoadReadsAndNothingElse()
     {
         var mirror = new NodeMirror { Fleet = true };

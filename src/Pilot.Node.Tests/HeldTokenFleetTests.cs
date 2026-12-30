@@ -148,7 +148,7 @@ public sealed class HeldTokenFleetTests : IDisposable
         (await peer.ReposAsync(Ct)).ShouldBeNull();
         // Said by every read as what it is, so that nothing waits for the node as for one that is down.
         (await Should.ThrowAsync<NotPairedException>(() => peer.LoadAsync(Ct))).Message.ShouldBe("SE7 no longer lets this machine in: pair the two again");
-        await Should.ThrowAsync<NotPairedException>(async () => await peer.JobsAsync(Ct).GetAsyncEnumerator(Ct).MoveNextAsync());
+        await Should.ThrowAsync<NotPairedException>(async () => await peer.JobsAsync(after: null, Ct).GetAsyncEnumerator(Ct).MoveNextAsync());
         await Should.ThrowAsync<NotPairedException>(async () => await peer.PullRequestsAsync(Ct).GetAsyncEnumerator(Ct).MoveNextAsync());
         var refused = await peer.SendAsync(Note(), Ct);
         refused.Ok.ShouldBeFalse();
@@ -156,6 +156,76 @@ public sealed class HeldTokenFleetTests : IDisposable
         var (_, facts) = await FlightCommander.ReadPeerAsync(peer, null, DateTimeOffset.UtcNow, Ct);
         FleetChoice.Reason(facts, null).ShouldBe("SE7 no longer lets this machine in: pair the two again");
         FleetChoice.Judge([facts], null).Single().Said.ShouldBe("SE7 no longer lets this machine in: pair the two again");
+    }
+
+    private static JobRow Job(string id) => new()
+    {
+        Id = id, Command = "dotnet test", Cwd = "/w", Kind = JobKind.Run, State = JobState.Running, LogPath = "", Timeout = TimeSpan.FromMinutes(5),
+        QueuedAt = DateTimeOffset.UnixEpoch, StartedAt = DateTimeOffset.UnixEpoch,
+    };
+
+    /// <summary>The place the node's job stream is at, read off a stream that is then closed.</summary>
+    private static async Task<PeerStreamPoint> PlaceAsync(IFleetPeer peer)
+    {
+        await using var rows = peer.JobsAsync(after: null, Ct).GetAsyncEnumerator(Ct);
+        (await rows.MoveNextAsync()).ShouldBeTrue();
+        rows.Current.Snapshot.ShouldBeTrue();
+        return rows.Current.At.ShouldNotBeNull();
+    }
+
+    /// <summary>The first rows that say something of a job after <paramref name="after"/>.</summary>
+    private static async Task<PeerJobRows> RowsAfterAsync(IFleetPeer peer, PeerStreamPoint after)
+    {
+        // A quiet stream goes on saying it is there, so a change that never comes ends the wait here.
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        deadline.CancelAfter(TimeSpan.FromSeconds(20));
+        await using var rows = peer.JobsAsync(after, deadline.Token).GetAsyncEnumerator(deadline.Token);
+        while (await rows.MoveNextAsync())
+        {
+            if (rows.Current.Snapshot || rows.Current.Rows.Length > 0)
+            {
+                return rows.Current;
+            }
+        }
+        throw new InvalidOperationException("the node closed its stream");
+    }
+
+    // #2265: a reopen with the last place gets what changed since, not the whole snapshot again.
+    [Fact]
+    public async Task AJobStreamOpenedAfterAPlaceGivesOnlyWhatChangedSince()
+    {
+        var port = FreePort();
+        await using var node = await NodeHarness.StartAsync(Ct, lanPort: port, machine: "SE7");
+        Hold("SE7", $"127.0.0.1:{port}", await _machine.PairWithAsync(node, "TE2"));
+        var peer = new HeldTokenFleet(HeldFile, () => []).Peers().ShouldHaveSingleItem();
+        node.State.PutJob(Job("j1"));
+        var place = await PlaceAsync(peer);
+
+        node.State.PutJob(Job("j2"));
+        var since = await RowsAfterAsync(peer, place);
+
+        since.Snapshot.ShouldBeFalse();
+        since.Rows.ShouldHaveSingleItem().Id.ShouldBe("j2");
+    }
+
+    [Fact]
+    public async Task AJobStreamOpenedAfterAPlaceTheNodeNoLongerHoldsGivesASnapshot()
+    {
+        var port = FreePort();
+        await using var node = await NodeHarness.StartAsync(Ct, retainedDeltas: 3, lanPort: port, machine: "SE7");
+        Hold("SE7", $"127.0.0.1:{port}", await _machine.PairWithAsync(node, "TE2"));
+        var peer = new HeldTokenFleet(HeldFile, () => []).Peers().ShouldHaveSingleItem();
+        node.State.PutJob(Job("j1"));
+        var place = await PlaceAsync(peer);
+
+        foreach (var id in new[] { "j2", "j3", "j4", "j5", "j6" })
+        {
+            node.State.PutJob(Job(id));
+        }
+        var since = await RowsAfterAsync(peer, place);
+
+        since.Snapshot.ShouldBeTrue();
+        since.Rows.Select(j => j.Id).Order().ShouldBe(["j1", "j2", "j3", "j4", "j5", "j6"]);
     }
 
     /// <summary>Takes back what the one machine was let in by that <paramref name="node"/> knows.</summary>
