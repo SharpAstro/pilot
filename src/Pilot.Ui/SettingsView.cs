@@ -690,7 +690,8 @@ internal sealed partial class SettingsView<TSurface>(Renderer<TSurface> renderer
     // The Running row: what the probe last said, and Start while it says the cat is not there. Before the first answer it says so.
     private Layout.Node CatRunningRow()
     {
-        var running = Volatile.Read(ref _catRunning);
+        // While the switch is at work, what the last probe said is of the cat before it.
+        var running = Busy(CatOnAction) ? -1 : Volatile.Read(ref _catRunning);
         const string hint = CatRunningHint;
         var word = running switch { 1 => "Running", 0 => "Not running", 2 => "Cannot tell here", _ => "checking…" };
         var color = running switch { 1 => Ok, 0 => Todo, _ => Dim };

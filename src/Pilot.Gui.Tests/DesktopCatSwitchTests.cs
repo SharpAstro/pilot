@@ -49,6 +49,9 @@ public sealed class DesktopCatSwitchTests : IDisposable
         /// <summary>Why it does not leave; null when it does.</summary>
         public string? Stays { get; init; }
 
+        /// <summary>Until this ends it is on its way, and not there yet.</summary>
+        public Task Coming { get; init; } = Task.CompletedTask;
+
         public ConcurrentQueue<string> Asked { get; } = [];
 
         public Task<bool?> IsRunningAsync(CancellationToken cancellationToken)
@@ -59,18 +62,19 @@ public sealed class DesktopCatSwitchTests : IDisposable
             }
         }
 
-        public Task<string?> StartAsync(CancellationToken cancellationToken) => Answer("start", true, null);
+        public Task<string?> StartAsync(CancellationToken cancellationToken) => Answer("start", true, null, Coming.WaitAsync(cancellationToken));
 
-        public Task<string?> StopAsync(CancellationToken cancellationToken) => Answer("leave", Stays is not null, Stays);
+        public Task<string?> StopAsync(CancellationToken cancellationToken) => Answer("leave", Stays is not null, Stays, Task.CompletedTask);
 
-        private Task<string?> Answer(string what, bool runs, string? why)
+        private async Task<string?> Answer(string what, bool runs, string? why, Task until)
         {
             Asked.Enqueue($"{what}, the file says {(test.IsOn ? "on" : "off")}");
+            await until;
             lock (_gate)
             {
                 _running = runs;
             }
-            return Task.FromResult(why);
+            return why;
         }
     }
 
@@ -110,12 +114,20 @@ public sealed class DesktopCatSwitchTests : IDisposable
 
     private string Words(PilotChrome<RgbaImage> chrome) => string.Join(' ', Texts(chrome).SelectMany(text => text.Split(' ', StringSplitOptions.RemoveEmptyEntries)));
 
+    // The switch takes no other press until this one has ended.
     private static void Press(PilotChrome<RgbaImage> chrome)
     {
         Draw(chrome);
         var regions = new List<ClickableRegion>();
         chrome.Settings.CollectPaintedRegions(regions);
         regions.Single(r => r.Result is HitResult.ButtonHit { Action: Switch } && r.OnClick is not null).OnClick.ShouldNotBeNull()(InputModifier.None);
+    }
+
+    // To its end: what the cat was to be asked it has been asked by then.
+    private static async Task PressToTheEndAsync(PilotChrome<RgbaImage> chrome)
+    {
+        Press(chrome);
+        await UntilAsync(chrome, () => chrome.Settings.Presses.PendingOf(Switch) is null);
     }
 
     [Fact]
@@ -145,10 +157,10 @@ public sealed class DesktopCatSwitchTests : IDisposable
         var cat = new FakeCat(this, running: true);
         var chrome = await ShowAsync(new BuddySettings { WakeMerged = false, Corner = 1 }, cat);
 
-        Press(chrome);
-        await UntilAsync(chrome, () => cat.Asked.Count == 1 && !Texts(chrome).Contains("Placement"));
-        Press(chrome);
-        await UntilAsync(chrome, () => cat.Asked.Count == 2 && Texts(chrome).Contains("Placement"));
+        await PressToTheEndAsync(chrome);
+        Texts(chrome).ShouldNotContain("Placement");
+        await PressToTheEndAsync(chrome);
+        Texts(chrome).ShouldContain("Placement");
 
         cat.Asked.ShouldBe(["leave, the file says off", "start, the file says on"]);
         var file = BuddySettings.Load(FilePath);
@@ -160,10 +172,28 @@ public sealed class DesktopCatSwitchTests : IDisposable
     {
         var chrome = await ShowAsync(new BuddySettings(), new FakeCat(this, running: true) { Stays = "the cat that runs now did not leave" });
 
-        Press(chrome);
+        await PressToTheEndAsync(chrome);
 
-        await UntilAsync(chrome, () => Words(chrome).Contains("The cat is still there: the cat that runs now did not leave", StringComparison.Ordinal));
+        Words(chrome).ShouldContain("The cat is still there: the cat that runs now did not leave");
         IsOn.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task WhileTheSwitchBringsTheCatTheRunningRowDoesNotSayThatThereIsNone()
+    {
+        var coming = new TaskCompletionSource();
+        var chrome = await ShowAsync(new BuddySettings { On = false }, new FakeCat(this, running: false) { Coming = coming.Task });
+
+        Press(chrome);
+        await UntilAsync(chrome, () => Texts(chrome).Contains("Placement"));
+        var shown = Texts(chrome);
+        coming.SetResult();
+        await UntilAsync(chrome, () => chrome.Settings.Presses.PendingOf(Switch) is null);
+
+        shown.ShouldNotContain("Not running");
+        shown.ShouldNotContain("Start", "there is one on its way");
+        // The row's title, and what the probe says now.
+        Texts(chrome).Count(text => text == "Running").ShouldBe(2);
     }
 
     [Fact]
@@ -172,9 +202,9 @@ public sealed class DesktopCatSwitchTests : IDisposable
         var cat = new FakeCat(this, running: true);
         var chrome = await ShowAsync(new BuddySettings(), cat, rename: (_, _) => throw new UnauthorizedAccessException("held"));
 
-        Press(chrome);
+        await PressToTheEndAsync(chrome);
 
-        await UntilAsync(chrome, () => Words(chrome).Contains("Could not save the cat's switch", StringComparison.Ordinal));
+        Words(chrome).ShouldContain("Could not save the cat's switch");
         cat.Asked.ShouldBeEmpty();
         Texts(chrome).ShouldContain("Placement");
     }
@@ -185,9 +215,10 @@ public sealed class DesktopCatSwitchTests : IDisposable
         var cat = new FakeCat(this, running: null);
         var chrome = await ShowAsync(new BuddySettings(), cat);
 
-        Press(chrome);
+        await PressToTheEndAsync(chrome);
 
-        await UntilAsync(chrome, () => !IsOn && !Texts(chrome).Contains("Placement"));
+        IsOn.ShouldBeFalse();
+        Texts(chrome).ShouldNotContain("Placement");
         cat.Asked.ShouldBeEmpty();
     }
 

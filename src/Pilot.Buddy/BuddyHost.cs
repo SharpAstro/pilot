@@ -463,6 +463,11 @@ internal sealed class BuddyHost : IBuddyWindow, IBuddySurface, IDisposable
                 // Every turn: a lock or unlock (flagged and woken), a return from idle (the next wake) or the away time reached (a deadline in NextWake).
                 _away.Update();
                 TakeFromDisk();
+                if (!_running)
+                {
+                    // Switched off: it leaves now, and not after its next sleep.
+                    return;
+                }
                 ApplyTextInput();
                 SnoozeEnded();
                 // A desktop accent or light/dark change asks for a frame at once: consumed before NeedsFrame, which draws only on change.
