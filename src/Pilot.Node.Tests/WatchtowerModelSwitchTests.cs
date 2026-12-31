@@ -293,6 +293,41 @@ public sealed class WatchtowerModelSwitchTests : IDisposable
     }
 
     [Fact]
+    public async Task AFailedSwitchGoesOnWithTheConversationFirstAndIsMadeAfterThat()
+    {
+        await UpAndIdleAsync();
+        SwitchTo("opus-high").Ok.ShouldBeTrue();
+        _launcher.Fail = new IOException("claude is not there");
+
+        await _tower.LookAsync(Ct);
+
+        _launcher.Started.ShouldHaveSingleItem();
+        _state.Cards(openOnly: true).Single(c => c.Kind == Watchtower.Down).ShouldSatisfyAllConditions(
+            c => c.Title.ShouldBe("The watchtower could not restart on its new model"),
+            c => c.Detail.ShouldNotBeNull().ShouldEndWith(" minutes, in the same conversation"));
+
+        // On what it ran on before, and told nothing.
+        _launcher.Fail = null;
+        _time.Advance(_tower.RetryAfter);
+        await _tower.LookAsync(Ct);
+
+        _launcher.Started.Count.ShouldBe(2);
+        _launcher.SessionOf(1).ShouldBe(_launcher.SessionOf(0));
+        RanOn(_launcher.Started[1].Arguments, "sonnet", "medium");
+        _launcher.Process(1).Said.ShouldBeEmpty();
+        _state.Cards(openOnly: true).ShouldNotContain(c => c.Kind == Watchtower.Down);
+
+        _launcher.Process(1).Emit(Init(_launcher.SessionOf(1)));
+        await Until(() => Row().State == SessionState.Idle, "it to be up again");
+        await _tower.LookAsync(Ct);
+
+        _launcher.Started.Count.ShouldBe(3);
+        _launcher.SessionOf(2).ShouldBe(_launcher.SessionOf(0));
+        RanOn(_launcher.Started[2].Arguments, "opus", "high");
+        _launcher.Process(2).Said.ShouldHaveSingleItem().ShouldContain("because gui switched your model");
+    }
+
+    [Fact]
     public async Task ASayBeforeTheFailedRestartIsTriedAgainMakesItAndNoSwitch()
     {
         var login = new AccountRow { Email = "ada@example.org", Organization = "Example" };
@@ -302,7 +337,12 @@ public sealed class WatchtowerModelSwitchTests : IDisposable
         _state.PutUsage(new UsageRow { Account = login, ReadAt = _time.GetUtcNow() });
         _launcher.Fail = new IOException("claude is not there");
         await _tower.LookAsync(Ct);
-        _state.Cards(openOnly: true).ShouldContain(c => c.Kind == Watchtower.Down);
+        // The node goes on with the conversation by itself, and the button says that it does not.
+        var card = _state.Cards(openOnly: true).Single(c => c.Kind == Watchtower.Down);
+        card.Detail.ShouldBe($"claude is not there; the node tries again in {_tower.RetryAfter.TotalMinutes:0} minutes, in the same conversation");
+        card.Choices.ShouldHaveSingleItem().ShouldSatisfyAllConditions(
+            c => (c.Label, c.Verb).ShouldBe(("Start a fresh watchtower now", Verbs.RestartWatchtower)),
+            c => c.Consequence.ShouldNotBeNull().ShouldContain("knows nothing of the conversation"));
         SwitchTo("opus-high").Ok.ShouldBeTrue();
         _launcher.Fail = null;
 
