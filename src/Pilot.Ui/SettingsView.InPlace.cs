@@ -76,6 +76,8 @@ internal sealed partial class SettingsView<TSurface>
 
     private string? NameOf(Layout.Node node) => _names.GetValueOrDefault(node);
 
+    private int PlaceOf(Layout.Node node) => _order.FindIndex(n => ReferenceEquals(n, node));
+
     // The section that a row or a heading is in, by its name: a heading has that of its section, and a row's begins with it.
     private static string SectionOf(string name) => name.IndexOf('/') is >= 0 and var end ? name[..end] : name;
 

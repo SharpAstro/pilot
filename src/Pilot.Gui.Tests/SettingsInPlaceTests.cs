@@ -132,6 +132,27 @@ public sealed class SettingsInPlaceTests : IDisposable
         TopOf(chrome, Jobs).ShouldBe(top, 1f);
     }
 
+    [Theory]
+    [InlineData("group:jobs")]
+    [InlineData("group:machine")]
+    [InlineData("section:setup")]
+    public async Task APressFromDeepInsideALongGroupGoesThere(string key)
+    {
+        // So low that no heading at all is near the view.
+        _height = 420f;
+        var chrome = await OpenAsync();
+        chrome.Settings.JumpTo("group:more");
+        Draw(chrome);
+        chrome.Settings.Scroll.AtomOffset += 1000;
+        Draw(chrome);
+        chrome.Settings.JumpHere.ShouldBe("group:more");
+
+        chrome.Settings.JumpTo(key);
+        Draw(chrome);
+
+        chrome.Settings.JumpHere.ShouldBe(key);
+    }
+
     [Fact]
     public async Task FarDownInALongGroupItIsTheOneThatIsMarked()
     {

@@ -199,8 +199,7 @@ public sealed class SignInRowTests : IDisposable
     {
         var other = new SetupCheck { Key = "autostart", Title = "pilot starts at logon", Ok = true, Line = "it does" };
         var shown = await ShowAsync(SignedOut);
-        // As after a restart: the node still has what it measured hours ago, with the sign-in as it is now, and measures again.
-        var whole = new TaskCompletionSource<SetupChecks>();
+        // As after a restart: the node still has what it measured hours ago, with the sign-in as it is now.
         shown.Chrome.Settings.LoadChecks = (_, _) => Task.FromResult(new SetupChecks { CheckedAt = DateTimeOffset.UtcNow - TimeSpan.FromHours(5), Checks = [SignedOut, other] });
         shown.Press("settings:checks:refresh");
         await UntilAsync(() => shown.Chrome.Settings.Checks?.Checks.Length == 2);
@@ -208,7 +207,6 @@ public sealed class SignInRowTests : IDisposable
 
         shown.Texts().ShouldContain("optional");
         shown.Texts().ShouldContain("done · checked 5h ago (stale)");
-        whole.SetResult(new SetupChecks { CheckedAt = DateTimeOffset.UtcNow, Checks = [SignedOut, other] });
     }
 
     [Fact]
