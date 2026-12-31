@@ -64,6 +64,8 @@ public sealed partial class Watchtower : IStreamRoute
         public AccountRow? Account { get; init; }
         /// <summary>Whether that is another one by now: the link opens nothing for the person any more, and is not shown.</summary>
         public bool IsLinkOld { get; set; }
+        /// <summary>The restart for the new account's link ended this process and could not start the next one: the node still has it to start.</summary>
+        public bool OwesRestart { get; set; }
         /// <summary>The place of its launch among the node's: the highest is the newest, whatever the clock says.</summary>
         public long Launched { get; init; }
         /// <summary>The Claude Code of this launch once it was found, and when: the process started, or the one <c>cmd.exe</c> runs.</summary>
@@ -769,18 +771,78 @@ public sealed partial class Watchtower : IStreamRoute
         {
             return false;
         }
-        const string change = "this machine is signed in to another Claude account now, and its link was the old one's";
         try
         {
-            if (await RelaunchAsync(row, change, say: null, cancellationToken))
+            if (await RelaunchAsync(row, AccountChange, say: null, cancellationToken))
             {
-                await Error.WriteLineAsync($"watchtower: restarted the stream session {row.Id} for a new link in the Claude app: {change}");
+                await Error.WriteLineAsync($"watchtower: restarted the stream session {row.Id} for a new link in the Claude app: {AccountChange}");
             }
         }
         catch (Exception ex) when (ex is IOException or InvalidOperationException or System.ComponentModel.Win32Exception)
         {
-            _nextTry = now + RetryAfter;
+            lock (_streamsLock)
+            {
+                // The old process is gone and no other came: that end was nobody's wish, so a say may resume it too.
+                if (_streams.TryGetValue(row.Id, out var entry) && entry.StopReason == AccountChange)
+                {
+                    entry.StopReason = null;
+                    entry.OwesRestart = true;
+                }
+            }
+            AccountRestartFailed(ex, now);
+        }
+        return true;
+    }
+
+    private const string AccountChange = "this machine is signed in to another Claude account now, and its link was the old one's";
+
+    private void AccountRestartFailed(Exception ex, DateTimeOffset now)
+    {
+        _nextTry = now + RetryAfter;
+        if (!NoteFailure(ex.Message))
+        {
             RaiseDown("The watchtower could not restart under the new Claude account", $"{ex.Message}; the node tries again in {RetryAfter.TotalMinutes:0} minutes");
+        }
+    }
+
+    /// <summary>
+    /// Tries the start that <see cref="FollowAccountAsync"/> could not make, whether or not there is anything to watch: the same conversation on the model it ran on, told nothing.
+    /// True while that start is this look's business, so that no fresh watchtower takes its place.
+    /// </summary>
+    private async Task<bool> RetryAccountRestartAsync(SessionRow row, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        StreamEntry? entry;
+        lock (_streamsLock)
+        {
+            _streams.TryGetValue(row.Id, out entry);
+        }
+        // One with a changed brief is not resumed: a fresh one is told the new.
+        if (entry is not { OwesRestart: true, StopReason: null } || Briefed() != BriefFingerprint())
+        {
+            return false;
+        }
+        if ((_parked && !ParkedChanged()) || now < _nextTry || Gate.Reboot?.Stands == true)
+        {
+            return true;
+        }
+        try
+        {
+            await _streamGate.WaitAsync(cancellationToken);
+            try
+            {
+                await ResumeLockedAsync(new StreamResume(entry.RowId, entry.Live.SessionId, entry.StartedAt, [.. entry.Earlier], entry) { KeepsModel = true }, AccountChange, cancellationToken);
+            }
+            finally
+            {
+                _streamGate.Release();
+            }
+            ClearFailures();
+            state.CloseCardsAbout(Verbs.WatchtowerTarget, "it runs again", Down);
+            await Error.WriteLineAsync($"watchtower: restarted the stream session {row.Id} for a new link in the Claude app, tried again: {AccountChange}");
+        }
+        catch (Exception ex) when (ex is IOException or InvalidOperationException or System.ComponentModel.Win32Exception)
+        {
+            AccountRestartFailed(ex, now);
         }
         return true;
     }
@@ -853,9 +915,10 @@ public sealed partial class Watchtower : IStreamRoute
             // The reader reports the exit as requested before this returns.
             await session.DisposeAsync();
             var fresh = await ResumeLockedAsync(new StreamResume(entry.RowId, session.SessionId, entry.StartedAt, [.. entry.Earlier], entry) { KeepsModel = say is null }, why, cancellationToken);
-            Gate.Taken(WatchtowerGateKey);
             if (say is not null)
             {
+                // Only a restart that takes the setting's model ends the gate's wait for it: with nothing said, a held switch is still to be made.
+                Gate.Taken(WatchtowerGateKey);
                 await fresh.Live.SendAsync(say(fresh), cancellationToken);
             }
             return true;

@@ -851,6 +851,11 @@ public sealed partial class Watchtower(
             // Every look: a watchtower of this node but the current, renamed or not, is stopped.
             await StopOthersAsync(row?.Id, cancellationToken);
 
+            if (row is not null && !Live(row) && await RetryAccountRestartAsync(row, now, cancellationToken))
+            {
+                return;
+            }
+
             if (watching is null)
             {
                 // Nothing to watch: none is started, and an idle one goes once it has been quiet long enough.

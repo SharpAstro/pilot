@@ -303,6 +303,40 @@ public sealed class WatchtowerRemoteControlTests : IDisposable
         (_launcher.Started.Count, Row().RemoteControlUrl).ShouldBe((2, null));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AStartThatFailsForTheNewLinkIsTriedAgainOnTheSameSession(bool quiet)
+    {
+        SignIn("ada@example.org");
+        await UpWithLinkAsync();
+        var session = Row().SessionId;
+        if (quiet)
+        {
+            _state.PutFlight(_state.Flights().ShouldHaveSingleItem() with { State = FlightState.Landed });
+        }
+
+        SignIn("bob@example.org");
+        _launcher.Fail = new IOException("claude is not there");
+        await _tower.LookAsync(Ct);
+        Row().State.ShouldBe(SessionState.Ended);
+        _state.Cards(openOnly: true).ShouldHaveSingleItem().Title.ShouldContain("new Claude account");
+
+        // Not before the retry time, and no fresh one in its place.
+        _launcher.Fail = null;
+        await _tower.LookAsync(Ct);
+        _launcher.Started.Count.ShouldBe(1);
+
+        _time.Advance(_tower.RetryAfter);
+        await _tower.LookAsync(Ct);
+
+        _launcher.Started.Count.ShouldBe(2);
+        var arguments = _launcher.Started[1].Arguments;
+        arguments[arguments.ToList().IndexOf("--resume") + 1].ShouldBe(session);
+        _launcher.Process(1).Said.ShouldBeEmpty();
+        _state.Cards(openOnly: true).ShouldBeEmpty();
+    }
+
     [Fact]
     public async Task WhileTheMachineIsMadeReadyToRebootTheRestartWaits()
     {

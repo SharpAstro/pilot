@@ -252,6 +252,30 @@ public sealed class WatchtowerModelSwitchTests : IDisposable
     }
 
     [Fact]
+    public async Task ARestartForAnotherClaudeAccountLeavesAHeldSwitchsWaitAsItWasSaid()
+    {
+        var login = new AccountRow { Email = "ada@example.org", Organization = "Example" };
+        _tower.Account = () => login;
+        await UpAndIdleAsync();
+        var spent = new UsageWindow { UsedPercent = 99, ResetsAt = _time.GetUtcNow() + TimeSpan.FromHours(2) };
+        _state.PutUsage(new UsageRow { Account = login, FiveHour = spent, ReadAt = _time.GetUtcNow() });
+        SwitchTo("opus-high").Ok.ShouldBeTrue();
+        await _tower.LookAsync(Ct);
+        CardRow[] Waits() => [.. _state.Cards().Where(c => c.Title.StartsWith("The watchtower waits to restart", StringComparison.Ordinal))];
+        Waits().ShouldHaveSingleItem();
+
+        login = new AccountRow { Email = "bob@example.org", Organization = "Example" };
+        _state.PutUsage(new UsageRow { Account = login, FiveHour = spent, ReadAt = _time.GetUtcNow() });
+        await _tower.LookAsync(Ct);
+        _launcher.Started.Count.ShouldBe(2);
+        await Until(() => Row().State == SessionState.Idle, "the restarted one to be idle");
+        await _tower.LookAsync(Ct);
+
+        Waits().ShouldHaveSingleItem().Outcome.ShouldNotBe(StartGate.TakenOutcome);
+        _launcher.Started.Count.ShouldBe(2);
+    }
+
+    [Fact]
     public async Task ACrashResumeStartsWithTheSwitchedPair()
     {
         await UpAndIdleAsync();
