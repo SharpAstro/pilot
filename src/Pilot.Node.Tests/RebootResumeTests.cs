@@ -244,6 +244,11 @@ public sealed class RebootResumeTests : LegCommanderTestsBase
             (Parser().State, Parser().Report).ShouldBe((LegState.Done, "parser in"));
             // The first node is down: its check never answers it, so its finish writes nothing over what the next node recorded.
             finish.IsCompleted.ShouldBeFalse();
+            // The next node's finish runs by itself, and spends the file after it recorded the leg.
+            for (var i = 0; i < 500 && RebootPrep.FileFor(Folder, "TIA1") is not null; i++)
+            {
+                await Task.Delay(10, Ct);
+            }
         }
         else
         {
