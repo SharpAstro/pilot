@@ -1,3 +1,4 @@
+using System.Reflection;
 using Pilot.Node.Flights;
 using Shouldly;
 using Xunit;
@@ -40,15 +41,20 @@ public sealed class FilterTermsTests : IDisposable
 
         var kept = project.Files.ShouldHaveSingleItem();
         kept.ShouldBe(new FilterTerms.SourceFile(Path.Combine(_root, "T", "A.cs"), Slow: true, Invariant: false));
-        // Every string the shared parse reaches is a name or a path, none the text.
-        foreach (var type in project.Types)
-        {
-            new[] { type.Ns, type.Chain, type.Simple, type.File }.Concat(type.Bases).Concat(type.Methods).ShouldAllBe(s => !s.Contains('{'));
-        }
+        // What the cache keeps, member by member: a text kept again in any of these shows as a new member.
+        Members(typeof(FilterTerms.ParsedFile)).ShouldBe(["File:SourceFile", "Length:Int64", "Types:TypeInfo[]", "WrittenUtc:DateTime"]);
+        Members(typeof(FilterTerms.SourceFile)).ShouldBe(["Invariant:Boolean", "Path:String", "Slow:Boolean"]);
+        Members(typeof(FilterTerms.TypeInfo)).Where(m => m.EndsWith(":String", StringComparison.Ordinal)).ShouldBe(["Chain:String", "File:String", "Ns:String", "Simple:String"]);
 
         project.TextOf(kept.Path).ShouldContain("class HeldTests");
         project.TextOf(Path.Combine(_root, "T", "Other.cs")).ShouldBe("");
     }
+
+    // Every instance field as "name:type", an auto-property's by the property's name.
+    private static string[] Members(Type type) =>
+        [.. type.GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
+            .Select(f => $"{(f.Name.StartsWith('<') ? f.Name[1..f.Name.IndexOf('>')] : f.Name)}:{f.FieldType.Name}")
+            .Order(StringComparer.Ordinal)];
 
     [Fact]
     public void ASourceIsLexedOnceWhileItStandsAndAgainOnceItChanges()

@@ -476,7 +476,7 @@ public sealed class SessionTracker : BackgroundService
             Changed();
         }
         // Listed when it was last listed: a look sees only that some process has the id.
-        Track(fresh, id, _time.GetUtcNow(), held.At);
+        Track(fresh, id, _time.GetUtcNow(), held.At, WaitedOn());
         RefreshSpentCosts();
         return true;
     }
@@ -614,10 +614,7 @@ public sealed class SessionTracker : BackgroundService
             Forget(hidden.Id, hidden.SessionId);
             forgotten++;
         }
-        HashSet<string>? inAir = null;
-        // Work that is still open may resume its ended session (a worker woken by a review's notes days later), so its row stays with it.
-        bool OfOpenFlight(SessionRow row) => row.Flight is { } code
-            && (inAir ??= _state.Flights().Where(Staleness.InAir).Select(f => f.Code).ToHashSet(StringComparer.OrdinalIgnoreCase)).Contains(code);
+        var waitedOn = WaitedOn();
         foreach (var agent in listed)
         {
             TakeBack(agent, listed);
@@ -632,7 +629,7 @@ public sealed class SessionTracker : BackgroundService
             if ((present.Add(id) || folded) && !_resuming.ContainsKey(id))
             {
                 var isNew = !_rows.ContainsKey(id);
-                Track(agent, id, now, listedAt);
+                Track(agent, id, now, listedAt, waitedOn);
                 if (isNew && agent.Kind == "background" && _rows.TryGetValue(id, out var added))
                 {
                     // A background session listed under a new session id, though nobody here resumed it: it continues an
@@ -693,7 +690,7 @@ public sealed class SessionTracker : BackgroundService
                         : "its process went (no longer listed)";
                 Put(previous with { State = SessionState.Ended, WaitingFor = null, EndedBecause = why });
             }
-            else if (forgotten < MostForgottenPerPoll && now - _endedAt.GetValueOrDefault(id, now) > _options.EndedRetention && !OfOpenFlight(previous))
+            else if (forgotten < MostForgottenPerPoll && now - _endedAt.GetValueOrDefault(id, now) > _options.EndedRetention && !waitedOn(previous))
             {
                 Forget(id, previous.SessionId);
                 forgotten++;
@@ -926,7 +923,63 @@ public sealed class SessionTracker : BackgroundService
         }
     }
 
-    private void Track(ClaudeAgentRow agent, string id, DateTimeOffset now, DateTimeOffset listedAt)
+    /// <summary>
+    /// Whether something still waits on an ended row, which then outlives <see cref="SessionTrackerOptions.EndedRetention"/>: a flight in the air
+    /// (a worker woken by a review's notes days later), a PR review that names it as its fixer (the round is settled from the row, pilot #2279), a
+    /// job it owns that is open or untold (its end resumes it) or a design it is the designer of (the next brief piece resumes it). One per poll:
+    /// the state is read once, and only when a row is past the retention.
+    /// </summary>
+    private Func<SessionRow, bool> WaitedOn()
+    {
+        HashSet<string>? flights = null;
+        var ids = new HashSet<string>(StringComparer.Ordinal);
+        var fixers = new HashSet<string>(StringComparer.Ordinal);
+        var designsUnread = false;
+        return row =>
+        {
+            if (flights is null)
+            {
+                flights = _state.Flights().Where(Staleness.InAir).Select(f => f.Code).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                foreach (var review in _state.PrReviews())
+                {
+                    // By the job, else (a row stored before FixerJob) by the name, as the sweep finds the fixer's session.
+                    if (review.FixerJob is { } fixing)
+                    {
+                        ids.Add(fixing);
+                    }
+                    else if (review.Fixer is { } name)
+                    {
+                        fixers.Add(name);
+                    }
+                }
+                foreach (var job in _state.Jobs())
+                {
+                    if (job.Owner is { } owner && (job.State is JobState.Queued or JobState.Running || !job.Told))
+                    {
+                        ids.Add(owner);
+                    }
+                }
+                try
+                {
+                    foreach (var design in _state.Designs?.Invoke() ?? [])
+                    {
+                        if (design.DesignerJob is { } designer)
+                        {
+                            ids.Add(designer);
+                        }
+                    }
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    designsUnread = true;
+                }
+            }
+            return row.Flight is { } code && flights.Contains(code) || fixers.Contains(row.Name) || designsUnread && row.Role == SessionRole.Designer
+                || ids.Contains(row.Id) || ids.Contains(row.SessionId) || row.EarlierSessionIds?.Any(ids.Contains) == true;
+        };
+    }
+
+    private void Track(ClaudeAgentRow agent, string id, DateTimeOffset now, DateTimeOffset listedAt, Func<SessionRow, bool> waitedOn)
     {
         if (agent.Pid is not null && agent.Status is { Length: > 0 } status && !SessionStates.IsKnown(status) && _unknownStatuses.Add(status))
         {
@@ -964,7 +1017,7 @@ public sealed class SessionTracker : BackgroundService
             // An ended session is listed while it is recent: by its transcript's last write, else by when it started.
             transcripts.Locate();
             var since = transcripts.LastWrite ?? agent.StartedAt ?? DateTimeOffset.MinValue;
-            if (!stopped && now - since > _options.EndedRetention)
+            if (!stopped && now - since > _options.EndedRetention && !(_rows.TryGetValue(id, out var waited) && waitedOn(waited)))
             {
                 _stale[agent.SessionId] = now;
                 Forget(id, agent.SessionId, keepStale: true);
@@ -1153,6 +1206,19 @@ public sealed class SessionTracker : BackgroundService
         {
             // The ledger's account of a session the node launched: what started it, and once it ended, why, when and at what wall time.
             row = Launched.Stamp(row, _endedAt.TryGetValue(row.Id, out var endedAt) ? endedAt : null);
+        }
+        // Every ended row keeps when it ended, launched or not: its age after a restart is counted from there (Seed).
+        if (row.State is SessionState.Ended or SessionState.Failed)
+        {
+            if (row.EndedAt is null && _endedAt.TryGetValue(row.Id, out var seenEnded))
+            {
+                row = row with { EndedAt = seenEnded };
+            }
+        }
+        else if (row.EndReason is null && row.EndedAt is not null)
+        {
+            // Running again under a row that had ended.
+            row = row with { EndedAt = null };
         }
         if (row.Role == SessionRole.Fixer && row.FixRound is null)
         {

@@ -347,7 +347,7 @@ public static partial class FilterTerms
     // Each plane is a folder of its own, so the files of planes long gone would stay: past MaxParsed files the cache starts again.
     // Never the text: with it the cache was 74 of the 292 MB live on DE1 (2,927 files, 2026-12-31), kept for a few checks a day. A check that
     // needs a text reads it again (Project.TextOf), which the OS's file cache makes cheap.
-    private sealed record ParsedFile(long Length, DateTime WrittenUtc, SourceFile File, TypeInfo[] Types);
+    internal sealed record ParsedFile(long Length, DateTime WrittenUtc, SourceFile File, TypeInfo[] Types);
 
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, ParsedFile> s_parsed = new(StringComparer.Ordinal);
 
