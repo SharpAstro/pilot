@@ -341,6 +341,8 @@ public static class Verbs
     /// (<see cref="ChatPage.Asks"/>, PIL855): <c>allow</c> lets the tool run, <c>deny</c> refuses it with the words as the reason, and
     /// <c>answer</c> takes the JSON object of a question's answers (question text to the chosen label; several labels of a multi-select
     /// question joined by a comma). Answered once: a second answer to the same request is refused. The person's alone, from the chat's panel or the ask's card.
+    /// <c>answer-ask session/&lt;row id&gt; &lt;ask id&gt; allow|deny|answer [words]</c> answers the same way what a session of the node's asks,
+    /// whose hook the node holds (pilot #2243); it takes no <c>always</c>, whose rules are the watchtower's.
     /// </summary>
     public const string AnswerAsk = "answer-ask";
 

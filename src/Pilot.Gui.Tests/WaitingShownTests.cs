@@ -2,6 +2,7 @@ using Console.Lib;
 using DIR.Lib;
 using Layout = DIR.Lib.Layout;
 using Pilot.Contracts;
+using SharpAstro.Png;
 using Shouldly;
 using Xunit;
 
@@ -139,6 +140,64 @@ public sealed class WaitingShownTests
         Says(described, "Waiting on a permission prompt").ShouldBeFalse(described);
         HasAction(Regions(sessions, screen), "transcript:answer").ShouldBeFalse();
         sessions.Transcript.Close();
+    }
+
+    [Fact]
+    public async Task ASessionTheNodeStartedHasNoBrowserLinkAndItsBannerShowsItsCard()
+    {
+        using var renderer = new RgbaImageRenderer(1280, 800);
+        var screen = Screen(Row(r => r with { Kind = SessionKind.Background, NodeStarted = true }));
+        var sessions = await Open(renderer, screen, []);
+        var shown = 0;
+        sessions.Transcript.CardOf = line => line.Row.Id == "a1b2c3d4" ? () => shown++ : null;
+
+        var described = Described(sessions, screen);
+
+        Says(described, "It is answered on its card.").ShouldBeTrue(described);
+        Says(described, "Answer in the browser").ShouldBeFalse(described);
+        Says(described, "answer it in its terminal").ShouldBeFalse(described);
+        var press = Regions(sessions, screen).Single(r => r.Result is HitResult.ButtonHit { Action: "transcript:card" });
+        press.OnClick.ShouldNotBeNull().Invoke(InputModifier.None);
+        shown.ShouldBe(1);
+        HasAction(Regions(sessions, screen), "transcript:answer").ShouldBeFalse();
+        sessions.Transcript.Close();
+        HasAction(Regions(sessions, screen), "session:a1b2c3d4:answer").ShouldBeFalse();
+
+        // With no card yet the banner still sends nobody into the session.
+        sessions = await Open(renderer, screen, []);
+        described = Described(sessions, screen);
+        Says(described, "answered on its card, under For you").ShouldBeTrue(described);
+        HasAction(Regions(sessions, screen), "transcript:card").ShouldBeFalse();
+        sessions.Transcript.Close();
+    }
+
+    // With PILOT_TEST_CAPTURE set: the Sessions page and the transcript's banner of a session the node started, dark and light.
+    [Fact]
+    public async Task ACaptureOfTheBannerAndRowOfASessionTheNodeStarted()
+    {
+        if (Environment.GetEnvironmentVariable("PILOT_TEST_CAPTURE") is not { Length: > 0 } capture)
+        {
+            return;
+        }
+        var screen = Screen(Row(r => r with { Kind = SessionKind.Background, Name = "de1-pil7-plan", NodeStarted = true, Asking = null, WaitingFor = "Which of the two ways should the parser read a file with no header line?" }));
+        foreach (var (width, dark, transcript) in new[] { (420, true, true), (420, false, true), (1280, true, true), (1280, false, true), (1280, true, false), (1280, false, false) })
+        {
+            const int height = 520;
+            using var palette = Pilot.Ui.Palette.StandardForCapture(null, dark);
+            using var renderer = new RgbaImageRenderer((uint)width, height);
+            var sessions = await Open(renderer, screen, []);
+            // As the window wires it, where the session has a card.
+            sessions.Transcript.CardOf = _ => () => { };
+            if (!transcript)
+            {
+                sessions.Transcript.Close();
+            }
+            renderer.Surface.Clear(Pilot.Ui.Palette.Current.PanelBg);
+            sessions.Render(screen, new RectF32(0, 0, width, height));
+            File.WriteAllBytes(Path.Combine(Path.GetDirectoryName(capture) ?? ".", $"waiting-{(transcript ? "banner" : "row")}-{width}-{(dark ? "dark" : "light")}.png"),
+                PngWriter.Encode(renderer.Surface.Pixels, width, height));
+            sessions.Transcript.Close();
+        }
     }
 
     [Fact]

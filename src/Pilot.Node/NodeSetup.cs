@@ -802,7 +802,6 @@ public sealed partial class NodeSetup(NodeOptions options, string nodePath, stri
     private SetupCheck HooksCheck()
     {
         const string Title = "Claude Code hooks";
-        const string Missing = "pilot's hooks are not in {0} for {1}: sessions are seen late and without their state";
         try
         {
             var text = File.Exists(SettingsFile) ? File.ReadAllText(SettingsFile) : "";
@@ -817,7 +816,7 @@ public sealed partial class NodeSetup(NodeOptions options, string nodePath, stri
                     ? new SetupCheck { Key = HooksKey, Title = Title, Ok = false, Line = $"the node could not bind its hooks port {options.HooksPort} (another program holds it), so the HTTP hooks in {SettingsFile} go unanswered", Fix = "Replace hooks" }
                     : HooksInstalled()
                         ? new SetupCheck { Key = HooksKey, Title = Title, Ok = true, Line = $"in {SettingsFile} as pilot-node hook commands: the node could not bind its hooks port {options.HooksPort} (another program holds it)" }
-                        : new SetupCheck { Key = HooksKey, Title = Title, Ok = false, Line = string.Format(Missing, SettingsFile, nodePath), Fix = "Install hooks" };
+                        : NotInstalled(text);
             }
             if (HttpPort > 0 && HookCommands.HasCommandOnHttpEvent(text))
             {
@@ -835,13 +834,19 @@ public sealed partial class NodeSetup(NodeOptions options, string nodePath, stri
             }
             return HooksInstalled()
                 ? new SetupCheck { Key = HooksKey, Title = Title, Ok = true, Line = $"in {SettingsFile}" }
-                : new SetupCheck { Key = HooksKey, Title = Title, Ok = false, Line = string.Format(Missing, SettingsFile, nodePath), Fix = "Install hooks" };
+                : NotInstalled(text);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
         {
             return new SetupCheck { Key = HooksKey, Title = Title, Ok = false, Line = $"{SettingsFile}: {ex.Message}" };
         }
     }
+
+    // Why pilot's hooks do not count as installed: they are not there, or only the entry that holds a session's prompts is of an older pilot.
+    private SetupCheck NotInstalled(string text) =>
+        text.Length > 0 && HookCommands.OnlyHoldsTooShort(text, nodePath, HookSocket(), HttpPort, HttpToken)
+            ? new SetupCheck { Key = HooksKey, Title = "Claude Code hooks", Ok = false, Line = $"the PermissionRequest hook in {SettingsFile} is an older pilot's and is cut off after seconds: until it is replaced, an answer on the card of a session's prompt or question has to restart the session's turn", Fix = "Replace hooks" }
+            : new SetupCheck { Key = HooksKey, Title = "Claude Code hooks", Ok = false, Line = $"pilot's hooks are not in {SettingsFile} for {nodePath}: sessions are seen late and without their state", Fix = "Install hooks" };
 
     private static bool HasHttpHooks(string text) =>
         HookCommands.Parse(text)["hooks"] is JsonObject hooks && hooks.Any(p => p.Value is JsonArray entries

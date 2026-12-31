@@ -1219,6 +1219,9 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
         return true;
     }
 
+    // A session's ask starts with its detail unfolded (#2243): it holds the whole call that Allow once runs, so the fold is the person's to shut.
+    private bool DetailIsOpen(CardRow card) => Volatile.Read(ref _detailOpen).Contains(card.Id) != (card.Kind == CardKinds.SessionAsk);
+
     internal void ToggleDetail(string cardId)
     {
         System.Collections.Immutable.ImmutableInterlocked.Update(ref _detailOpen, open => open.Contains(cardId) ? open.Remove(cardId) : open.Add(cardId));
@@ -1831,7 +1834,7 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
         if (card.Pairing is null && shownDetail is { Length: > 0 } detail && detail != summary)
         {
             // A toast never shows the detail: its fold is shut and opens the page, which lists the card.
-            var unfolded = !toast && (summary is null || Volatile.Read(ref _detailOpen).Contains(card.Id));
+            var unfolded = !toast && (summary is null || DetailIsOpen(card));
             if (summary is not null)
             {
                 var fold = Layout.Builder.Text($"{(unfolded ? "▾" : "▸")} Detail", full ? NotificationToast.MetaSize : 11f, grid ? Contrast.Readable(Link, fill, Bright) : Dim).BgHover(CardHover);
@@ -1888,17 +1891,20 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
                         lines.Add(unpacked);
                     }
                 }
-                else if (card.Kind != CardKinds.WatchtowerAsk && (full || summary is not null) && CardMarkdown.Has(detail))
+                else if (card.Kind is not (CardKinds.WatchtowerAsk or CardKinds.SessionAsk) && (full || summary is not null) && CardMarkdown.Has(detail))
                 {
                     // Written as markdown (a review's headings, tables and code), drawn as markdown, not flattened (#1441). Only behind a fold the
                     // person opened, or on the full card: a card with no summary shows its detail at once, and that stays capped prose.
                     lines.Add(_markdown.Of(detail, legs));
                 }
-                else if (card.Kind == CardKinds.WatchtowerAsk || full)
+                else if (card.Kind is CardKinds.WatchtowerAsk or CardKinds.SessionAsk || full)
                 {
                     // An ask's detail is the whole call its Allow runs: drawn whole, uncapped, so the tail of a long command is seen (PIL855).
                     // The full card draws any detail so, each of its lines a paragraph, as the panel's fold would cut it.
-                    lines.Add(full ? WrappedProse.Lines(detail.Split('\n'), NotificationToast.SummarySize, Body, legs: legs) : WrappedProse.Of(detail, 11f, Body, legs: legs));
+                    // A session's ask keeps its lines in the panel too, so its call starts on a line of its own (#2243).
+                    lines.Add(full ? WrappedProse.Lines(detail.Split('\n'), NotificationToast.SummarySize, Body, legs: legs)
+                        : card.Kind == CardKinds.SessionAsk ? WrappedProse.Lines(detail.Split('\n'), 11f, Body, legs: legs)
+                        : WrappedProse.Of(detail, 11f, Body, legs: legs));
                 }
                 else
                 {
@@ -2091,13 +2097,14 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
                     : Presses.Button(pressKey, action, () => ChoiceControl(choice, card.Detail, action, () => OnAnswer?.Invoke(card, number), wrap: true), pressed => DeadChoice(label, pressed));
             Put(Under(plainButton, choice), label, full: Explained(choice));
         }
-        // A waiting session is answered where its Remote Control has it: the card's link, one click away.
-        if (card.Kind == CardKinds.SessionWaiting && card.Link is { } answerUrl)
+        // A card about a leg's worker reads best beside what the worker was doing when it was raised.
+        var session = merged ? null : TranscriptOf?.Invoke(card);
+        // A person's own waiting session is answered where its Remote Control has it: the card's link, one click away. One the node started is
+        // answered here (#2243), also on a card from a node that still gives it a link.
+        if (card.Kind == CardKinds.SessionWaiting && card.Link is { } answerUrl && session?.Row.NodeStarted != true)
         {
             Put(_links.OnLink(Button("Answer in the browser" + Followable.Away, $"card:{card.Id}:answer", () => OnOpen?.Invoke(answerUrl)), answerUrl));
         }
-        // A card about a leg's worker reads best beside what the worker was doing when it was raised.
-        var session = merged ? null : TranscriptOf?.Invoke(card);
         if (OnTranscript is { } open && session is not null)
         {
             Put(Button("Its transcript", $"card:{card.Id}:transcript", () => open(card, session)));
@@ -2126,6 +2133,9 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
                 dismiss(card);
             }
         }
+        // Dismissing a session's ask denies it, which the button says on hover (#2243).
+        Layout.Node SaysWhatItDoes(Layout.Node button) =>
+            card.Kind == CardKinds.SessionAsk ? button.WithTooltip(CardKinds.SessionAskDismissConsequence) : button;
         Layout.Node? closeCross = null;
         if (watched is null && !merged && full)
         {
@@ -2133,12 +2143,12 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
             var crossInk = Contrast.Readable(Dim, fill, Bright);
             closeCross = answering is not null
                 ? NotificationToast.Close(crossInk, null, null)
-                : Presses.Button(pressKey, DismissHit(card), () => NotificationToast.Close(crossInk, DismissHit(card), DismissCard), _ => NotificationToast.Close(crossInk, null, null));
+                : SaysWhatItDoes(Presses.Button(pressKey, DismissHit(card), () => NotificationToast.Close(crossInk, DismissHit(card), DismissCard), _ => NotificationToast.Close(crossInk, null, null)));
         }
         else if (watched is null && !merged)
         {
             // Dismiss (a close x) stays a word for want of a glyph: SharpAstro/DIR.Lib#151.
-            Put(NodeButton("Dismiss", DismissHit(card), DismissCard));
+            Put(SaysWhatItDoes(NodeButton("Dismiss", DismissHit(card), DismissCard)));
         }
         if (asList)
         {

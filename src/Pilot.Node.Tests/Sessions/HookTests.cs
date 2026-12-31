@@ -86,6 +86,32 @@ public sealed class HookBookTests
     }
 
     [Fact]
+    public void ThePromptsNotificationKeepsWhatThePermissionRequestSaid()
+    {
+        var book = new HookBook();
+        book.Apply(Hook("PermissionRequest", ",\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"rm -rf build\"}"), At);
+        var notification = Hook("Notification", ",\"notification_type\":\"permission_prompt\",\"message\":\"Claude needs your permission to use Bash\"");
+
+        book.Apply(notification, At.AddSeconds(6));
+
+        var hook = book.Of(AgentRows.SessionA).ShouldNotBeNull();
+        (hook.Event, hook.At, hook.WaitingFor, hook.Asking).ShouldBe(("PermissionRequest", At, "permission to use Bash", "Bash: rm -rf build"));
+
+        // Once the call ran the request is over: the next notification speaks for itself.
+        book.Apply(Hook("PostToolUse"), At.AddMinutes(1));
+        book.Apply(notification, At.AddMinutes(2));
+        book.Of(AgentRows.SessionA).ShouldNotBeNull().At.ShouldBe(At.AddMinutes(2));
+    }
+
+    [Theory]
+    [InlineData("Which branch?", "Which branch?")]
+    [InlineData("Pick a branch.", "Pick a branch.?")]
+    public void AQuestionsPermissionRequestWaitsOnTheQuestionItself(string question, string says) =>
+        After(Hook("PermissionRequest", $",\"tool_name\":\"AskUserQuestion\",\"tool_input\":{{\"questions\":[{{\"question\":\"{question}\"}},{{\"question\":\"And then?\"}}]}}"),
+            Hook("Notification", ",\"notification_type\":\"permission_prompt\",\"message\":\"Claude needs your permission to use AskUserQuestion\""))
+            .ShouldNotBeNull().WaitingFor.ShouldBe(says);
+
+    [Fact]
     public void AnApiErrorOrAUsageLimitStopsItUntilItWorksAgain()
     {
         After(Hook("StopFailure", ",\"error\":\"rate_limit\"")).ShouldNotBeNull().ApiError.ShouldBe("rate_limit");
@@ -131,6 +157,24 @@ public sealed class HookRowTests : IDisposable
             .Asking.ShouldBe("Bash: dotnet test");
         // A session whose process is gone is the listing's, whatever its last hook said.
         SessionRowBuilder.Build(Agent(null, status: null), TranscriptFacts.None, null, null, SessionRoleInfo.AdHoc, hook).State.ShouldBe(SessionState.Ended);
+    }
+
+    [Theory]
+    [InlineData("busy", 11, SessionState.Working)]
+    [InlineData("shell", 11, SessionState.Working)]
+    [InlineData("waiting", 600, SessionState.Waiting)]
+    [InlineData("busy", 9, SessionState.Waiting)]
+    public void APermissionPromptThatHasEndedGivesWayToTheListing(string listed, int seconds, SessionState state)
+    {
+        var at = new DateTimeOffset(2026, 10, 19, 6, 0, 0, TimeSpan.Zero);
+        var hook = new HookState("PermissionRequest", at, SessionState.Waiting, "permission to use Bash", null, Asking: "Bash: rm -rf build");
+
+        var row = SessionRowBuilder.Build(Agent(4343, listed), TranscriptFacts.None, null, null, SessionRoleInfo.AdHoc, hook, now: at.AddSeconds(seconds));
+
+        row.State.ShouldBe(state);
+        (row.WaitingFor, row.Asking, row.WaitingSince).ShouldBe(state == SessionState.Waiting
+            ? ("permission to use Bash", "Bash: rm -rf build", at)
+            : ((string?)null, (string?)null, (DateTimeOffset?)null));
     }
 
     [Fact]

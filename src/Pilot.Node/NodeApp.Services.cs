@@ -533,6 +533,7 @@ public static partial class NodeApp
                 PlaneCommits = legs.PlaneCommitsAsync,
                 StartTicker = legs.StartTickerAsync, WakeWaits = legs.WakeWaits,
                 StopSession = legs.StopSessionAsync,
+                AskCards = services.GetRequiredService<SessionAskCards>(),
                 ChangedFiles = async (flight, ct) =>
                 {
                     var diff = await services.GetRequiredService<IGit>().RunAsync(["diff", "--name-only", $"{flight.Base}...HEAD"], flight.Worktree, ct);

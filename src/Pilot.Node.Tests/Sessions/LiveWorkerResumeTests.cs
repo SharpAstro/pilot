@@ -103,10 +103,18 @@ public sealed class LiveWorkerResumeTests : IDisposable
         _delivery.Relays.ShouldBeEmpty();
     }
 
-    [Fact]
-    public async Task ASayToAWorkerClaudeCodeShowsInATurnIsRelayedWithNoStopAndNoResume()
+    // A worker that reported blocked reads as waiting before its turn has ended (#2243).
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ASayToAWorkerClaudeCodeShowsInATurnIsRelayedWithNoStopAndNoResume(bool reportedBlocked)
     {
         var (row, _) = await IdleRowWithJobAsync("""{"state":"working","tempo":"active"}""");
+        if (reportedBlocked)
+        {
+            row = row with { State = SessionState.Waiting, Reported = ReportBook.Blocked };
+            _state.PutSession(row);
+        }
         var seen = new List<int>();
         var messenger = Messenger((pid, _, _) => { seen.Add(pid); return Task.FromResult(true); });
 

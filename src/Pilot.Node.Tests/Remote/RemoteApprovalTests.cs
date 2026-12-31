@@ -335,6 +335,20 @@ public sealed class RemoteApprovalTests
     }
 
     [Fact]
+    public async Task ASessionsQuestionInWordsIsNotAnsweredRemotely()
+    {
+        await using var world = await RemoteWorld.StartAsync();
+        var card = world.Node.State.RaiseCard(CardBin.ForYou, CardKinds.SessionWaiting, "session/s1", "du1-x waits on you: which of the two?", "Which of the two?",
+            [new CardChoice { Label = LegWatch.AnswerLabel, Verb = Verbs.Say, Target = "session/s1", AsksFor = "Your answer" }]);
+        using var client = await ConnectedAsync(world);
+
+        (await client.SendAsync(Verbs.Answer, Verbs.CardTarget(card.Id), LegWatch.AnswerLabel, "the", "left", "one")).ShouldSatisfyAllConditions(
+            r => r.Status.ShouldBe(403), r => r.Error.ShouldBe("it needs your approval, and nothing can be added to it remotely"));
+        StateOf(world, card).ShouldBe(CardState.Open);
+        Asked(world).ShouldBeEmpty();
+    }
+
+    [Fact]
     public async Task WithoutItsLineInTheLogAnApprovalIsNotCarriedOut()
     {
         await using var world = await RemoteWorld.StartAsync();

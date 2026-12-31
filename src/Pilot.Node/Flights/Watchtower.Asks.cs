@@ -1,5 +1,3 @@
-using System.Text.Json;
-using System.Text.Json.Nodes;
 using Pilot.Contracts;
 using Pilot.Node.Sessions;
 
@@ -17,8 +15,6 @@ public sealed partial class Watchtower
 
     /// <summary>The words of a card's button that refuses a call or declines a question.</summary>
     public const string DeclineLabel = "Decline to answer";
-
-    private const int TitleLength = 160;
 
     /// <summary>The file the always-allow rules are kept in, in the node's data folder.</summary>
     public string AllowedFile => Path.Combine(options.DataFolder, "watchtower-allowed.json");
@@ -102,42 +98,37 @@ public sealed partial class Watchtower
 
     private void RaiseAskCard(PendingAsk ask)
     {
+        const string who = "The watchtower";
         string title;
         string? detail;
         List<CardChoice> choices = [];
         if (ask.IsQuestion)
         {
-            var first = ask.Questions is { Count: > 0 } questions ? questions[0] : null;
-            title = $"The watchtower asks you: {Clip(first?.Question ?? "a question", TitleLength)}";
-            detail = ask.Questions is { Count: > 0 } all
-                ? string.Join("\n\n", all.Select(q => q.Question + "\n" + string.Join("\n", q.Options.Select(o => o.Description is { Length: > 0 } d ? $"- {o.Label}: {d}" : $"- {o.Label}")))
-                    + (all.Any(q => q.MultiSelect) || all.Count > 1 ? "\n\nThis question takes several answers or boxes: answer it in the chat." : ""))
-                : null;
-            // One single-choice question is answered by a button per option; anything with more to it is answered in the chat's panel.
-            if (ask.Questions is [{ MultiSelect: false } only] && only.Options.Count > 0)
+            title = AskCardParts.QuestionTitle(who, ask.Questions);
+            detail = AskCardParts.QuestionsDetail(ask.Questions);
+            if (detail is not null && ask.Questions is { } all && (all.Any(q => q.MultiSelect) || all.Count > 1))
             {
-                choices.AddRange(only.Options.Select(o => new CardChoice
-                {
-                    Label = o.Label, Verb = Verbs.AnswerAsk, Target = Verbs.WatchtowerTarget,
-                    Args = [ask.Id, "answer", new JsonObject { [only.Question] = o.Label }.ToJsonString()],
-                    Consequence = o.Description is { Length: > 0 } d ? (d.EndsWith('.') ? d : d + ".") : null,
-                }));
+                detail += "\n\nThis question takes several answers or boxes: answer it in the chat.";
             }
-            choices.Add(new CardChoice { Label = DeclineLabel, Verb = Verbs.AnswerAsk, Target = Verbs.WatchtowerTarget, Args = [ask.Id, "deny"] });
+            // One single-choice question is answered by a button per option; anything with more to it is answered in the chat's panel.
+            if (AskCardParts.ByButtons(ask.Questions) is { } only)
+            {
+                choices.AddRange(AskCardParts.Options(only, ask.Id, Verbs.WatchtowerTarget));
+            }
+            choices.Add(AskCardParts.Choice(DeclineLabel, ask.Id, Verbs.WatchtowerTarget, "deny"));
         }
         else
         {
-            title = $"The watchtower asks leave to {PermissionAsks.Describe(ask.Tool, ask.Summary)}";
-            // Whole, never cut: Allow runs the whole call, so the card shows all of what it allows (PIL855's review).
-            detail = ask.Input.ValueKind == JsonValueKind.Object ? ask.Input.GetRawText().Trim() : "";
-            choices.Add(new CardChoice { Label = "Allow once", Verb = Verbs.AnswerAsk, Target = Verbs.WatchtowerTarget, Args = [ask.Id, "allow"] });
+            title = AskCardParts.LeaveTitle(who, ask.Tool, ask.Summary);
+            detail = AskCardParts.Call(ask.Input);
+            choices.Add(AskCardParts.Choice("Allow once", ask.Id, Verbs.WatchtowerTarget, "allow"));
             if (RuleFor(ask) is { } rule)
             {
                 // Always allow names what it would keep, so the person sees how wide it is before pressing.
                 detail = $"Always allow would keep a rule to {rule.Words}.\n\n{detail}";
-                choices.Add(new CardChoice { Label = "Always allow", Verb = Verbs.AnswerAsk, Target = Verbs.WatchtowerTarget, Args = [ask.Id, "always"] });
+                choices.Add(AskCardParts.Choice("Always allow", ask.Id, Verbs.WatchtowerTarget, "always"));
             }
-            choices.Add(new CardChoice { Label = "Deny it", Verb = Verbs.AnswerAsk, Target = Verbs.WatchtowerTarget, Args = [ask.Id, "deny"] });
+            choices.Add(AskCardParts.Choice("Deny it", ask.Id, Verbs.WatchtowerTarget, "deny"));
         }
         state.RaiseCard(CardBin.ForYou, AskKind, AskSubject(ask.Id), title, detail is { Length: > 0 } ? detail : null, choices);
     }
@@ -175,12 +166,6 @@ public sealed partial class Watchtower
         }
     }
 
-    private static string Clip(string text, int length)
-    {
-        var line = text.Trim();
-        return line.Length <= length ? line : line[..(length - 1)].TrimEnd() + "…";
-    }
-
     /// <summary>
     /// Answers a permission prompt or a question the watchtower waits on (<see cref="Verbs.AnswerAsk"/>): <paramref name="args"/> is the request
     /// id, then <c>allow</c>, <c>always</c>, <c>deny [reason…]</c> or <c>answer &lt;json&gt;</c>. Null when the control response was written; otherwise why it was
@@ -188,37 +173,24 @@ public sealed partial class Watchtower
     /// </summary>
     public async Task<string?> AnswerAskAsync(IReadOnlyList<string> args, CancellationToken cancellationToken)
     {
-        if (args.Count < 2 || args[0].Trim().Length == 0)
+        var (words, error) = AskWords.Read(args, "allow, always, deny or answer");
+        if (words is not { } read)
         {
-            return $"{Verbs.AnswerAsk} takes the ask's id (the chat page's asks), then allow, always, deny [why] or answer <json of question to answer>";
+            return error;
         }
-        var id = args[0].Trim();
-        AskAnswer answer;
-        switch (args[1].Trim().ToLowerInvariant())
+        if (read.Words is not null)
         {
-            case "allow":
-                answer = AskAnswer.Allowed;
-                break;
-            case "always":
-                return await AnswerAlwaysAsync(id, cancellationToken);
-            case "deny":
-                answer = AskAnswer.Denied(string.Join(' ', args.Skip(2)).Trim());
-                break;
-            case "answer":
-                if (args.Count < 3 || AnswersOf(string.Join(' ', args.Skip(2))) is not { } answers)
-                {
-                    return $"{Verbs.AnswerAsk} {id} answer takes a JSON object of each question's text to its answer";
-                }
-                answer = new AskAnswer(true, Answers: answers);
-                break;
-            default:
-                return $"{Verbs.AnswerAsk} {id} takes allow, always, deny or answer, not '{args[1]}'";
+            return $"{Verbs.AnswerAsk} {read.Id} takes allow, always, deny or answer, not words";
+        }
+        if (read.Always)
+        {
+            return await AnswerAlwaysAsync(read.Id, cancellationToken);
         }
         if (CurrentStream() is not { } stream)
         {
             return "the watchtower has no running process to answer: whatever it asked was called off when it ended";
         }
-        return await stream.AnswerAsync(id, answer, cancellationToken);
+        return await stream.AnswerAsync(read.Id, read.Answer, cancellationToken);
     }
 
     // Allows the call and keeps a rule no wider than what the prompt named, only once the allow went out.
@@ -259,32 +231,5 @@ public sealed partial class Watchtower
             return $"the call was allowed once, but the rule was not kept, so the next one asks again: {notKept}";
         }
         return null;
-    }
-
-    /// <summary>A question's answers from a JSON object (each value a label, or an array of labels joined by a comma); null when it is no such object.</summary>
-    private static Dictionary<string, string>? AnswersOf(string json)
-    {
-        try
-        {
-            if (JsonNode.Parse(json) is not JsonObject given)
-            {
-                return null;
-            }
-            var answers = new Dictionary<string, string>(StringComparer.Ordinal);
-            foreach (var (question, value) in given)
-            {
-                answers[question] = value switch
-                {
-                    JsonArray many => string.Join(", ", many.Select(v => v?.GetValue<string>() ?? "")),
-                    JsonValue one => one.GetValue<string>(),
-                    _ => throw new JsonException("an answer is text"),
-                };
-            }
-            return answers;
-        }
-        catch (Exception ex) when (ex is JsonException or InvalidOperationException or FormatException)
-        {
-            return null;
-        }
     }
 }

@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using Pilot.Contracts;
+using Pilot.Node.Sessions;
 using Shouldly;
 using Xunit;
 
@@ -54,7 +55,8 @@ public sealed class HttpHookInstallTests : IDisposable
             var http = hooks[name].ShouldNotBeNull().AsArray().SelectMany(e => e.ShouldNotBeNull()["hooks"].ShouldNotBeNull().AsArray()).Select(h => h.ShouldNotBeNull().AsObject())
                 .Single(h => h["type"].ShouldNotBeNull().GetValue<string>() == "http" && h["url"].ShouldNotBeNull().GetValue<string>() == Url(NodeWire.HooksRoute));
             http["headers"].ShouldNotBeNull()["Authorization"].ShouldNotBeNull().GetValue<string>().ShouldBe("Bearer " + Token);
-            http["timeout"].ShouldNotBeNull().GetValue<int>().ShouldBe(2);
+            // The node holds a PermissionRequest until the person answers its card (pilot #2243), so that entry alone may run for the hold.
+            http["timeout"].ShouldNotBeNull().GetValue<int>().ShouldBe(name == "PermissionRequest" ? 12 * 60 * 60 : 2);
             http.ContainsKey("async").ShouldBeFalse();
         }
 
@@ -160,6 +162,27 @@ public sealed class HttpHookInstallTests : IDisposable
         Check(setup, "Claude Code hooks").Ok.ShouldBeTrue();
         Check(setup, "Merge guard").Ok.ShouldBeTrue();
         File.ReadAllText(settings).ShouldContain(Url(NodeWire.HooksRoute));
+    }
+
+    [Fact]
+    public async Task AnOlderPilotsShortPermissionRequestHookIsSaidAsThatAndReplaced()
+    {
+        var (setup, settings) = Setup(Both(Theirs));
+        var held = $"\"timeout\": {(int)SessionAsks.HookTimeout.TotalSeconds}";
+        var text = File.ReadAllText(settings);
+        text.ShouldContain(held);
+        File.WriteAllText(settings, text.Replace(held, "\"timeout\": 2", StringComparison.Ordinal));
+
+        var hooks = Check(setup, "Claude Code hooks");
+        (hooks.Ok, hooks.Fix).ShouldBe((false, "Replace hooks"));
+        hooks.Line.ShouldContain("PermissionRequest");
+        hooks.Line.ShouldNotContain("are not in");
+
+        (await setup.FixAsync(NodeSetup.HooksKey, TestContext.Current.CancellationToken)).ShouldBeNull();
+        Check(setup, "Claude Code hooks").Ok.ShouldBeTrue();
+
+        File.WriteAllText(settings, HookCommands.Remove(File.ReadAllText(settings)));
+        Check(setup, "Claude Code hooks").Line.ShouldContain("are not in");
     }
 
     [Fact]

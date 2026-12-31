@@ -356,6 +356,10 @@ public sealed partial class Watchtower(
         }
     }
 
+    /// <summary>Whether the Claude session <paramref name="sessionId"/> is a watchtower's (<see cref="KnowsId"/>, or its row's).</summary>
+    public bool IsWatchtowerSession(string sessionId) =>
+        KnowsId(sessionId) || state.Sessions().Any(r => (r.SessionId == sessionId || r.EarlierSessionIds?.Contains(sessionId) == true) && IsWatchtower(r));
+
     /// <summary>Whether <paramref name="id"/> is a row id or a session id of a watchtower the node has had, whatever it is called now.</summary>
     public bool KnowsId(string id)
     {
@@ -1659,7 +1663,9 @@ public sealed partial class Watchtower(
     // Not a Handled line, not about itself, not its own ask, its unsent push nor its refused Remote Control. Nor a card that is shown on this machine only: that one asks what only the person at its screen can see, and other machines
     // show the watchtower's chat. But a remote device's request is told, so that the person hears of it on their phone: they are away, and it says nothing that the device does not know.
     private static bool Tellable(CardRow card) =>
-        card.Bin != CardBin.Handled && card.Kind is not (AskKind or PushUnsentKind or RemoteRefusedKind) && card.Subject != Verbs.WatchtowerTarget && (!card.ThisMachineOnly || card.Kind == CardKinds.RemoteAsk);
+        card.Bin != CardBin.Handled && card.Kind is not (AskKind or PushUnsentKind or RemoteRefusedKind) && card.Subject != Verbs.WatchtowerTarget && (!card.ThisMachineOnly || card.Kind == CardKinds.RemoteAsk)
+        // A session's prompt that may end by itself is told once it rings (#2086): until then it bothers nobody.
+        && !(card.Kind == CardKinds.SessionAsk && card.Bin == CardBin.ForYou);
 
     /// <summary>
     /// Whether the watchtower is to be told now to push <paramref name="card"/> to the person's phone (#1861): the phone table says so of the card
