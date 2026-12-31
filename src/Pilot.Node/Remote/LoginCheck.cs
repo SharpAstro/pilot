@@ -82,6 +82,13 @@ internal sealed class LoginCheck(HttpClient http, TimeProvider time)
             : CheckedLogin.No("its login is not one with GitHub for pilot");
     }
 
+    /// <summary>When <paramref name="token"/> is over, by what it says itself: for one of this machine's own, and no proof of anything. Null when it says nothing of it.</summary>
+    public static DateTimeOffset? EndOf(string token)
+    {
+        using var says = token.Split('.') is [_, var body, _] ? Json(body) : null;
+        return says is not null && Time(says.RootElement, "exp") is var end && end != DateTimeOffset.MinValue ? end : null;
+    }
+
     // A time that is not there is in no way good: the end of a login long ago, and its beginning far ahead.
     private static DateTimeOffset Time(JsonElement says, string name) =>
         CloudJson.Child(says, name) is { ValueKind: JsonValueKind.Number } given && given.TryGetInt64(out var seconds) && seconds is > 0 and < 253402300800

@@ -11,8 +11,13 @@ namespace Pilot.Node.Remote;
 /// </summary>
 internal static class RemoteGate
 {
+    /// <summary>In the place of what a request is called: it is a command, and gets its line in the audit log once it is read (<see cref="RemoteAccess.Take"/>).</summary>
+    public const string Commands = "";
+
     // The longest body that is read: a message to the watchtower is far shorter.
     private const int MostInBody = 64 * 1024;
+
+    private static readonly object HasLine = new();
 
     private sealed record Open(string What);
 
@@ -35,14 +40,44 @@ internal static class RemoteGate
             body.MaxRequestBodySize = MostInBody;
         }
         var access = context.RequestServices.GetRequiredService<RemoteAccess>();
-        if (access.Refusal(peer, context) is var (status, why))
+        var entered = access.Enter(peer, context);
+        if (entered.Refused is { } why)
         {
-            await RefuseAsync(context, status, why);
+            if (entered.Ends)
+            {
+                EndAfterThis(context);
+            }
+            await RefuseAsync(context, entered.Status, why);
             return;
         }
         context.Response.Headers[RemoteStart.TicketHeader] = access.Ticket(peer);
-        await next(context);
+        var failed = true;
+        try
+        {
+            await next(context);
+            failed = false;
+        }
+        catch (OperationCanceledException) when (context.RequestAborted.IsCancellationRequested)
+        {
+            // The device is gone, which has its own line.
+            failed = false;
+            throw;
+        }
+        finally
+        {
+            // A command's own line says how it ended. Whatever else was sent there, or refused further on, has one from here.
+            if (!context.Items.ContainsKey(HasLine) && (entered.No == 0 || failed || context.Response.StatusCode >= StatusCodes.Status400BadRequest))
+            {
+                access.Left(peer, entered.No, failed, context.Response.StatusCode, context);
+            }
+        }
     });
+
+    /// <summary>Has the server end the connection once this answer is out.</summary>
+    public static void EndAfterThis(HttpContext context) => context.Response.Headers.Connection = "close";
+
+    /// <summary>Has a request count as one that has its line, which says how it ends: a command that was taken or refused.</summary>
+    public static void SaysItself(HttpContext context) => context.Items[HasLine] = true;
 
     /// <summary>
     /// What a remote request may do at the LAN's gate: nothing where its route is not open remotely, and else what a machine with a pairing may, for a route too that the LAN has open to anybody. What is

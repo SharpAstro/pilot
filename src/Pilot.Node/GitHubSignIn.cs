@@ -116,7 +116,8 @@ public sealed class GitHubSignIn(UserSecrets secrets, string? builtIn, Func<Canc
                 return Failed(login, SignInProblem.Ended, "it was renewed no more");
             }
             _session = held with { Login = Kept(login, held.Session) };
-            return (token, null);
+            // The one before, when Google could not be asked for another: it is no use once it is over, and whoever it is shown to would take it for a login that does not count.
+            return Remote.LoginCheck.EndOf(token) <= time.GetUtcNow() ? (null, null) : (token, null);
         }
         finally
         {

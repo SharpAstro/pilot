@@ -53,22 +53,28 @@ internal sealed class RemoteAccess : IDisposable
     private readonly Lock _gate = new();
     private volatile bool _on;
     private DateTimeOffset _logTriedAt;
+    private int _logDown;
+
+    // Refused tries have a line each up to this pace. Beyond it they are counted, and the next line has the count: whoever keeps trying does not decide how long the log gets.
+    private readonly RemotePace _tries;
+    private int _uncounted;
 
     public RemoteAccess(NodeOptions options, NodeState state, NodeLan lan, GitHubSignIn signIn, RemoteAudit audit, RemoteDevices devices, LoginCheck logins, RemoteListener listener, TimeProvider time,
         ILogger<RemoteAccess>? logger = null)
     {
         (_options, _state, _lan, _signIn, _audit, _devices, _logins, _listener, _time, _logger) = (options, state, lan, signIn, audit, devices, logins, listener, time, logger);
         _on = options.Saved?.RemoteConnections ?? false;
+        _tries = new RemotePace(30, TimeSpan.FromSeconds(5), time);
         _lan.Unpaired += OnUnpaired;
     }
 
     /// <summary>Whether the person allows remote connections.</summary>
     public bool On => _on;
 
-    /// <summary>Why the audit log cannot be written; null while it can.</summary>
-    public string? LogProblem => _audit.Problem;
+    /// <summary>Whether a device could connect now, as far as this machine goes: the person allows it, and the audit log can be written (which is tried again now and then).</summary>
+    public bool IsOpen => _on && LogIsUp();
 
-    /// <summary>Called when it was switched on or off, or the log can be written again: whoever waits at the relay looks again whether to.</summary>
+    /// <summary>Called when <see cref="IsOpen"/> may have changed: whoever waits at the relay looks again whether to.</summary>
     public event Action? Changed;
 
     /// <summary>The start of a key's fingerprint, as it is shown and logged.</summary>
@@ -84,6 +90,7 @@ internal sealed class RemoteAccess : IDisposable
     /// <param name="by">The session that does it for the person; null for the person.</param>
     public string? Switch(bool on, string? by)
     {
+        string? why = null;
         lock (_gate)
         {
             if (_on == on)
@@ -95,7 +102,6 @@ internal sealed class RemoteAccess : IDisposable
                 _on = false;
                 EndAll("remote connections were switched off");
             }
-            string? why = null;
             try
             {
                 _audit.Write(Change($"Remote connections switched {(on ? "on" : "off")}", by));
@@ -106,9 +112,9 @@ internal sealed class RemoteAccess : IDisposable
                 _logger?.LogWarning("remote: {Why}", ex.Message);
                 why = on ? ex.Message : null;
             }
-            Changed?.Invoke();
-            return why;
         }
+        Changed?.Invoke();
+        return why;
     }
 
     /// <summary>Writes that pilot started with remote connections on: the setting may have been changed in the file while it did not run.</summary>
@@ -196,7 +202,7 @@ internal sealed class RemoteAccess : IDisposable
             var stream = await SealedConnection.AnswerAsync(plain, plain, OwnKey(), begins.Token);
             if (stream is null)
             {
-                TryWrite(Tried(null, null, "it asked for another computer, or did not say who it is"));
+                SayTried(null, null, "it asked for another computer, or did not say who it is");
                 return;
             }
             var name = await _lan.NameOfPairedAsync(stream.Peer, begins.Token);
@@ -219,7 +225,7 @@ internal sealed class RemoteAccess : IDisposable
             }
             else
             {
-                TryWrite(Tried(stream.Peer, name, why));
+                SayTried(stream.Peer, name, why);
             }
             await RemoteStart.AnswerAsync(stream, new RemoteAnswer { Refused = why, Until = why is null ? until : null }, begins.Token);
             if (why is not null || name is null)
@@ -230,7 +236,6 @@ internal sealed class RemoteAccess : IDisposable
             connection = new RemoteConnection(stream, new RemotePeer(stream.Peer, name, since, until));
             _open[connection] = 0;
             _devices.Change(stream.Peer, kept => kept with { Connected = since, Ended = null });
-            Changed?.Invoke();
             // Switched off while it was let in: whoever did that ended what was open then, and this was not.
             if (StillOut(connection.Peer) is { } gone)
             {
@@ -278,7 +283,6 @@ internal sealed class RemoteAccess : IDisposable
         {
             _logger?.LogWarning("remote: {Why}", ex.Message);
         }
-        Changed?.Invoke();
     }
 
     private static string Words(TimeSpan time) => time.TotalMinutes < 1 ? $"{Math.Max(0, (int)time.TotalSeconds)} s" : $"{(int)time.TotalMinutes} min";
@@ -323,7 +327,7 @@ internal sealed class RemoteAccess : IDisposable
         {
             return $"remote connections are switched off on {_options.Machine}";
         }
-        if (_audit.Problem is not null && !LogWorks())
+        if (!LogIsUp())
         {
             return $"the audit log of {_options.Machine} cannot be written, so there are no remote connections";
         }
@@ -341,45 +345,53 @@ internal sealed class RemoteAccess : IDisposable
     private string? StillOut(RemotePeer peer) =>
         !_lan.IsPaired(peer.Key) ? $"it is not paired with {_options.Machine} any more" : Barred(peer.Key, peer.Name);
 
-    /// <summary>
-    /// Why the request is refused, with its HTTP status; null when it goes on. The refusal is in the audit log then, or the request itself; a command's line is written once it is read
-    /// (<see cref="Take"/>).
-    /// </summary>
-    public (int Status, string Why)? Refusal(RemotePeer peer, HttpContext context)
+    /// <summary>What becomes of a request (<see cref="Enter"/>): why it is refused, with its HTTP status and whether the connection ends with it; or the number of its line in the audit log.</summary>
+    /// <param name="No">0 for a command's, whose line is written once it is read (<see cref="Take"/>).</param>
+    public readonly record struct Entered(string? Refused, int Status = 0, bool Ends = false, long No = 0);
+
+    /// <summary>Looks at a request before anything else does. Whatever comes of that is in the audit log when this returns, and so is a request that goes on.</summary>
+    public Entered Enter(RemotePeer peer, HttpContext context)
     {
         peer.Count(_time.GetUtcNow());
         var sent = PlainText.Line($"{context.Request.Method} {context.Request.Path}{context.Request.QueryString}");
         var what = RemoteGate.WhatOf(context.GetEndpoint());
-        if (StillOut(peer) is { } gone)
-        {
-            TryWrite(Asked(peer, what ?? sent, sent) with { Result = RemoteAuditResults.Refused, Why = gone });
-            return (StatusCodes.Status403Forbidden, gone);
-        }
         if (!CountedOf(peer.Key).Requests.Take())
         {
             const string TooMuch = "it asks too much: wait a minute";
-            TryWrite(Asked(peer, what ?? sent, sent) with { Result = RemoteAuditResults.Refused, Why = TooMuch });
-            return (StatusCodes.Status429TooManyRequests, TooMuch);
+            TryWrite(Asked(peer, what is { Length: > 0 } ? what : sent, sent) with { Result = RemoteAuditResults.Refused, Why = TooMuch });
+            return new Entered(TooMuch, StatusCodes.Status429TooManyRequests, Ends: true);
+        }
+        if (StillOut(peer) is { } gone)
+        {
+            TryWrite(Asked(peer, what is { Length: > 0 } ? what : sent, sent) with { Result = RemoteAuditResults.Refused, Why = gone });
+            return new Entered(gone, StatusCodes.Status403Forbidden, Ends: true);
         }
         if (what is null)
         {
             const string NotOpen = "this is not possible remotely";
             TryWrite(Asked(peer, sent, sent) with { Result = RemoteAuditResults.Refused, Why = NotOpen });
-            return (StatusCodes.Status403Forbidden, NotOpen);
-        }
-        if (what.Length == 0)
-        {
-            return null;
+            return new Entered(NotOpen, StatusCodes.Status403Forbidden);
         }
         try
         {
-            _audit.Write(Asked(peer, what, sent));
-            return null;
+            return new Entered(null, No: what == RemoteGate.Commands ? 0 : _audit.Write(Asked(peer, what, sent)));
         }
         catch (RemoteAuditException ex)
         {
-            return (StatusCodes.Status503ServiceUnavailable, LogFailed(ex));
+            return new Entered(LogFailed(ex, peer), StatusCodes.Status503ServiceUnavailable, Ends: true);
         }
+    }
+
+    /// <summary>Writes how a request ended that went on and was then not answered as it should: refused further on, or failed.</summary>
+    /// <param name="no">Its line; 0 for what was sent as a command and was none.</param>
+    public void Left(RemotePeer peer, long no, bool failed, int status, HttpContext context)
+    {
+        var sent = PlainText.Line($"{context.Request.Method} {context.Request.Path}");
+        var entry = Asked(peer, no == 0 ? "Sent a command that cannot be read" : sent, sent) with
+        {
+            Result = failed || status >= StatusCodes.Status500InternalServerError ? RemoteAuditResults.Failed : RemoteAuditResults.Refused, Why = failed ? "it failed here" : $"answered with {status}",
+        };
+        TryWrite(no == 0 ? entry : entry with { Kind = RemoteAuditKinds.Result, Of = no, Sent = null });
     }
 
     /// <summary>A ticket for the device's next command.</summary>
@@ -401,7 +413,7 @@ internal sealed class RemoteAccess : IDisposable
         }
         catch (RemoteAuditException ex)
         {
-            return (StatusCodes.Status503ServiceUnavailable, LogFailed(ex), 0);
+            return (StatusCodes.Status503ServiceUnavailable, LogFailed(ex, peer), 0);
         }
     }
 
@@ -439,7 +451,7 @@ internal sealed class RemoteAccess : IDisposable
             };
         }).ToArray();
         var (state, said, since) = !_on ? (RemoteStates.Off, "", null)
-            : _audit.Problem is { } full && !LogWorks() ? (RemoteStates.NoLog, full, null)
+            : !LogIsUp() ? (RemoteStates.NoLog, _audit.Problem ?? "", null)
             : devices.Where(d => d.ConnectedSince is not null).MinBy(d => d.ConnectedSince) is { } first ? (RemoteStates.Connected, "", first.ConnectedSince)
             : line.Status;
         var (entries, count) = ((RemoteAuditEntry[])[], 0L);
@@ -488,21 +500,39 @@ internal sealed class RemoteAccess : IDisposable
         }
     }
 
-    private void EndAll(string why)
+    private void EndAll(string why, RemotePeer? but = null)
     {
-        foreach (var connection in _open.Keys)
+        foreach (var connection in _open.Keys.Where(c => c.Peer != but))
         {
             connection.End(why);
         }
     }
 
-    // The log is full or gone: nobody stays connected, and everybody is told why.
-    private string LogFailed(RemoteAuditException ex)
+    // The log is full or gone: nobody stays connected. The one that asks just now is told why, and its connection ends with that answer.
+    private string LogFailed(RemoteAuditException ex, RemotePeer? asks = null)
     {
-        _logger?.LogError("remote: {Why}; the remote connections are ended", ex.Message);
-        EndAll("the audit log cannot be written");
-        Changed?.Invoke();
+        // Once for each failure: the end of each connection wants a line too, and that one's failure must not take the answer from the one that asks.
+        if (Interlocked.Exchange(ref _logDown, 1) == 0)
+        {
+            _logger?.LogError("remote: {Why}; the remote connections are ended", ex.Message);
+            EndAll("the audit log cannot be written", but: asks);
+            Changed?.Invoke();
+        }
         return $"the audit log of {_options.Machine} cannot be written, so there are no remote connections";
+    }
+
+    private bool LogIsUp()
+    {
+        if (_audit.Problem is not null && !LogWorks())
+        {
+            return false;
+        }
+        if (Interlocked.Exchange(ref _logDown, 0) == 1)
+        {
+            // Whoever waited for it need not wait any longer.
+            Changed?.Invoke();
+        }
+        return true;
     }
 
     // Whether the log takes lines again, tried now and then.
@@ -545,10 +575,20 @@ internal sealed class RemoteAccess : IDisposable
         No = 0, At = default, Kind = RemoteAuditKinds.Request, Device = peer.Name, Key = peer.ShortKey, What = what, Sent = sent, Result = RemoteAuditResults.Allowed,
     };
 
-    private static RemoteAuditEntry Tried(LanPeerKey? device, string? name, string why) => new()
+    private void SayTried(LanPeerKey? device, string? name, string why)
     {
-        No = 0, At = default, Kind = RemoteAuditKinds.Connect, Device = name, Key = device is null ? null : ShortOf(device), What = "Tried to connect", Result = RemoteAuditResults.Refused, Why = why,
-    };
+        if (!_tries.Take())
+        {
+            Interlocked.Increment(ref _uncounted);
+            return;
+        }
+        var more = Interlocked.Exchange(ref _uncounted, 0);
+        TryWrite(new RemoteAuditEntry
+        {
+            No = 0, At = default, Kind = RemoteAuditKinds.Connect, Device = name, Key = device is null ? null : ShortOf(device), What = "Tried to connect", Result = RemoteAuditResults.Refused,
+            Why = more == 0 ? why : $"{why}; {more} more {(more == 1 ? "try was" : "tries were")} refused since the line before",
+        });
+    }
 
     private static RemoteAuditEntry Change(string what, string? by) => new() { No = 0, At = default, Kind = RemoteAuditKinds.Change, What = what, By = by, Result = RemoteAuditResults.Changed };
 

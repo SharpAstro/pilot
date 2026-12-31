@@ -148,14 +148,7 @@ internal sealed class RemoteConnection : ConnectionContext, IDuplexPipe
 
     public override void Abort(ConnectionAbortedException abortReason)
     {
-        try
-        {
-            _closed.Cancel();
-        }
-        catch (ObjectDisposedException)
-        {
-            // It is over already.
-        }
+        _closed.Cancel();
         // What waits to read or write ends with it.
         _stream.Dispose();
         _ended.TrySetResult();
@@ -175,6 +168,7 @@ internal sealed class RemoteConnection : ConnectionContext, IDuplexPipe
             // It was cut: there is nobody left to write to.
         }
         await _stream.DisposeAsync().ConfigureAwait(false);
+        await _closed.CancelAsync().ConfigureAwait(false);
         _ended.TrySetResult();
         await base.DisposeAsync().ConfigureAwait(false);
     }

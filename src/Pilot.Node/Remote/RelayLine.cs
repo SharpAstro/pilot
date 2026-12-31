@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Net;
 using System.Net.WebSockets;
 using LAN.Lib;
@@ -29,12 +30,21 @@ internal sealed class RelayLine(Uri relay, NodeOptions options, RemoteAccess acc
 
     private static readonly TimeSpan ConnectLimit = TimeSpan.FromSeconds(20);
 
+    /// <summary>What a connection lasts at least that ended for a good reason.</summary>
+    private static readonly TimeSpan Lasts = TimeSpan.FromSeconds(30);
+
+    /// <summary>The relay's word for a machine that was taken off its list while it waited.</summary>
+    private const WebSocketCloseStatus OffTheList = (WebSocketCloseStatus)4003;
+
+    private const string RefusedHere = "The relay refused this computer: request access again. Your devices stay paired";
+
     // Cloudflare answers these itself, so they cost nothing and keep the relay asleep. Without them a connection that died with the network would be waited on for hours.
     private static readonly TimeSpan AreYouThere = TimeSpan.FromSeconds(45);
     private static readonly TimeSpan NoAnswer = TimeSpan.FromSeconds(20);
 
     private readonly Lock _gate = new();
     private readonly (string State, string Line, DateTimeOffset? Since)[] _slots = [.. Enumerable.Repeat((RemoteStates.Connecting, "", (DateTimeOffset?)null), Waiting)];
+    private readonly ConcurrentDictionary<Task, byte> _served = new();
     private CancellationTokenSource _look = new();
 
     /// <summary>How it stands with the relay: one of <see cref="RemoteStates"/>, that in words, and since when.</summary>
@@ -138,6 +148,8 @@ internal sealed class RelayLine(Uri relay, NodeOptions options, RemoteAccess acc
         finally
         {
             access.Changed -= LookAgain;
+            // Each says in the audit log that it ended.
+            await Task.WhenAll(_served.Keys);
         }
     }
 
@@ -149,7 +161,7 @@ internal sealed class RelayLine(Uri relay, NodeOptions options, RemoteAccess acc
         {
             var look = Look;
             var wait = Timeout.InfiniteTimeSpan;
-            if (access.On && access.LogProblem is null)
+            if (access.IsOpen)
             {
                 var (state, line, again) = await WaitForDeviceAsync(slot, look, stopping);
                 if (state is null)
@@ -211,15 +223,21 @@ internal sealed class RelayLine(Uri relay, NodeOptions options, RemoteAccess acc
                 limit.CancelAfter(ConnectLimit);
                 await socket.ConnectAsync(new Uri(relay, $"wait/{RemoteStart.NameOf(own.Public)}"), limit.Token);
             }
+            var opened = time.GetTimestamp();
             Set(slot, RemoteStates.Ready, "", time.GetUtcNow());
             using var ends = CancellationTokenSource.CreateLinkedTokenSource(look, stopping);
             if (await IsJoinedAsync(socket, ends.Token))
             {
                 handed = true;
-                _ = ServeAsync(socket, certificate, stopping);
+                Serve(socket, certificate, stopping);
+                return (null, "", null);
             }
-            // Its login was over, or the relay began anew: it is opened again, with a new login where that is due.
-            return (null, "", null);
+            if (socket.CloseStatus is OffTheList)
+            {
+                return (RemoteStates.Refused, RefusedHere, AfterRefusal);
+            }
+            // Its login was over, or the relay began anew: it is opened again, with a new login where that is due. One that ended at once is no such case, and is not opened as fast as it ends.
+            return time.GetElapsedTime(opened) < Lasts ? (RemoteStates.NoNetwork, "The relay ended the connection", null) : (null, "", null);
         }
         catch (OperationCanceledException) when (look.IsCancellationRequested && !stopping.IsCancellationRequested)
         {
@@ -230,7 +248,7 @@ internal sealed class RelayLine(Uri relay, NodeOptions options, RemoteAccess acc
             return socket.HttpStatusCode switch
             {
                 HttpStatusCode.Unauthorized => (RemoteStates.Refused, "The relay does not take this computer's login: sign in with GitHub again", AfterRefusal),
-                HttpStatusCode.Forbidden => (RemoteStates.Refused, "The relay refused this computer: request access again. Your devices stay paired", AfterRefusal),
+                HttpStatusCode.Forbidden => (RemoteStates.Refused, RefusedHere, AfterRefusal),
                 // It was reached, and was too busy or being renewed.
                 HttpStatusCode.ServiceUnavailable or HttpStatusCode.TooManyRequests or HttpStatusCode.InternalServerError or HttpStatusCode.BadGateway => (RemoteStates.NoNetwork, "The relay is busy", null),
                 0 => (RemoteStates.NoNetwork, "No network", null),
@@ -260,6 +278,14 @@ internal sealed class RelayLine(Uri relay, NodeOptions options, RemoteAccess acc
         {
             return false;
         }
+    }
+
+    // Beside the loop, which has the next one wait meanwhile.
+    private void Serve(ClientWebSocket socket, IDisposable? certificate, CancellationToken stopping)
+    {
+        var serving = ServeAsync(socket, certificate, stopping);
+        _served[serving] = 0;
+        _ = serving.ContinueWith(done => _served.TryRemove(done, out _), CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
     }
 
     private async Task ServeAsync(ClientWebSocket socket, IDisposable? certificate, CancellationToken stopping)

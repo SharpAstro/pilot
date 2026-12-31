@@ -502,7 +502,8 @@ public static partial class NodeApp
             // (Standing.Of). What no other machine may do is refused where the command runs, by hand and by a card's button alike (Standing.IsForThisMachineOnly).
             if (context.Items[NodeLan.GrantNameKey] is string grant)
             {
-                command = command with { Who = $"{grant}/{command.Who}", Grant = grant, Machine = context.Items[NodeLan.GrantMachineKey] as string, Remote = context.Features.Get<RemotePeer>()?.Name };
+                var from = context.Features.Get<RemotePeer>()?.Name;
+                command = command with { Who = from is null ? $"{grant}/{command.Who}" : RemoteWho.Of(from, command.Who), Grant = grant, Machine = context.Items[NodeLan.GrantMachineKey] as string, Remote = from };
             }
             // From this machine: before anybody counts as its person, the process is looked at.
             else if (Standing.AsksWhoSpeaks(command))
@@ -524,8 +525,13 @@ public static partial class NodeApp
             {
                 var remotely = context.RequestServices.GetRequiredService<RemoteAccess>();
                 var (status, refused, no) = remotely.Take(device, command, context.Request.Headers[RemoteStart.TicketHeader]);
+                RemoteGate.SaysItself(context);
                 if (refused is not null)
                 {
+                    if (status == StatusCodes.Status503ServiceUnavailable)
+                    {
+                        RemoteGate.EndAfterThis(context);
+                    }
                     return Results.Json(ResponseEnvelope<CommandResult>.Fail(refused, status), PilotJsonContext.Default.ResponseEnvelopeCommandResult, statusCode: status);
                 }
                 var asked = command;
@@ -569,7 +575,7 @@ public static partial class NodeApp
                 var failed = state.Complete(command, $"{command.Verb} failed on the node: {ex.GetType().Name}: {ex.Message}");
                 return Results.Json(ResponseEnvelope<CommandResult>.Fail(failed.Error ?? $"{command.Verb} failed on the node", 500, failed), PilotJsonContext.Default.ResponseEnvelopeCommandResult, statusCode: 500);
             }
-        });
+        }).OpenRemotely(RemoteGate.Commands);
     }
 
     // What a command came to as the node stopped: cut off, refused with 503; carried on by the next node (a finish's check, a say's words),
