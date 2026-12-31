@@ -135,20 +135,23 @@ public sealed class SettingsInPlaceTests : IDisposable
     [Fact]
     public async Task FarDownInALongGroupItIsTheOneThatIsMarked()
     {
-        // So low that no heading at all is near.
-        _height = 420f;
+        // Its own heading is far above then, and the next one is near.
         var chrome = await OpenAsync();
+        chrome.Settings.JumpTo("group:more");
+        chrome.Settings.JumpTo("section:notifications");
+        Draw(chrome);
+        var next = chrome.Settings.ScrollOffset;
         chrome.Settings.JumpTo("group:more");
         Draw(chrome);
         var heading = chrome.Settings.Scroll.AtomOffset;
+        next.ShouldBeGreaterThan(heading + 1000f);
 
-        for (var further = 100; further <= 1200; further += 100)
+        for (var offset = heading; offset < next - 1f; offset += 60)
         {
-            chrome.Settings.Scroll.AtomOffset = heading + further;
+            chrome.Settings.Scroll.AtomOffset = offset;
             Draw(chrome);
 
-            chrome.Settings.ScrollOffset.ShouldBe(heading + further, 1f, "the list ends before that");
-            chrome.Settings.JumpHere.ShouldBe("group:more", $"{further} px below its heading");
+            chrome.Settings.JumpHere.ShouldBe("group:more", $"at {offset}, with the next heading at {next}");
         }
     }
 
@@ -169,14 +172,17 @@ public sealed class SettingsInPlaceTests : IDisposable
         Draw(chrome);
         var from = chrome.Settings.ScrollOffset;
 
-        for (var offset = (int)from; offset < from + 1400; offset += 40)
+        chrome.Settings.Scroll.AtomOffset = 100_000;
+        Draw(chrome);
+        var end = chrome.Settings.ScrollOffset;
+        end.ShouldBeGreaterThan(from + 200f);
+
+        for (var offset = (int)from; offset < end; offset += 4)
         {
             chrome.Settings.Scroll.AtomOffset = offset;
             Draw(chrome);
-            var put = chrome.Settings.ScrollOffset;
-            Draw(chrome);
 
-            chrome.Settings.ScrollOffset.ShouldBe(put, 1f, $"put at {offset}");
+            chrome.Settings.ScrollOffset.ShouldBe(offset, 1f, $"put at {offset}");
         }
     }
 
