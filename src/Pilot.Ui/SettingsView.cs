@@ -180,12 +180,17 @@ internal sealed partial class SettingsView<TSurface>(Renderer<TSurface> renderer
         var tree = Tree(now);
         var top = _scroll.Offset;
         var arranged = RenderLayout(tree, bounds);
-        if (RevealJump(arranged) || KeepInPlace(arranged, top))
+        var jumped = RevealJump(arranged);
+        if (jumped)
+        {
+            LeavePlace();
+        }
+        if (jumped || KeepInPlace(arranged, top))
         {
             Render(now, bounds);
             return;
         }
-        NoteHere(arranged);
+        NoteHere();
     }
 
     /// <summary>The room's width in design units as the last <see cref="Render"/> or <c>Tree(now, width)</c> had it; null before the first. A range row lays its captions out against it (#770).</summary>
@@ -1031,7 +1036,8 @@ internal sealed partial class SettingsView<TSurface>(Renderer<TSurface> renderer
             }
             for (var i = 0; i < given.Length; i++)
             {
-                Add(Part.Row, GrantRow(given[i], i), given[i].Name, given[i].Id, "may command this node");
+                // By its id first, which names it: its machine may be among the held ones too.
+                Add(Part.Row, GrantRow(given[i], i), given[i].Id, given[i].Name, "may command this node");
             }
             Add(Part.Subhead, Subhead("Held by you"));
             if (held.Length == 0)
@@ -1169,13 +1175,14 @@ internal sealed partial class SettingsView<TSurface>(Renderer<TSurface> renderer
     // not shown then, as it would read as current. A measurement past ChecksStale is marked, so it never passes for current.
     private Layout.Node CheckRow(SetupCheck check, int index, DateTimeOffset checkedAt, DateTimeOffset now, bool checking)
     {
-        // Nobody is asked about a sign-in until there is a login, so its row is as it stands all the while: its code and its buttons do not go away.
-        checking &= check.Key != SignInKeys.Check || check.Ok;
+        // Nobody is asked about a sign-in until there is a login, so its row is as it stands all the while: its code and its buttons do not go away, and it has no age, which would be that of the checks around it.
+        var stands = check.Key == SignInKeys.Check && !check.Ok;
+        checking &= !stands;
         var line = checking ? $"checking… ({check.Runs ?? "reads files"})" : check.Line;
         // Beside the title only where it fits the room the title and the buttons leave, measured; a narrow page has much less than CheckLineFits letters.
         var tooLong = line.Length > CheckLineFits || TextWidth()(line, 12f) > RowRoom - SlackAround - TitleWidth - FixWidth - 2 * 14f;
         var age = now - checkedAt;
-        var stale = age > ChecksStale;
+        var stale = !stands && age > ChecksStale;
         var waiting = !checking && check.Waiting == true;
         var action = $"settings:fix:{check.Key}";
         // While the node says the check waits for Windows (its prompt is up) the buttons are held, in this window and every other, since the
@@ -1200,7 +1207,8 @@ internal sealed partial class SettingsView<TSurface>(Renderer<TSurface> renderer
                 }
             }
         }
-        var status = checking ? "checking…" : waiting ? "waiting for Windows" : check.Code is not null ? "waiting for you" : $"{(check.Ok ? "done" : check.Optional ? "optional" : "to do")} · checked {SessionLine.Ago(age)}{(stale ? " (stale)" : "")}";
+        var status = checking ? "checking…" : waiting ? "waiting for Windows" : check.Code is not null ? "waiting for you"
+            : $"{(check.Ok ? "done" : check.Optional ? "optional" : "to do")}{(stands ? "" : $" · checked {SessionLine.Ago(age)}{(stale ? " (stale)" : "")}")}";
         var statusColor = checking ? Dim : waiting || check.Code is not null ? Todo : stale ? Todo : check.Ok ? Ok : check.Optional ? Dim : Todo;
         var row = Layout.Builder.HStack(
                 Layout.Builder.Spacer().Bg(checking ? Faint : check.Ok ? Ok : check.Optional ? Optional : Todo).WFixed(StripeWidth).HStar(),

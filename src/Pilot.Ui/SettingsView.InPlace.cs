@@ -33,6 +33,9 @@ internal sealed partial class SettingsView<TSurface>
         }
     }
 
+    // A jump moved the list to where the person wants it. What was in view before is not looked for any more: the group that the jump opened may have pushed it down, and the list would go after it.
+    private void LeavePlace() => (_keeping, _laid) = (null, []);
+
     // <paramref name="top"/>: where the view was to begin, before the layout cut that to a list that is shorter now. True when the list was moved and the page wants painting again.
     private bool KeepInPlace(ImmutableArray<Layout.ArrangedNode<float>> arranged, float top)
     {
@@ -72,6 +75,9 @@ internal sealed partial class SettingsView<TSurface>
     }
 
     private string? NameOf(Layout.Node node) => _names.GetValueOrDefault(node);
+
+    // The section that a row or a heading is in, by its name: a heading has that of its section, and a row's begins with it.
+    private static string SectionOf(string name) => name.IndexOf('/') is >= 0 and var end ? name[..end] : name;
 
     // The first of the rows in view that is on the page still: the one that stood for the checks is not, once they are there.
     private (string Name, float Start, float Offset)? InView(float top)
