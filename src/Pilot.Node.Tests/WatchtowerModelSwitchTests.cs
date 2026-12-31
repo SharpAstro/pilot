@@ -325,6 +325,31 @@ public sealed class WatchtowerModelSwitchTests : IDisposable
     }
 
     [Fact]
+    public async Task ASwitchBeforeTheFailedRestartIsTriedAgainSaysWhatComesFirstAndIsItsMakers()
+    {
+        await UpAndIdleAsync();
+        SwitchTo("opus-high").Ok.ShouldBeTrue();
+        _launcher.Fail = new IOException("claude is not there");
+        await _tower.LookAsync(Ct);
+
+        SwitchTo("sonnet-medium").Way.ShouldNotBeNull().ShouldEndWith("the next start goes on with its conversation on sonnet-medium, as it ran before");
+        _commands.WatchtowerModel(Switch("opus-medium") with { Who = "ada" }, _tower).Way
+            .ShouldNotBeNull().ShouldEndWith("the next start goes on with its conversation on sonnet-medium, and switches to opus-medium at its next idle after that");
+
+        _launcher.Fail = null;
+        _time.Advance(_tower.RetryAfter);
+        await _tower.LookAsync(Ct);
+        RanOn(_launcher.Started[1].Arguments, "sonnet", "medium");
+        _launcher.Process(1).Emit(Init(_launcher.SessionOf(1)));
+        await Until(() => Row().State == SessionState.Idle, "it to be up again");
+        await _tower.LookAsync(Ct);
+
+        _launcher.Started.Count.ShouldBe(3);
+        RanOn(_launcher.Started[2].Arguments, "opus", "medium");
+        _launcher.Process(2).Said.ShouldHaveSingleItem().ShouldContain("because ada switched your model");
+    }
+
+    [Fact]
     public async Task ASayBeforeTheFailedRestartIsTriedAgainMakesItAndNoSwitch()
     {
         var login = new AccountRow { Email = "ada@example.org", Organization = "Example" };

@@ -701,18 +701,20 @@ public sealed partial class Watchtower : IStreamRoute
     /// </summary>
     private (string? Model, string? Effort)? StreamSettingDrift(SessionRow row)
     {
-        var model = Models.Model(RoleModels.Watchtower);
-        var effort = Models.Effort(RoleModels.Watchtower);
         lock (_streamsLock)
         {
-            if (!_streams.TryGetValue(row.Id, out var entry) || entry.Session is not { ExitCode: null })
-            {
-                return null;
-            }
-            // With a model set (the node's own settings, not a bare test node), the effort is the setting's too: none means Claude Code's own for that model.
-            return model is not null && (!string.Equals(model, entry.Start.Model, StringComparison.Ordinal) || !string.Equals(effort, entry.Start.Effort, StringComparison.Ordinal))
-                ? (model, effort) : null;
+            return _streams.TryGetValue(row.Id, out var entry) && entry.Session is { ExitCode: null } ? DriftOf(entry) : null;
         }
+    }
+
+    // The settings' model and effort, where the entry was started on others.
+    private (string? Model, string? Effort)? DriftOf(StreamEntry entry)
+    {
+        var model = Models.Model(RoleModels.Watchtower);
+        var effort = Models.Effort(RoleModels.Watchtower);
+        // With a model set (the node's own settings, not a bare test node), the effort is the setting's too: none means Claude Code's own for that model.
+        return model is not null && (!string.Equals(model, entry.Start.Model, StringComparison.Ordinal) || !string.Equals(effort, entry.Start.Effort, StringComparison.Ordinal))
+            ? (model, effort) : null;
     }
 
     // Who switched the watchtower's model by watchtower-model and has not yet been told it happened: the line written to the relaunched
@@ -721,7 +723,8 @@ public sealed partial class Watchtower : IStreamRoute
 
     /// <summary>
     /// Records that <paramref name="who"/> switched the watchtower to <paramref name="pair"/> (the setting is already saved) and says what it runs on now
-    /// and when it switches: at its next idle (after the running turn, never in it); already on it; or held by the start gate, in the gate's words.
+    /// and when it switches: at its next idle (after the running turn, never in it); already on it; held by the start gate, in the gate's words; or once a restart that is still to be made has gone on with the
+    /// conversation.
     /// </summary>
     public string SwitchWay(ModelPair pair, string who)
     {
@@ -729,7 +732,14 @@ public sealed partial class Watchtower : IStreamRoute
         var wanted = pair.ToString();
         if (Streams is null || row is null || !Live(row))
         {
-            return $"the watchtower is not running a stream session now; the next start or resume runs on {wanted}";
+            if (row is null || Owing(row) is not { } owing)
+            {
+                return $"the watchtower is not running a stream session now; the next start or resume runs on {wanted}";
+            }
+            // That start keeps the pair it ran on, and the look after it makes the switch (RetryRestartAsync).
+            _switchedBy = DriftOf(owing) is null ? null : who;
+            return _switchedBy is null ? $"the next start goes on with its conversation on {wanted}, as it ran before"
+                : $"the next start goes on with its conversation on {RanOn(row)}, and switches to {wanted} at its next idle after that";
         }
         if (StreamSettingDrift(row) is not { } drift)
         {
@@ -737,12 +747,13 @@ public sealed partial class Watchtower : IStreamRoute
             return $"already on {wanted}: nothing to restart";
         }
         _switchedBy = who;
-        var ran = $"{row.Model ?? "its model"}{(row.Effort is null ? "" : "-" + row.Effort)}";
         var held = SwitchHeld(drift.Model);
         return held is not null
-            ? $"it runs on {ran} now; the switch to {wanted} is held by the start gate: {held.Say}"
-            : $"it runs on {ran} now and switches to {wanted} at its next idle, on --resume of the same session; never mid-turn";
+            ? $"it runs on {RanOn(row)} now; the switch to {wanted} is held by the start gate: {held.Say}"
+            : $"it runs on {RanOn(row)} now and switches to {wanted} at its next idle, on --resume of the same session; never mid-turn";
     }
+
+    private static string RanOn(SessionRow row) => $"{row.Model ?? "its model"}{(row.Effort is null ? "" : "-" + row.Effort)}";
 
     // Why the start gate would hold the relaunch on model, by the rules its Hold asks, read without taking the probe of a turn outage: a page is read every few seconds.
     private StartHeld? SwitchHeld(string? model) => Gate.CheckLimit(model) ?? Gate.Check(Models.StartLimit) ?? Gate.OutageHold();
@@ -799,19 +810,24 @@ public sealed partial class Watchtower : IStreamRoute
         }
     }
 
-    /// <summary>
-    /// Tries the start that <see cref="RelaunchAsync"/> could not make, whether or not there is anything to watch: the same conversation on the model it ran on, told nothing. A changed model is then
-    /// switched to as ever (<see cref="RelaunchOnSettingAsync"/>). True while that start is this look's business, so that no fresh watchtower takes its place.
-    /// </summary>
-    private async Task<bool> RetryRestartAsync(SessionRow row, DateTimeOffset now, CancellationToken cancellationToken)
+    // The ended process whose restart is still to be made (RelaunchAsync). None where the brief changed since, as a fresh watchtower is told the new one.
+    private StreamEntry? Owing(SessionRow row)
     {
         StreamEntry? entry;
         lock (_streamsLock)
         {
             _streams.TryGetValue(row.Id, out entry);
         }
-        // One with a changed brief is not resumed: a fresh one is told the new.
-        if (entry is not { OwedRestart: { } why, StopReason: null } || Briefed() != BriefFingerprint())
+        return entry is { OwedRestart: not null, StopReason: null } && Briefed() == BriefFingerprint() ? entry : null;
+    }
+
+    /// <summary>
+    /// Tries the start that <see cref="RelaunchAsync"/> could not make, whether or not there is anything to watch: the same conversation on the model it ran on, told nothing. A changed model is then
+    /// switched to as ever (<see cref="RelaunchOnSettingAsync"/>). True while that start is this look's business, so that no fresh watchtower takes its place.
+    /// </summary>
+    private async Task<bool> RetryRestartAsync(SessionRow row, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        if (Owing(row) is not { OwedRestart: { } why } entry)
         {
             return false;
         }
