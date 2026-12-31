@@ -406,13 +406,13 @@ public sealed partial class Watchtower : IStreamRoute
                 ContextWindow = ContextWindows.For(model, e.Start.Model, tokens),
                 LastResponseAt = e.LastResponseAt,
                 State = code is null ? session.Working ? SessionState.Working : SessionState.Idle
-                    : e.StopReason is not null || code == 0 ? SessionState.Ended : SessionState.Failed,
+                    : e.StopReason is not null || e.OwesRestart || code == 0 ? SessionState.Ended : SessionState.Failed,
                 SpendWeighted = spend,
                 StartedAt = e.StartedAt,
                 RemoteControlUrl = e.IsLinkOld ? null : session.RemoteControlUrl,
                 RemoteControlRefused = session.RemoteControlRefused,
                 EndedBecause = code is null ? null
-                    : e.StopReason ?? $"it exited ({code}){(string.IsNullOrWhiteSpace(e.ExitError) ? "" : ": " + LegCommander.OneLine(e.ExitError))}",
+                    : e.StopReason ?? (e.OwesRestart ? "it exited for a restart that could not be made yet" : $"it exited ({code}){(string.IsNullOrWhiteSpace(e.ExitError) ? "" : ": " + LegCommander.OneLine(e.ExitError))}"),
             };
         }
         state.PutSession(Ledger?.Stamp(row, e.EndedAt) ?? row);
@@ -678,7 +678,8 @@ public sealed partial class Watchtower : IStreamRoute
         {
             _ = old.DisposeAsync().AsTask();
         }
-        Ledger?.Resumed([plan.SessionId, plan.RowId, .. plan.Earlier], why);
+        // It runs from here on, told something or not: a node that dies before its next turn is followed by one that goes on with it.
+        Ledger?.Resumed([plan.SessionId, plan.RowId, .. plan.Earlier], why, runs: true);
         _job = plan.RowId;
         Publish(fresh);
         // Up again: whatever was sent while it restarted is written now, in order.
@@ -780,14 +781,21 @@ public sealed partial class Watchtower : IStreamRoute
         }
         catch (Exception ex) when (ex is IOException or InvalidOperationException or System.ComponentModel.Win32Exception)
         {
+            StreamEntry? left;
             lock (_streamsLock)
             {
                 // The old process is gone and no other came: that end was nobody's wish, so a say may resume it too.
-                if (_streams.TryGetValue(row.Id, out var entry) && entry.StopReason == AccountChange)
+                left = _streams.TryGetValue(row.Id, out var entry) && entry.StopReason == AccountChange ? entry : null;
+                if (left is not null)
                 {
-                    entry.StopReason = null;
-                    entry.OwesRestart = true;
+                    left.StopReason = null;
+                    left.OwesRestart = true;
                 }
+            }
+            if (left is not null)
+            {
+                // Its row says so too, by which a node that starts before the next try goes on with it.
+                Publish(left);
             }
             AccountRestartFailed(ex, now);
         }
