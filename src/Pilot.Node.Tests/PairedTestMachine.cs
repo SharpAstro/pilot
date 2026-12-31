@@ -99,13 +99,6 @@ internal sealed class PairedTestMachine : IDisposable
         var card = node.State.Cards(openOnly: true).Single(c => c.Kind == kind);
         return node.Client.SendAsync(new CommandRequest { Verb = Verbs.Answer, Target = Verbs.CardTarget(card.Id), Args = [card.Choices[choice].Label, .. words is null ? [] : new[] { words }], Who = who, Agent = agent }, Ct);
     }
-
-    public static int FreePort()
-    {
-        using var listener = new TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-        return ((IPEndPoint)listener.LocalEndpoint).Port;
-    }
 }
 
 /// <summary>A node whose pilot is from before the pairing, as far as somebody who connects to it sees: it says what it is, without a word on pairing, and keeps what it is asked for.</summary>

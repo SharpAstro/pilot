@@ -1,5 +1,3 @@
-using System.Net;
-using System.Net.Sockets;
 using Pilot.Commands;
 using Pilot.Contracts;
 using Pilot.Node.Designs;
@@ -229,7 +227,7 @@ public sealed class DesignFilesCommandTests : IAsyncLifetime
     [Fact]
     public async Task OverTheLanItIsRefusedWithoutAGrantAndAnsweredWithOne()
     {
-        var port = FreePort();
+        var port = TestPorts.Free();
         await using var node = await NodeHarness.StartAsync(Ct, lanPort: port);
         var output = new StringWriter();
         var error = new StringWriter();
@@ -249,13 +247,6 @@ public sealed class DesignFilesCommandTests : IAsyncLifetime
         var answered = (await granted.SendAsync(request, Ct)).Response.ShouldNotBeNull();
         answered.Ok.ShouldBeTrue(answered.Error);
         answered.DesignFiles.ShouldNotBeNull().Files.Single(f => f.Path == "DESIGN.md").Bytes.ShouldBe(await File.ReadAllBytesAsync(Path.Combine(draft, "DESIGN.md"), Ct));
-    }
-
-    private static int FreePort()
-    {
-        using var listener = new TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-        return ((IPEndPoint)listener.LocalEndpoint).Port;
     }
 
     [Fact]

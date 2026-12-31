@@ -26,7 +26,7 @@ public sealed class NoTokensTests
     private static string At(NodeHarness node) => $"127.0.0.1:{node.Options.LanPort}";
 
     private static Task<NodeHarness> StartAsync(bool onTheNetwork, string? folder = null) =>
-        NodeHarness.StartAsync(Ct, lanPort: PairedTestMachine.FreePort(), machine: "SE7", folder: folder, onTheNetwork: onTheNetwork);
+        NodeHarness.StartAsync(Ct, lanPort: TestPorts.Free(), machine: "SE7", folder: folder, onTheNetwork: onTheNetwork);
 
     /// <summary>The members of a JSON object that say something.</summary>
     private static string[] Said(JsonElement of) =>

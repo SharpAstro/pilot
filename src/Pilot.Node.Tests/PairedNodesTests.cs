@@ -40,7 +40,7 @@ public sealed partial class PairedNodesTests : IAsyncLifetime
         var ports = new HashSet<int>();
         while (ports.Count < names.Length)
         {
-            ports.Add(PairedTestMachine.FreePort());
+            ports.Add(TestPorts.Free());
         }
         foreach (var node in await Task.WhenAll(names.Zip(ports, (name, port) => NodeHarness.StartAsync(Ct, lanPort: port, machine: name, onTheNetwork: true))))
         {
@@ -214,7 +214,7 @@ public sealed partial class PairedNodesTests : IAsyncLifetime
     [Fact]
     public async Task WhatAMachineHadGoingHereEndsWithItAndALineSaysWhat()
     {
-        _nodes["SE1"] = await NodeHarness.StartAsync(Ct, lanPort: PairedTestMachine.FreePort(), machine: "SE1", onTheNetwork: true, watchtower: true);
+        _nodes["SE1"] = await NodeHarness.StartAsync(Ct, lanPort: TestPorts.Free(), machine: "SE1", onTheNetwork: true, watchtower: true);
         await StartAsync("DE1");
         await PairAsync("DE1", "SE1");
         var (exit, said) = await CliAsync("DE1", "schedule", "1h", "look at the disk", "--node", "SE1");
@@ -237,7 +237,7 @@ public sealed partial class PairedNodesTests : IAsyncLifetime
     public async Task TwoMachinesOfOneNameAreNotPairedAndToldWhy()
     {
         await StartAsync("SE1");
-        _nodes["the other SE1"] = await NodeHarness.StartAsync(Ct, lanPort: PairedTestMachine.FreePort(), machine: "SE1", onTheNetwork: true);
+        _nodes["the other SE1"] = await NodeHarness.StartAsync(Ct, lanPort: TestPorts.Free(), machine: "SE1", onTheNetwork: true);
 
         var (exit, said) = await CliAsync("the other SE1", "connect", At("SE1"));
 

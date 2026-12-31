@@ -22,7 +22,7 @@ public sealed class SealedLanTests : IDisposable
 
     private static CommandRequest Note(string text) => new() { Verb = Verbs.Note, Target = Verbs.NodeTarget, Args = [text], Who = "tests" };
 
-    private static Task<NodeHarness> StartAsync() => NodeHarness.StartAsync(Ct, lanPort: PairedTestMachine.FreePort(), machine: "SE1");
+    private static Task<NodeHarness> StartAsync() => NodeHarness.StartAsync(Ct, lanPort: TestPorts.Free(), machine: "SE1");
 
     private NodeClient Connect(string endpoint, string held) => NodeClient.Remote(endpoint, held, "SE1", _laptop.Keys);
 

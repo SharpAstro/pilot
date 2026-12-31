@@ -340,7 +340,7 @@ public sealed class RemoteJobTests : JobTestsBase
     public async Task TheCliRefusesARelativeCwdWithNodeFromASessionOfThisMachinesNode()
     {
         await using var here = await NodeHarness.StartAsync(Ct, machine: "AA1", jobLauncher: new FakeJobLauncher(TimeProvider.System));
-        var port = FreePort();
+        var port = TestPorts.Free();
         await using var there = await NodeHarness.StartAsync(Ct, machine: "BB1", lanPort: port, jobLauncher: new FakeJobLauncher(TimeProvider.System));
         var sessionId = Owner + "-0000-4000-8000-000000000000";
         here.State.PutSession(_state.Sessions().Single() with { SessionId = sessionId, Cwd = here.Folder });
@@ -379,11 +379,4 @@ public sealed class RemoteJobTests : JobTestsBase
     [InlineData("./plane", false)]
     [InlineData("", false)]
     public void AFullPathOnAnyMachineIsToldFromARelativeOne(string path, bool full) => PilotCommand.IsFullPath(path).ShouldBe(full);
-
-    private static int FreePort()
-    {
-        using var listener = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
-        listener.Start();
-        return ((System.Net.IPEndPoint)listener.LocalEndpoint).Port;
-    }
 }

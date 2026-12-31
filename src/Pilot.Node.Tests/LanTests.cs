@@ -22,19 +22,12 @@ public sealed class LanTests
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private static int FreePort()
-    {
-        using var listener = new TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-        return ((IPEndPoint)listener.LocalEndpoint).Port;
-    }
-
     private static CommandRequest Note(string text) => new() { Verb = Verbs.Note, Target = Verbs.NodeTarget, Args = [text], Who = "tests" };
 
     [Fact]
     public async Task ALocalOnlyNodeAskedForTheLanBindsNoTcpPort()
     {
-        var port = FreePort();
+        var port = TestPorts.Free();
         await using var node = await NodeHarness.StartAsync(Ct, lanPort: port, localOnly: true);
 
         // Nothing listens on the port: a free port can be taken by anyone, which is what the bind not happening means.
@@ -50,7 +43,7 @@ public sealed class LanTests
     [Fact]
     public async Task ATestNodeOnTheLanListensOnLoopbackOnlySoNoFirewallAsks()
     {
-        var port = FreePort();
+        var port = TestPorts.Free();
         await using var node = await NodeHarness.StartAsync(Ct, lanPort: port);
 
         node.Options.LanLoopbackOnly.ShouldBeTrue();
@@ -71,7 +64,7 @@ public sealed class LanTests
     [Fact]
     public async Task WhatGoesOnThereAndACommandNeedAGrant()
     {
-        var port = FreePort();
+        var port = TestPorts.Free();
         await using var node = await NodeHarness.StartAsync(Ct, lanPort: port);
         using var remote = NodeClient.Remote($"127.0.0.1:{port}");
 
@@ -179,7 +172,7 @@ public sealed class LanTests
     [Fact]
     public async Task TheCliReadsANodeAndCommandsItWithTheGrantItHolds()
     {
-        var port = FreePort();
+        var port = TestPorts.Free();
         await using var node = await NodeHarness.StartAsync(Ct, lanPort: port);
         using var machine = new PairedTestMachine();
         Environment.SetEnvironmentVariable("PILOT_CLIENT_GRANTS", machine.Held);
@@ -229,7 +222,7 @@ public sealed class LanTests
     [Fact]
     public async Task ATellFromAnotherNodesWatchtowerArrivesMarkedAsItsAndIsNotThePersonsAndTheTellBackIsMarkedAsTheSeconds()
     {
-        var (portA, portB) = (FreePort(), FreePort());
+        var (portA, portB) = (TestPorts.Free(), TestPorts.Free());
         await using var a = await NodeHarness.StartAsync(Ct, lanPort: portA);
         await using var b = await NodeHarness.StartAsync(Ct, lanPort: portB);
         var name = $"{a.Options.Machine.ToLowerInvariant()}-watchtower";
@@ -254,7 +247,7 @@ public sealed class LanTests
     [Fact]
     public async Task AWatchtowersTellThroughTheCliOverNodeIsNamedByThisMachinesNodeSoItArrivesMarked()
     {
-        var (portA, portB) = (FreePort(), FreePort());
+        var (portA, portB) = (TestPorts.Free(), TestPorts.Free());
         await using var a = await NodeHarness.StartAsync(Ct, lanPort: portA, machine: "DE1");
         await using var b = await NodeHarness.StartAsync(Ct, lanPort: portB, machine: "SE1");
         await WatchtowerRowAsync(a, "de1-watchtower", AgentRows.SessionA);

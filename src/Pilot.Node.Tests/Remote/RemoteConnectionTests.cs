@@ -24,7 +24,7 @@ public sealed class RemoteConnectionTests
             client.Answer.Until.ShouldNotBeNull();
             var (status, body) = await client.SeeAsync(NodeWire.NodeRoute);
             status.ShouldBe(200, body);
-            body.ShouldContain("DU1");
+            body.ShouldContain("\"machinePrefix\":\"DU1\"");
             (await client.SeeAsync(NodeWire.SessionsRoute)).Status.ShouldBe(200);
         }
         await world.AuditSaysAsync("Disconnected");
@@ -39,8 +39,11 @@ public sealed class RemoteConnectionTests
             "LE1: Disconnected (allowed, after 0 s, 2 requests)",
         ]);
         world.Relay.Passed.Length.ShouldBeGreaterThan(500);
-        world.Relay.Passed.ShouldNotContain("HTTP/1.1");
-        world.Relay.Passed.ShouldNotContain("DU1");
+        // No short ones: three letters come up in encrypted bytes by chance.
+        foreach (var plain in new[] { "HTTP/1.1", NodeWire.NodeRoute, "machinePrefix" })
+        {
+            world.Relay.Passed.ShouldNotContain(plain);
+        }
     }
 
     [Fact]

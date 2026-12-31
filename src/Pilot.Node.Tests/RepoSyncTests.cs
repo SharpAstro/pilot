@@ -350,7 +350,7 @@ public sealed class RepoSyncTests : IDisposable
         Git(other, "-c", "user.email=t@example.com", "-c", "user.name=t", "commit", "-q", "-m", "second");
         Git(other, "push", "-q", "origin", "main");
 
-        var port = Port();
+        var port = TestPorts.Free();
         await using var node = await NodeHarness.StartAsync(Ct, watchtower: false, lanPort: port);
         node.State.PutFlight(Flight("TIA1", "tianwen", repo));
 
@@ -576,12 +576,5 @@ public sealed class RepoSyncTests : IDisposable
             refused.Error.ShouldNotBeNull().ShouldContain("SharpAstro/nope is no repo this node knows");
             refused.Error.ShouldContain("tianwen");
         }
-    }
-
-    private static int Port()
-    {
-        using var listener = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
-        listener.Start();
-        return ((System.Net.IPEndPoint)listener.LocalEndpoint).Port;
     }
 }

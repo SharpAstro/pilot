@@ -1,5 +1,3 @@
-using System.Net;
-using System.Net.Sockets;
 using Microsoft.Extensions.DependencyInjection;
 using Pilot.Commands;
 using Pilot.Contracts;
@@ -584,7 +582,7 @@ public sealed class StandingTests
     [Fact]
     public async Task AGrantsCommandsBehaveAsBeforeWhateverItsNameSays()
     {
-        var port = FreePort();
+        var port = TestPorts.Free();
         await using var node = await NodeHarness.StartAsync(Ct, lanPort: port);
         node.State.PutFlight(Flight("TIA1"));
         using var machine = new PairedTestMachine();
@@ -705,11 +703,4 @@ public sealed class StandingTests
     }
 
     private static Task<string> Status(NodeHarness node) => Cli(node, "status");
-
-    private static int FreePort()
-    {
-        using var listener = new TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-        return ((IPEndPoint)listener.LocalEndpoint).Port;
-    }
 }

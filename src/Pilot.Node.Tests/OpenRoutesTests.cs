@@ -111,7 +111,7 @@ public sealed class OpenRoutesTests
     [Fact]
     public async Task TheFleetsRouteAnswersAMachineThatProvedItsKeyAndNoOther()
     {
-        await using var node = await NodeHarness.StartAsync(Ct, lanPort: PairedTestMachine.FreePort(), machine: "SE1", onTheNetwork: true);
+        await using var node = await NodeHarness.StartAsync(Ct, lanPort: TestPorts.Free(), machine: "SE1", onTheNetwork: true);
         using var laptop = new PairedTestMachine();
         var at = $"127.0.0.1:{node.Options.LanPort}";
         var word = new FleetWord { Paired = [], TakenOut = [] };

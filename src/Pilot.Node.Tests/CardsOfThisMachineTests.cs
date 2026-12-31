@@ -133,7 +133,7 @@ public sealed class CardsOfThisMachineTests
     [Fact]
     public async Task NorWhatWasDecidedOnItNorWhatCameOfACommandOnIt()
     {
-        await using var node = await NodeHarness.StartAsync(Ct, lanPort: PairedTestMachine.FreePort(), machine: "SE1");
+        await using var node = await NodeHarness.StartAsync(Ct, lanPort: TestPorts.Free(), machine: "SE1");
         using var se2 = new PairedTestMachine();
         var (here, there) = (Attach(node.State, elsewhere: false), Attach(node.State, elsewhere: true));
         await se2.AskAsync(node, "SE2");
@@ -191,7 +191,7 @@ public sealed class CardsOfThisMachineTests
     [Fact]
     public async Task NorIsItInTheRecordsThatASummaryIsMadeFrom()
     {
-        await using var node = await NodeHarness.StartAsync(Ct, lanPort: PairedTestMachine.FreePort(), machine: "SE1");
+        await using var node = await NodeHarness.StartAsync(Ct, lanPort: TestPorts.Free(), machine: "SE1");
         using var de1 = new PairedTestMachine();
         using var se2 = new PairedTestMachine();
         using var fromDe1 = NodeClient.Remote($"127.0.0.1:{node.Options.LanPort}", await de1.PairWithAsync(node, "DE2"), "SE1", de1.Keys);
@@ -233,7 +233,7 @@ public sealed class CardsOfThisMachineTests
     [Fact]
     public async Task NorWhatAnAssistantAnsweredOnIt()
     {
-        await using var node = await NodeHarness.StartAsync(Ct, lanPort: PairedTestMachine.FreePort(), machine: "SE1");
+        await using var node = await NodeHarness.StartAsync(Ct, lanPort: TestPorts.Free(), machine: "SE1");
         using var se2 = new PairedTestMachine();
         var there = Attach(node.State, elsewhere: true);
         await se2.AskAsync(node, "SE2");
@@ -249,7 +249,7 @@ public sealed class CardsOfThisMachineTests
     [Fact]
     public async Task AnotherMachineOfTheFleetNeitherShowsAPairingsCardNorAnswersIt()
     {
-        await using var node = await NodeHarness.StartAsync(Ct, lanPort: PairedTestMachine.FreePort(), machine: "SE1");
+        await using var node = await NodeHarness.StartAsync(Ct, lanPort: TestPorts.Free(), machine: "SE1");
         using var de1 = new PairedTestMachine();
         using var se2 = new PairedTestMachine();
         var endpoint = $"127.0.0.1:{node.Options.LanPort}";

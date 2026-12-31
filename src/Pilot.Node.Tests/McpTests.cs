@@ -982,12 +982,7 @@ public sealed class McpTests : IAsyncLifetime
     [Trait("Category", "Slow")]
     public async Task ARemoteNodeNobodyListensOn_IsTheSameToolErrorAndTheServerKeepsGoing()
     {
-        using var probe = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
-        probe.Start();
-        var port = ((System.Net.IPEndPoint)probe.LocalEndpoint).Port;
-        probe.Stop();
-
-        var server = new McpServer(_node.Folder, node: $"127.0.0.1:{port}", socket: null);
+        var server = new McpServer(_node.Folder, node: $"127.0.0.1:{TestPorts.Free()}", socket: null);
         var replies = await Serve(server,
             Call(1, "status", "{}"),
             """{"jsonrpc":"2.0","id":2,"method":"resources/read","params":{"uri":"pilot://cards"}}""",
