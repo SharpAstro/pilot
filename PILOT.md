@@ -71,6 +71,13 @@ is neither built nor tested by CI.
   has it remade after changes while a client is attached, asks nothing with none or during a usage hold, and `pilot summarise`
   and the panel's Refresh ask at once. A failed call is said on the kept row (`SummaryRow.NotFollowing`).
 
+## Remote connections
+
+What a device may see and do from another network is a list of what is allowed, and `docs/remote-connections.md` says why.
+A new route, change, command or card button is refused remotely until it is put on its list (`RemoteGate.OpenRemotely`,
+`NodeState.IsSentRemotely`, `RemoteRules`), and an invariant test fails when it is on none. Nothing that came remotely
+counts as the person's word (`Standing.IsThePersons`), and nothing is carried out before its line is in the audit log.
+
 ## Stored records
 
 An update starts on the store the last release wrote, and the JSON reader sets a member missing from it to null whatever its

@@ -107,6 +107,29 @@ public sealed class RemoteCommandTests
     }
 
     [Fact]
+    [Trait("Category", "Invariant")]
+    public void EveryCommandThatACardOffersIsSortedForRemoteUse()
+    {
+        // At the computer only: what runs or stops something there, spends, or changes who may do what.
+        string[] onlyHere =
+        [
+            Verbs.AdmissionClaim, Verbs.AdmissionSetting, Verbs.AdmissionSync, Verbs.AllowInvestigations, Verbs.AllowRound, Verbs.Answer, Verbs.AnswerAsk, Verbs.AnswerGrant,
+            Verbs.ArchivedFlight, Verbs.BranchRetry, Verbs.CancelJob, Verbs.CiBudget, Verbs.CiReserve, Verbs.Clear, Verbs.ClosePr, Verbs.Compact, Verbs.OverlapPickConnect,
+            Verbs.CreateFlight, Verbs.DesignSay, Verbs.Disconnect, Verbs.DoneChecked, Verbs.EditIdea, Verbs.EndPoller, Verbs.EndSession, Verbs.EndStray, Verbs.EnsureFollowUps,
+            Verbs.ExtendBudget, Verbs.FinishLeg, Verbs.FlightChanges, Verbs.FlightOrder, Verbs.FlightPriority, Verbs.FlyAnyway, Verbs.Ground, Verbs.LiftLimit, Verbs.MoveFlight,
+            Verbs.NoteEnd, Verbs.PlanIdea, Verbs.PlanLeg, Verbs.PostReview, Verbs.PushFix, Verbs.Reboot, Verbs.Records, Verbs.RemoveLeg, Verbs.RestartWatchtower, Verbs.ResumeJob,
+            Verbs.Review, Verbs.RevokeGrant, Verbs.Run, Verbs.RunAnyway, Verbs.Set, Verbs.Setup, Verbs.Stop, Verbs.SyncRepos, Verbs.Tell, Verbs.Unground, Verbs.WithdrawFlight,
+        ];
+
+        string[] sorted = [.. RemoteRules.Buttons, .. RemoteRules.Approvable, .. onlyHere];
+
+        sorted.ShouldBeUnique();
+        // A new one is refused remotely until somebody decides, here, where it belongs.
+        ChoiceConsequences.LineVerbs().Where(verb => !sorted.Contains(verb)).Order(StringComparer.Ordinal).ShouldBeEmpty();
+        onlyHere.Where(verb => !ChoiceConsequences.LineVerbs().Contains(verb)).ShouldBeEmpty("no card offers it any more");
+    }
+
+    [Fact]
     public async Task ACommandNeedsAFreshTicketAndRunsOnce()
     {
         var time = new RemoteTime(DateTimeOffset.UtcNow);
