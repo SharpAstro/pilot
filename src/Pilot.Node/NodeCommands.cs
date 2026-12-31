@@ -1489,7 +1489,7 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
             && choice.Target.StartsWith(Verbs.SessionTargetPrefix, StringComparison.Ordinal)
             ? state.Sessions().FirstOrDefault(s => s.Id == choice.Target[Verbs.SessionTargetPrefix.Length..])
             : null;
-        var answeredAt = Get<TimeProvider>().GetUtcNow();
+        var answeredAt = answered is null ? default : Get<TimeProvider>().GetUtcNow();
         try
         {
             _fromCard.Value = card;
