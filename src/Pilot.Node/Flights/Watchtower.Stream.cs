@@ -60,6 +60,10 @@ public sealed partial class Watchtower : IStreamRoute
         /// <summary>The session of an entry that has started one; an entry without is a fault in the order of the stream's steps.</summary>
         public StreamSession Live => Session ?? throw new InvalidOperationException($"the stream entry {RowId} has no session yet");
         public DateTimeOffset ProcessStartedAt { get; set; }
+        /// <summary>The Claude account this machine was signed in to when the process started, and so whose its link in the Claude app is; null when none was on record.</summary>
+        public AccountRow? Account { get; init; }
+        /// <summary>Whether that is another one by now: the link opens nothing for the person any more, and is not shown.</summary>
+        public bool IsLinkOld { get; set; }
         /// <summary>The place of its launch among the node's: the highest is the newest, whatever the clock says.</summary>
         public long Launched { get; init; }
         /// <summary>The Claude Code of this launch once it was found, and when: the process started, or the one <c>cmd.exe</c> runs.</summary>
@@ -328,6 +332,7 @@ public sealed partial class Watchtower : IStreamRoute
             Session = session,
             ProcessStartedAt = time.GetUtcNow(),
             Launched = Interlocked.Increment(ref _launches),
+            Account = Account?.Invoke(),
             Earlier = [.. earlier],
             KnownSessionId = session.SessionId,
             CompactingRows = _compactingRows,
@@ -402,7 +407,7 @@ public sealed partial class Watchtower : IStreamRoute
                     : e.StopReason is not null || code == 0 ? SessionState.Ended : SessionState.Failed,
                 SpendWeighted = spend,
                 StartedAt = e.StartedAt,
-                RemoteControlUrl = session.RemoteControlUrl,
+                RemoteControlUrl = e.IsLinkOld ? null : session.RemoteControlUrl,
                 RemoteControlRefused = session.RemoteControlRefused,
                 EndedBecause = code is null ? null
                     : e.StopReason ?? $"it exited ({code}){(string.IsNullOrWhiteSpace(e.ExitError) ? "" : ": " + LegCommander.OneLine(e.ExitError))}",
@@ -747,12 +752,55 @@ public sealed partial class Watchtower : IStreamRoute
             : "at its next idle look";
     }
 
+    /// <summary>Which Claude account this machine is signed in to, as Claude Code's own file says now; null when none is on record, and in a test without it.</summary>
+    public Func<AccountRow?>? Account { get; set; }
+
+    /// <summary>
+    /// Whether this machine was signed in to another Claude account since the process of <paramref name="row"/> started. Its link in the Claude app is the old account's then, and the new one cannot open it: it is
+    /// taken off the row at once. The node's figures name the account every minute, and only when that is another one is Claude Code's file read again.
+    /// </summary>
+    private bool IsSignedInAnew(SessionRow row)
+    {
+        StreamEntry? entry;
+        lock (_streamsLock)
+        {
+            if (!_streams.TryGetValue(row.Id, out entry) || entry.Session is not { ExitCode: null })
+            {
+                return false;
+            }
+        }
+        if (entry.Account is not { } was || state.Usage()?.Account is not { } seen || IsSame(was, seen) || Account?.Invoke() is not { } now || IsSame(was, now))
+        {
+            return false;
+        }
+        if (!entry.IsLinkOld)
+        {
+            entry.IsLinkOld = true;
+            Publish(entry);
+        }
+        return true;
+
+        static bool IsSame(AccountRow one, AccountRow other) => string.Equals(one.Email, other.Email, StringComparison.OrdinalIgnoreCase) && string.Equals(one.Organization, other.Organization, StringComparison.Ordinal);
+    }
+
     /// <summary>
     /// Restarts an idle stream watchtower on the model and effort of the settings, on <c>--resume</c> of its own session so the conversation
-    /// goes on (a changed setting is no fresh generation). Never mid-turn and never with an ask open; false when it did not, and why in
-    /// <see cref="Error"/>. The one place a setting reaches a running brain.
+    /// goes on (a changed setting is no fresh generation). The one place a setting reaches a running brain.
     /// </summary>
-    private async Task<bool> RelaunchOnSettingAsync(SessionRow row, string why, CancellationToken cancellationToken)
+    private Task<bool> RelaunchOnSettingAsync(SessionRow row, string why, CancellationToken cancellationToken) => RelaunchAsync(row, why, fresh =>
+    {
+        // Its brief names the model it started on ("You run on ..."): say the new one, so what it knows of itself is true.
+        var by = Interlocked.Exchange(ref _switchedBy, null);
+        var because = by is null ? "as Settings now say" : $"because {by} switched your model";
+        return $"The node restarted you on {fresh.Start.Model}{(fresh.Start.Effort is null ? "" : " at effort " + fresh.Start.Effort)}, {because}. Carry on; nothing else changed.";
+    }, cancellationToken);
+
+    /// <summary>
+    /// Restarts the process of an idle stream watchtower, on <c>--resume</c> of its own session so the conversation goes on. Never mid-turn and never with an ask open; false when it did not, and why in
+    /// <see cref="Error"/>.
+    /// </summary>
+    /// <param name="say">What it is told once it is up; null for nothing, which costs no turn.</param>
+    private async Task<bool> RelaunchAsync(SessionRow row, string why, Func<StreamEntry, string>? say, CancellationToken cancellationToken)
     {
         await _streamGate.WaitAsync(cancellationToken);
         try
@@ -773,11 +821,11 @@ public sealed partial class Watchtower : IStreamRoute
             // The reader reports the exit as requested before this returns.
             await session.DisposeAsync();
             var fresh = await ResumeLockedAsync(new StreamResume(entry.RowId, session.SessionId, entry.StartedAt, [.. entry.Earlier], entry), why, cancellationToken);
-            // Its brief names the model it started on ("You run on ..."): say the new one, so what it knows of itself is true.
             Gate.Taken(WatchtowerGateKey);
-            var by = Interlocked.Exchange(ref _switchedBy, null);
-            var because = by is null ? "as Settings now say" : $"because {by} switched your model";
-            await fresh.Live.SendAsync($"The node restarted you on {fresh.Start.Model}{(fresh.Start.Effort is null ? "" : " at effort " + fresh.Start.Effort)}, {because}. Carry on; nothing else changed.", cancellationToken);
+            if (say is not null)
+            {
+                await fresh.Live.SendAsync(say(fresh), cancellationToken);
+            }
             return true;
         }
         finally

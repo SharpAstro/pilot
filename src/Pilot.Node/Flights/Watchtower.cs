@@ -979,6 +979,24 @@ public sealed partial class Watchtower(
                 }
                 return;
             }
+            if (Streams is not null && IsSignedInAnew(row) && row.State == SessionState.Idle && now >= _nextTry)
+            {
+                // A process that starts now reads the login of now, and so its link is the new account's. It is told nothing and takes no turn.
+                const string change = "this machine is signed in to another Claude account now, and its link was the old one's";
+                try
+                {
+                    if (await RelaunchAsync(row, change, say: null, cancellationToken))
+                    {
+                        await Error.WriteLineAsync($"watchtower: restarted the stream session {row.Id} for a new link in the Claude app: {change}");
+                    }
+                }
+                catch (Exception ex) when (ex is IOException or InvalidOperationException or System.ComponentModel.Win32Exception)
+                {
+                    _nextTry = now + RetryAfter;
+                    RaiseDown("The watchtower could not restart under the new Claude account", $"{ex.Message}; the node tries again in {RetryAfter.TotalMinutes:0} minutes");
+                }
+                return;
+            }
             if (Streams is not null && row.State == SessionState.Idle && now >= _nextTry && StreamSettingDrift(row) is { } drift)
             {
                 // The brain's model or effort changed in Settings: at its next idle it restarts on the new ones, in the same conversation.

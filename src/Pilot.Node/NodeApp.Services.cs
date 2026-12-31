@@ -565,6 +565,7 @@ public static partial class NodeApp
                 Streams = new ClaudeStreamProcessLauncher(),
                 Ledger = services.GetRequiredService<SessionLedger>(), Wakes = services.GetRequiredService<AutopilotWakes>(),
                 Schedules = services.GetRequiredService<StandingJobs>(),
+                Account = () => ClaudeAccount.Read(ClaudeAccount.FileFor(services.GetRequiredService<SessionTracker>().Profile.Root)),
                 WillStartItself = services.GetRequiredService<LegCommander>().WillStartItself,
                 Prepare = start => services.GetRequiredService<ClaudeWorkerLauncher>().WithMcp(start),
             };
