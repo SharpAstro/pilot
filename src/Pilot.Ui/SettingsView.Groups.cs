@@ -222,9 +222,8 @@ internal sealed partial class SettingsView<TSurface>
                 return _scroll.AtomOffset != before;
             }
         }
-        var order = _jumps.Select(j => j.Key).ToList();
-        var seen = order.Select((k, i) => (k, i)).Where(j => _anchors.TryGetValue(j.k, out var n) && arranged.Any(a => ReferenceEquals(a.Node, n))).Select(j => j.i);
-        if (StepToward(order.IndexOf(key), seen))
+        // By the rows too, since in a long section no heading may be near.
+        if (StepToward(PlaceOf(wanted), arranged.Where(a => _names.ContainsKey(a.Node)).Select(a => PlaceOf(a.Node))))
         {
             return true;
         }
