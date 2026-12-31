@@ -789,8 +789,12 @@ public sealed class OneFleetTests : IDisposable
         de1.Held.Forget("LE1").ShouldBeTrue();
         File.Delete(Path.Combine(de1.Folder, "grants.json"));
         de1.Restart();
+        var paired = new List<(string, PairingDoer)>();
+        de1.Lan.Paired += (_, name, by) => paired.Add((name, by));
         await RoundAsync(de1);
         await ShouldBeOneFleetAsync(de1, se1, le1);
+        // It is not known any more who paired them, here or elsewhere.
+        paired.ShouldBe([("SE1", PairingDoer.Pilot), ("LE1", PairingDoer.Pilot)], ignoreOrder: true);
 
         // LE1 has moved, which SE1 has seen; DE1 lost where it is.
         var pairing = se1.Held.ByName("LE1").ShouldNotBeNull();

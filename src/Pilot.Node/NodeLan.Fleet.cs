@@ -320,7 +320,7 @@ public sealed partial class NodeLan
                 continue;
             }
             var on = through is null || through == own ? options.Machine : after.NameOf(through);
-            if (await PutInForceAsync(own, after, machine, peer, cancellationToken))
+            if (await PutInForceAsync(own, after, machine, peer, PairingDoer.Fleet, cancellationToken))
             {
                 logger?.LogInformation("fleet: {Name} is in it, paired on {By}", machine.Name, on);
                 state.RaiseCard(CardBin.Handled, CardKinds.FleetChanged, Verbs.NodeTarget, $"{machine.Name} joined the fleet, paired on {on}",
@@ -442,7 +442,7 @@ public sealed partial class NodeLan
         held.Rename(from, name);
         var renamed = machine with { Name = name };
         _fleet.Keep(roll with { Machines = roll.Machines.SetItem(machine.Key, renamed) });
-        await PutInForceAsync(own, roll, renamed, from, cancellationToken);
+        await PutInForceAsync(own, roll, renamed, from, PairingDoer.Fleet, cancellationToken);
         if (!Same(machine.Name, name))
         {
             logger?.LogInformation("fleet: {Name} is called {Now} now", machine.Name, name);
@@ -688,7 +688,7 @@ public sealed partial class NodeLan
     }
 
     // Lets a machine of the fleet command this node, and keeps where its own is. False when another machine is called as it is, and nothing is done then.
-    private async Task<bool> PutInForceAsync(string own, FleetRoll roll, FleetMachine machine, LanPeerKey peer, CancellationToken cancellationToken)
+    private async Task<bool> PutInForceAsync(string own, FleetRoll roll, FleetMachine machine, LanPeerKey peer, PairingDoer by, CancellationToken cancellationToken)
     {
         var held = new HeldGrants(_heldFile);
         // A file that cannot be opened just now is left alone: the next round finds what is missing.
@@ -702,7 +702,7 @@ public sealed partial class NodeLan
         }
         if (!_grants.TryFind(peer, out _))
         {
-            await GrantAsync(machine.Name, peer, PairingDoer.Fleet, cancellationToken);
+            await GrantAsync(machine.Name, peer, by, cancellationToken);
         }
         if (HeldFor(peer, entries) is null)
         {
@@ -750,7 +750,7 @@ public sealed partial class NodeLan
             {
                 if (roll.Machines.GetValueOrDefault(key) is { } machine && LanPeerKey.TryParse(key, out var peer))
                 {
-                    await PutInForceAsync(own, roll, machine, peer, cancellationToken);
+                    await PutInForceAsync(own, roll, machine, peer, PairingDoer.Pilot, cancellationToken);
                 }
             }
         }
