@@ -467,7 +467,8 @@ public sealed partial class TurnOutage(NodeState state)
         }
         if (row.Account is { } rowAccount && account is { } current && !string.Equals(rowAccount, current, StringComparison.OrdinalIgnoreCase))
         {
-            return $"the worker ran under {rowAccount}, not the current account {current}";
+            // Not which: a card says this, and cards are also read on a device that is connected remotely, which is told no account (#774).
+            return "the worker ran under another Claude account than the one signed in now";
         }
         return "the login changed or a person lifted the limit";
     }

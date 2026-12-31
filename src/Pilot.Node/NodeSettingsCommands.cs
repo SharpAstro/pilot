@@ -471,6 +471,9 @@ public sealed class NodeSettingsCommands(NodeOptions options, NodeState state, N
         }
     }
 
+    /// <summary>The row of <paramref name="key"/> as it stands, for the answer to a command that changed it elsewhere (<see cref="Remote.RemoteSettings"/>).</summary>
+    internal SettingRow RowOf(string key) => Row(key, NodeSettings.Read(options.SettingsFile));
+
     private SettingRow Row(string key, NodeSettings saved)
     {
         var running = Running(key);
@@ -570,6 +573,8 @@ public sealed class NodeSettingsCommands(NodeOptions options, NodeState state, N
         NodeSettings.DoingLinesPerHourKey => roles.DoingLinesPerHour.ToString(CultureInfo.InvariantCulture),
         NodeSettings.ReviewLimitKey => roles.ReviewLimit.ToString(CultureInfo.InvariantCulture),
         NodeSettings.AcceptFleetFlightsKey => roles.AcceptsFleetFlights ? "on" : "off",
+        NodeSettings.RemoteConnectionsKey => NodeSettings.Read(options.SettingsFile).RemoteConnections ?? false ? "on" : "off",
+        NodeSettings.RemoteInClaudeKey => NodeSettings.Read(options.SettingsFile).RemoteApproveInClaude ?? false ? "on" : "off",
         NodeSettings.AutopilotKey => roles.Autopilot ? "on" : "off",
         NodeSettings.ReviewDeepFirstKey => roles.ReviewDeepFirst ? "on" : "off",
         NodeSettings.DeleteLandedBranchesKey => roles.DeleteLandedBranches ? "on" : "off",
@@ -715,6 +720,10 @@ public sealed class NodeSettingsCommands(NodeOptions options, NodeState state, N
                 () => "", when: SettingCondition.On(NodeSettings.BenchAuthKey, NodeSettings.AuthServicePrincipal), needed: true),
             Row(NodeSettings.BenchSpSecretKey, SettingGroups.Cloud, () => ("Bench service principal secret", "The service principal's secret, kept only in this node's settings file. Only whether it is set is shown", []),
                 () => "", when: SettingCondition.On(NodeSettings.BenchAuthKey, NodeSettings.AuthServicePrincipal), needed: true),
+            Row(NodeSettings.RemoteConnectionsKey, SettingGroups.Remote, () => ("Allow remote connections", "Your paired devices can connect from any network. The connection is end-to-end encrypted. Can only be changed at this computer", ["on", "off"]),
+                () => "off", live: true),
+            Row(NodeSettings.RemoteInClaudeKey, SettingGroups.Remote, () => ("Approve in the Claude app", "What needs your approval is also asked in the Claude app, by the watchtower. Whoever is signed in to your Claude account can approve it there. Can only be changed at this computer", ["on", "off"]),
+                () => "off", live: true),
             Row(NodeSettings.LanPortKey, SettingGroups.Machine, () => ("LAN port", "The TCP port other machines reach this node on", []),
                 () => NodeWire.DefaultLanPort.ToString(CultureInfo.InvariantCulture), when: SettingCondition.On(NodeSettings.LanKey, "on")),
             Row(NodeSettings.LanLoopbackKey, SettingGroups.Machine, () => ("LAN loopback only", "Listen on this machine's loopback only and announce nothing, for a node reached over SSH (pilot nodes add --ssh), as on a cloud VM", ["on", "off"]),

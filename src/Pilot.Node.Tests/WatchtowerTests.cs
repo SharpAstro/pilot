@@ -824,7 +824,7 @@ public sealed partial class WatchtowerTests : IDisposable
         await _tower.LookAsync(Ct);
 
         ResumedEarlyOnce();
-        _state.Cards(openOnly: false).Single(c => c.Kind == "watchtower-resumed").Detail.ShouldNotBeNull().ShouldContain("a@example.org");
+        _state.Cards(openOnly: false).Single(c => c.Kind == "watchtower-resumed").Detail.ShouldNotBeNull().ShouldSatisfyAllConditions(d => d.ShouldContain("another Claude account"), d => d.ShouldNotContain("@"));
     }
 
     [Fact]

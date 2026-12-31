@@ -1248,7 +1248,8 @@ public sealed partial class Watchtower(
         string fingerprint;
         HashSet<string> alreadyTold;
         // The open cards as the brief lists them, and those it marks for the phone: claimed until the start is over, as a say's are.
-        CardRow[] open = [.. state.CardsForAll(openOnly: true).Where(c => c.Held is null)];
+        // What is shown on this machine only is not for it, but a remote device's request (Tellable).
+        CardRow[] open = [.. state.Cards(openOnly: true).Where(c => c.Held is null && (!c.ThisMachineOnly || c.Kind == CardKinds.RemoteAsk))];
         HashSet<string> marked = [];
         // What was counted of unsent pushes was the watchtower's before this one.
         _unsent.Clear();
@@ -1270,6 +1271,7 @@ public sealed partial class Watchtower(
             var brief = Briefs.Watchtower(Name, state.Flights(), state.Legs(), open, Pilot, Models.Model(RoleModels.Watchtower), options.Machine, alreadyTold, StaleSection.Read(state, time.GetUtcNow(), Models.Stale), state.StandingOrders(), Path.GetFullPath(RulesFile), Schedules?.Standing(), time.LocalTimeZone, marked,
                 reboot: rebootFile is { } saved ? (RebootPrep.ReadPathOf(saved.File), saved.Text) : null);
             fingerprint = BriefFingerprint();
+            brief += Streams is null ? "" : AsksInClaude(open);
             var start = new WorkerStart(Name, folder, null, brief, Model: Models.Model(RoleModels.Watchtower), Effort: Models.Effort(RoleModels.Watchtower),
                 // The bg session takes --remote-control; the stream session, a print-mode process, asks for Remote Control by a control request (PIL1861).
                 RemoteControl: true,
@@ -1655,9 +1657,9 @@ public sealed partial class Watchtower(
     }
 
     // Not a Handled line, not about itself, not its own ask, its unsent push nor its refused Remote Control. Nor a card that is shown on this machine only: that one asks what only the person at its screen can see, and other machines
-    // show the watchtower's chat.
+    // show the watchtower's chat. But a remote device's request is told, so that the person hears of it on their phone: they are away, and it says nothing that the device does not know.
     private static bool Tellable(CardRow card) =>
-        card.Bin != CardBin.Handled && card.Kind is not (AskKind or PushUnsentKind or RemoteRefusedKind) && card.Subject != Verbs.WatchtowerTarget && !card.ThisMachineOnly;
+        card.Bin != CardBin.Handled && card.Kind is not (AskKind or PushUnsentKind or RemoteRefusedKind) && card.Subject != Verbs.WatchtowerTarget && (!card.ThisMachineOnly || card.Kind == CardKinds.RemoteAsk);
 
     /// <summary>
     /// Whether the watchtower is to be told now to push <paramref name="card"/> to the person's phone (#1861): the phone table says so of the card
@@ -1795,7 +1797,7 @@ public sealed partial class Watchtower(
             _pushing.UnionWith(marked);
         }
         // The phone table (#1861) decides which cards the watchtower pushes: it is told by the mark, never left to decide alone.
-        var composed = fresh.Count == 0 ? "" : CardNotice.Compose(fresh, c => marked.Contains(c.Id));
+        var composed = fresh.Count == 0 ? "" : CardNotice.Compose(fresh, c => marked.Contains(c.Id)) + AsksInClaude(fresh, row);
         var text = fresh.Count == 0 ? wakeText : wakes.Count == 0 ? composed : wakeText + "\n\n" + composed;
         _sayRuns++;
         CommandResult result;

@@ -1,0 +1,688 @@
+using System.Collections.Concurrent;
+using System.Security.Cryptography;
+using System.Text;
+using LAN.Lib;
+using Pilot.Contracts;
+
+namespace Pilot.Node.Remote;
+
+/// <summary>
+/// The remote connections of this node (#774): a paired device of the person's that is on another network, joined with this machine by the relay (<see cref="RelayLine"/>). The person allows them in the
+/// settings, and until then nobody can connect.
+/// <para><b>What a device has to pass here</b>, whatever the relay has looked at before: it proves the key it was paired with, it is not switched off, and its person is signed in as this machine's own
+/// account (<see cref="LoginCheck"/>). Then each request has to be for something that is open remotely (<see cref="RemoteGate"/>, <see cref="RemoteRules"/>), and a command brings a fresh ticket
+/// (<see cref="RemoteTickets"/>).</para>
+/// <para><b>Everything has its line in the audit log</b> (<see cref="RemoteAudit"/>) before it is done. While the log cannot be written there are no remote connections.</para>
+/// </summary>
+internal sealed class RemoteAccess : IDisposable
+{
+    /// <summary>How many connections a device may have open: a window opens a few at once.</summary>
+    private const int MostOpen = 8;
+
+    /// <summary>How long a connection lasts at most, whatever its login says.</summary>
+    private static readonly TimeSpan Longest = TimeSpan.FromHours(1);
+
+    /// <summary>How long after the log could not be written it is tried again.</summary>
+    private static readonly TimeSpan TryLogAgain = TimeSpan.FromSeconds(30);
+
+    // What is counted for a device over all its connections.
+    private sealed class Counted(TimeProvider time)
+    {
+        public RemoteTickets Tickets { get; } = new(time);
+
+        public RemotePace Connections { get; } = new(12, TimeSpan.FromSeconds(10), time);
+
+        public RemotePace Requests { get; } = new(120, TimeSpan.FromMilliseconds(250), time);
+
+        public RemotePace Commands { get; } = new(10, TimeSpan.FromSeconds(3), time);
+    }
+
+    private readonly NodeOptions _options;
+    private readonly NodeState _state;
+    private readonly NodeLan _lan;
+    private readonly GitHubSignIn _signIn;
+    private readonly RemoteAudit _audit;
+    private readonly RemoteDevices _devices;
+    private readonly LoginCheck _logins;
+    private readonly RemoteListener _listener;
+    private readonly IWorkOfMachines? _work;
+    private readonly TimeProvider _time;
+    private readonly ILogger<RemoteAccess>? _logger;
+
+    private readonly ConcurrentDictionary<RemoteConnection, byte> _open = new();
+    private readonly ConcurrentDictionary<LanPeerKey, Counted> _counted = new();
+    private readonly Lock _gate = new();
+    private volatile bool _on;
+    private DateTimeOffset _logTriedAt;
+    private int _logDown;
+
+    // Refused tries have a line each up to this pace. Beyond it they are counted, and the next line has the count: whoever keeps trying does not decide how long the log gets.
+    private readonly RemotePace _tries;
+    private int _uncounted;
+
+    public RemoteAccess(NodeOptions options, NodeState state, NodeLan lan, GitHubSignIn signIn, RemoteAudit audit, RemoteDevices devices, LoginCheck logins, RemoteListener listener, TimeProvider time,
+        ILogger<RemoteAccess>? logger = null, IWorkOfMachines? work = null)
+    {
+        (_options, _state, _lan, _signIn, _audit, _devices, _logins, _listener, _time, _logger, _work) = (options, state, lan, signIn, audit, devices, logins, listener, time, logger, work);
+        _on = options.Saved?.RemoteConnections ?? false;
+        _tries = new RemotePace(30, TimeSpan.FromSeconds(5), time);
+        Approvals = new RemoteApprovals(state, options, time, TryWrite) { InClaude = options.Saved?.RemoteApproveInClaude ?? false };
+        _lan.Unpaired += OnUnpaired;
+    }
+
+    /// <summary>Whether the person allows remote connections.</summary>
+    public bool On => _on;
+
+    /// <summary>Whether a device could connect now, as far as this machine goes: the person allows it, and the audit log can be written (which is tried again now and then).</summary>
+    public bool IsOpen => _on && LogIsUp();
+
+    /// <summary>Called when <see cref="IsOpen"/> may have changed: whoever waits at the relay looks again whether to.</summary>
+    public event Action? Changed;
+
+    /// <summary>What waits for the person's approval.</summary>
+    public RemoteApprovals Approvals { get; }
+
+    /// <summary>The start of a key's fingerprint, as it is shown and logged.</summary>
+    public static string ShortOf(LanPeerKey key)
+    {
+        var hash = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(key.ToString())));
+        return $"{hash[..4]} {hash[4..8]}";
+    }
+
+    /// <summary>
+    /// Allows remote connections, or ends them all. Off holds whatever comes of the log. On needs its line in it: null once it is on; else why it is not.
+    /// </summary>
+    /// <param name="by">The session that does it for the person; null for the person.</param>
+    public string? Switch(bool on, string? by)
+    {
+        string? why = null;
+        lock (_gate)
+        {
+            if (_on == on)
+            {
+                return null;
+            }
+            if (!on)
+            {
+                _on = false;
+                EndAll("remote connections were switched off");
+            }
+            try
+            {
+                _audit.Write(Change($"Remote connections switched {(on ? "on" : "off")}", by));
+                _on = on;
+            }
+            catch (RemoteAuditException ex)
+            {
+                _logger?.LogWarning("remote: {Why}", ex.Message);
+                why = on ? ex.Message : null;
+            }
+        }
+        if (!on)
+        {
+            Approvals.Withdraw(device: null, "remote connections were switched off");
+            Approvals.EndSession(device: null, "remote connections were switched off", by);
+        }
+        Changed?.Invoke();
+        return why;
+    }
+
+    /// <summary>Has what needs the person's approval asked in the Claude app too, or not any more. Off holds whatever comes of the log. On needs its line in it: null once it is on; else why it is not.</summary>
+    /// <param name="by">The session that does it for the person; null for the person.</param>
+    public string? AskInClaude(bool on, string? by)
+    {
+        if (Approvals.InClaude == on)
+        {
+            return null;
+        }
+        if (!on)
+        {
+            Approvals.InClaude = false;
+        }
+        var why = TryWrite(Change($"Approval in the Claude app switched {(on ? "on" : "off")}", by));
+        if (on && why is null)
+        {
+            Approvals.InClaude = true;
+        }
+        return on ? why : null;
+    }
+
+    /// <summary>
+    /// Writes that pilot started with remote connections on: the setting may have been changed in the file while it did not run. What still waited for the person when a pilot before this one ended is over.
+    /// </summary>
+    public void SayStarted()
+    {
+        Approvals.CloseOld();
+        try
+        {
+            foreach (var left in _audit.Read(most: 1000).Entries.Where(e => e.Result == RemoteAuditResults.Waiting))
+            {
+                TryWrite(left with { Kind = RemoteAuditKinds.Result, Of = left.No, Sent = null, Result = RemoteAuditResults.Refused, Why = RemoteApprovals.StartedAnew });
+            }
+        }
+        catch (RemoteAuditException ex)
+        {
+            LogFailed(ex);
+        }
+        if (_on)
+        {
+            TryWrite(Change("pilot started, with remote connections on", by: null));
+        }
+    }
+
+    /// <summary>Writes that this machine asks the relay for access; null when it is written, else why it is not.</summary>
+    public string? SayAsked(string? by)
+    {
+        try
+        {
+            _audit.Write(Change("Access to the relay requested", by));
+            return null;
+        }
+        catch (RemoteAuditException ex)
+        {
+            return ex.Message;
+        }
+    }
+
+    /// <summary>Lets the device called <paramref name="name"/> connect remotely, or not any more, which ends what it has open. Null when that is done; else why it is not.</summary>
+    public async Task<string?> AllowAsync(string name, bool allowed, string? by, CancellationToken cancellationToken)
+    {
+        if (await FindAsync(name, cancellationToken) is not (var device, var called))
+        {
+            return $"no device called {name} is paired with {_options.Machine}";
+        }
+        try
+        {
+            // Off is done first and written after, so that no failure of the log keeps a device in. What it has running here ends too: whoever has the device may have started it.
+            string[] ended = [];
+            if (!allowed)
+            {
+                _devices.Change(device, kept => kept with { Off = true });
+                End(device, $"{called} was switched off for remote connections");
+                Approvals.Withdraw(device, $"{called} was switched off for remote connections");
+                Approvals.EndSession(device, $"{called} was switched off for remote connections", by);
+                ended = [.. _work?.EndJobs(device.ToString(), $"{called} being switched off for remote connections") ?? []];
+            }
+            _audit.Write(Change($"{called} switched {(allowed ? "on" : "off")}{(ended.Length == 0 ? "" : $", and its jobs were ended: {string.Join(", ", ended)}")}", by) with { Key = ShortOf(device) });
+            if (allowed)
+            {
+                _devices.Change(device, kept => kept with { Off = false });
+            }
+            return null;
+        }
+        catch (IOException ex)
+        {
+            return ex.Message;
+        }
+    }
+
+    /// <summary>Ends what the device called <paramref name="name"/> has open. It may connect again. Null when that is done; else why it is not.</summary>
+    public async Task<string?> DisconnectAsync(string name, string? by, CancellationToken cancellationToken)
+    {
+        if (await FindAsync(name, cancellationToken) is not (var device, var called))
+        {
+            return $"no device called {name} is paired with {_options.Machine}";
+        }
+        if (_open.Keys.All(c => c.Peer.Key != device))
+        {
+            return $"{called} is not connected";
+        }
+        // First of all, since it may connect again at once.
+        Approvals.EndSession(device, "it was disconnected at this computer", by);
+        End(device, "ended at this computer");
+        TryWrite(Change($"{called} disconnected", by) with { Key = ShortOf(device) });
+        return null;
+    }
+
+    /// <summary>Has the device called <paramref name="name"/> ask again for what the person allowed it for its session. Null when that is done; else why it is not.</summary>
+    public async Task<string?> RevokeAsync(string name, string? by, CancellationToken cancellationToken) =>
+        await FindAsync(name, cancellationToken) is not (var device, var called) ? $"no device called {name} is paired with {_options.Machine}"
+        : Approvals.EndSession(device, "taken back at this computer", by) ? null : $"{called} asks for everything already";
+
+    private async Task<(LanPeerKey, string)?> FindAsync(string name, CancellationToken cancellationToken) =>
+        (await _lan.PairedAsync(cancellationToken)).Where(d => string.Equals(d.Name, name.Trim(), StringComparison.OrdinalIgnoreCase)).Select(d => ((LanPeerKey, string)?)d).FirstOrDefault();
+
+    /// <summary>
+    /// Serves a connection that the relay joined with this node, until it is over: finds out which device it is and whether it may connect, tells it, and hands it to the server.
+    /// </summary>
+    /// <param name="plain">What the relay passes on. It is this method's from here on.</param>
+    public async Task ServeAsync(Stream plain, CancellationToken cancellationToken)
+    {
+        await using var _ = plain;
+        RemoteConnection? connection = null;
+        try
+        {
+            using var limit = new CancellationTokenSource(SealedConnection.StartLimit + RemoteStart.Limit, _time);
+            using var begins = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, limit.Token);
+            var stream = await SealedConnection.AnswerAsync(plain, plain, OwnKey(), begins.Token);
+            if (stream is null)
+            {
+                SayTried(null, null, "it asked for another computer, or did not say who it is");
+                return;
+            }
+            var name = await _lan.NameOfPairedAsync(stream.Peer, begins.Token);
+            var greeting = await RemoteStart.ReadGreetingAsync(stream, begins.Token);
+            var (why, until) = await MayConnectAsync(stream.Peer, name, greeting, begins.Token);
+            var since = _time.GetUtcNow();
+            if (why is null)
+            {
+                try
+                {
+                    _audit.Write(new RemoteAuditEntry
+                    {
+                        No = 0, At = default, Kind = RemoteAuditKinds.Connect, Device = name, Key = ShortOf(stream.Peer), What = "Connected", Result = RemoteAuditResults.Allowed,
+                    });
+                }
+                catch (RemoteAuditException ex)
+                {
+                    why = LogFailed(ex);
+                }
+            }
+            else
+            {
+                SayTried(stream.Peer, name, why);
+            }
+            await RemoteStart.AnswerAsync(stream, new RemoteAnswer { Refused = why, Until = why is null ? until : null }, begins.Token);
+            if (why is not null || name is null)
+            {
+                await stream.DisposeAsync();
+                return;
+            }
+            connection = new RemoteConnection(stream, new RemotePeer(stream.Peer, name, since, until));
+            _open[connection] = 0;
+            Approvals.Came(stream.Peer);
+            _devices.Change(stream.Peer, kept => kept with { Connected = since, Ended = null });
+            // Switched off while it was let in: whoever did that ended what was open then, and this was not.
+            if (StillOut(connection.Peer) is { } gone)
+            {
+                connection.End(gone);
+            }
+            else if (!_listener.Arrive(connection))
+            {
+                connection.End("pilot is stopping");
+            }
+            using var over = new CancellationTokenSource(Rest(until, since), _time);
+            await using var ends = over.Token.Register(() => connection.End("its login is over"));
+            await using var stops = cancellationToken.Register(() => connection.End("remote connections stopped"));
+            await connection.Ended;
+        }
+        catch (Exception ex) when (ex is OperationCanceledException or IOException or ObjectDisposedException)
+        {
+            _logger?.LogInformation("remote: a connection ended as it began: {Why}", ex.Message);
+        }
+        finally
+        {
+            if (connection is not null)
+            {
+                Ended(connection);
+            }
+        }
+    }
+
+    /// <summary>How long a login is still good for: nothing when it ended while the device was let in, and never less, which no timer takes.</summary>
+    internal static TimeSpan Rest(DateTimeOffset until, DateTimeOffset now) => until > now ? until - now : TimeSpan.Zero;
+
+    private void Ended(RemoteConnection connection)
+    {
+        _open.TryRemove(connection, out var _);
+        var (peer, now) = (connection.Peer, _time.GetUtcNow());
+        TryWrite(new RemoteAuditEntry
+        {
+            No = 0, At = default, Kind = RemoteAuditKinds.Disconnect, Device = peer.Name, Key = peer.ShortKey, What = "Disconnected", Result = RemoteAuditResults.Allowed,
+            Why = $"after {Words(now - peer.Since)}, {peer.Requests} {(peer.Requests == 1 ? "request" : "requests")}{(connection.Why is { } why ? $"; {why}" : "")}",
+        });
+        try
+        {
+            if (_open.Keys.All(c => c.Peer.Key != peer.Key))
+            {
+                Approvals.Left(peer.Key);
+                _devices.Change(peer.Key, kept => kept with { Ended = now });
+            }
+        }
+        catch (IOException ex)
+        {
+            _logger?.LogWarning("remote: {Why}", ex.Message);
+        }
+    }
+
+    private static string Words(TimeSpan time) => time.TotalMinutes < 1 ? $"{Math.Max(0, (int)time.TotalSeconds)} s" : $"{(int)time.TotalMinutes} min";
+
+    // Why the device may not connect; or until when it may.
+    private async Task<(string? Why, DateTimeOffset Until)> MayConnectAsync(LanPeerKey device, string? name, RemoteGreeting? greeting, CancellationToken cancellationToken)
+    {
+        if (name is null)
+        {
+            return ($"it is not paired with {_options.Machine}: pair the two in person first", default);
+        }
+        if (Barred(device, name) is { } barred)
+        {
+            return (barred, default);
+        }
+        var counted = CountedOf(device);
+        if (!counted.Connections.Take() || _open.Keys.Count(c => c.Peer.Key == device) >= MostOpen)
+        {
+            return ("it connects too often: wait a minute", default);
+        }
+        if (greeting is null)
+        {
+            return ("it showed no login", default);
+        }
+        var login = await _logins.ReadAsync(greeting.Login, cancellationToken);
+        if (login.Why is { } why)
+        {
+            return (why, default);
+        }
+        if (_signIn.AccountNumber is not { } own)
+        {
+            return ($"{_options.Machine} is not signed in with GitHub", default);
+        }
+        var longest = _time.GetUtcNow() + Longest;
+        return login.Account == own ? (null, login.Until < longest ? login.Until : longest) : ($"its login is of another GitHub account than {_options.Machine} is signed in as", default);
+    }
+
+    // Why nothing of this device goes on now, whatever it asks; null when it may.
+    private string? Barred(LanPeerKey device, string name)
+    {
+        if (!_on)
+        {
+            return $"remote connections are switched off on {_options.Machine}";
+        }
+        if (!LogIsUp())
+        {
+            return $"the audit log of {_options.Machine} cannot be written, so there are no remote connections";
+        }
+        try
+        {
+            return _devices.Of(device).Off ? $"{name} is switched off for remote connections on {_options.Machine}" : null;
+        }
+        catch (IOException ex)
+        {
+            return ex.Message;
+        }
+    }
+
+    // The same for a device that is connected.
+    private string? StillOut(RemotePeer peer) =>
+        !_lan.IsPaired(peer.Key) ? $"it is not paired with {_options.Machine} any more" : Barred(peer.Key, peer.Name);
+
+    /// <summary>What becomes of a request (<see cref="Enter"/>): why it is refused, with its HTTP status and whether the connection ends with it; or the number of its line in the audit log.</summary>
+    /// <param name="No">0 for a command's, whose line is written once it is read (<see cref="Take"/>).</param>
+    public readonly record struct Entered(string? Refused, int Status = 0, bool Ends = false, long No = 0);
+
+    /// <summary>Looks at a request before anything else does. Whatever comes of that is in the audit log when this returns, and so is a request that goes on.</summary>
+    public Entered Enter(RemotePeer peer, HttpContext context)
+    {
+        peer.Count(_time.GetUtcNow());
+        var sent = PlainText.Line($"{context.Request.Method} {context.Request.Path}{context.Request.QueryString}");
+        var what = RemoteGate.WhatOf(context.GetEndpoint());
+        if (!CountedOf(peer.Key).Requests.Take())
+        {
+            const string TooMuch = "it asks too much: wait a minute";
+            TryWrite(Asked(peer, what is { Length: > 0 } ? what : sent, sent) with { Result = RemoteAuditResults.Refused, Why = TooMuch });
+            return new Entered(TooMuch, StatusCodes.Status429TooManyRequests, Ends: true);
+        }
+        if (StillOut(peer) is { } gone)
+        {
+            TryWrite(Asked(peer, what is { Length: > 0 } ? what : sent, sent) with { Result = RemoteAuditResults.Refused, Why = gone });
+            return new Entered(gone, StatusCodes.Status403Forbidden, Ends: true);
+        }
+        if (what is null)
+        {
+            const string NotOpen = "this is not possible remotely";
+            TryWrite(Asked(peer, sent, sent) with { Result = RemoteAuditResults.Refused, Why = NotOpen });
+            return new Entered(NotOpen, StatusCodes.Status403Forbidden);
+        }
+        try
+        {
+            return new Entered(null, No: what == RemoteGate.Commands ? 0 : _audit.Write(Asked(peer, what, sent)));
+        }
+        catch (RemoteAuditException ex)
+        {
+            return new Entered(LogFailed(ex, peer), StatusCodes.Status503ServiceUnavailable, Ends: true);
+        }
+    }
+
+    /// <summary>Writes how a request ended that went on and was then not answered as it should: refused further on, or failed.</summary>
+    /// <param name="no">Its line; 0 for what was sent as a command and was none.</param>
+    public void Left(RemotePeer peer, long no, bool failed, int status, HttpContext context)
+    {
+        var sent = PlainText.Line($"{context.Request.Method} {context.Request.Path}");
+        var entry = Asked(peer, no == 0 ? "Sent a command that cannot be read" : sent, sent) with
+        {
+            Result = failed || status >= StatusCodes.Status500InternalServerError ? RemoteAuditResults.Failed : RemoteAuditResults.Refused, Why = failed ? "it failed here" : $"answered with {status}",
+        };
+        TryWrite(no == 0 ? entry : entry with { Kind = RemoteAuditKinds.Result, Of = no, Sent = null });
+    }
+
+    /// <summary>A ticket for the device's next command.</summary>
+    public string Ticket(RemotePeer peer) => CountedOf(peer.Key).Tickets.Give();
+
+    /// <summary>What becomes of a command (<see cref="Take"/>).</summary>
+    /// <param name="Refused">Why it is refused, with its HTTP status.</param>
+    /// <param name="No">Its line in the audit log, under which <see cref="SettleAsync"/> writes what came of it.</param>
+    /// <param name="Waits">What the person is asked about it first, which <see cref="RemoteApprovals.Ask"/> does.</param>
+    /// <param name="Command">The command as it goes on.</param>
+    /// <param name="Allowed">That the person allowed such things for the device's session, and when; null for what needs no approval.</param>
+    public readonly record struct Taken(int Status, string? Refused, long No, RemoteQuestion? Waits, CommandRequest Command, string? Allowed = null);
+
+    /// <summary>Takes a command that came remotely. Its line is in the audit log when this returns, or it is refused.</summary>
+    public Taken Take(RemotePeer peer, CommandRequest command, string? ticket)
+    {
+        var ruling = RemoteRules.Of(command, _state);
+        var asked = Asked(peer, PlainText.Line(RemoteRules.WordsOf(command, _state), most: 1000), PlainText.Line($"{command.Verb} {command.Target}"));
+        var (status, why) = !CountedOf(peer.Key).Commands.Take() ? (StatusCodes.Status429TooManyRequests, "too many commands: wait a minute")
+            : !CountedOf(peer.Key).Tickets.Take(ticket) ? (StatusCodes.Status409Conflict, RemoteTickets.TooLate)
+            : (StatusCodes.Status403Forbidden, ruling.Why);
+        var allowed = why is null && ruling.Question is { } question ? Approvals.AllowedFor(peer.Key, question) : null;
+        try
+        {
+            var no = _audit.Write(why is not null ? asked with { Result = RemoteAuditResults.Refused, Why = why }
+                : ruling.Question is null ? asked
+                : allowed is not null ? asked with { Why = allowed }
+                : asked with { Result = RemoteAuditResults.Waiting });
+            return allowed is null ? new Taken(status, why, no, ruling.Question, command) : new Taken(status, null, no, null, (ruling.Question?.As ?? command) with { IsApproved = true }, allowed);
+        }
+        catch (RemoteAuditException ex)
+        {
+            return new Taken(StatusCodes.Status503ServiceUnavailable, LogFailed(ex, peer), 0, null, command);
+        }
+    }
+
+    /// <summary>Waits for what comes of the command that was taken, and writes it.</summary>
+    public async Task SettleAsync(RemotePeer peer, Taken taken, Task<CommandResult> run)
+    {
+        var (command, no) = (taken.Command, taken.No);
+        string result, why;
+        try
+        {
+            var came = await run;
+            (result, why) = (came.Ok ? RemoteAuditResults.Allowed : RemoteAuditResults.Refused, came.Error ?? came.Waiting ?? $"{taken.Allowed}{RemoteApprovals.Job(command, came.Made)}");
+        }
+        catch (Exception ex)
+        {
+            // Whoever waits for the answer is told by the route.
+            (result, why) = (RemoteAuditResults.Failed, ex is OperationCanceledException ? "pilot stopped before it was done" : ex.Message);
+        }
+        TryWrite(Asked(peer, PlainText.Line($"{command.Verb} {command.Target}"), null) with { Kind = RemoteAuditKinds.Result, Of = no, Result = result, Why = why.Length == 0 ? null : PlainText.Line(why) });
+    }
+
+    /// <summary>How the remote connections stand, for this machine's person.</summary>
+    public async Task<RemotePage> PageAsync(RelayLine line, int audited, CancellationToken cancellationToken)
+    {
+        var paired = await _lan.PairedAsync(cancellationToken);
+        var connected = _open.Keys.Select(c => c.Peer).ToLookup(p => p.Key);
+        var devices = paired.Select(d =>
+        {
+            var kept = Kept(d.Key);
+            var now = connected[d.Key].OrderBy(p => p.Since).ToArray();
+            return new RemoteDevice
+            {
+                Name = d.Name, Key = ShortOf(d.Key), Allowed = kept is { Off: false },
+                ConnectedSince = now.FirstOrDefault()?.Since, LastRequest = now.Max(p => p.LastRequest),
+                LastConnected = now.Length > 0 ? null : kept?.Connected, LastEnded = now.Length > 0 ? null : kept?.Ended, May = Approvals.MayOf(d.Key),
+            };
+        }).ToArray();
+        var (state, said, since) = !_on ? (RemoteStates.Off, "", null)
+            : !LogIsUp() ? (RemoteStates.NoLog, _audit.Problem ?? "", null)
+            : devices.Where(d => d.ConnectedSince is not null).MinBy(d => d.ConnectedSince) is { } first ? (RemoteStates.Connected, "", first.ConnectedSince)
+            : line.Status;
+        var (entries, count) = ((RemoteAuditEntry[])[], 0L);
+        try
+        {
+            (entries, count) = (audited > 0 ? _audit.Read(most: audited).Entries : [], _audit.Count);
+        }
+        catch (RemoteAuditException ex)
+        {
+            (state, said, since) = _on ? (RemoteStates.NoLog, ex.Message, null) : (state, said, since);
+        }
+        return new RemotePage
+        {
+            On = _on, State = state, Line = said, Fix = state == RemoteStates.Refused ? line.Fix : null, Since = since, Devices = devices, Audit = entries, AuditCount = count, AuditFolder = _audit.Folder,
+            Steps = [_signIn.Check() with { Title = "Signed in with GitHub" }, line.Step(), Paired(paired)],
+        };
+    }
+
+    private static SetupCheck Paired((LanPeerKey Key, string Name)[] paired) => new()
+    {
+        Key = "remote-paired", Title = "A paired device", Ok = paired.Length > 0,
+        Line = paired.Length > 0 ? string.Join(", ", paired.Select(p => p.Name)) : "pair it on the Fleet page, with the device beside you",
+    };
+
+    private KeptDevice? Kept(LanPeerKey device)
+    {
+        try
+        {
+            return _devices.Of(device);
+        }
+        catch (IOException)
+        {
+            return null;
+        }
+    }
+
+    private Counted CountedOf(LanPeerKey device) => _counted.GetOrAdd(device, _ => new Counted(_time));
+
+    private void OnUnpaired(LanPeerKey device)
+    {
+        Approvals.EndSession(device, "its pairing was taken back");
+        End(device, "its pairing was taken back");
+        Approvals.Withdraw(device, "its pairing was taken back");
+    }
+
+    private void End(LanPeerKey device, string why)
+    {
+        foreach (var connection in _open.Keys.Where(c => c.Peer.Key == device))
+        {
+            connection.End(why);
+        }
+    }
+
+    private void EndAll(string why, RemotePeer? but = null)
+    {
+        foreach (var connection in _open.Keys.Where(c => c.Peer != but))
+        {
+            connection.End(why);
+        }
+    }
+
+    // The log is full or gone: nobody stays connected. The one that asks just now is told why, and its connection ends with that answer.
+    private string LogFailed(RemoteAuditException ex, RemotePeer? asks = null)
+    {
+        // Once for each failure: the end of each connection wants a line too, and that one's failure must not take the answer from the one that asks.
+        if (Interlocked.Exchange(ref _logDown, 1) == 0)
+        {
+            _logger?.LogError("remote: {Why}; the remote connections are ended", ex.Message);
+            EndAll("the audit log cannot be written", but: asks);
+            Changed?.Invoke();
+        }
+        return $"the audit log of {_options.Machine} cannot be written, so there are no remote connections";
+    }
+
+    private bool LogIsUp()
+    {
+        if (_audit.Problem is not null && !LogWorks())
+        {
+            return false;
+        }
+        if (Interlocked.Exchange(ref _logDown, 0) == 1)
+        {
+            // Whoever waited for it need not wait any longer.
+            Changed?.Invoke();
+        }
+        return true;
+    }
+
+    // Whether the log takes lines again, tried now and then.
+    private bool LogWorks()
+    {
+        lock (_gate)
+        {
+            if (_time.GetUtcNow() - _logTriedAt < TryLogAgain)
+            {
+                return _audit.Problem is null;
+            }
+            _logTriedAt = _time.GetUtcNow();
+            try
+            {
+                _audit.Write(new RemoteAuditEntry { No = 0, At = default, Kind = RemoteAuditKinds.Change, What = "The audit log can be written again", Result = RemoteAuditResults.Changed });
+                return true;
+            }
+            catch (RemoteAuditException)
+            {
+                return false;
+            }
+        }
+    }
+
+    // For what has happened already, or is refused anyway: a line that cannot be written ends the connections, and changes nothing about it. Why it is not written, or null.
+    private string? TryWrite(RemoteAuditEntry entry)
+    {
+        try
+        {
+            _audit.Write(entry);
+            return null;
+        }
+        catch (RemoteAuditException ex)
+        {
+            return LogFailed(ex);
+        }
+    }
+
+    private static RemoteAuditEntry Asked(RemotePeer peer, string what, string? sent) => new()
+    {
+        No = 0, At = default, Kind = RemoteAuditKinds.Request, Device = peer.Name, Key = peer.ShortKey, What = what, Sent = sent, Result = RemoteAuditResults.Allowed,
+    };
+
+    private void SayTried(LanPeerKey? device, string? name, string why)
+    {
+        if (!_tries.Take())
+        {
+            Interlocked.Increment(ref _uncounted);
+            return;
+        }
+        var more = Interlocked.Exchange(ref _uncounted, 0);
+        TryWrite(new RemoteAuditEntry
+        {
+            No = 0, At = default, Kind = RemoteAuditKinds.Connect, Device = name, Key = device is null ? null : ShortOf(device), What = "Tried to connect", Result = RemoteAuditResults.Refused,
+            Why = more == 0 ? why : $"{why}; {more} more {(more == 1 ? "try was" : "tries were")} refused since the line before",
+        });
+    }
+
+    private static RemoteAuditEntry Change(string what, string? by) => new() { No = 0, At = default, Kind = RemoteAuditKinds.Change, What = what, By = by, Result = RemoteAuditResults.Changed };
+
+    // Null when this node has none that it can use; then no device can prove itself to it.
+    private LanDeviceKey? OwnKey()
+    {
+        try
+        {
+            return DeviceKeys.For(_options.DataFolder).Read();
+        }
+        catch (DeviceKeyException ex)
+        {
+            _logger?.LogWarning("remote: {Why}", ex.Message);
+            return null;
+        }
+    }
+
+    public void Dispose() => _lan.Unpaired -= OnUnpaired;
+}

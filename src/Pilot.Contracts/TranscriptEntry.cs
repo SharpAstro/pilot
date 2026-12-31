@@ -101,6 +101,7 @@ public static class SessionVoice
 {
     private const string Session = "[session ";
     private const string Program = "[program ";
+    private const string Remote = "[remotely from ";
 
     /// <summary>The longest name that is said; a session's name is what somebody wrote.</summary>
     private const int NameLimit = 100;
@@ -108,16 +109,24 @@ public static class SessionVoice
     /// <summary>What stands in front of the words of <paramref name="who"/>: a session's, or a program's where no session was <paramref name="seen"/> to send them. No name ends it early.</summary>
     public static string Mark(string who, bool seen = true)
     {
-        var name = string.Concat(who.Trim().Select(c => c is '[' or ']' || char.IsControl(c) ? '-' : c));
-        return $"{(seen ? Session : Program)}{(name.Length == 0 ? "unnamed" : name.Length > NameLimit ? name[..NameLimit] : name)}] ";
+        return $"{(seen ? Session : Program)}{Safe(who)}] ";
     }
 
-    /// <summary>Whether <paramref name="text"/> begins with such a mark: whose it is (<c>de1-tia1-parser</c>, <c>program cli</c>), and the words after it.</summary>
+    /// <summary>What stands in front of words that came over a remote connection (#774) from <paramref name="device"/>: the person's most likely, but the device may be in other hands, so they are not taken for theirs.</summary>
+    public static string MarkRemote(string device) => $"{Remote}{Safe(device)}] ";
+
+    private static string Safe(string who)
+    {
+        var name = string.Concat(who.Trim().Select(c => c is '[' or ']' || char.IsControl(c) ? '-' : c));
+        return name.Length == 0 ? "unnamed" : name.Length > NameLimit ? name[..NameLimit] : name;
+    }
+
+    /// <summary>Whether <paramref name="text"/> begins with such a mark: whose it is (<c>de1-tia1-parser</c>, <c>program cli</c>, <c>remotely from LE1</c>), and the words after it.</summary>
     public static bool TryRead(string text, out string from, out string words)
     {
         (from, words) = ("", text);
         var session = text.StartsWith(Session, StringComparison.Ordinal);
-        if (!session && !text.StartsWith(Program, StringComparison.Ordinal) || text.IndexOf("] ", StringComparison.Ordinal) is not (> 0 and var end))
+        if (!Is(text) || text.IndexOf("] ", StringComparison.Ordinal) is not (> 0 and var end))
         {
             return false;
         }
@@ -126,7 +135,8 @@ public static class SessionVoice
     }
 
     /// <summary>Whether <paramref name="text"/> begins with such a mark, however it goes on: then it is not the person's word.</summary>
-    public static bool Is(string text) => text.StartsWith(Session, StringComparison.Ordinal) || text.StartsWith(Program, StringComparison.Ordinal);
+    public static bool Is(string text) =>
+        text.StartsWith(Session, StringComparison.Ordinal) || text.StartsWith(Program, StringComparison.Ordinal) || text.StartsWith(Remote, StringComparison.Ordinal);
 }
 
 /// <summary>What a transcript entry is.</summary>

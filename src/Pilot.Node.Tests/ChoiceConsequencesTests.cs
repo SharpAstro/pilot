@@ -76,6 +76,8 @@ public sealed class ChoiceConsequencesTests
         new("pair-asked", "Refuse SE2", Verbs.AnswerGrant, ["id-1", "deny"], "can run nothing on this one", false),
         new("pair-code", "Pair with SE1", Verbs.AnswerGrant, ["id-1", "code"], "Pairs the two machines", false),
         new("pair-code", "Stop the pairing", Verbs.AnswerGrant, ["id-1", "deny"], "Ends it here", false),
+        new("remote-ask", "Deny it", Verbs.Dismiss, ["denied"], "Nothing runs", false),
+        new("remote-ask", "Block this device", Verbs.Setup, [RemoteKeys.Block, "LE1"], "cannot connect again", false),
         new("disk-low", "Lower the disk alert", Verbs.Set, [NodeSettings.DiskAlertGbKey], "free space", false),
         new("toasts-broken", "Turn toasts off", Verbs.Set, [NodeSettings.ToastsKey, "off"], "Stops the desktop toasts", false),
     ];

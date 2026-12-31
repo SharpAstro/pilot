@@ -153,12 +153,30 @@ public sealed class SettingsInPlaceTests : IDisposable
         chrome.Settings.JumpHere.ShouldBe(key);
     }
 
-    [Fact]
-    public async Task WhatIsSelectedIsPaintedInTheListAlone()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task WhatIsSelectedIsPaintedInTheListAlone(bool audit)
     {
         var copied = new List<string>();
-        var chrome = await OpenAsync(wire: settings => settings.CopyText = copied.Add);
-        chrome.Settings.JumpTo("group:jobs");
+        var chrome = await OpenAsync(wire: settings =>
+        {
+            settings.CopyText = copied.Add;
+            settings.LoadRemoteAudit = (_, _, _, _) => Task.FromResult(new RemoteAuditPage
+            {
+                Entries = [.. Enumerable.Range(0, 60).Select(i => new RemoteAuditEntry { No = 60 - i, At = DateTimeOffset.UtcNow, Kind = RemoteAuditKinds.Request, Device = "Pixel 9", What = "Viewed the sessions", Result = RemoteAuditResults.Allowed })],
+            });
+        });
+        if (audit)
+        {
+            // In the settings' place, with a list of its own.
+            chrome.Settings.OpenAudit();
+            Draw(chrome);
+        }
+        else
+        {
+            chrome.Settings.JumpTo("group:jobs");
+        }
         Draw(chrome);
         // Down until the top of the list goes through the middle of a line of text, where its letters are.
         SelectableTextRegion[] cut = [];

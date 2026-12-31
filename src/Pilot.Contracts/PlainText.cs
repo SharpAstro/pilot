@@ -27,6 +27,25 @@ public static partial class PlainText
     /// <summary><paramref name="text"/> as a field of one row holds it, in which a caret counts: a blank for each character that is acted on, so it is as long as it was. Of a colour the letters stay, where <see cref="Row"/> leaves out all of it. The text itself when nothing in it is acted on.</summary>
     public static string Field(string text) => Without(text, keep: "");
 
+    /// <summary>
+    /// Whether each character of <paramref name="text"/> is seen by whoever reads it, the plain blank among them. Stricter than what the others leave in: this is for a line that somebody approves by reading it, such as a command, so what
+    /// has no width, what looks like a blank and is none, and what no font has a sign for are not seen here.
+    /// </summary>
+    public static bool IsAllSeen(string text)
+    {
+        foreach (var rune in text.EnumerateRunes())
+        {
+            if (rune.Value != ' ' && (Rune.GetUnicodeCategory(rune) is UnicodeCategory.Control or UnicodeCategory.Format or UnicodeCategory.SpaceSeparator or UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator
+                    or UnicodeCategory.PrivateUse or UnicodeCategory.OtherNotAssigned
+                // Marks, letters and a symbol by their category, and drawn as nothing: joiners, fillers, the blank of braille and what picks a variant of the sign before it.
+                || rune.Value is 0x034F or 0x115F or 0x1160 or 0x17B4 or 0x17B5 or >= 0x180B and <= 0x180F or 0x2800 or 0x3164 or 0xFFA0 or >= 0xFE00 and <= 0xFE0F or 0xFFFD or >= 0xE0100 and <= 0xE01EF))
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
     /// <summary>Whether <paramref name="c"/> by itself is shown, or is a new line or a tab, and not acted on.</summary>
     public static bool Shows(char c) => c is '\n' or '\t' || !Rune.TryCreate(c, out var rune) || !Acts(rune);
 
