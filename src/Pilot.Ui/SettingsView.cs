@@ -70,7 +70,7 @@ internal sealed partial class SettingsView<TSurface>(Renderer<TSurface> renderer
     // (the first, a refresh, or the one after a fix), so the rows say so; the controls pressed and not yet answered are <see cref="Presses"/>'s.
     // Repos: the node's tracked repos the list pickers offer (null until read); ReposProblem: why they could not be read.
     // ChecksTicket: the ticket of the checks read shown, so a slower, older read cannot put its answer over a newer one.
-    private sealed record Seen(SettingsPage? Page, SetupChecks? Checks, bool Checking, string? ChecksProblem, GrantInfo[] Given, Pilot.Contracts.HeldGrant[] Held, string? Problem, RepoInfo[]? Repos = null, string? ReposProblem = null, long ChecksTicket = 0);
+    private sealed record Seen(SettingsPage? Page, SetupChecks? Checks, bool Checking, string? ChecksProblem, GrantInfo[] Given, Pilot.Contracts.HeldGrant[] Held, string? Problem, RepoInfo[]? Repos = null, string? ReposProblem = null, long ChecksTicket = 0, SetupCheck? SignIn = null, long SignInTicket = 0);
 
     private Seen _read = new(null, null, false, null, [], [], null);
     private CancellationTokenSource? _reading;
@@ -330,7 +330,8 @@ internal sealed partial class SettingsView<TSurface>(Renderer<TSurface> renderer
             var measured = await load(refresh, cancellationToken).ConfigureAwait(false);
             // An answer older than the one already shown (a slow read passed by a refresh) is not shown.
             System.Collections.Immutable.ImmutableInterlocked.Update(ref _read, read => ticket > read.ChecksTicket
-                ? read with { Checks = measured, ChecksProblem = null, ChecksTicket = ticket }
+                // The sign-in's row read alone after this read went out is the newer one, and stays.
+                ? read with { Checks = read.SignIn is { } row && read.SignInTicket > ticket ? WithRow(measured, row) : measured, ChecksProblem = null, ChecksTicket = ticket }
                 : read);
         }
         catch (Exception ex) when (ex is HttpRequestException or IOException or InvalidOperationException or System.Text.Json.JsonException)
@@ -351,15 +352,19 @@ internal sealed partial class SettingsView<TSurface>(Renderer<TSurface> renderer
     // Whether a code stands on the page for the person to enter.
     private bool CodeWaits => Checks?.Checks.Any(c => c.Code is not null) == true;
 
+    private static SetupChecks WithRow(SetupChecks checks, SetupCheck row) => checks with { Checks = [.. checks.Checks.Select(c => c.Key == row.Key ? row : c)] };
+
     // Reads the sign-in's check and puts it in its place among the ones shown, which stay as they were measured.
+    // It takes a ticket of the checks reads, so neither an older whole read nor an older row read is put over it.
     private async Task ReadSignInAsync(Func<CancellationToken, Task<SetupCheck?>> load, CancellationToken cancellationToken)
     {
+        var ticket = Interlocked.Increment(ref _ticket);
         try
         {
             if (await load(cancellationToken).ConfigureAwait(false) is { } now)
             {
-                System.Collections.Immutable.ImmutableInterlocked.Update(ref _read, read => read.Checks is { } shown
-                    ? read with { Checks = shown with { Checks = [.. shown.Checks.Select(c => c.Key == now.Key ? now : c)] } }
+                System.Collections.Immutable.ImmutableInterlocked.Update(ref _read, read => ticket > read.ChecksTicket && ticket > read.SignInTicket
+                    ? read with { Checks = read.Checks is { } shown ? WithRow(shown, now) : null, SignIn = now, SignInTicket = ticket }
                     : read);
             }
         }

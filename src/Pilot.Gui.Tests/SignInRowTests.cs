@@ -192,6 +192,26 @@ public sealed class SignInRowTests : IDisposable
     }
 
     [Fact]
+    public async Task AWholeReadThatWasAlreadyOutDoesNotPutTheOldRowBack()
+    {
+        var shown = await ShowAsync(SignedOut, alone: () => SignedIn);
+        var whole = new TaskCompletionSource<SetupChecks>();
+        shown.Chrome.Settings.LoadChecks = (_, _) => whole.Task;
+        var sent = new TaskCompletionSource<SettingsReply>();
+        shown.Chrome.Settings.Send = (_, _, _) => sent.Task;
+        shown.Press(Start);
+        shown.Press("settings:checks:refresh");
+
+        sent.SetResult(new SettingsReply("done"));
+        await UntilAsync(() => shown.Chrome.Settings.Checks?.Checks.Single().Ok == true);
+        var at = DateTimeOffset.UtcNow;
+        whole.SetResult(new SetupChecks { CheckedAt = at, Checks = [SignedOut] });
+        await UntilAsync(() => shown.Chrome.Settings.Checks?.CheckedAt == at);
+
+        shown.Chrome.Settings.Checks.ShouldNotBeNull().Checks.Single().Ok.ShouldBeTrue();
+    }
+
+    [Fact]
     public async Task AKeyThatWasTypedIsNotRepeatedOnThePage()
     {
         var shown = await ShowAsync(SignedOut);
