@@ -41,8 +41,8 @@ public sealed class SignInCommandsTests : IAsyncLifetime
     private async Task<CommandResult> SendAsync(string verb, string[] args, bool agent = false) =>
         (await Node.Client.SendAsync(new CommandRequest { Verb = verb, Target = Verbs.NodeTarget, Args = args, Who = agent ? "helper" : "tests", Agent = agent }, Ct)).Response.ShouldNotBeNull();
 
-    private async Task<SettingRow> KeyRowAsync() =>
-        (await Node.Client.GetSettingsAsync(Ct)).Response.ShouldNotBeNull().Settings.Single(s => s.Key == SignInKeys.Setting);
+    private async Task<SettingRow> KeyRowAsync(NodeHarness? of = null) =>
+        (await (of ?? Node).Client.GetSettingsAsync(Ct)).Response.ShouldNotBeNull().Settings.Single(s => s.Key == SignInKeys.Setting);
 
     /// <summary>The sign-in's row, asked for alone, as a window does that waits for its person.</summary>
     private async Task<SetupCheck> RowAsync() =>
@@ -92,6 +92,20 @@ public sealed class SignInCommandsTests : IAsyncLifetime
         (await SendAsync(Verbs.Set, [SignInKeys.Setting, Key])).Error.ShouldBe("the test's store (sign-in-key) did not take it: the disk is full");
 
         _store.Kept.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task AKeyThatIsBuiltInIsTheDefaultAndNoneThatWasSaved()
+    {
+        using var signIn = FakeSignIn.With(_store, _servers, _time, builtIn: "AIza-built-in");
+        await using var node = await NodeHarness.StartAsync(Ct, services: services => services.AddSingleton(signIn));
+
+        var row = await KeyRowAsync(node);
+        (row.Value, row.Saved, row.Source, row.Differs, row.Secret).ShouldBe(("built in", null, SettingSources.Default, false, true));
+
+        signIn.KeepKey(Key).ShouldBeNull();
+        row = await KeyRowAsync(node);
+        (row.Value, row.Saved, row.Source, row.Differs).ShouldBe(("set", "set", SettingSources.File, true));
     }
 
     [Theory]

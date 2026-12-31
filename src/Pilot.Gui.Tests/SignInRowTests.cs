@@ -30,10 +30,10 @@ public sealed class SignInRowTests : IDisposable
 
     private static readonly SetupCheck SignedIn = SignedOut with { Ok = true, Fix = null, Line = "as ada, since 30 December 2026", Also = new SetupAction { Label = "Sign out", Key = SignInKeys.End } };
 
-    private static readonly SettingsPage Page = new()
+    private static SettingsPage PageWith(string key) => new()
     {
         File = @"C:\Users\ada\AppData\Local\pilot2\settings.json",
-        Settings = [new SettingRow { Key = SignInKeys.Setting, Label = "Sign-in key", Detail = "The Web API key of pilot's Firebase project", Value = "", Source = SettingSources.Default, Secret = true, Choices = [] }],
+        Settings = [new SettingRow { Key = SignInKeys.Setting, Label = "Sign-in key", Detail = "The Web API key of pilot's Firebase project", Value = key, Source = SettingSources.Default, Secret = true, Choices = [] }],
     };
 
     private readonly List<IDisposable> _made = [];
@@ -78,7 +78,7 @@ public sealed class SignInRowTests : IDisposable
         public void Dispose() => Renderer.Dispose();
     }
 
-    private async Task<Shown> ShowAsync(SetupCheck check, int width = 1280, bool night = false, bool desktop = true, Func<SetupCheck>? alone = null)
+    private async Task<Shown> ShowAsync(SetupCheck check, int width = 1280, bool night = false, bool desktop = true, Func<SetupCheck>? alone = null, string key = "")
     {
         var renderer = new RgbaImageRenderer((uint)width, Shown.Height);
         var chrome = new PilotChrome<RgbaImage>(renderer, new SessionsView<RgbaImage>(renderer)) { FontPath = SessionsCapture.FontPath };
@@ -87,7 +87,7 @@ public sealed class SignInRowTests : IDisposable
         chrome.Night.On = night;
         // A picture says no real computer's name.
         chrome.Nodes.Choices = [new NodeMark("a", "a", "DU1", true)];
-        chrome.Settings.Load = _ => Task.FromResult(Page);
+        chrome.Settings.Load = _ => Task.FromResult(PageWith(key));
         chrome.Settings.LoadChecks = (_, _) => Task.FromResult(new SetupChecks { CheckedAt = DateTimeOffset.UtcNow - TimeSpan.FromSeconds(3), Checks = [check] });
         chrome.Settings.Send = (verb, args, _) =>
         {
@@ -126,16 +126,18 @@ public sealed class SignInRowTests : IDisposable
     {
         foreach (var (name, check, buttons, labels) in new (string, SetupCheck, string[], string[])[]
         {
-            ("no-key", SignedOut with { Fix = null, Line = "needs its key first: enter it under Sign-in key on the Settings page, or with pilot settings set sign-in-key <key>. Only for reaching this computer from another network, which pilot cannot do yet" }, [], []),
+            ("no-key", SignedOut with { Fix = null, Line = "needs its key first, as this pilot was built without one: enter it under Sign-in key on the Settings page, or with pilot settings set sign-in-key <key>. Only for reaching this computer from another network, which pilot cannot do yet" }, [], []),
             ("signed-out", SignedOut, [Start], ["Sign in with GitHub"]),
             ("waits", Waits, [Stop, Copy], ["Stop signing in", "Copy it and open the page"]),
             ("cancelled", SignedOut with { Said = "it was cancelled at GitHub" }, [Start], ["Sign in with GitHub"]),
             ("signed-in", SignedIn, [Stop], ["Sign out"]),
         })
         {
-            var shown = await ShowAsync(check, width, night);
+            var key = name == "no-key" ? "" : "built in";
+            var shown = await ShowAsync(check, width, night, key: key);
 
             shown.Buttons().Where(b => b is Start or Stop or Copy).ShouldBe(buttons, name);
+            shown.Fields().ShouldContain(field => field.OnCommit != null && field.Placeholder == key, 1, name);
             shown.Words().Contains("waiting for you", StringComparison.Ordinal).ShouldBe(check.Code is not null, name);
             shown.Words().Contains("it was cancelled at GitHub", StringComparison.Ordinal).ShouldBe(check.Said is not null, name);
             // Whole: the library ends a label that does not fit in dots.

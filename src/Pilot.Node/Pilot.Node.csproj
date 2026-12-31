@@ -116,4 +116,11 @@
     <InternalsVisibleTo Include="Pilot.Node.Tests" />
   </ItemGroup>
 
+  <!-- The Web API key of pilot's Firebase project, which signing in with GitHub needs (#774; GitHubSignIn.KeyIn reads it). GitHub's builds have it from
+       the repo's secret of this name. It names the project and opens nothing, and Google does not count it as a secret, so a public download may carry it.
+       It is not in this public repo, where scanners report every key of this kind. A pilot built without it asks its person for the key. -->
+  <ItemGroup Condition="'$(PILOT_SIGN_IN_KEY)' != ''">
+    <AssemblyMetadata Include="SignInKey" Value="$(PILOT_SIGN_IN_KEY)" />
+  </ItemGroup>
+
 </Project>
