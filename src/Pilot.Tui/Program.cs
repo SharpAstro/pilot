@@ -587,6 +587,7 @@ if (remote is null)
     settings.LoadChecks = async (refresh, ct) => (await client.GetSetupChecksAsync(ct, refresh)) is { Success: true, Response: { } checks }
         ? checks
         : throw new InvalidOperationException("the node did not send its setup checks");
+    settings.LoadHeldChecks = async ct => (await client.GetHeldSetupChecksAsync(ct)).Response;
     settings.LoadSignIn = async ct => (await client.GetSetupChecksAsync(ct, only: SignInKeys.Check)).Response?.Checks.FirstOrDefault(c => c.Key == SignInKeys.Check);
     settings.LoadRepos = async ct => (await client.GetReposAsync(ct)) is { Success: true, Response: { } repos }
         ? repos

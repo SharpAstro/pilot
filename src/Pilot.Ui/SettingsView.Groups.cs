@@ -198,7 +198,6 @@ internal sealed partial class SettingsView<TSurface>
     }
 
     // Scrolls to the section asked for, from the arrangement just made; true when the offset moved and the page wants painting again.
-    // The layout arranges only what lies near the view, so a section far down has no arranged frame: step a view toward it and paint again.
     private bool RevealJump(ImmutableArray<Layout.ArrangedNode<float>> arranged)
     {
         if (_jumpTo is not { } key)
@@ -224,22 +223,13 @@ internal sealed partial class SettingsView<TSurface>
             }
         }
         var order = _jumps.Select(j => j.Key).ToList();
-        var at = order.IndexOf(key);
-        var seen = order.Select((k, i) => (k, i)).Where(j => _anchors.TryGetValue(j.k, out var n) && arranged.Any(a => ReferenceEquals(a.Node, n))).Select(j => j.i).ToList();
-        if (at < 0 || seen.Count == 0)
+        var seen = order.Select((k, i) => (k, i)).Where(j => _anchors.TryGetValue(j.k, out var n) && arranged.Any(a => ReferenceEquals(a.Node, n))).Select(j => j.i);
+        if (StepToward(order.IndexOf(key), seen))
         {
-            _jumpTo = null;
-            return false;
+            return true;
         }
-        var offset = _scroll.AtomOffset;
-        var step = MathF.Max(1f, _scroll.Viewport.Height);
-        _scroll.AtomOffset = (int)MathF.Round(_scroll.Offset + (seen.Min() > at ? -step : step));
-        if (_scroll.AtomOffset == offset)
-        {
-            _jumpTo = null;
-            return false;
-        }
-        return true;
+        _jumpTo = null;
+        return false;
     }
 
     // Marks where the page stands: the last arranged section whose top is at or above the top of the view.
@@ -257,7 +247,8 @@ internal sealed partial class SettingsView<TSurface>
                 if (ReferenceEquals(a.Node, node))
                 {
                     var (start, _) = _scroll.ContentExtentOf(new RectF32(a.Bounds.X, a.Bounds.Y, a.Bounds.Width, a.Bounds.Height));
-                    if (start <= _scroll.Offset + 8f || here is null)
+                    // A jump puts a heading under the list's own margin, which grows with the display's scale; a pixel is the layout's rounding.
+                    if (start <= _scroll.Offset + _scroll.ContentInsetPx + 1f || here is null)
                     {
                         here = key;
                     }

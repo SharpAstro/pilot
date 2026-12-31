@@ -3141,9 +3141,10 @@ This is the first part of reaching a machine from another network (#774), and **
 can do no more than one that is not. The relay that will carry pilot's messages takes only who is signed in, so each machine signs in
 once.
 
-On the Settings page the setup checklist has **pilot signed in with GitHub**. **Sign in with GitHub** there shows a code, and **Copy it and
-open the page** goes to [github.com/login/device](https://github.com/login/device), where you enter it. That can be on another device, which
-is the way for a machine with no browser. A code is good for 15 minutes. `pilot settings setup sign-in` does the same in a terminal and
+On the Settings page the setup checklist starts with **pilot signed in with GitHub**. **Sign in with GitHub** there shows a code, and **Copy code and
+open browser** goes to [github.com/login/device](https://github.com/login/device), where you enter it. That can be on another device, which
+is the way for a machine with no browser. A code is good for 15 minutes. GitHub keeps its green button grey until its page has the focus and
+the button is whole in view, and then for some seconds more: click into the page first. `pilot settings setup sign-in` does the same in a terminal and
 waits for you; `pilot settings setup no-sign-in` stops it, or signs out.
 
 **The key.** It takes the Web API key of pilot's Firebase project, and pilot's downloads have that built in: GitHub's builds get it from the
@@ -3217,7 +3218,11 @@ node's own state alone, so it answers at once: the settings rows, `Restart` and 
 checks run programs (`netsh`, `gh`), so they have their own route, `GET /api/v1/settings/checks`: `SetupChecks`, the
 checks as the node last measured them with `CheckedAt`, the time they were measured, and per check `Runs`, what reading it
 runs (`runs netsh`, `runs gh, which asks GitHub`) for a page's "checking…" line. They are cached for 10 seconds;
-`?refresh=true` runs them again, and `setup node <check>` refreshes them after its fix. A paired machine reads both routes
+`?refresh=true` runs them again, and `setup node <check>` refreshes them after its fix. That takes seconds, so `?held=true` gives
+the last measurement at once, however old it is (`HeldChecks`; it is kept in `setup-checks.json` in the data folder, as a node restarts
+at every update). The page puts those rows up first, as "checking…", and so every group is where it will be. When something above the
+view still changes its height, the list is scrolled by as much, so what the person looks at stays in place (`KeepInPlace`). At the
+very top it is not: there the page is read from its first row. A paired machine reads both routes
 too (a grant's on the LAN): a secret's row says only that it is set. Changing a setting stays this machine's. `set node <key> …` answers with the changed setting's new row in `CommandResult.Setting` (a `SettingRow`, as the page
 would show it after the change, on every path that saved it, the command-line-wins one included), so a page shows the new
 value from the answer and need not read the page again. `pilot settings` reads both routes and prints the checklist and

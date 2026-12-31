@@ -36,7 +36,10 @@ internal sealed partial class SettingsView<TSurface>(Renderer<TSurface> renderer
     private const float Gutter = 16f;
     private const float StripeWidth = 4f;
     private const float RowHeight = 54f;
+    private const float TitleHeight = 22f;
     private const float TitleWidth = 230f;
+
+    // What a row's sentence leaves for the buttons beside it before it goes on a line of its own.
     private const float FixWidth = 200f;
 
     private static RGBAColor32 Ground => Palette.Current.Ground;
@@ -99,6 +102,9 @@ internal sealed partial class SettingsView<TSurface>(Renderer<TSurface> renderer
     /// <summary>Reads the setup checks on their own (<c>true</c> asks the node to measure them again); null where there is no node to read.</summary>
     public Func<bool, CancellationToken, Task<SetupChecks>>? LoadChecks { get; set; }
 
+    /// <summary>Reads the setup checks as the node last measured them, which it has at once: the page stands on them while <see cref="LoadChecks"/> runs them, so its groups are where they will be. Null leaves one row to stand for them.</summary>
+    public Func<CancellationToken, Task<SetupChecks?>>? LoadHeldChecks { get; set; }
+
     /// <summary>Reads the sign-in's check on its own, which the node answers at once; null where there is no node to read, and from one that has none.</summary>
     public Func<CancellationToken, Task<SetupCheck?>>? LoadSignIn { get; set; }
 
@@ -107,6 +113,8 @@ internal sealed partial class SettingsView<TSurface>(Renderer<TSurface> renderer
 
     /// <summary>Puts text on the clipboard; null where the host has none.</summary>
     public Action<string>? CopyText { get; set; }
+
+    internal override Action<string>? SelectionCopy => CopyText;
 
     /// <summary>Reads the node's repos (its repos route), which the lists of repos offer by name; null where there is no node to read.</summary>
     public Func<CancellationToken, Task<RepoInfo[]>>? LoadRepos { get; set; }
@@ -169,8 +177,10 @@ internal sealed partial class SettingsView<TSurface>(Renderer<TSurface> renderer
         UsePalette(Night);
         BeginFrame();
         PageWidth = Scale.ToDesignX(bounds.Width);
-        var arranged = RenderLayout(Tree(now), bounds);
-        if (RevealJump(arranged))
+        var tree = Tree(now);
+        var top = _scroll.Offset;
+        var arranged = RenderLayout(tree, bounds);
+        if (RevealJump(arranged) || KeepInPlace(arranged, top))
         {
             Render(now, bounds);
             return;
@@ -204,7 +214,7 @@ internal sealed partial class SettingsView<TSurface>(Renderer<TSurface> renderer
             ? Layout.Builder.VStack([.. OtherNodesRow(), Layout.Builder.Text(problem is null ? (Load is null ? "settings are the node's: open pilot on a node" : "reading the node's settings…") : $"the node did not send its settings: {problem}", 13f, Dim).RowH(28f)]).Pad(Gutter, 8f)
             : Main(page, read, now);
         var header = Header(page, read.Checks, problem);
-        var tree = Layout.Builder.VStack(header, body.Stretch()).Bg(Ground).Stretch();
+        var tree = WithPageSelection(Layout.Builder.VStack(header, body.Stretch()).Bg(Ground).Stretch());
         return About?.Over(tree) ?? tree;
     }
 
@@ -308,6 +318,23 @@ internal sealed partial class SettingsView<TSurface>(Renderer<TSurface> renderer
         Changed?.Invoke();
     }
 
+    // They are of an earlier time, so their rows say "checking…" until the read after this one has answered.
+    private async Task ReadHeldChecksAsync(Func<CancellationToken, Task<SetupChecks?>> load, CancellationToken cancellationToken)
+    {
+        try
+        {
+            if (await load(cancellationToken).ConfigureAwait(false) is { Checks.Length: > 0 } held)
+            {
+                System.Collections.Immutable.ImmutableInterlocked.Update(ref _read, read => read.Checks is null ? read with { Checks = held } : read);
+                Changed?.Invoke();
+            }
+        }
+        catch (Exception ex) when (ex is HttpRequestException or IOException or InvalidOperationException or System.Text.Json.JsonException)
+        {
+            // What is wrong, the read after this one says.
+        }
+    }
+
     /// <summary>
     /// Reads the setup checks. <paramref name="waited"/> says someone waits on this read (the first, a refresh, the one after a fix):
     /// the rows then say "checking…" until it answers; the quiet read the page makes now and then does not blank them.
@@ -327,6 +354,10 @@ internal sealed partial class SettingsView<TSurface>(Renderer<TSurface> renderer
         }
         try
         {
+            if (Checks is null && LoadHeldChecks is { } loadHeld)
+            {
+                await ReadHeldChecksAsync(loadHeld, cancellationToken).ConfigureAwait(false);
+            }
             var measured = await load(refresh, cancellationToken).ConfigureAwait(false);
             // An answer older than the one already shown (a slow read passed by a refresh) is not shown.
             System.Collections.Immutable.ImmutableInterlocked.Update(ref _read, read => ticket > read.ChecksTicket
@@ -466,8 +497,8 @@ internal sealed partial class SettingsView<TSurface>(Renderer<TSurface> renderer
                 }
                 // The node's words, refusal included, are the page's line (Said); the control itself is back to its label. A
                 // single value taken names what was set, from the row the node sent back; a list's value is lines, so its line is
-                // the node's own, on one line as the header has.
-                Said = SaidOf(reply);
+                // the node's own, on one line as the header has. The code of a sign-in is in its row, and goes there when it is over.
+                Said = reply.Kind == ReplyKind.Done && args is [SignInKeys.Check, ..] ? null : SaidOf(reply);
                 return null;
             }).ConfigureAwait(false);
             if (reply is null)
@@ -942,10 +973,15 @@ internal sealed partial class SettingsView<TSurface>(Renderer<TSurface> renderer
         var lead = new List<Layout.Node>(OtherNodesRow());
         _anchors = [];
         _jumps = [];
+        _names = new(ReferenceEqualityComparer.Instance);
         // Known before any row is built: the rows' room is the page's less the list of groups.
         _jumpShown = (PageWidth ?? WideRoom) >= JumpListMinPage;
         var pieces = new List<Piece<Layout.Node>>();
-        void Add(Part part, Layout.Node node, params string?[] texts) => pieces.Add(new Piece<Layout.Node>(part, [.. texts.OfType<string>()], node));
+        void Add(Part part, Layout.Node node, params string?[] texts)
+        {
+            pieces.Add(new Piece<Layout.Node>(part, [.. texts.OfType<string>()], node));
+            Name(part, node, texts.FirstOrDefault());
+        }
         if (LoadChecks is not null)
         {
             Add(Part.Section, Anchor("section:setup", "Setup", SetupSection(read)));
@@ -964,7 +1000,7 @@ internal sealed partial class SettingsView<TSurface>(Renderer<TSurface> renderer
                         // Shown once: as the Desktop cat section's Start at logon switch.
                         continue;
                     }
-                    Add(Part.Row, CheckRow(check, i, measured.CheckedAt, now, read.Checking), check.Title, check.Line, check.Key);
+                    Add(Part.Row, CheckRow(check, i, measured.CheckedAt, now, read.Checking), check.Title, check.Line, check.Key, check.Fix, check.Key == SignInKeys.Check ? "sign in, log in, login, account" : null);
                 }
             }
         }
@@ -1017,6 +1053,7 @@ internal sealed partial class SettingsView<TSurface>(Renderer<TSurface> renderer
             _scroll = new ListScrollController { Mode = ScrollBarMode.Interactive };
         }
         var kept = Filter(pieces, query);
+        _order = kept;
         // The jump list names only the sections the query left on the page, so it never offers a jump to nothing.
         _jumps.RemoveAll(j => !_anchors.TryGetValue(j.Key, out var anchor) || !kept.Any(k => ReferenceEquals(k, anchor)));
         // The search row is outside the scroll and always the same height, so nothing under the pointer moves as the list changes.
@@ -1092,16 +1129,17 @@ internal sealed partial class SettingsView<TSurface>(Renderer<TSurface> renderer
                     { Fleet: { } by } => $"in your fleet, paired on {by}: may command this node, encrypted; Revoke takes it out of the fleet, on every machine",
                     _ => "may command this node, encrypted; Revoke ends that at once",
                 }),
-                Layout.Builder.HStack(
-                        Send is null ? Layout.Builder.Spacer().WStar() : NodePill("Revoke", $"settings:revoke:{grant.Id}", () => Act(Verbs.RevokeGrant, [grant.Id], $"revoking {grant.Name}…", $"settings:revoke:{grant.Id}")),
-                        Layout.Builder.Spacer().WStar())
-                    .WFixed(FixWidth))
+                Buttons(Send is null ? [] : [NodePill("Revoke", $"settings:revoke:{grant.Id}", () => Act(Verbs.RevokeGrant, [grant.Id], $"revoking {grant.Name}…", $"settings:revoke:{grant.Id}"))]))
             .WithGap(14f).Pad(8f, 6f).RowH(RowHeight);
         return (index & 1) == 1 ? row.Bg(RowAltBg) : row;
     }
 
-    // A row's sentence: a narrow page ends it in an ellipsis, and the whole is on hover.
-    private static Layout.Node Whole(string text) => Layout.Builder.Text(text, 12f, Body).Whole(text).WStar();
+    // A row's sentence, on the line of its title: a narrow page ends it in an ellipsis, and the whole is on hover.
+    private static Layout.Node Whole(string text) => Layout.Builder.Text(text, 12f, Body).Whole(text).Selectable().WStar().HFixed(TitleHeight);
+
+    // A row's buttons: they end at the page's right edge, as Setup's refresh does, in the middle of the row, and each is as wide as its label.
+    private static Layout.Node Buttons(IReadOnlyList<Layout.Node> buttons) =>
+        Layout.Builder.HStack([.. buttons]).WithGap(6f).CrossCenter().WAuto().HStar();
 
     private Layout.Node HeldRow(Pilot.Contracts.HeldGrant grant, int index, IEnumerable<GrantInfo> given)
     {
@@ -1115,10 +1153,7 @@ internal sealed partial class SettingsView<TSurface>(Renderer<TSurface> renderer
                     .WFixed(TitleWidth),
                 Whole(member is { Along: { Length: > 0 } along } ? $"in your fleet; Forget takes it and {string.Join(", ", along)}, which it brought in, out on every machine"
                     : member is not null ? "in your fleet; Forget takes it out, on every machine" : "Forget drops the pairing: the Fleet page then offers to pair with it, and nothing else shows it"),
-                Layout.Builder.HStack(
-                        Forget is null ? Layout.Builder.Spacer().WStar() : Pill("Forget", $"settings:forget:{grant.Name}", () => ForgetNode(grant.Name)),
-                        Layout.Builder.Spacer().WStar())
-                    .WFixed(FixWidth))
+                Buttons(Forget is null ? [] : [Pill("Forget", $"settings:forget:{grant.Name}", () => ForgetNode(grant.Name))]))
             .WithGap(14f).Pad(8f, 6f).RowH(RowHeight);
         return (index & 1) == 1 ? row.Bg(RowAltBg) : row;
     }
@@ -1134,6 +1169,8 @@ internal sealed partial class SettingsView<TSurface>(Renderer<TSurface> renderer
     // not shown then, as it would read as current. A measurement past ChecksStale is marked, so it never passes for current.
     private Layout.Node CheckRow(SetupCheck check, int index, DateTimeOffset checkedAt, DateTimeOffset now, bool checking)
     {
+        // Nobody is asked about a sign-in until there is a login, so its row is as it stands all the while: its code and its buttons do not go away.
+        checking &= check.Key != SignInKeys.Check || check.Ok;
         var line = checking ? $"checking… ({check.Runs ?? "reads files"})" : check.Line;
         // Beside the title only where it fits the room the title and the buttons leave, measured; a narrow page has much less than CheckLineFits letters.
         var tooLong = line.Length > CheckLineFits || TextWidth()(line, 12f) > RowRoom - SlackAround - TitleWidth - FixWidth - 2 * 14f;
@@ -1163,18 +1200,16 @@ internal sealed partial class SettingsView<TSurface>(Renderer<TSurface> renderer
                 }
             }
         }
-        // The buttons have the whole column: beside a spacer that takes its share of it their labels were cut ("Install merg…").
-        var fix = (buttons.Count == 0 ? Layout.Builder.Spacer() : Layout.Builder.HStack([.. buttons]).WithGap(6f)).WFixed(FixWidth);
         var status = checking ? "checking…" : waiting ? "waiting for Windows" : check.Code is not null ? "waiting for you" : $"{(check.Ok ? "done" : check.Optional ? "optional" : "to do")} · checked {SessionLine.Ago(age)}{(stale ? " (stale)" : "")}";
         var statusColor = checking ? Dim : waiting || check.Code is not null ? Todo : stale ? Todo : check.Ok ? Ok : check.Optional ? Dim : Todo;
         var row = Layout.Builder.HStack(
                 Layout.Builder.Spacer().Bg(checking ? Faint : check.Ok ? Ok : check.Optional ? Optional : Todo).WFixed(StripeWidth).HStar(),
                 Layout.Builder.VStack(
-                        Layout.Builder.Text(check.Title, 14f, Bright).RowH(22f),
-                        Layout.Builder.Text(status, 11f, statusColor).RowH(18f))
+                        Layout.Builder.Text(check.Title, 14f, Bright).Selectable().RowH(TitleHeight),
+                        Layout.Builder.Text(status, 11f, statusColor).Selectable().RowH(18f))
                     .WFixed(TitleWidth),
-                tooLong ? Layout.Builder.Spacer().WStar() : Layout.Builder.Text(line, 12f, Body).WithTooltip(line).WStar(),
-                fix)
+                tooLong ? Layout.Builder.Spacer().WStar() : Whole(line),
+                Buttons(buttons))
             .WithGap(14f).Pad(8f, 6f).RowH(RowHeight);
         // Under the row, full width: a line too long for its column, what the last press came to (a refusal or a failure, in words, in the
         // warning colour so the colour is never alone: the words say it), and the commands to run by hand, selectable to copy.
@@ -1218,11 +1253,11 @@ internal sealed partial class SettingsView<TSurface>(Renderer<TSurface> renderer
         var shown = Layout.Builder.Text(code.Code, 24f, Bright).Bold().Selectable().WAuto();
         return OnOpen is not { } open ? Layout.Builder.HStack(shown) : Layout.Builder.HStack(
             shown,
-            Pill(CopyText is null ? "Open the page" : "Copy it and open the page", action, () =>
+            Pill((CopyText is null ? "Open in browser" : "Copy code and open browser") + Followable.Away, action, () =>
             {
                 CopyText?.Invoke(code.Code);
                 open(code.Address);
-            })).WithGap(14f);
+            })).WithGap(14f).CrossCenter();
     }
 
     // The checks whose commands are shown: a person's own opening, kept by key across the page's redraws and the checks' re-reads.
