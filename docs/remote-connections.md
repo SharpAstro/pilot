@@ -116,9 +116,9 @@ Each of these is in force at once and ends what is open:
 
 - the switch "Allow remote connections" (`pilot settings set remote-connections off`)
 - blocking one device (`pilot settings setup remote-block <name>`); it stays paired for your own network
-- removing its pairing, on the Fleet page
+- removing its pairing, on the Fleet page (`pilot grants revoke <id>`)
 
-An assistant may do the first two for you. It may never let anybody in.
+An assistant may do each of these for you, and the log says that it did. It may never let anybody in.
 
 ## What this does not protect from
 

@@ -219,7 +219,7 @@ public sealed partial class NodeLan
             changed = after != before;
             if (after.HeardBy(from.ToString(), word) is var now && now != before)
             {
-                await FollowAsync(own, before, now, cancellationToken);
+                await FollowAsync(own, before, now, PairingDoer.Fleet, cancellationToken);
             }
             if (contested && _told.TryAdd($"contested {from}", true) && before.NameOf(from.ToString()) is { } name)
             {
@@ -296,7 +296,7 @@ public sealed partial class NodeLan
     private const string PairItWays = "pilot connect, or its row on the Fleet page";
 
     // Writes the book, and has this node grant and hold what it says now: whoever is in the fleet no more is put out of force, and whoever is new is let in. By another machine's word this one's person is told of both.
-    private async Task FollowAsync(string own, FleetRoll before, FleetRoll after, CancellationToken cancellationToken, bool byPerson = false)
+    private async Task FollowAsync(string own, FleetRoll before, FleetRoll after, PairingDoer by, CancellationToken cancellationToken)
     {
         var (was, now) = (before.Reach(own), after.Reach(own));
         var gone = was.Select(m => m.Key).Except(now.Select(m => m.Key), StringComparer.Ordinal).ToArray();
@@ -306,9 +306,9 @@ public sealed partial class NodeLan
         _fleet.Keep(after with { Machines = after.Machines.SetItems(last.OfType<FleetMachine>().Select(m => KeyValuePair.Create(m.Key, m))) }, gone);
         foreach (var key in gone)
         {
-            await EndAsync(key, cancellationToken, byPerson);
+            await EndAsync(key, by, cancellationToken);
         }
-        if (!byPerson)
+        if (by == PairingDoer.Fleet)
         {
             SayWhoWent(own, before, after);
         }
@@ -408,7 +408,7 @@ public sealed partial class NodeLan
     {
         foreach (var commander in Commanders(name, peer))
         {
-            await EndGrantAsync(commander.Id, cancellationToken);
+            await EndGrantAsync(commander.Id, PairingDoer.Person, cancellationToken);
             SayCommandsNoMore(name);
         }
     }
@@ -492,13 +492,13 @@ public sealed partial class NodeLan
             {
                 foreach (var commander in commanders)
                 {
-                    await EndGrantAsync(commander.Id, cancellationToken);
+                    await EndGrantAsync(commander.Id, PairingDoer.Person, cancellationToken);
                 }
-                await GrantAsync(name, peer, cancellationToken);
+                await GrantAsync(name, peer, PairingDoer.Person, cancellationToken);
                 held.SavePaired(name, at, pairing, host);
                 if (own is not null)
                 {
-                    await FollowAsync(own, before, after, cancellationToken, byPerson: true);
+                    await FollowAsync(own, before, after, PairingDoer.Person, cancellationToken);
                 }
             }
             catch (Exception ex) when (own is not null && ex is IOException or UnauthorizedAccessException)
@@ -556,8 +556,8 @@ public sealed partial class NodeLan
         return (goes, HeldGrants.TakesPlace(name, goes));
     }
 
-    // Takes the machine with that key out of the fleet, as this machine's person said, and tells the others: what came of it, or null when it is in none.
-    private async Task<string?> TakeOutAsync(LanPeerKey peer, CancellationToken cancellationToken)
+    // Takes the machine with that key out of the fleet, as this machine's person said or a session of theirs, and tells the others: what came of it, or null when it is in none.
+    private async Task<string?> TakeOutAsync(LanPeerKey peer, PairingDoer by, CancellationToken cancellationToken)
     {
         if (OverSshAlone || OwnKey() is not { } own)
         {
@@ -578,7 +578,7 @@ public sealed partial class NodeLan
             var after = before.TakeOut(own, key, options.Machine, time.GetUtcNow());
             along = WentAlong(own, before, after, [key]);
             cutOff = [.. before.CutOff(own, time.GetUtcNow()).Where(k => k != key)];
-            await FollowAsync(own, before, after, cancellationToken, byPerson: true);
+            await FollowAsync(own, before, after, by, cancellationToken);
             logger?.LogInformation("fleet: {Name} was taken out here{Along}", name, along.Length == 0 ? "" : $", and {string.Join(", ", along)} with it");
         }
         finally
@@ -702,7 +702,7 @@ public sealed partial class NodeLan
         }
         if (!_grants.TryFind(peer, out _))
         {
-            await GrantAsync(machine.Name, peer, cancellationToken, byPerson: false);
+            await GrantAsync(machine.Name, peer, PairingDoer.Fleet, cancellationToken);
         }
         if (HeldFor(peer, entries) is null)
         {
@@ -714,7 +714,7 @@ public sealed partial class NodeLan
     }
 
     // Ends what the machine with that key may do here, and drops what is held for its node. What cannot be written now is done with the next round.
-    private async Task EndAsync(string key, CancellationToken cancellationToken, bool byPerson = false)
+    private async Task EndAsync(string key, PairingDoer by, CancellationToken cancellationToken)
     {
         try
         {
@@ -722,7 +722,7 @@ public sealed partial class NodeLan
             {
                 if (_grants.TryFind(peer, out var grant))
                 {
-                    await EndGrantAsync(grant.Id, cancellationToken, byPerson);
+                    await EndGrantAsync(grant.Id, by, cancellationToken);
                 }
                 new HeldGrants(_heldFile).ForgetPeer(peer);
             }
@@ -744,7 +744,7 @@ public sealed partial class NodeLan
             _fleet.Save();
             foreach (var key in _fleet.Ending)
             {
-                await EndAsync(key, cancellationToken);
+                await EndAsync(key, PairingDoer.Pilot, cancellationToken);
             }
             foreach (var (key, _) in roll.Reach(own).Skip(1))
             {

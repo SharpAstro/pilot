@@ -32,8 +32,7 @@ internal sealed class RemoteSettings(NodeOptions options, NodeState state, Remot
 
     public async Task<CommandResult> RunAsync(CommandRequest command, CancellationToken cancellationToken)
     {
-        // Who it was, for the audit log; nobody for the person.
-        var by = Standing.IsThePersons(command) && !command.InClaude ? null : command.Who;
+        var by = Standing.SessionOf(command);
         if (command.Verb == Verbs.Set)
         {
             return KeyOf(command) == NodeSettings.RemoteInClaudeKey ? SetInClaude(command, by) : await SetAsync(command, by, cancellationToken);

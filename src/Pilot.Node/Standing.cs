@@ -209,6 +209,9 @@ public sealed record Standing(StandingKind Kind, string? Flight = null, string? 
     /// </summary>
     public static bool IsThePersons(CommandRequest command) => command.PersonsWord is not null || command is { Agent: false, Autopilot: false, Remote: null } && command.Who != LegWatch.Who;
 
+    /// <summary>The session that gives <paramref name="command"/> for this machine's person, as an audit log names it; null for the person's own.</summary>
+    public static string? SessionOf(CommandRequest command) => IsThePersons(command) && !command.InClaude ? null : command.Who;
+
     /// <summary>Whether <paramref name="command"/> is one of the node's own steps: its name, from no agent and under no grant.</summary>
     public static bool IsNodesOwn(CommandRequest command) => command is { Who: LegWatch.Who, Agent: false, Grant: null };
 

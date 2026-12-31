@@ -708,26 +708,24 @@ internal sealed class RemoteAccess : IDisposable
         }
     }
 
-    private void OnPaired(LanPeerKey device, string name, bool byPerson)
+    private void OnPaired(LanPeerKey device, string name, PairingDoer by)
     {
         if (IsOnNow())
         {
-            TryWrite(Change($"{name} paired{(Kept(device) is { Off: false } ? ", so it may connect" : "; it stays switched off")}", by: null) with { Key = ShortOf(device), Doer = DoerOf(byPerson) });
+            TryWrite(Change($"{name} paired{(Kept(device) is { Off: false } ? ", so it may connect" : "; it stays switched off")}", by.Session) with { Key = ShortOf(device), Doer = by.Other });
         }
     }
 
-    private void OnUnpaired(LanPeerKey device, string name, bool byPerson)
+    private void OnUnpaired(LanPeerKey device, string name, PairingDoer by)
     {
-        Approvals.EndSession(device, "its pairing was taken back", doer: DoerOf(byPerson));
+        Approvals.EndSession(device, "its pairing was taken back", by.Session, by.Other);
         End(device, "its pairing was taken back");
         Approvals.Withdraw(device, "its pairing was taken back");
         if (IsOnNow())
         {
-            TryWrite(Change($"{name} unpaired", by: null) with { Key = ShortOf(device), Doer = DoerOf(byPerson) });
+            TryWrite(Change($"{name} unpaired", by.Session) with { Key = ShortOf(device), Doer = by.Other });
         }
     }
-
-    private static string? DoerOf(bool byPerson) => byPerson ? null : RemoteAuditDoers.Fleet;
 
     private void End(LanPeerKey device, string why)
     {

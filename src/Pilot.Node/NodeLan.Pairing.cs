@@ -349,7 +349,7 @@ public sealed partial class NodeLan
             {
                 // What it had here from the time when it was in the fleet has not to end any more.
                 _fleet.Ended(peer.ToString());
-                await GrantAsync(agreed.Name, peer, cancellationToken);
+                await GrantAsync(agreed.Name, peer, PairingDoer.Person, cancellationToken);
                 logger?.LogInformation("lan: paired with {Node}, which commands this one", agreed.Name);
             }
         }

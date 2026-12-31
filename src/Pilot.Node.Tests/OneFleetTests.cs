@@ -229,11 +229,11 @@ public sealed class OneFleetTests : IDisposable
         }
     }
 
-    private async Task<string> RevokeAsync(Machine on, Machine whom)
+    private async Task<string> RevokeAsync(Machine on, Machine whom, string? session = null)
     {
         _time.Advance(TimeSpan.FromMinutes(1));
         var key = (await whom.KeyAsync()).Public.ToString();
-        var (error, way) = await on.Lan.RevokeAsync((await on.Lan.GrantsAsync(Ct)).Single(g => g.Key == key).Id, Ct);
+        var (error, way) = await on.Lan.RevokeAsync((await on.Lan.GrantsAsync(Ct)).Single(g => g.Key == key).Id, session, Ct);
         error.ShouldBeNull();
         return way ?? "";
     }
@@ -279,13 +279,13 @@ public sealed class OneFleetTests : IDisposable
         AllowJobs();
         await RevokeAsync(se1, le1);
         await SettleAsync();
-        await RevokeAsync(de1, se1);
+        await RevokeAsync(de1, se1, session: "helper");
 
-        // Null for what the person did on this machine, and no session of theirs did any.
+        // Neither is there for what the person did on this machine.
         log.Read(only: RemoteAuditKinds.Change).Entries.Reverse().Select(e => (e.What.Split(", until")[0], e.Doer, e.By)).ShouldBe(
         [
             ("SE1 paired, so it may connect", null, null), ("LE1 paired, so it may connect", RemoteAuditDoers.Fleet, null), ("LE1 may run jobs for this session", null, null),
-            ("LE1 has to ask again to run jobs: its pairing was taken back", RemoteAuditDoers.Fleet, null), ("LE1 unpaired", RemoteAuditDoers.Fleet, null), ("SE1 unpaired", null, null),
+            ("LE1 has to ask again to run jobs: its pairing was taken back", RemoteAuditDoers.Fleet, null), ("LE1 unpaired", RemoteAuditDoers.Fleet, null), ("SE1 unpaired", null, "helper"),
         ]);
 
         // Allows LE1 to run jobs for its session, as the person at DE1 does.
@@ -1168,11 +1168,15 @@ public sealed class OneFleetTests : IDisposable
         book.Keep(book.Roll.TakeOut(own, key, "DE1", _time.GetUtcNow()), ending: [key]);
         de1.Restart();
         (await TiesAsync(de1)).ShouldBe(("LE1 SE1", "LE1 SE1"));
+        var ended = new List<(string, PairingDoer)>();
+        de1.Lan.Unpaired += (_, name, by) => ended.Add((name, by));
 
         await RoundAsync(de1);
 
         (await TiesAsync(de1)).ShouldBe(("LE1", "LE1"));
         (await TiesAsync(le1)).ShouldBe(("DE1", "DE1"));
+        // Whoever took it out is not known any more, so nobody is named.
+        ended.ShouldBe([("SE1", PairingDoer.Pilot)]);
         // One that a person lets in again before that stays.
         book = new FleetBook(FleetBook.FileIn(de1.Folder));
         book.Keep(book.Roll, ending: [key]);

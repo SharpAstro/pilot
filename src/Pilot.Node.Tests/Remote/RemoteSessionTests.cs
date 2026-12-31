@@ -250,16 +250,21 @@ public sealed class RemoteSessionTests
         away.World.Get<RemoteAudit>().Read(search: "has to ask again").Entries.ShouldHaveSingleItem().Doer.ShouldBe(RemoteAuditDoers.Pilot);
     }
 
-    [Fact]
-    public async Task WithItsPairingItsPermissionAndItsJobsEnd()
+    [Theory]
+    [InlineData(null)]
+    [InlineData("helper")]
+    public async Task WithItsPairingItsPermissionAndItsJobsEnd(string? session)
     {
         await using var away = await Away.StartAsync();
         await away.AllowJobsAsync();
 
         var grant = (await away.World.Node.Client.GrantsAsync(Ct)).Response.ShouldNotBeNull().ShouldHaveSingleItem();
-        (await away.World.AtNodeAsync(Verbs.RevokeGrant, grant.Id)).Error.ShouldBeNull();
+        (await away.World.Node.Client.SendAsync(new CommandRequest { Verb = Verbs.RevokeGrant, Target = Verbs.NodeTarget, Args = [grant.Id], Who = session ?? "gui", Agent = session is not null }, Ct))
+            .Response.ShouldNotBeNull().Error.ShouldBeNull();
 
-        await away.World.AuditSaysAsync("-: LE1 has to ask again to run jobs: its pairing was taken back (changed)");
+        // Both lines say who it was: a session that did it for the person, or the person.
+        away.World.Get<RemoteAudit>().Read(only: RemoteAuditKinds.Change, most: 2).Entries.Reverse().Select(e => (e.What, e.By, e.Doer)).ShouldBe(
+            [("LE1 has to ask again to run jobs: its pairing was taken back", session, null), ("LE1 unpaired", session, null)]);
         away.World.Get<RemoteAccess>().Approvals.MayOf(away.Device.Key).ShouldBeEmpty();
         await RemoteWorld.UntilAsync(() => away.Jobs.Single().State == JobState.Cancelled, () => $"its job is {away.Jobs.Single().State}");
     }
