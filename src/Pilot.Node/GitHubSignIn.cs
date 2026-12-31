@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Globalization;
+using System.Reflection;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Pilot.Contracts;
@@ -16,9 +17,10 @@ namespace Pilot.Node;
 /// <para><b>Where it is kept.</b> The login, and the key it is asked for with, are among the user's secrets (<see cref="UserSecrets"/>), in no settings file, and never in a line or a log. Whoever has the login is that account
 /// at Firebase until it is disabled there.</para>
 /// </summary>
+/// <param name="builtIn">The key that this pilot carries (<see cref="KeyIn"/>), which one that the person entered goes before; null for a pilot that was built without.</param>
 /// <param name="owner">The account that this machine's gh uses; null when gh cannot say.</param>
 /// <param name="http">Asks GitHub and Google. Its own timeout is endless: every question has a limit of its own.</param>
-public sealed class GitHubSignIn(UserSecrets secrets, Func<CancellationToken, Task<GitHubAccount?>> owner, HttpClient http, TimeProvider time, ILogger<GitHubSignIn>? logger = null) : IDisposable
+public sealed class GitHubSignIn(UserSecrets secrets, string? builtIn, Func<CancellationToken, Task<GitHubAccount?>> owner, HttpClient http, TimeProvider time, ILogger<GitHubSignIn>? logger = null) : IDisposable
 {
     // pilot's Firebase project and its app at GitHub. Neither is a secret: the one is in every login, the other in what a browser shows of a sign-in.
     private const string Project = "sharpastro-pilot";
@@ -30,7 +32,6 @@ public sealed class GitHubSignIn(UserSecrets secrets, Func<CancellationToken, Ta
 
     private const string For = "Only for reaching this computer from another network, which pilot cannot do yet";
     private const string KeySetting = $"enter it under Sign-in key on the Settings page, or with pilot settings set {SignInKeys.Setting} <key>";
-    private const string RightKey = "Is the setting Sign-in key the right one?";
 
     /// <summary>How long what Google said of the login stands before a look at the checklist asks again, and how long it does after no answer.</summary>
     private static readonly TimeSpan LookFor = TimeSpan.FromMinutes(10);
@@ -70,8 +71,18 @@ public sealed class GitHubSignIn(UserSecrets secrets, Func<CancellationToken, Ta
         public DateTimeOffset Since => since;
     }
 
-    /// <summary>Whether the key is there, which is all that is ever said of it.</summary>
-    public bool HasKey => ReadKey() is not null;
+    /// <summary>The key that a build of pilot carries: what <c>PILOT_SIGN_IN_KEY</c> was when it was built (Pilot.Node.csproj), as GitHub's builds have it. Null for one built without.</summary>
+    internal static string? KeyIn(Assembly build) =>
+        build.GetCustomAttributes<AssemblyMetadataAttribute>().FirstOrDefault(static about => about.Key == "SignInKey")?.Value?.Trim() is { Length: > 0 } key ? key : null;
+
+    /// <summary>Where the key is from, which is all that is ever said of it: <c>set</c> when the person entered it, <c>built in</c>, or nothing when there is none.</summary>
+    public string KeySaid => Read(KeyEntry) is not null ? "set" : builtIn is not null ? "built in" : "";
+
+    private bool HasKey => ReadKey() is not null;
+
+    // What to do about a refusal, for one that is about the key by Google's own words ("API key not valid. ..."). Any other, such as GitHub's of pilot's app there, is not put right by another key.
+    private string AboutKey(string refusal) => !refusal.Replace('_', ' ').Contains("API key", StringComparison.OrdinalIgnoreCase) ? ""
+        : Read(KeyEntry) is null ? ". An update of pilot may bring a newer key" : ". Is the setting Sign-in key the right one?";
 
     /// <summary>The row of the setup checklist, once Google was asked about the login where that is due.</summary>
     public async Task<SetupCheck> CheckAsync(CancellationToken cancellationToken)
@@ -105,14 +116,14 @@ public sealed class GitHubSignIn(UserSecrets secrets, Func<CancellationToken, Ta
                 return _found switch
                 {
                     _ when !HasKey => row with { Line = $"{who}, but its key is gone: {KeySetting}", Also = signedOut },
-                    SignInProblem.Refused => row with { Line = $"{who}, and Google refuses it now ({_foundDetail}). {RightKey}", Also = signedOut },
+                    SignInProblem.Refused => row with { Line = $"{who}, and Google refuses it now ({_foundDetail}){AboutKey(_foundDetail)}", Also = signedOut },
                     SignInProblem.Unreachable => row with { Ok = true, Line = $"{who}. Google did not answer just now", Also = signedOut },
                     _ => row with { Ok = true, Line = who, Also = signedOut },
                 };
             }
             return HasKey
                 ? row with { Line = $"not signed in. {For}", Fix = "Sign in with GitHub" }
-                : row with { Line = $"needs its key first: {KeySetting}. {For}" };
+                : row with { Line = $"needs its key first, as this pilot was built without one: {KeySetting}. {For}" };
         }
     }
 
@@ -194,7 +205,7 @@ public sealed class GitHubSignIn(UserSecrets secrets, Func<CancellationToken, Ta
         }
     }
 
-    /// <summary>Keeps the key that a sign-in needs, or forgets it (null). Null when that is done; else why it is not.</summary>
+    /// <summary>Keeps the key that a sign-in needs, or forgets it (null), and then the built-in one counts again. Null when that is done; else why it is not.</summary>
     public string? KeepKey(string? key)
     {
         lock (_gate)
@@ -223,7 +234,7 @@ public sealed class GitHubSignIn(UserSecrets secrets, Func<CancellationToken, Ta
                 SignInProblem.Declined => "it was cancelled at GitHub",
                 SignInProblem.Expired => "nobody entered the code in time",
                 SignInProblem.Unreachable => "GitHub said yes, and Google did not answer in time: sign in again",
-                _ => $"it was refused ({signedIn.Detail}). {RightKey}",
+                _ => $"it was refused ({signedIn.Detail}){AboutKey(signedIn.Detail)}",
             };
             lock (_gate)
             {
@@ -325,7 +336,7 @@ public sealed class GitHubSignIn(UserSecrets secrets, Func<CancellationToken, Ta
 
     private FirebaseAuth With(string key) => new(new FirebaseConfig(key, Project, DatabaseUrl: ""), http, time);
 
-    private string? ReadKey() => Read(KeyEntry);
+    private string? ReadKey() => Read(KeyEntry) ?? builtIn;
 
     private Login? ReadLogin()
     {

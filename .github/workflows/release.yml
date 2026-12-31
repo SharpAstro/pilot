@@ -110,7 +110,11 @@ jobs:
       - name: Publish the node, the CLI, the GUI, the TUI and the desktop cat with native AOT
         # The trim and AOT analyzers (IL2xxx, IL3xxx) only speak on a publish with a runtime, and
         # TreatWarningsAsErrors (on under GitHub Actions) makes any of them fail the run.
+        # The key that signing in with GitHub needs, which Pilot.Node.csproj builds into the node. A fork has none, and its people enter theirs.
+        env:
+          PILOT_SIGN_IN_KEY: ${{ secrets.PILOT_SIGN_IN_KEY }}
         run: |
+          [ -n "$PILOT_SIGN_IN_KEY" ] || echo "::warning::This pilot carries no key for signing in with GitHub: the secret PILOT_SIGN_IN_KEY is not set"
           for project in Pilot.Node Pilot.Cli Pilot.Gui Pilot.Tui Pilot.Buddy; do
             dotnet publish src/$project -c Release -r ${{ matrix.rid }} -o publish -p:Version=$VERSION -p:FileVersion=${VERSION%%-*}.0 -p:ContinuousIntegrationBuild=true -p:SharpAstroCodecsVersion=$CODECS
           done
