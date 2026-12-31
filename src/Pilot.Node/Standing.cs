@@ -252,6 +252,11 @@ public sealed record Standing(StandingKind Kind, string? Flight = null, string? 
         {
             return new Standing(StandingKind.FlightSession, Pr: Verbs.PrTarget(prReview.Repo, prReview.Number));
         }
+        // A closed PR's review leaves the state after a while; a reviewer resumed after that is still a PR's session, now of no PR.
+        if (command.Agent && SessionRoles.IsPrReviewerName(who))
+        {
+            return new Standing(StandingKind.FlightSession);
+        }
         // A PR's fixer is that PR's, and one whose review has gone on without it is no PR's.
         var fixes = state.PrReviews().FirstOrDefault(r => string.Equals(r.Fixer, who, StringComparison.Ordinal));
         if (fixes is not null || command.Agent && SessionRoles.IsFixerName(who))
@@ -448,7 +453,7 @@ public sealed record Standing(StandingKind Kind, string? Flight = null, string? 
             case StandingKind.FlightSession when OutsideItsFlight(command.Target):
                 return Flight is { } code
                     ? $"{command.Target} is not {code}'s: a flight's session acts on its own flight only"
-                    : $"{command.Target} is not the PR this review is of ({Pr}): a review acts on its own PR only";
+                    : $"{command.Target} is not the PR this review is of ({Pr ?? "none any more"}): a review acts on its own PR only";
             // The reviewer gives its flight's verdict and nobody else of the flight: a worker's word on its own work is none, also once the review asked for changes.
             case StandingKind.FlightSession when command.Verb == Verbs.Review && state.Flights().FirstOrDefault(f => string.Equals(f.Code, Flight, StringComparison.OrdinalIgnoreCase))?.Review?.IsReviewer(command.Who) != true:
                 return "a review's verdict is its reviewer's, and a pass over the changes it asks for is the person's: a flight's other sessions give neither";
@@ -483,7 +488,7 @@ public sealed record Standing(StandingKind Kind, string? Flight = null, string? 
     /// <summary>Whether <paramref name="command"/> answers (any choice) an open card in the ring bin that is no assistant's ask.</summary>
     private static bool AnswersRing(CommandRequest command, NodeState state) => command.Verb == Verbs.Answer && IsRing(command, state) && !IsAsk(command, state);
 
-    private string What() => Design is { } design ? $"the designer of {design}" : Fixes ? $"the fix of PR {Pr}" : $"the review of PR {Pr}";
+    private string What() => Design is { } design ? $"the designer of {design}" : Fixes ? $"the fix of PR {Pr}" : $"the review of PR {Pr ?? "none any more"}";
 
     private string OwnerName() => Flight is { } code ? $"{code}'s" : Design is not null ? "this design's" : Fixes ? "this fix's" : "this review's";
 
