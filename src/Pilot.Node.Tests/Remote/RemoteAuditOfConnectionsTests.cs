@@ -513,6 +513,20 @@ public sealed partial class RemoteAuditOfConnectionsTests
     }
 
     [Fact]
+    public async Task AStartThatCannotReadWhoIsPairedSaysThatAndWhoseLoginCounts()
+    {
+        var folder = Path.Combine(Path.GetTempPath(), "p2t", Guid.NewGuid().ToString("N")[..8]);
+        Directory.CreateDirectory(Path.Combine(folder, "data"));
+        await File.WriteAllTextAsync(Path.Combine(folder, "data", "grants.json"), "half a fi", Ct);
+
+        await using var world = await RemoteWorld.StartAsync(folder: folder);
+
+        var line = world.Audit.ShouldHaveSingleItem();
+        line.ShouldStartWith("-: pilot started, with remote connections on (changed, which machines are paired with DU1 cannot be read (");
+        line.ShouldEndWith("; signed in with GitHub as ada)");
+    }
+
+    [Fact]
     public async Task ASignInWhileTheyAreOffHasNoLineAsNobodyGetsInThen()
     {
         await using var world = await RemoteWorld.StartAsync(on: false);

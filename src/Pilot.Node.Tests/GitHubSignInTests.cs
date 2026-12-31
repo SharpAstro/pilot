@@ -373,8 +373,12 @@ public sealed class GitHubSignInTests
     public async Task WhoSignsThisMachineInOrOutIsSaidOnceItIsDone()
     {
         using var signIn = New();
-        var said = new List<SignInChange>();
-        signIn.Changed += said.Add;
+        var (said, first) = (new ConcurrentQueue<SignInChange>(), new TaskCompletionSource());
+        signIn.Changed += change =>
+        {
+            said.Enqueue(change);
+            first.TrySetResult();
+        };
 
         // Stopped before anybody entered the code, and entered by somebody else: neither is a change.
         await signIn.StartAsync("helper", Ct);
@@ -386,6 +390,8 @@ public sealed class GitHubSignInTests
         await signIn.StartAsync("helper", Ct);
         _servers.Account = "4711";
         (await AfterAsync(signIn)).Ok.ShouldBeTrue();
+        // The row has it a moment before.
+        await first.Task.WaitAsync(TimeSpan.FromSeconds(20), Ct);
         // Nor is what could not be done.
         _store.Refuses = new Win32Exception(5, "Access is denied.");
         signIn.End("helper").ShouldNotBeNull();
