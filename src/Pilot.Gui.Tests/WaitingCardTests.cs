@@ -152,7 +152,7 @@ public sealed class WaitingCardTests
         Id = "c8", Subject = "session/b1b2c3d4", Title = "de1-pil7-plan asks you: Which of the two ways should the parser read a file with no header line? · since 12 m",
         Summary = "A session the node started asks you a question. Your answer on this card reaches it as its next turn, and the card closes once it works.",
         Detail = "Which of the two ways should the parser read a file with no header line?",
-        Choices = [new CardChoice { Label = "Answer", Verb = Verbs.Say, Target = "session/b1b2c3d4", AsksFor = "Your answer" }],
+        Choices = [new CardChoice { Label = "Answer it", Verb = Verbs.Say, Target = "session/b1b2c3d4", AsksFor = "Your answer" }],
     };
 
     private static SessionsScreen WithStarted() => new(SessionLine.Order([
@@ -175,7 +175,7 @@ public sealed class WaitingCardTests
         Has(chrome, "card:c8:answer").ShouldBeFalse();
         Has(chrome, "card:c8:open").ShouldBeFalse();
         Has(chrome, "card:c8:1").ShouldBeTrue();
-        Says(described, "Answer").ShouldBeTrue(described);
+        Says(described, "Answer it").ShouldBeTrue(described);
     }
 
     // With PILOT_TEST_CAPTURE set: the person's waiting card above that of a session the node started, at both widths, dark and light.

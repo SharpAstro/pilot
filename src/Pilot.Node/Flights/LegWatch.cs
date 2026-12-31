@@ -2967,7 +2967,7 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
         : "Answering in its own session lets this worker go on with the call; ";
 
     /// <summary>The button that answers a waiting session in words (#2243).</summary>
-    internal const string AnswerLabel = "Answer";
+    internal const string AnswerLabel = "Answer it";
 
     /// <summary>The words' choice of a session the node started that asks in words: a say to it, which is its next turn.</summary>
     private static CardChoice AnswerChoice(SessionRow session) =>

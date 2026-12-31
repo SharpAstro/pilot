@@ -98,7 +98,7 @@ public sealed class WaitingCardTests
         var card = Open().ShouldHaveSingleItem();
         card.Link.ShouldBeNull();
         var answer = card.Choices.ShouldHaveSingleItem();
-        (answer.Label, answer.Verb, answer.Target, answer.AsksFor).ShouldBe(("Answer", Verbs.Say, "session/a1b2c3d4", "Your answer"));
+        (answer.Label, answer.Verb, answer.Target, answer.AsksFor).ShouldBe(("Answer it", Verbs.Say, "session/a1b2c3d4", "Your answer"));
         card.Summary.ShouldNotBeNull().ShouldContain("on this card");
         // The whole question, which the title may cut.
         card.Detail.ShouldBe("Which of the two?");
@@ -131,7 +131,7 @@ public sealed class WaitingCardTests
         await _watch.LookAsync(Ct);
 
         var card = _state.Cards(openOnly: true).ShouldHaveSingleItem();
-        card.Choices.Select(c => c.Label).ShouldBe(["Answer", Verbs.RestartWorker]);
+        card.Choices.Select(c => c.Label).ShouldBe(["Answer it", Verbs.RestartWorker]);
         card.Detail.ShouldNotBeNull().ShouldContain("answered on this card");
         card.Detail.ShouldNotContain("its own session");
         card.Summary.ShouldNotBeNull().ShouldNotContain("its own session");
@@ -161,7 +161,7 @@ public sealed class WaitingCardTests
         await watch.LookAsync(Ct);
         var card = node.State.Cards(openOnly: true).Where(c => c.Kind == CardKinds.SessionWaiting).ShouldHaveSingleItem();
 
-        var result = (await node.Client.SendAsync(new CommandRequest { Verb = Verbs.Answer, Target = Verbs.CardTarget(card.Id), Args = ["Answer", "the left one"], Who = who, Agent = agent }, Ct))
+        var result = (await node.Client.SendAsync(new CommandRequest { Verb = Verbs.Answer, Target = Verbs.CardTarget(card.Id), Args = ["Answer it", "the left one"], Who = who, Agent = agent }, Ct))
             .Response.ShouldNotBeNull();
 
         result.Error.ShouldBeNull();
@@ -171,7 +171,7 @@ public sealed class WaitingCardTests
         await tracker.PollAsync(Ct);
         await watch.LookAsync(Ct);
         node.State.Cards(openOnly: true).Where(c => c.Kind == CardKinds.SessionWaiting).ShouldBeEmpty();
-        node.State.Cards().Single(c => c.Id == card.Id).Outcome.ShouldBe("Answer");
+        node.State.Cards().Single(c => c.Id == card.Id).Outcome.ShouldBe("Answer it");
     }
 
     [Fact]

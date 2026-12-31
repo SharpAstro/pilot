@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using Console.Lib;
 using DIR.Lib;
 using Pilot.Buddy;
 using Layout = DIR.Lib.Layout;
@@ -11,7 +12,7 @@ using Xunit;
 namespace Pilot.Gui.Tests;
 
 /// <summary>
-/// The <c>session-ask</c> card (pilot #2243) in the panel and in the cat's card feed: the whole call that its Allow runs, unfolded from the
+/// The <c>session-ask</c> card (pilot #2243) in the panel, in the terminal's cells and in the cat's card feed: the whole call that its Allow runs, unfolded from the
 /// start, its buttons, a question's options and own words, nothing over text at either width, dark or light, and a Dismiss that says it
 /// denies. With PILOT_TEST_CAPTURE set, both are written as PNGs for the PR.
 /// </summary>
@@ -86,6 +87,20 @@ public sealed class SessionAskCardViewTests
             Drawn(arranged).ShouldContain(offered);
         }
         TextOverlap.Faults(arranged).Select(f => f.Line).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void TheTerminalsCellsHoldTheWholeCallAndItsButtons()
+    {
+        using var renderer = new RgbaImageRenderer(1, 1);
+        var view = new CardsView<RgbaImage>(renderer) { FontPath = SessionsCapture.FontPath, OnDismiss = _ => { } };
+
+        var described = CellLayout.Describe(Layout.Engine.Arrange(view.Tree(CardsScreen.From([Permission])), new Rect<int>(0, 0, 60, 200), CellMeasureContext.PixelAuthored));
+
+        var drawn = string.Concat(System.Text.RegularExpressions.Regex.Matches(described, "Leaf Text \"([^\"]*)\"").Select(m => m.Groups[1].Value)).Replace(" ", "", StringComparison.Ordinal);
+        drawn.ShouldContain("TAILMARKER");
+        drawn.ShouldContain("Allowonce");
+        drawn.ShouldContain("Denyit");
     }
 
     [Fact]

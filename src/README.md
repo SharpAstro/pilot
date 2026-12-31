@@ -3993,10 +3993,10 @@ and the banner has **Show the card** instead. A person's own session keeps its l
 | It waits | Its card | An answer |
 | --- | --- | --- |
 | on a permission prompt or an `AskUserQuestion` call the node holds | `session-ask` (**Held prompts**) | the card's buttons |
-| on a question in words: it ended its turn with `pilot session report blocked` (a worker, a planner or any other) | `worker-waiting` or `session-waiting`, with **Answer** | a say to it |
+| on a question in words: it ended its turn with `pilot session report blocked` (a worker, a planner or any other) | `worker-waiting` or `session-waiting`, with **Answer it** | a say to it |
 | on a prompt the node holds no answer to | `worker-waiting` or `session-waiting`, with no answer | none: it ends by itself or the session is ended |
 
-**Answer** takes words and sends them as a `say`. A session that waits by its own blocked report has ended its turn and is
+**Answer it** takes words and sends them as a `say`. A session that waits by its own blocked report has ended its turn and is
 idle in the agents listing, so it is resumed with the words as an idle one is, and they are its next turn (a say relayed to
 one at a standing prompt changes nothing). The blocked report is dropped with the answer, also when the watchtower pressed
 it with the person's words, so the card does not come back.
