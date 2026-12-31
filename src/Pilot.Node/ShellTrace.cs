@@ -29,6 +29,9 @@ public static partial class MergeGuard
 
         /// <summary><c>&gt;</c>, <c>&gt;&gt;</c>, <c>2&gt;</c>, <c>&lt;</c> or <c>&lt;&lt;&lt;</c>; null for a word that is no redirection.</summary>
         public string? Operator { get; init; }
+
+        /// <summary>Whether its redirection was written <c>&gt;|</c>, which overwrites under <c>noclobber</c> too.</summary>
+        public bool Clobber { get; init; }
     }
 
     /// <summary>A heredoc: its body is one word, whose <c>$</c> the shell expands unless the delimiter was quoted or the <c>$</c> escaped.</summary>
@@ -334,6 +337,7 @@ public static partial class MergeGuard
         {
             var end = at;
             string op;
+            var clobber = false;
             if (text[at] == '<')
             {
                 op = string.CompareOrdinal(text, at, "<<<", 0, 3) == 0 ? "<<<" : "<";
@@ -348,7 +352,8 @@ public static partial class MergeGuard
                 op = ">";
                 if (end + 1 < text.Length && text[end + 1] is '>' or '|')
                 {
-                    op = text[++end] == '>' ? ">>" : ">";
+                    clobber = text[++end] == '|';
+                    op = clobber ? ">" : ">>";
                 }
                 if (CopiesDescriptor(text, ref end))
                 {
@@ -359,7 +364,7 @@ public static partial class MergeGuard
                     op = "2>";
                 }
             }
-            var word = new ShellWord { Operator = op };
+            var word = new ShellWord { Operator = op, Clobber = clobber };
             word.Lines.Add(LineAt(at));
             _part.Words.Add(word);
             return end;

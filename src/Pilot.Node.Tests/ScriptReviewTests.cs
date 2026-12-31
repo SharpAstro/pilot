@@ -96,8 +96,8 @@ public sealed partial class ScriptReviewTests
             1: echo hi
             2: ls
 
-            === WHAT THE NODE'S OWN SCAN FOUND (lines that delete, overwrite, force-push, reset, close or kill) ===
-            none
+            === WHAT THE NODE'S OWN SCAN FOUND (it knows certain commands only: a line it does not list may still delete or overwrite, and is yours to judge from the script) ===
+            nothing of the commands it knows
 
             === RULES ===
             - The shell's syntax: check the script is valid in pwsh. Also look for what a parser cannot see: an unquoted | in a --filter, or a path written in the other shell's form (a Windows path in Git Bash, a /c/ path in pwsh).

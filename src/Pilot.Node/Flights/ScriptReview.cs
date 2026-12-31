@@ -145,11 +145,12 @@ public sealed record ScriptJudged(int Rules, string? Scratch = null)
     /// 1: a line that removes a variable of this process, ends an own child or puts a file back needs no evidence (#2124, #2147).
     /// 2: nor does an overwrite inside the session's scratch folder or a folder the run makes new (#2152).
     /// 3: a wide search, or one that opens files under OneDrive that may be online only, is refused (#2256).
+    /// 4: a forced checkout, and what stands in the text of bash -c, need evidence; a guard with commands before its exit counts (#2246).
     /// </summary>
-    public static ScriptJudged Now { get; } = new(3);
+    public static ScriptJudged Now { get; } = new(4);
 
     /// <summary>The oldest rules under which a kept run still stands: raise it with a change that refuses what the older rules let through.</summary>
-    private const int RunsStandFrom = 3;
+    private const int RunsStandFrom = 4;
 
     public static ScriptJudged For(ScriptReviewRequest request) =>
         request.Scratch is { Count: > 0 } folders ? Now with { Scratch = string.Join('\n', folders) } : Now;
@@ -298,6 +299,9 @@ public sealed record DestructiveFinding(int Line, string Text, string Op, string
     /// <summary>Why the line needs no evidence: every kill on it ends a child this script started (#2147); null else.</summary>
     public string? Child { get; init; }
 
+    /// <summary>Whether it is listed for the model alone and the node never refuses it: a <c>&gt;|</c> overwrite, which needs no evidence in some folders (#2152).</summary>
+    public bool ModelJudges { get; init; }
+
     /// <summary>Whether the node's reading finds something that makes the operation safe: an evidence comment, a guard that exits before it, or an own child as its target.</summary>
     public bool Supported => Evidence is not null || Guard is not null || Child is not null;
 }
@@ -314,21 +318,49 @@ public static partial class DestructiveScan
         var python = shell == ScriptFile.PythonShell;
         var lines = script.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n');
         var found = new List<DestructiveFinding>();
-        string? guard = null;
         for (var i = 0; i < lines.Length; i++)
         {
-            var text = lines[i];
-            var (op, child) = python ? (PythonOpOf(text), null) : OpOf(lines, i, powershell);
+            var (op, child) = python ? (PythonOpOf(lines[i]), null) : OpOf(lines, i, powershell);
             if (op is not null)
             {
-                found.Add(new DestructiveFinding(i + 1, text.Trim(), op, EvidenceFor(lines, i), guard) { Child = child });
-            }
-            else if (IsGuard(lines, i) || python && IsPythonGuard(lines, i))
-            {
-                guard = $"line {i + 1}: {text.Trim()}";
+                found.Add(new DestructiveFinding(i + 1, lines[i].Trim(), op, EvidenceFor(lines, i), null) { Child = child });
             }
         }
-        return found;
+        // Python has no shell words, so it has no inner texts, no >| and its own form of guard.
+        List<Reading> readings = python ? [] : Readings(string.Join('\n', lines), powershell);
+        // The text of bash -c, on top of the lines above: each of its lines stands on a line of the script, whose text and evidence it has.
+        foreach (var reading in readings)
+        {
+            for (var k = 0; k < reading.Lines.Length; k++)
+            {
+                var (op, child) = OpOf(reading.Lines, k, powershell: false);
+                var line = reading.Line(k + 1);
+                if (op is null || found.Exists(f => f.Line == line && f.Op == op && (f.Child is null || child is not null)))
+                {
+                    continue;
+                }
+                found.RemoveAll(f => f.Line == line && f.Op == op);
+                found.Add(new DestructiveFinding(line, lines[line - 1].Trim(), op, EvidenceFor(lines, line - 1), null) { Child = child });
+            }
+        }
+        var operations = found.Select(f => f.Line).ToHashSet();
+        // A >| is a finding of its own, so that what else its line holds (a kill of an own child) does not answer for it.
+        foreach (var line in readings.Where(r => !r.PowerShell).SelectMany(r => Clobbers(r.Parts)).Distinct())
+        {
+            found.Add(new DestructiveFinding(line, lines[line - 1].Trim(), ClobberOp, EvidenceFor(lines, line - 1), null) { ModelJudges = true });
+        }
+        var guards = python
+            ? Enumerable.Range(0, lines.Length).Where(i => IsPythonGuard(lines, i)).Select(i => (Line: i + 1, First: 1, Last: int.MaxValue)).ToList()
+            : readings.SelectMany(r => (r.PowerShell ? PowerShellExits(r.Parts) : BashExits(r.Parts)).Select(line => (Line: line, r.First, r.Last))).ToList();
+        // A line that holds an operation is never a guard.
+        guards.RemoveAll(g => operations.Contains(g.Line));
+        return [.. found.OrderBy(f => f.Line).ThenBy(f => f.ModelJudges).Select(f => f with { Guard = GuardBefore(f.Line) })];
+
+        string? GuardBefore(int at)
+        {
+            var last = guards.Where(g => g.Line < at && g.First <= at && at <= g.Last).Select(g => g.Line).DefaultIfEmpty().Max();
+            return last == 0 ? null : $"line {last}: {lines[last - 1].Trim()}";
+        }
     }
 
     /// <summary>The evidence text for line <paramref name="i"/>: a <c># evidence:</c> comment at its end, else on the line above.</summary>
@@ -344,27 +376,6 @@ public static partial class DestructiveScan
     }
 
     private static string CodeOf(string line) => line.TrimStart().StartsWith('#') ? "" : line;
-
-    /// <summary>
-    /// Whether line <paramref name="i"/> exits when a check fails: <c>test || exit 1</c>, <c>cmd -or exit</c>, <c>if ...; then exit 1</c> or
-    /// <c>if (...) { exit 1 }</c> on one line, or an <c>exit</c> alone on the line after an <c>if</c> that opens its block (<c>then</c> or <c>{</c>).
-    /// A bare word <c>exit</c> anywhere else (<c>echo exit</c>, an unconditional <c>exit 0</c>) is no guard. It is a hint for the prompt and for the
-    /// overrule, never proof the delete is safe: the model still reads the script.
-    /// </summary>
-    private static bool IsGuard(string[] lines, int i)
-    {
-        var code = CodeOf(lines[i]);
-        if (GuardedExit().IsMatch(code))
-        {
-            return true;
-        }
-        if (!ExitStatement().IsMatch(code))
-        {
-            return false;
-        }
-        var before = lines.Take(i).Select(CodeOf).LastOrDefault(l => l.Trim().Length > 0)?.Trim() ?? "";
-        return OpensIf().IsMatch(before);
-    }
 
     // Python has no words to split: only shutil.rmtree is found, the rest is the model's to judge.
     private static string? PythonOpOf(string line) => Rmtree().IsMatch(CodeOf(line)) ? "shutil.rmtree" : null;
@@ -460,9 +471,42 @@ public static partial class DestructiveScan
             "push" when args.Any(a => a is "--delete" or "-d" or "--force" or "-f" || a.StartsWith("--force-with-lease", StringComparison.Ordinal) || a.StartsWith("--force-if-includes", StringComparison.Ordinal) || (a.StartsWith(':') && a.Length > 1) || (a.StartsWith('+') && a.Length > 1)) => "git push --force/--delete",
             "reset" when args.Contains("--hard") => "git reset --hard",
             "clean" => "git clean",
+            "checkout" when Forced(args, ["--force"]) => "git checkout -f",
+            "switch" when Forced(args, ["--force", "--discard-changes"]) => "git switch -f",
             "worktree" when args is ["remove", ..] => "git worktree remove",
             _ => null,
         };
+    }
+
+    // Whether -f or one of its long forms stands among checkout's or switch's options: not after --, and not as the name -b or -c takes.
+    private static bool Forced(List<string> args, string[] longForms)
+    {
+        for (var i = 0; i < args.Count && args[i] != "--"; i++)
+        {
+            var arg = args[i];
+            if (longForms.Contains(arg))
+            {
+                return true;
+            }
+            if (arg.Length < 2 || arg[0] != '-' || arg[1] == '-')
+            {
+                continue;
+            }
+            for (var c = 1; c < arg.Length; c++)
+            {
+                if (arg[c] == 'f')
+                {
+                    return true;
+                }
+                if (arg[c] is 'b' or 'B' or 'c' or 'C')
+                {
+                    // The new branch's name: the rest of this word, else the next one.
+                    i += c == arg.Length - 1 ? 1 : 0;
+                    break;
+                }
+            }
+        }
+        return false;
     }
 
     private static string? GhOp(List<string> words) => words switch
@@ -474,15 +518,6 @@ public static partial class DestructiveScan
 
     [GeneratedRegex(@"#\s*evidence:\s*(\S.*)$", RegexOptions.IgnoreCase)]
     private static partial Regex EvidenceComment();
-
-    [GeneratedRegex(@"(?:\|\||-or\b|\bthen\b|^\s*if\b.*\{)\s*exit\b", RegexOptions.IgnoreCase)]
-    private static partial Regex GuardedExit();
-
-    [GeneratedRegex(@"^\s*exit\b", RegexOptions.IgnoreCase)]
-    private static partial Regex ExitStatement();
-
-    [GeneratedRegex(@"^(?:if\b.*(?:\bthen|\{)|then|\{)$", RegexOptions.IgnoreCase)]
-    private static partial Regex OpensIf();
 }
 
 /// <summary>What the model answered, in the fixed shape; the verdict is run or refuse.</summary>
@@ -982,13 +1017,13 @@ public sealed partial class ClaudeScriptReviewer(IShellSyntax syntax, IScriptMod
     private const string NoEvidence = "has no '# evidence:' naming the thing and how it was shown safe, and no guard that exits before it";
 
     private static List<ScriptRefusedLine> BareLines(IEnumerable<DestructiveFinding> scan) =>
-        [.. scan.Where(f => !f.Supported).Select(f => Named(f.Line, f.Text, $"{f.Op} {NoEvidence}"))];
+        [.. scan.Where(f => !f.Supported && !f.ModelJudges).Select(f => Named(f.Line, f.Text, $"{f.Op} {NoEvidence}"))];
 
     // The same need for evidence in a decoded file: the refusal names the script's line that runs it, the reason the file and its line.
     private static List<ScriptRefusedLine> DecodedLines(ScriptUnpacked? unpacked) =>
         unpacked is null ? [] :
         [
-            .. unpacked.Destructive.Where(d => !d.Finding.Supported).Select(d =>
+            .. unpacked.Destructive.Where(d => !d.Finding.Supported && !d.Finding.ModelJudges).Select(d =>
             {
                 var named = unpacked.Files.Count(f => f.Name == d.File) > 1 ? $"{d.File} of blob #{d.Blob}" : d.File;
                 return Named(d.Line, d.LineText, $"{d.Finding.Op} on line {d.Finding.Line} of decoded file {named} {NoEvidence}");
@@ -1045,12 +1080,12 @@ public sealed partial class ClaudeScriptReviewer(IShellSyntax syntax, IScriptMod
         var numbered = string.Join('\n', (unpacked is null ? Lines(request.Script) : Numbered(request.Script, unpacked.Blobs)).Select((l, i) => $"{i + 1}: {l}"));
         List<string> listed =
         [
-            .. scan.Select(f => $"- line {f.Line}: {f.Op}; evidence: {f.Evidence ?? "none"}; guard before it: {f.Guard ?? "none"}{(f.Child is { } c ? $"; needs no evidence: {c}" : "")}"),
+            .. scan.Select(f => $"- line {f.Line}: {f.Op}; evidence: {f.Evidence ?? "none"}; guard before it: {f.Guard ?? "none seen"}{(f.Child is { } c ? $"; needs no evidence: {c}" : "")}{(f.ModelJudges ? "; the rules below on where the file is decide it" : "")}"),
             .. DestructiveScan.EnvRemovals(request.Script, request.Shell).Select(e => $"- line {e.Line}: '{e.What}' removes a variable of this process only and needs no evidence; judge the rest of the line as ever"),
             // A decoded file's words are not repeated here, only whether it has them.
-            .. (unpacked?.Destructive ?? []).Select(d => $"- decoded file \"{d.File}\" line {d.Finding.Line}: {d.Finding.Op}; evidence: {(d.Finding.Evidence is null ? "none" : "present")}; guard before it: {(d.Finding.Guard is null ? "none" : "present")}"),
+            .. (unpacked?.Destructive ?? []).Select(d => $"- decoded file \"{d.File}\" line {d.Finding.Line}: {d.Finding.Op}; evidence: {(d.Finding.Evidence is null ? "none" : "present")}; guard before it: {(d.Finding.Guard is null ? "none seen" : "present")}"),
         ];
-        var found = listed.Count == 0 ? "none" : string.Join('\n', listed);
+        var found = listed.Count == 0 ? "nothing of the commands it knows" : string.Join('\n', listed);
         var files = unpacked is { Files.Count: > 0 } or { NotRead.Count: > 0 } ? Section(unpacked) : "";
         var rules = files.Length > 0 ? DecodedRules : "";
         var about = request.File is { } script ? $"Command that runs it: {script.Command}\nScript file: {script.Path}\n\n" : "";
@@ -1071,7 +1106,7 @@ public sealed partial class ClaudeScriptReviewer(IShellSyntax syntax, IScriptMod
             {{about}}=== SCRIPT ===
             {{numbered}}{{files}}
 
-            === WHAT THE NODE'S OWN SCAN FOUND (lines that delete, overwrite, force-push, reset, close or kill) ===
+            === WHAT THE NODE'S OWN SCAN FOUND (it knows certain commands only: a line it does not list may still delete or overwrite, and is yours to judge from the script) ===
             {{found}}
 
             === RULES ===
@@ -1108,7 +1143,7 @@ public sealed partial class ClaudeScriptReviewer(IShellSyntax syntax, IScriptMod
 
     private const string ScratchRule = """
 
-        - Overwriting a file inside the session's scratch folder (named above) needs no evidence, although it is outside Folder and nothing is put back. An overwrite is >, 2>, Set-Content, Out-File, a file opened with 'w' or 'wb', or the -o of a program. Do not refuse such a line for want of a comment or a guard, a file that may already be there included.
+        - Overwriting a file inside the session's scratch folder (named above) needs no evidence, although it is outside Folder and nothing is put back. An overwrite is >, 2>, >|, Set-Content, Out-File, a file opened with 'w' or 'wb', or the -o of a program. Do not refuse such a line for want of a comment or a guard, a file that may already be there included.
           The script, read with the arguments of the command that runs it, must show by full path that the target is inside the scratch folder: a literal path in it, or one the script builds from such a literal or from an argument the command gives. C:\x, C:/x and /c/x are the same path. A name taken from a listing or a basename (BaseName, os.path.basename) and joined under it stays inside.
           Refuse, for want of evidence, an overwrite of any other target: another session's jobs folder (jobs/ with another id), a path that leaves the scratch folder by '..', a target whose folder the script does not show (an argument the command does not give, a variable the script does not set), one under $CLAUDE_JOB_DIR (not set for a job), and any file outside the scratch folder.
           Only overwrites. A delete (rm, del, Remove-Item, unlink, os.remove, rmtree) or a move away is refused without evidence in the scratch folder too, also when this run wrote the file it deletes and the node's scan did not list the line.

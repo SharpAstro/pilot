@@ -162,6 +162,7 @@ public sealed partial class ScriptReviewTests
     [Theory]
     [InlineData(null)]
     [InlineData(0)]
+    [InlineData(3)]
     public async Task ARefusalKeptFromOtherRulesIsAskedAgainOnce(int? rules)
     {
         var (request, cache, hash) = Kept(ScriptVerdict.Refuse, rules is { } n ? new ScriptJudged(n) : null);
@@ -179,6 +180,7 @@ public sealed partial class ScriptReviewTests
     [Theory]
     [InlineData(null)]
     [InlineData(2)]
+    [InlineData(3)]
     public async Task ARunKeptFromRulesBeforeTheSearchRuleIsAskedAgainOnce(int? rules)
     {
         var (request, cache, hash) = Kept(ScriptVerdict.Run, rules is { } n ? new ScriptJudged(n) : null);
