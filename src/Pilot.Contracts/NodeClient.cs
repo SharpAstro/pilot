@@ -567,6 +567,12 @@ public sealed class NodeClient : IDisposable
     public Task<ResponseEnvelope<SetupChecks>> GetSetupChecksAsync(CancellationToken cancellationToken, bool refresh = false, string? only = null) =>
         GetEnvelopeAsync(NodeWire.SettingsChecksRoute + (only is not null ? $"?only={Uri.EscapeDataString(only)}" : refresh ? "?refresh=true" : ""), PilotJsonContext.Default.ResponseEnvelopeSetupChecks, cancellationToken);
 
+    /// <summary>
+    /// The same checklist as last measured, however long ago: at once, with nothing run, and with no checks where the node never measured them. A node from before this measures them for it, as for <see cref="GetSetupChecksAsync"/>.
+    /// </summary>
+    public Task<ResponseEnvelope<SetupChecks>> GetHeldSetupChecksAsync(CancellationToken cancellationToken) =>
+        GetEnvelopeAsync(NodeWire.SettingsChecksRoute + "?held=true", PilotJsonContext.Default.ResponseEnvelopeSetupChecks, cancellationToken);
+
     /// <summary>The settings page with the setup checklist filled in from its own route, for a host that shows both.</summary>
     public async Task<ResponseEnvelope<SettingsPage>> GetSettingsWithChecksAsync(CancellationToken cancellationToken)
     {
