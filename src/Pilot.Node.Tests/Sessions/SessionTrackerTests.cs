@@ -525,11 +525,150 @@ public sealed class SessionTrackerTests : IDisposable
             AgentRows.Background("a0000001-0000-4000-8000-000000000000", "summary", "working", pid: 7001, status: "busy", cwd: Escaped(NodeFolders.Summary(data))),
             AgentRows.Background("a0000002-0000-4000-8000-000000000000", "doing", "working", pid: 7002, status: "busy", cwd: Escaped(NodeFolders.Doing(data))),
             AgentRows.Background("a0000003-0000-4000-8000-000000000000", "idea", "working", pid: 7003, status: "busy", cwd: Escaped(NodeFolders.OneShot(data))),
+            AgentRows.Background("a0000005-0000-4000-8000-000000000000", "script", "working", pid: 7005, status: "busy", cwd: Escaped(NodeFolders.ScriptReview(data))),
             AgentRows.Background("a0000004-0000-4000-8000-000000000000", "se1-real", "working", pid: 7004, status: "busy"));
 
         await tracker.PollAsync(Ct);
 
         _state.Sessions().Select(r => r.Name).ShouldBe(["se1-real"]);
+    }
+
+    private static SessionRow Stored(int number, DateTimeOffset started, DateTimeOffset? ended = null, DateTimeOffset? answered = null, string? flight = null) => new()
+    {
+        Id = $"{number:x8}", SessionId = $"{number:x8}-0000-4000-8000-000000000000", Name = $"s{number}", Kind = SessionKind.Background, Cwd = "/work", Role = SessionRole.Worker, Flight = flight,
+        ContextTokens = 0, ContextWindow = 1, State = SessionState.Ended, SpendWeighted = 0, StartedAt = started, EndedAt = ended, LastResponseAt = answered,
+    };
+
+    private async Task<string[]> LeftAfterARestartAsync(int polls = 1, string listing = "[]")
+    {
+        var restarted = new SessionTracker(_state, _agents, _profile.Options(), () => false, _time, NullLogger<SessionTracker>.Instance);
+        _agents.Json = listing;
+        for (var i = 0; i < polls; i++)
+        {
+            await restarted.PollAsync(Ct);
+        }
+        return [.. _state.Sessions().Select(r => r.Name).Order(StringComparer.Ordinal)];
+    }
+
+    /// <summary>An ended row's age is counted from its end, its last answer or its start, never from the node's own start: a node restarted more often than the retention kept every row.</summary>
+    [Fact]
+    public async Task AnEndedRowOlderThanTheRetentionGoesAtTheFirstPollAfterARestart()
+    {
+        var old = Start - SessionTrackerOptions.DefaultEndedRetention - TimeSpan.FromHours(1);
+        var recent = Start - TimeSpan.FromHours(1);
+        _state.PutSession(Stored(1, old - TimeSpan.FromDays(1), ended: old));
+        _state.PutSession(Stored(2, old - TimeSpan.FromDays(1), answered: old));
+        _state.PutSession(Stored(3, old));
+        _state.PutSession(Stored(4, old, ended: recent));
+        _state.PutSession(Stored(5, old, answered: recent));
+        _state.PutSession(Stored(6, recent));
+
+        (await LeftAfterARestartAsync()).ShouldBe(["s4", "s5", "s6"]);
+    }
+
+    [Theory]
+    [InlineData(FlightState.Flying, true)]
+    [InlineData(FlightState.Landed, false)]
+    public async Task AnOldEndedRowStaysOnlyWhileItsFlightIsInTheAir(FlightState state, bool stays)
+    {
+        _state.PutFlight(new FlightRow
+        {
+            Code = "PIL5", Repo = "pilot", RepoPath = "/r/pilot", Issue = 5, Branch = "flight/pil5", Worktree = "/r/pilot/pil5", Base = "origin/main", State = state, CreatedAt = Start,
+        });
+        _state.PutSession(Stored(1, Start - TimeSpan.FromDays(5), flight: "pil5"));
+
+        (await LeftAfterARestartAsync()).Length.ShouldBe(stays ? 1 : 0);
+    }
+
+    [Theory]
+    [InlineData("fixer job")]
+    [InlineData("fixer name")]
+    [InlineData("open job")]
+    [InlineData("untold job")]
+    [InlineData("designer")]
+    public async Task AnOldEndedRowStaysWhileSomethingWaitsOnIt(string waiter)
+    {
+        var row = Stored(1, Start - TimeSpan.FromDays(5));
+        _state.PutSession(row);
+        _state.PutSession(Stored(2, Start - TimeSpan.FromDays(5)));
+        switch (waiter)
+        {
+            case "fixer job":
+            case "fixer name":
+                _state.PutPrReview(new PrReviewRow
+                {
+                    Repo = "o/r", Number = 7, Url = "https://github.com/o/r/pull/7", Base = "main", Head = "abc", ClonePath = "/r/o", Worktree = "/r/o/w",
+                    Reviewer = "rev", State = PrReviewState.Reviewed, StartedAt = Start, Fixer = row.Name, FixerJob = waiter == "fixer job" ? row.Id : null,
+                });
+                break;
+            case "open job":
+            case "untold job":
+                _state.PutJob(new JobRow
+                {
+                    Id = "j1", Command = "dotnet test", Cwd = "/r/w", Owner = row.SessionId, LogPath = "l", Timeout = TimeSpan.FromHours(1), StartedAt = Start,
+                    State = waiter == "open job" ? JobState.Queued : JobState.Succeeded,
+                });
+                break;
+            default:
+                _state.Designs = () => [new DesignRow { Id = "DSN-1", Title = "t", DesignerJob = row.Id }];
+                break;
+        }
+
+        (await LeftAfterARestartAsync()).ShouldBe(["s1"]);
+    }
+
+    /// <summary>A completed job stays in the listing, where its transcript's age forgets it: not while something waits on it.</summary>
+    [Theory]
+    [InlineData(FlightState.Flying, true)]
+    [InlineData(FlightState.Landed, false)]
+    public async Task AListedOldEndedSessionStaysOnlyWhileItsFlightIsInTheAir(FlightState state, bool stays)
+    {
+        _state.PutFlight(new FlightRow
+        {
+            Code = "PIL5", Repo = "pilot", RepoPath = "/r/pilot", Issue = 5, Branch = "flight/pil5", Worktree = "/r/pilot/pil5", Base = "origin/main", State = state, CreatedAt = Start,
+        });
+        // A listed row takes its flight from its name, as a leg's worker is named.
+        var row = Stored(1, Start - TimeSpan.FromDays(5), flight: "PIL5") with { Name = "PIL5 node" };
+        _state.PutSession(row);
+        var old = (Start - TimeSpan.FromDays(5)).ToUnixTimeMilliseconds();
+
+        var left = await LeftAfterARestartAsync(polls: 2, listing: AgentRows.List(AgentRows.Background(row.SessionId, row.Name, "done", startedAt: old)));
+
+        left.Length.ShouldBe(stays ? 1 : 0);
+    }
+
+    /// <summary>A session the node did not start has no ledger entry: its row keeps when it ended all the same, so a restart counts its age from there.</summary>
+    [Fact]
+    public async Task ARowKeepsWhenItEndedUntilItRunsAgain()
+    {
+        var live = AgentRows.List(AgentRows.Interactive(AgentRows.SessionA, 4242, "by-hand"));
+        _agents.Json = live;
+        await PollAsync();
+        _time.Advance(TimeSpan.FromDays(3));
+        _agents.Json = "[]";
+
+        await PollAsync();
+
+        _state.Sessions().ShouldHaveSingleItem().EndedAt.ShouldBe(Start + TimeSpan.FromDays(3));
+
+        _agents.Json = live;
+        await PollAsync();
+
+        _state.Sessions().ShouldHaveSingleItem().EndedAt.ShouldBeNull();
+    }
+
+    /// <summary>The thousands of rows a store holds from before go over several polls, so none of them holds the state for long.</summary>
+    [Fact]
+    public async Task OnePollForgetsNoMoreThanItsShareAndTheNextOnesTheRest()
+    {
+        const int extra = 50;
+        for (var i = 1; i <= (2 * SessionTracker.MostForgottenPerPoll) + extra; i++)
+        {
+            _state.PutSession(Stored(i, Start - TimeSpan.FromDays(5)));
+        }
+
+        (await LeftAfterARestartAsync()).Length.ShouldBe(SessionTracker.MostForgottenPerPoll + extra);
+        (await LeftAfterARestartAsync(polls: 2)).ShouldBeEmpty();
     }
 
     [Fact]

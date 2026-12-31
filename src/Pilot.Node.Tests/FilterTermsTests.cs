@@ -1,3 +1,4 @@
+using System.Reflection;
 using Pilot.Node.Flights;
 using Shouldly;
 using Xunit;
@@ -27,6 +28,33 @@ public sealed class FilterTermsTests : IDisposable
     }
 
     private static bool Hit(FilterTerms.Project p, string filter) => FilterTerms.Expression(filter).All(t => FilterTerms.Matches(t, p));
+
+    /// <summary>The parses kept for the node's life hold no source text: with it they were the largest thing in its memory (74 MB on DE1, 2026-12-31).</summary>
+    [Fact]
+    public void TheKeptParseHoldsNoSourceText()
+    {
+        var project = Load("""
+            namespace N;
+            [Trait("Category", "Slow")]
+            public class HeldTests { [Fact] public void A() { } }
+            """);
+
+        var kept = project.Files.ShouldHaveSingleItem();
+        kept.ShouldBe(new FilterTerms.SourceFile(Path.Combine(_root, "T", "A.cs"), Slow: true, Invariant: false));
+        // What the cache keeps, member by member: a text kept again in any of these shows as a new member.
+        Members(typeof(FilterTerms.ParsedFile)).ShouldBe(["File:SourceFile", "Length:Int64", "Types:TypeInfo[]", "WrittenUtc:DateTime"]);
+        Members(typeof(FilterTerms.SourceFile)).ShouldBe(["Invariant:Boolean", "Path:String", "Slow:Boolean"]);
+        Members(typeof(FilterTerms.TypeInfo)).Where(m => m.EndsWith(":String", StringComparison.Ordinal)).ShouldBe(["Chain:String", "File:String", "Ns:String", "Simple:String"]);
+
+        project.TextOf(kept.Path).ShouldContain("class HeldTests");
+        project.TextOf(Path.Combine(_root, "T", "Other.cs")).ShouldBe("");
+    }
+
+    // Every instance field as "name:type", an auto-property's by the property's name.
+    private static string[] Members(Type type) =>
+        [.. type.GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
+            .Select(f => $"{(f.Name.StartsWith('<') ? f.Name[1..f.Name.IndexOf('>')] : f.Name)}:{f.FieldType.Name}")
+            .Order(StringComparer.Ordinal)];
 
     [Fact]
     public void ASourceIsLexedOnceWhileItStandsAndAgainOnceItChanges()

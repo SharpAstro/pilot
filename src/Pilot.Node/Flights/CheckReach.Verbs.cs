@@ -321,9 +321,6 @@ public static partial class CheckReach
     [GeneratedRegex(@"[A-Z][a-z]+|[a-z]+|[A-Z]+(?![a-z])")]
     private static partial Regex CamelPart();
 
-    [GeneratedRegex(@"Trait\s*\(\s*""Category""\s*,\s*(?:""Slow""|[\w.]*\bSlow\b)")]
-    private static partial Regex SlowTrait();
-
     // The non-abstract test classes of the project with a Slow test (the trait on a method, the class or a base class, read by the file) whose
     // file names Verbs.X for a reached verb or a reached card kind; at most MaxSlowClassesPerProject, the files naming most of the change's
     // identifiers first, and how many were left.
@@ -345,9 +342,9 @@ public static partial class CheckReach
         // The changed identifiers and their camel-case parts (NotesLegRefusal: Notes, Refusal): a class about the same thing shares a part.
         var tokens = idents.Concat(idents.SelectMany(i => CamelPart().Matches(i).Select(m => m.Value).Where(p => p.Length >= 4)))
             .Distinct(StringComparer.Ordinal).ToList();
-        string TextOf(FilterTerms.TypeInfo t) => project.Files.FirstOrDefault(f => f.Path == t.File).Text ?? "";
+        string TextOf(FilterTerms.TypeInfo t) => project.TextOf(t.File);
         bool IsSlow(FilterTerms.TypeInfo t, HashSet<FilterTerms.TypeInfo> seen) =>
-            seen.Add(t) && (SlowTrait().IsMatch(TextOf(t)) || t.Bases.SelectMany(b => byName[b]).Any(b => IsSlow(b, seen)));
+            seen.Add(t) && (project.FileOf(t.File) is { Slow: true } || t.Bases.SelectMany(b => byName[b]).Any(b => IsSlow(b, seen)));
         var candidates = project.Types
             .Where(t => !t.Abstract && FilterTerms.Inherited(t, byName, []).Count > 0 && naming.IsMatch(TextOf(t)) && IsSlow(t, []))
             .Select(t => (Name: ClassName(t), Text: TextOf(t)))

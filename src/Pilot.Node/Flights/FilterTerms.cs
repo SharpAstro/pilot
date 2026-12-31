@@ -40,8 +40,44 @@ public static partial class FilterTerms
 
         internal List<TypeInfo> Types { get; } = [];
 
-        internal List<(string Path, string Text)> Files { get; } = [];
+        internal List<SourceFile> Files { get; } = [];
+
+        private readonly Dictionary<string, SourceFile> _byPath = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, string> _texts = new(StringComparer.Ordinal);
+
+        internal void Add(SourceFile file)
+        {
+            Files.Add(file);
+            _byPath[file.Path] = file;
+        }
+
+        /// <summary>The source file at <paramref name="path"/>; null when it is none of the project's.</summary>
+        internal SourceFile? FileOf(string path) => _byPath.GetValueOrDefault(path);
+
+        /// <summary>
+        /// The text of one of the project's files, read from disk when first asked and kept as long as this project, which one check makes and drops.
+        /// Empty for a file that is none of its or is gone since.
+        /// </summary>
+        internal string TextOf(string path)
+        {
+            if (_texts.TryGetValue(path, out var text))
+            {
+                return text;
+            }
+            try
+            {
+                text = _byPath.ContainsKey(path) ? File.ReadAllText(path) : "";
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                text = "";
+            }
+            return _texts[path] = text;
+        }
     }
+
+    /// <summary>A source file of a project: whether it carries a test's Slow and Invariant traits. Its text is <see cref="Project.TextOf"/>.</summary>
+    internal sealed record SourceFile(string Path, bool Slow, bool Invariant);
 
     internal sealed class TypeInfo
     {
@@ -272,7 +308,7 @@ public static partial class FilterTerms
                 foreach (var file in Sources(folder))
                 {
                     var parsed = Parsed(file);
-                    project.Files.Add((file, parsed.Text));
+                    project.Add(parsed.File);
                     project.Types.AddRange(parsed.Types);
                 }
             }
@@ -305,11 +341,13 @@ public static partial class FilterTerms
         return project;
     }
 
-    // A source file's text and the types it declares, read and lexed once while the file stands (its length and write time): every
+    // The types a source file declares and its traits, read and lexed once while the file stands (its length and write time): every
     // plan check read and lexed every test source of the projects it names again, and FilterTerms.Lex was 45 of the 408 MB the node
     // put on the large object heap in 30 s (DE1, 2026-11-28, pilot #1443). A type is only read once declared, so one is shared.
     // Each plane is a folder of its own, so the files of planes long gone would stay: past MaxParsed files the cache starts again.
-    private sealed record ParsedFile(long Length, DateTime WrittenUtc, string Text, TypeInfo[] Types);
+    // Never the text: with it the cache was 74 of the 292 MB live on DE1 (2,927 files, 2026-12-31), kept for a few checks a day. A check that
+    // needs a text reads it again (Project.TextOf), which the OS's file cache makes cheap.
+    internal sealed record ParsedFile(long Length, DateTime WrittenUtc, SourceFile File, TypeInfo[] Types);
 
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, ParsedFile> s_parsed = new(StringComparer.Ordinal);
 
@@ -326,7 +364,7 @@ public static partial class FilterTerms
         var text = File.ReadAllText(file);
         var types = new List<TypeInfo>();
         Declare(text, file, types);
-        var parsed = new ParsedFile(length, written, text, [.. types]);
+        var parsed = new ParsedFile(length, written, new SourceFile(file, SlowTrait().IsMatch(text), InvariantTrait().IsMatch(text)), [.. types]);
         if (s_parsed.Count >= MaxParsed)
         {
             s_parsed.Clear();
@@ -334,6 +372,12 @@ public static partial class FilterTerms
         s_parsed[file] = parsed;
         return parsed;
     }
+
+    [GeneratedRegex(@"Trait\s*\(\s*""Category""\s*,\s*(?:""Slow""|[\w.]*\bSlow\b)")]
+    private static partial Regex SlowTrait();
+
+    [GeneratedRegex(@"Trait\s*\([^)]*Invariant")]
+    private static partial Regex InvariantTrait();
 
     internal static List<string> Inherited(TypeInfo type, ILookup<string, TypeInfo> byName, HashSet<TypeInfo> seen)
     {
@@ -899,7 +943,7 @@ public static partial class FilterTerms
                 var use = new Regex($@"\b{Regex.Escape(word)}\b");
                 var users = project.Types
                     .Where(t => project.TestClasses.Contains(t.Simple)
-                        && project.Files.Any(f => f.Path == t.File && use.IsMatch(f.Text)))
+                        && use.IsMatch(project.TextOf(t.File)))
                     .Select(t => t.Simple).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).Take(5).ToList();
                 return $"the done-when names {word}, a class of {project.Name} that holds no test (a helper), so a filter on it runs nothing" +
                     (users.Count > 0 ? $"; the test classes that use it are {string.Join(", ", users)}: name one of them" : "") +
