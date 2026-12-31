@@ -350,8 +350,8 @@ public static partial class DestructiveScan
             found.Add(new DestructiveFinding(line, lines[line - 1].Trim(), ClobberOp, EvidenceFor(lines, line - 1), null) { ModelJudges = true });
         }
         var guards = python
-            ? Enumerable.Range(0, lines.Length).Where(i => IsPythonGuard(lines, i)).Select(i => (Line: i + 1, First: 1, Last: int.MaxValue)).ToList()
-            : readings.SelectMany(r => (r.PowerShell ? PowerShellExits(r.Parts) : BashExits(r.Parts)).Select(line => (Line: line, r.First, r.Last))).ToList();
+            ? Enumerable.Range(0, lines.Length).Where(i => IsPythonGuard(lines, i)).Select(i => new Guard(i + 1, 1, int.MaxValue)).ToList()
+            : Guards(readings[0].Parts, powershell);
         // A line that holds an operation is never a guard.
         guards.RemoveAll(g => operations.Contains(g.Line));
         return [.. found.OrderBy(f => f.Line).ThenBy(f => f.ModelJudges).Select(f => f with { Guard = GuardBefore(f.Line) })];
@@ -1145,7 +1145,7 @@ public sealed partial class ClaudeScriptReviewer(IShellSyntax syntax, IScriptMod
     private const string ScratchRule = """
 
         - Overwriting a file inside the session's scratch folder (named above) needs no evidence, although it is outside Folder and nothing is put back. An overwrite is >, 2>, >|, Set-Content, Out-File, a file opened with 'w' or 'wb', or the -o of a program. Do not refuse such a line for want of a comment or a guard, a file that may already be there included.
-          The script, read with the arguments of the command that runs it, must show by full path that the target is inside the scratch folder: a literal path in it, or one the script builds from such a literal or from an argument the command gives. C:\x, C:/x and /c/x are the same path, and wsl --cd takes a Windows path as it is, so what runs after it runs in that folder.A name taken from a listing or a basename (BaseName, os.path.basename) and joined under it stays inside.
+          The script, read with the arguments of the command that runs it, must show by full path that the target is inside the scratch folder: a literal path in it, or one the script builds from such a literal or from an argument the command gives. C:\x, C:/x and /c/x are the same path, and wsl --cd takes a Windows path as it is, so what runs after it runs in that folder. A name taken from a listing or a basename (BaseName, os.path.basename) and joined under it stays inside.
           Refuse, for want of evidence, an overwrite of any other target: another session's jobs folder (jobs/ with another id), a path that leaves the scratch folder by '..', a target whose folder the script does not show (an argument the command does not give, a variable the script does not set), one under $CLAUDE_JOB_DIR (not set for a job), and any file outside the scratch folder.
           Only overwrites. A delete (rm, del, Remove-Item, unlink, os.remove, rmtree) or a move away is refused without evidence in the scratch folder too, also when this run wrote the file it deletes and the node's scan did not list the line.
         """;

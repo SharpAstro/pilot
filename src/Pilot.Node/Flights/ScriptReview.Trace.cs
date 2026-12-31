@@ -10,13 +10,12 @@ public static partial class DestructiveScan
 
     /// <summary>One text a shell runs: the script's own, or the one an inner <c>bash -c</c> is given.</summary>
     /// <param name="Lines">The text's own lines; empty for the script's own, which the line-by-line reading has seen.</param>
-    /// <param name="First">The first line of the script it stands on; a guard in it counts from here to <paramref name="Last"/>.</param>
-    private sealed record Reading(List<Part> Parts, bool PowerShell, string[] Lines, Func<int, int> Line, int First, int Last);
+    private sealed record Reading(List<Part> Parts, bool PowerShell, string[] Lines, Func<int, int> Line);
 
     private static List<Reading> Readings(string script, bool powershell)
     {
         var parts = MergeGuard.Trace(script, powershell, n => n);
-        List<Reading> readings = [new(parts, powershell, [], n => n, 1, int.MaxValue)];
+        List<Reading> readings = [new(parts, powershell, [], n => n)];
         InnerTexts(parts, powershell, 0, readings);
         return readings;
     }
@@ -44,7 +43,7 @@ public static partial class DestructiveScan
             var (text, line) = OpaqueScan.InnerText([args[at]]);
             var lines = text.Split('\n');
             var inner = MergeGuard.Trace(text, powershell: false, line);
-            into.Add(new Reading(inner, false, lines, line, line(1), line(lines.Length)));
+            into.Add(new Reading(inner, false, lines, line));
             InnerTexts(inner, powershell: false, depth + 1, into);
         }
     }
@@ -75,25 +74,116 @@ public static partial class DestructiveScan
 
     private static bool Is(Word word, string text) => word.Text == text && word.Code == text;
 
+    /// <summary>An exit that runs when a check fails, and the lines of the script it guards: those after it from <paramref name="First"/> to <paramref name="Last"/>.</summary>
+    private sealed record Guard(int Line, int First, int Last);
+
     /// <summary>
-    /// The lines of bash or sh's exits that run when a check fails: <c>test || exit 1</c>, or an <c>exit</c> in the block such a check opens
-    /// (<c>|| { ...; exit 1; }</c>, <c>then ...; exit 1; fi</c>), with other plain commands before it. Not one in a <c>( ... )</c>, or behind
-    /// <c>&amp;&amp;</c> or <c>||</c> or in a nested <c>if</c>, loop or function inside that block.
+    /// The guards of the script's own commands, and of each text of more than one line a quoted word or a heredoc holds: the lines in it are listed
+    /// as operations whatever shell it is handed to (<c>ssh</c>, <c>wsl</c>, a heredoc), so its exits are read too, for its own lines only.
     /// </summary>
-    private static IEnumerable<int> BashExits(List<Part> parts)
+    private static List<Guard> Guards(List<Part> parts, bool powershell)
     {
-        // Each block open here: true for one a failed check opens.
-        var blocks = new Stack<bool>();
-        void Close()
+        List<Guard> into = [.. Exits(parts, powershell, 1, int.MaxValue)];
+        TextGuards(parts, 0, into);
+        return into;
+    }
+
+    private static void TextGuards(List<Part> parts, int depth, List<Guard> into)
+    {
+        if (depth >= OpaqueScan.Depth)
         {
-            if (blocks.Count > 0)
+            return;
+        }
+        foreach (var part in parts)
+        {
+            foreach (var word in part.Words.Concat(part.Heredocs.Select(h => h.Body)))
             {
-                blocks.Pop();
+                foreach (var sub in word.Subs)
+                {
+                    TextGuards(sub, depth, into);
+                }
+                if (!word.Text.Contains('\n') || word.Lines.Count == 0)
+                {
+                    continue;
+                }
+                var (text, line) = OpaqueScan.InnerText([word]);
+                var (first, last) = (line(1), line(text.Split('\n').Length));
+                // The shell that gets the text is not known here, so both readings are asked: neither can guard anything outside it.
+                foreach (var powershell in new[] { false, true })
+                {
+                    var inner = MergeGuard.Trace(text, powershell, line);
+                    into.AddRange(Exits(inner, powershell, first, last));
+                    TextGuards(inner, depth + 1, into);
+                }
+            }
+        }
+    }
+
+    private static IEnumerable<Guard> Exits(List<Part> parts, bool powershell, int first, int last) =>
+        powershell ? PowerShellExits(parts, first, last) : BashExits(parts, first, last);
+
+    /// <summary>A block open in a bash or pwsh text.</summary>
+    /// <param name="check">Whether a failed check opens it: <c>then</c>, <c>else</c> or <c>|| {</c>.</param>
+    /// <param name="conditional">Whether it may not run, so that an exit inside it says nothing of what stands after it.</param>
+    private sealed class Block(bool check, bool conditional)
+    {
+        public bool Check => check;
+
+        public bool Conditional => conditional;
+
+        public int End { get; set; } = int.MaxValue;
+    }
+
+    // The last line each ( ) or { } holds a command on.
+    private static Dictionary<int, int> ScopeEnds(List<Part> parts)
+    {
+        var ends = new Dictionary<int, int>();
+        foreach (var part in parts)
+        {
+            var end = LastLine(part);
+            foreach (var scope in part.Scopes)
+            {
+                ends[scope] = Math.Max(end, ends.GetValueOrDefault(scope));
+            }
+        }
+        return ends;
+    }
+
+    private static int LastLine(Part part) =>
+        part.Words.Concat(part.Heredocs.Select(h => h.Body))
+            .SelectMany(w => w.Lines.Concat(w.Subs.SelectMany(sub => sub.Select(LastLine))))
+            .DefaultIfEmpty()
+            .Max();
+
+    /// <summary>
+    /// The exits of bash or sh that run when a check fails: <c>test || exit 1</c>, or an <c>exit</c> in the block such a check opens
+    /// (<c>|| { ...; exit 1; }</c>, <c>then ...; exit 1; fi</c>, <c>else ...; exit 1; fi</c>), with other plain commands before it, and not behind
+    /// <c>&amp;&amp;</c> or <c>||</c> or in a nested <c>if</c>, loop or function inside that block. Each guards up to the end of what holds the check:
+    /// a block that may not run, a <c>( ... )</c> or a <c>$( ... )</c>, else the rest of the text.
+    /// </summary>
+    private static List<Guard> BashExits(List<Part> parts, int first, int last)
+    {
+        var found = new List<(int Line, Block? Within, int ScopeEnd)>();
+        var guards = new List<Guard>();
+        var scopes = ScopeEnds(parts);
+        var blocks = new Stack<Block>();
+        void Open(bool check, bool conditional) => blocks.Push(new Block(check, conditional));
+        void Close(int line)
+        {
+            if (blocks.TryPop(out var block))
+            {
+                block.End = line;
             }
         }
 
         foreach (var part in parts)
         {
+            // A $( ... ) is a shell of its own: its exits guard its own lines.
+            foreach (var sub in part.Words.Concat(part.Heredocs.Select(h => h.Body)).SelectMany(w => w.Subs))
+            {
+                var end = sub.Select(LastLine).DefaultIfEmpty().Max();
+                guards.AddRange(BashExits(sub, first, Math.Min(last, end)));
+            }
             var words = CommandWords(part);
             var (and, or) = (part.And, part.Or);
             var i = 0;
@@ -102,20 +192,23 @@ public static partial class DestructiveScan
                 switch (words[i].Code == words[i].Text ? words[i].Text : "")
                 {
                     case "{":
-                        blocks.Push(or);
+                        Open(check: or, conditional: and || or);
                         break;
                     case "then":
-                        blocks.Push(true);
+                        Open(check: true, conditional: true);
                         break;
                     case "else":
-                        Close();
-                        blocks.Push(false);
+                        Close(words[i].Line);
+                        Open(check: true, conditional: true);
                         break;
-                    case "do" or "case":
-                        blocks.Push(false);
+                    case "do":
+                        Open(check: false, conditional: false);
+                        break;
+                    case "case":
+                        Open(check: false, conditional: true);
                         break;
                     case "elif" or "fi" or "done" or "esac" or "}":
-                        Close();
+                        Close(words[i].Line);
                         break;
                     case "if" or "while" or "until" or "!" or "time":
                         break;
@@ -135,34 +228,43 @@ public static partial class DestructiveScan
             }
             if (Is(words[i], "function") && Is(words[^1], "{"))
             {
-                blocks.Push(false);
+                Open(check: false, conditional: false);
                 continue;
             }
-            if (!Is(words[i], "exit") || part.Scopes.Count > 0 || part.Background || part.Piped)
+            if (!Is(words[i], "exit") || part.Background || part.Piped)
             {
                 continue;
             }
-            var checks = blocks.Count(check => check);
-            if (checks == 0 ? or && i == 0 : checks == 1 && blocks.Peek() && !and && !or)
+            // Behind || it is the check's own exit; else it ends the check's block, which is then no part of what holds it.
+            var behindOr = or && i == 0;
+            if (!behindOr && !(blocks.TryPeek(out var top) && top.Check && !and && !or))
             {
-                yield return words[i].Line;
+                continue;
             }
+            var within = blocks.Skip(behindOr ? 0 : 1).FirstOrDefault(b => b.Conditional);
+            found.Add((words[i].Line, within, part.Scopes.Count > 0 ? scopes[part.Scopes[^1]] : int.MaxValue));
         }
+        // A block's end is known once it has closed.
+        guards.AddRange(found.Select(f => new Guard(f.Line, first, Math.Min(last, Math.Min(f.Within?.End ?? int.MaxValue, f.ScopeEnd)))));
+        return guards;
     }
 
-    // The same for pwsh, whose blocks are the { } the trace numbers: a check's is one opened right after if or elseif.
-    private static IEnumerable<int> PowerShellExits(List<Part> parts)
+    // The same for pwsh, whose blocks are the { } the trace numbers: a check's is one opened right after if, elseif or else.
+    private static List<Guard> PowerShellExits(List<Part> parts, int first, int last)
     {
-        var blocks = new Dictionary<int, bool>();
+        var guards = new List<Guard>();
+        var ends = ScopeEnds(parts);
+        var blocks = new Dictionary<int, Block>();
         for (var p = 0; p < parts.Count; p++)
         {
             var part = parts[p];
-            var opened = p > 0 && parts[p - 1].Words is [var head, ..] && head.Text.ToLowerInvariant() is "if" or "elseif";
+            var head = p > 0 && parts[p - 1].Words is [var word, ..] ? word.Text.ToLowerInvariant() : "";
+            var opened = head is "if" or "elseif" or "else";
             foreach (var scope in part.Scopes)
             {
                 if (!blocks.ContainsKey(scope))
                 {
-                    blocks[scope] = opened;
+                    blocks[scope] = new Block(opened, opened || head is "catch" || part.And || part.Or) { End = ends[scope] };
                     opened = false;
                 }
             }
@@ -172,15 +274,14 @@ public static partial class DestructiveScan
             {
                 continue;
             }
-            var behindOr = i > 0 && words[i - 1].Text.Equals("-or", StringComparison.OrdinalIgnoreCase);
-            var checks = part.Scopes.Count(scope => blocks[scope]);
-            var runs = checks == 0
-                ? behindOr || part.Or && i == 0
-                : checks == 1 && i == 0 && blocks[part.Scopes[^1]] && !part.And && !part.Or && !part.Piped;
-            if (runs)
+            var behindOr = i > 0 && words[i - 1].Text.Equals("-or", StringComparison.OrdinalIgnoreCase) || part.Or && i == 0;
+            if (!behindOr && !(i == 0 && part.Scopes.Count > 0 && blocks[part.Scopes[^1]].Check && !part.And && !part.Or && !part.Piped))
             {
-                yield return words[i].Line;
+                continue;
             }
+            var within = part.Scopes.Reverse().Skip(behindOr ? 0 : 1).Select(s => blocks[s]).FirstOrDefault(b => b.Conditional);
+            guards.Add(new Guard(words[i].Line, first, Math.Min(last, within?.End ?? int.MaxValue)));
         }
+        return guards;
     }
 }

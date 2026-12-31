@@ -3556,11 +3556,15 @@ overwrite, so is the model's to judge; a guard it did not see is named "none see
 `>|`, `1>|` or `2>|` to anything but `/dev/null`, since an overwrite in some folders needs no evidence (below). `git checkout -- <path>` and
 `git restore` are not in its list.
 **A guard** is an exit that runs when a check fails: `test || exit 1`, `cmd -or exit`, or an `exit` in the block such a check opens
-(`|| { echo no; exit 1; }`, `if ...; then echo no; exit 1; fi`, `if (...) { Write-Output no; exit 1 }`), on one line or several, with other plain
-commands before it. No guard is an exit in quoted text, after the block has closed, in a `( ... )`, or behind `&&` or `||` or in a nested `if`,
-loop or function inside the block. A line that holds a destructive operation is no guard.
+(`|| { echo no; exit 1; }`, `if ...; then echo no; exit 1; fi`, `if (...) { Write-Output no; exit 1 }`, an `else` too), on one line or several,
+with other plain commands before it. No guard is an exit in quoted text on one line, or one behind `&&` or `||` or in a nested `if`, loop or
+function inside the block. **A guard counts up to the end of what holds its check:** inside an `if`, `else`, `case`, `catch` or `&&`/`||` block,
+a `( ... )` or a `$( ... )`, only for the lines up to where that ends; a loop or a function body does not end it. A line that holds a destructive
+operation is no guard.
 **The text of `bash -c` and `sh -c`** (also `-lc`, a path or `.exe`, and nested a few deep) is read on top of the lines, at the script's own line
-numbers, with that line's evidence. A guard inside such a text counts for that text's lines alone, since its exit leaves only the inner shell.
+numbers, with that line's evidence.
+**A text of more than one line in quotes or a heredoc** (what `ssh`, `wsl` or `bash <<'EOF'` is given) has its own guards read too. They count for
+that text's lines alone, since its exit leaves only the shell that runs it.
 **An overwrite in the scratch folder needs none** (#2152): `>`, `2>`, `Set-Content`, `Out-File`, a file opened to write or a program's `-o`, when
 the text shows by full path that the target is inside the scratch folder of the session that hands the script over
 (`<Claude profile>/jobs/<id>/tmp`), or inside a folder the script itself makes new in this run (`mktemp -d`, `tempfile.mkdtemp`, a `mkdir` that

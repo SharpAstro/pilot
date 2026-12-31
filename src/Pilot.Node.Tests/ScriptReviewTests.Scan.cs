@@ -96,6 +96,8 @@ public sealed partial class ScriptReviewTests
     [InlineData("if (-not $ok) { Write-Output no; exit 1 }\nRemove-Item -Recurse x", "pwsh", 1)]
     [InlineData("if (-not $ok) {\n    Write-Output no\n    exit 1\n}\nRemove-Item -Recurse x", "pwsh", 3)]
     [InlineData("if (-not $ok) {\n    Get-ChildItem | ForEach-Object { $_.Name }\n    exit 1\n}\nRemove-Item -Recurse x", "pwsh", 3)]
+    [InlineData("if a; then :; else echo x; exit 1; fi\nrm -rf x", Sh, 1)]
+    [InlineData("if (Test-Path x) { Write-Output a } else { exit 1 }\nRemove-Item -Recurse x", "pwsh", 1)]
     public void AnExitBehindOtherCommandsOfAFailedCheckIsAGuard(string script, string shell, int line)
     {
         DestructiveScan.Scan(script, shell).ShouldHaveSingleItem().Guard.ShouldNotBeNull().ShouldStartWith($"line {line}:");
@@ -116,13 +118,62 @@ public sealed partial class ScriptReviewTests
     [InlineData("a || { f() { exit 1; }; }\nrm -rf x", Sh)]
     [InlineData("a || { case $x in y) exit 1;; esac; }\nrm -rf x", Sh)]
     [InlineData("a && { echo x; exit 1; }\nrm -rf x", Sh)]
-    [InlineData("if a; then :; else echo x; exit 1; fi\nrm -rf x", Sh)]
     [InlineData("if ($x) { Write-Output 'no; exit 1' }\nRemove-Item -Recurse x", "pwsh")]
     [InlineData("if ($x) { Write-Output a }\nexit 0\nRemove-Item -Recurse x", "pwsh")]
     [InlineData("if ($x) { foreach ($y in $z) { exit 1 } }\nRemove-Item -Recurse x", "pwsh")]
     [InlineData("if ($x) { function f { exit 1 } }\nRemove-Item -Recurse x", "pwsh")]
     [InlineData("if ($x) { git diff && exit 1 }\nRemove-Item -Recurse x", "pwsh")]
     public void AnExitThatNoFailedCheckRunsIsNoGuard(string script, string shell)
+    {
+        DestructiveScan.Scan(script, shell).ShouldHaveSingleItem().Guard.ShouldBeNull();
+    }
+
+    // A guard counts up to the end of what holds its check.
+    [Theory]
+    [InlineData("if [ -n x ]; then\ntest -d x || exit 1\nrm -rf x\nfi", Sh, 2)]
+    [InlineData("if [ -n x ]; then\nif [ ! -d x ]; then exit 1; fi\nrm -rf x\nfi", Sh, 2)]
+    [InlineData("if ($IsWindows) {\nif (-not (Test-Path x)) { exit 1 }\nRemove-Item -Recurse x\n}", "pwsh", 2)]
+    [InlineData("if ($IsWindows) {\nif (-not (Test-Path x)) {\nexit 1\n}\nRemove-Item -Recurse x\n}", "pwsh", 3)]
+    [InlineData("( cd y || exit 1\nrm -rf x )", Sh, 1)]
+    [InlineData("(\ntest -d x || exit 1\nrm -rf x\n)", Sh, 2)]
+    [InlineData("y=$(cd y || exit 1\nrm -rf x)", Sh, 1)]
+    public void AGuardInTheSameBlockAsTheDeleteCounts(string script, string shell, int line)
+    {
+        DestructiveScan.Scan(script, shell).ShouldHaveSingleItem().Guard.ShouldNotBeNull().ShouldStartWith($"line {line}:");
+    }
+
+    [Theory]
+    [InlineData("if [ -n x ]; then\ntest -d x || exit 1\nfi\nrm -rf x", Sh)]
+    [InlineData("if [ -n x ]; then\nif [ ! -d x ]; then exit 1; fi\nfi\nrm -rf x", Sh)]
+    [InlineData("if ($IsWindows) {\nif (-not (Test-Path x)) { exit 1 }\n}\nRemove-Item -Recurse x", "pwsh")]
+    [InlineData("( test -d x || exit 1 )\nrm -rf x", Sh)]
+    [InlineData("y=$(cd y || exit 1)\nrm -rf x", Sh)]
+    [InlineData("a && {\ntest -d x || exit 1\n}\nrm -rf x", Sh)]
+    public void AGuardInABlockThatHasEndedDoesNot(string script, string shell)
+    {
+        DestructiveScan.Scan(script, shell).ShouldHaveSingleItem().Guard.ShouldBeNull();
+    }
+
+    // A text handed to another shell: its deletes are listed, so its guards are read.
+    [Theory]
+    [InlineData("bash <<'EOF'\ntest -d x || exit 1\nrm -rf x\nEOF", Sh, 2)]
+    [InlineData("ssh pi bash -s <<'EOF'\ntest -d x || exit 1\nrm -rf x\nEOF", Sh, 2)]
+    [InlineData("ssh pi 'test -d x || exit 1\nrm -rf x'", Sh, 1)]
+    [InlineData("ssh pi 'test -d x || exit 1\nrm -rf x'", "pwsh", 1)]
+    [InlineData("wsl -e bash -c 'test -d x || exit 1\nrm -rf x'", Sh, 1)]
+    [InlineData("wsl -d Ubuntu -- bash -lc 'test -d x || exit 1\nrm -rf x'", "pwsh", 1)]
+    [InlineData("$s = @'\ntest -d x || exit 1\nrm -rf x\n'@\nssh pi $s", "pwsh", 2)]
+    [InlineData("ssh pi 'if [ ! -d x ]; then exit 1; fi\nrm -rf x'", "pwsh", 1)]
+    public void AGuardInATextHandedToAnotherShellCounts(string script, string shell, int line)
+    {
+        DestructiveScan.Scan(script, shell).ShouldHaveSingleItem().Guard.ShouldNotBeNull().ShouldStartWith($"line {line}:");
+    }
+
+    [Theory]
+    [InlineData("bash <<'EOF'\ntest -d x || exit 1\nEOF\nrm -rf x", Sh)]
+    [InlineData("ssh pi 'test -d x || exit 1\ntrue'\nrm -rf x", Sh)]
+    [InlineData("wsl -e bash -c 'test -d x || exit 1\ntrue'\nrm -rf x", "pwsh")]
+    public void AGuardInATextDoesNotCountAfterIt(string script, string shell)
     {
         DestructiveScan.Scan(script, shell).ShouldHaveSingleItem().Guard.ShouldBeNull();
     }
