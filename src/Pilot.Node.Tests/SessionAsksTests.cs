@@ -329,6 +329,89 @@ public sealed class SessionAsksTests : IDisposable
         _asks.Pending().ShouldBeEmpty();
     }
 
+    private string StoreFile => SessionAsks.FileIn(Path.Combine(_root, "data"));
+
+    [Fact]
+    public async Task TheStoreKeepsOpenAsksAndThoseThatEndedUnansweredForHalfAnHour()
+    {
+        var asks = new SessionAsks(_book, _time, StoreFile);
+        var open = asks.HoldAsync(JsonDocument.Parse(Bash("one")).RootElement.Clone(), Ct);
+        var over = asks.HoldAsync(JsonDocument.Parse(Bash("two")).RootElement.Clone(), Ct);
+        var answered = asks.HoldAsync(JsonDocument.Parse(Bash("three")).RootElement.Clone(), Ct);
+        var pending = asks.Pending();
+        asks.Answer([Session], pending[2].Id, AskAnswer.Allowed).ShouldBeNull();
+        await answered;
+        asks.Heard(Session, "Stop");
+        await over;
+        await open;
+
+        var restarted = new SessionAsks(_book, _time, StoreFile);
+
+        restarted.Late(pending[1].Id).ShouldNotBeNull().ShouldSatisfyAllConditions(
+            l => l.MayStand.ShouldBeFalse(),
+            l => l.Ask.Input.GetRawText().ShouldBe(pending[1].Input.GetRawText()),
+            l => l.Ask.SessionId.ShouldBe(Session));
+        restarted.Late(pending[2].Id).ShouldBeNull();
+        _time.Advance(SessionAsks.LateWindow + TimeSpan.FromSeconds(1));
+        restarted.Late(pending[1].Id).ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task AnAskHeldWhenTheNodeStoppedMayStillStandAndDoesNotExpire()
+    {
+        var asks = new SessionAsks(_book, _time, StoreFile);
+        var held = asks.HoldAsync(JsonDocument.Parse(Bash()).RootElement.Clone(), Ct);
+        var id = asks.Pending()[0].Id;
+        asks.Stop();
+        await held;
+        _time.Advance(TimeSpan.FromHours(3));
+
+        new SessionAsks(_book, _time, StoreFile).Late(id).ShouldNotBeNull().MayStand.ShouldBeTrue();
+    }
+
+    [Fact]
+    public void ABrokenOrPartialStoreIsAnEmptyOne()
+    {
+        File.WriteAllText(StoreFile, """[{"id":"a"},{"id":"b","session":"s","tool":"Bash"}]""");
+        new SessionAsks(_book, _time, StoreFile).Late("b").ShouldBeNull();
+
+        File.WriteAllText(StoreFile, "not json");
+        new SessionAsks(_book, _time, StoreFile).Late("a").ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task ALateAllowIsAnsweredBeforeTheHookIsHeldOnceAndOnlyForTheSameCall()
+    {
+        var first = Post(Bash("one"));
+        var ask = _asks.Pending().ShouldHaveSingleItem();
+        _asks.Heard(Session, "Stop");
+        await first;
+        _asks.Grant(ask, [Session]);
+
+        var other = Post(Bash("two"));
+        _asks.Pending().ShouldHaveSingleItem().Input.GetProperty("command").GetString().ShouldBe("two");
+
+        var (status, body) = await Post(Bash("one"));
+        status.ShouldBe(StatusCodes.Status200OK);
+        Decision(body)["behavior"].ShouldNotBeNull().GetValue<string>().ShouldBe("allow");
+        _book.Of(Session).ShouldNotBeNull();
+
+        var again = Post(Bash("one"));
+        _asks.Pending().Count.ShouldBe(2);
+        _asks.Stop();
+        await Task.WhenAll(other, again);
+    }
+
+    [Fact]
+    public void ALateAllowIsGoneAfterTheWindow()
+    {
+        var ask = new SessionAsk("x", Session, null, "Bash", JsonDocument.Parse("""{"command":"one"}""").RootElement.Clone(), null, _time.GetUtcNow());
+        _asks.Grant(ask, [Session]);
+        _time.Advance(SessionAsks.LateWindow + TimeSpan.FromSeconds(1));
+
+        _asks.TakeGrant(JsonDocument.Parse(Bash("one")).RootElement).ShouldBeNull();
+    }
+
     [Theory]
     [InlineData("some-worker", true)]
     [InlineData("du1-watchtower", false)]

@@ -147,10 +147,36 @@ public sealed class SessionAskCardTests
     }
 
     [Theory]
-    [InlineData("closed")]
     [InlineData("hook")]
     [InlineData("gone")]
-    public async Task TheCardClosesWithItsReasonHoweverTheAskEnds(string how)
+    public async Task TheCardClosesAsEndedByItselfWhenTheSessionWentOn(string how)
+    {
+        var held = _asks.HoldAsync(Bash(), Ct);
+        var id = Card().Id;
+
+        if (how == "hook")
+        {
+            _asks.Heard(Session, "Stop");
+        }
+        else
+        {
+            _time.Advance(SessionAsks.Settles);
+            _asks.Looked(_time.GetUtcNow(), []);
+            _asks.Looked(_time.GetUtcNow(), []);
+        }
+        await held;
+
+        var card = _state.Cards().Single(c => c.Id == id);
+        card.State.ShouldBe(CardState.Closed);
+        card.Outcome.ShouldNotBeNull().ShouldStartWith("ended by itself at ");
+        card.Outcome.ShouldEndWith(", the session went on");
+    }
+
+    [Theory]
+    [InlineData("closed")]
+    [InlineData("bound")]
+    [InlineData("stopping")]
+    public async Task TheCardStaysWhenTheHookGoesAndRingsOnceTheSessionIsSeenStillWaiting(string how)
     {
         using var closed = new CancellationTokenSource();
         var held = _asks.HoldAsync(Bash(), closed.Token);
@@ -160,19 +186,25 @@ public sealed class SessionAskCardTests
         {
             await closed.CancelAsync();
         }
-        else if (how == "hook")
+        else if (how == "bound")
         {
-            _asks.Heard(Session, "Stop");
+            _time.Advance(SessionAsks.Bound);
         }
         else
         {
             _asks.Stop();
         }
         await held;
+        _cards.Look(_time.GetUtcNow(), Patience);
+        Card().Id.ShouldBe(id);
 
-        var card = _state.Cards().Single(c => c.Id == id);
-        card.State.ShouldBe(CardState.Closed);
-        card.Outcome.ShouldNotBeNull().ShouldContain(how == "closed" ? "closed the request" : how == "hook" ? "went on by itself" : "node stopped");
+        _time.Advance(SessionAsks.Settles);
+        _asks.Looked(_time.GetUtcNow(), [new ClaudeAgentRow(Row, Session, 4, "/work", "background", "w", "waiting", "working", null, null)]);
+
+        var card = Card();
+        card.Bin.ShouldBe(CardBin.Ring);
+        card.Detail.ShouldNotBeNull().ShouldContain("ended without a decision");
+        card.Detail.ShouldContain(LongCommand);
     }
 
     [Fact]

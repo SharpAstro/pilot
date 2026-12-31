@@ -4004,7 +4004,29 @@ several questions or answers the lists a reviewer's design card has. **Dismiss**
 nobody answers it. Answering and dismissing are the person's: the watchtower presses them only with the person's words in
 `--why`. While an ask has its card, no `worker-waiting`, `session-waiting` or stall card stands beside it, no
 investigator is started for it, and the time an investigator itself waits at one does not count toward its 45 minutes.
-The card closes with the way the ask ended.
+A card closes when its ask is answered or its session went on; one the node merely stopped holding stays.
+
+**An answer that comes late.** Open asks, and those that ended without an answer, are kept in `session-asks.json` in the
+data folder (owner-only, and the input, which can hold a secret, goes to no log), so a restarted node knows the exact call.
+
+- **Claude Code ended the prompt itself** (its safety check, 2 minutes) or the session otherwise went on: the card closes
+  as `ended by itself at HH:MM, the session went on`. For 30 minutes an answer to that card is still taken (`pilot
+  answer`, or the watchtower with the person's words) and goes to the session as a say that says it came late.
+- **The hold is gone but the prompt still stands** (the node restarted, the 12 hour bound passed, the request was closed,
+  or a session started before the update cancelled its hook at 2 s): the card stays, and at the next look that finds the
+  session still `waiting` it rings and says that the request ended without a decision. If the look finds it went on or
+  gone, the card closes as above.
+- **Why a plain say is not enough:** `pilot say` to a background session at a prompt reports `relayed` and the session
+  stays blocked (measured on 2.1.358). Ending its process and resuming it with the words frees it: the call reads as
+  `[Tool call interrupted: ...]` and the words are its next turn. So an answer to such an ask stops the session's process
+  and resumes it, by the same path as for an idle one, so its name, model, options and jobs stay (never end-session,
+  which cancels its jobs). Only such an answer does that; any other say to a waiting session goes as before. Dismissing
+  such a card denies the same way.
+- **A late Allow once** also lets the very same call through once: the next PermissionRequest of that session (under
+  its new id after a resume) with the same tool and byte-equal input is allowed without asking, for 30 minutes. It is
+  kept in memory only, so a node restart in between asks again.
+- **An answer that does not arrive** (the say is refused or fails) leaves the card open with the reason on it, to press
+  again; no allowance is kept.
 
 - **Held:** a PermissionRequest the node does not allow itself, from a session on the node's roster (`SessionRoster`, or
   `PILOT_SESSION`), its subagents included, as the parent stands still meanwhile. Several asks of a session can be open at
