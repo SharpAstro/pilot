@@ -40,8 +40,8 @@ public sealed class EventHub(NodeState state, PageViews views, ILogger<EventHub>
 
     /// <summary>Serves one accepted socket until it closes, the client falls behind, or the node stops.</summary>
     /// <param name="elsewhere">Whether the client is on another machine (<see cref="INodeEventSink.Elsewhere"/>).</param>
-    /// <param name="remote">Whether it is connected remotely (<see cref="INodeEventSink.Remote"/>).</param>
-    public async Task ServeAsync(WebSocket socket, long? since, string? stream, CancellationToken stopping, string? scope = null, string? kind = null, bool elsewhere = false, bool remote = false)
+    /// <param name="remoteDevice">The device, when it is connected remotely (<see cref="INodeEventSink.RemoteDevice"/>).</param>
+    public async Task ServeAsync(WebSocket socket, long? since, string? stream, CancellationToken stopping, string? scope = null, string? kind = null, bool elsewhere = false, string? remoteDevice = null)
     {
         var named = ClientKinds.Parse(kind);
         var scoped = scope == SnapshotScopes.InPlay ? SnapshotScopes.InPlay : SnapshotScopes.Full;
@@ -49,7 +49,7 @@ public sealed class EventHub(NodeState state, PageViews views, ILogger<EventHub>
         {
             SnapshotSent = (ms, bytes) => logger.LogInformation("Client snapshot serialised and sent in {Ms:0.#} ms, {Bytes} bytes, client {Kind}, scope {Scope}", ms, bytes, named, scoped),
         };
-        var client = new EventClient(queue, elsewhere, remote);
+        var client = new EventClient(queue, elsewhere, remoteDevice);
         Interlocked.Increment(ref _clients);
         try
         {
@@ -173,7 +173,7 @@ public sealed class EventHub(NodeState state, PageViews views, ILogger<EventHub>
                 if (received.EndOfMessage)
                 {
                     // What a device says that is connected remotely is not heeded: it gets what is in play, and no page of it counts as looked at here.
-                    if (!client.Remote && message.Length is > 0 && message.Length <= MaxMessage && ReadPage(message.GetBuffer().AsSpan(0, (int)message.Length)) is { } said)
+                    if (client.RemoteDevice is null && message.Length is > 0 && message.Length <= MaxMessage && ReadPage(message.GetBuffer().AsSpan(0, (int)message.Length)) is { } said)
                     {
                         if (said.History is true)
                         {
@@ -208,7 +208,7 @@ public sealed class EventHub(NodeState state, PageViews views, ILogger<EventHub>
     }
 
     /// <summary>A client as <see cref="NodeState"/> sees it: a sink over its queue, dropped when it overflows.</summary>
-    private sealed class EventClient(EventStreamQueue queue, bool elsewhere, bool remote) : INodeEventSink
+    private sealed class EventClient(EventStreamQueue queue, bool elsewhere, string? remoteDevice) : INodeEventSink
     {
         public EventStreamQueue Queue { get; } = queue;
 
@@ -216,7 +216,7 @@ public sealed class EventHub(NodeState state, PageViews views, ILogger<EventHub>
 
         public bool Elsewhere => elsewhere;
 
-        public bool Remote => remote;
+        public string? RemoteDevice => remoteDevice;
 
         public bool TryWrite(byte[] message) => Queue.TryEnqueue(message);
 

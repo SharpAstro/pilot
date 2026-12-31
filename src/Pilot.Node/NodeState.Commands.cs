@@ -133,7 +133,7 @@ public sealed partial class NodeState
         lock (_gate)
         {
             var changed = new ChatChangedEvent { Seq = _seq, At = _time.GetUtcNow() };
-            WriteToSinks(changed.Seq, Serialize(changed), elsewhere: null, IsSentRemotely(changed));
+            WriteToSinks(changed.Seq, Serialize(changed), elsewhere: null, DeviceFor(changed));
         }
     }
 

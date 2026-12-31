@@ -47,6 +47,8 @@ public static class PhonePush
              "pr-fix-capped", "pr-review-no-fixer", "not-landed", "closed-with-work", "push-blocked", "move-failed", "watchtower-refused", "update", "restart-failed"]),
         new(PhoneVerdict.AtOpen, "the person's own machine or money: a process, a budget, a stop that did not take, the node's store",
             ["busy-process", "poller-caller", "over-budget", "stop-unconfirmed", "store", "investigator-ring", "investigator-bound"]),
+        new(PhoneVerdict.AtOpen, "a request from one of the person's own devices, which waits a few minutes for their approval; and when it was not them, they have to hear of it",
+            ["remote-ask"]),
         new(PhoneVerdict.AtRetell, "a ring the watchtower may settle first (a nudge, a go-around, a resume, a fold, a re-run): the person hears of it only if it is still open at its retell",
             ["worker-stopped", "merged-hold", "worker-ended", "worker-idle", "worker-failed", "worker-missing", "worker-never-turned", "review-stalled", "validation-stalled",
              "plan-stalled", "planner-asks", "nothing-to-plan", "leg-no-go", "start-cause", "start-failed", "next-step", "overlap", "pilot-md-too-long", "stopped-uncommitted", "stopped-unpushed",

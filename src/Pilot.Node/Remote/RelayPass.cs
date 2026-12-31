@@ -162,7 +162,20 @@ internal sealed class RelayPass(string folder, string machine, IRelayKeys keys, 
                 return (null, $"its certificate ended on {signed.NotAfter:d MMMM yyyy}");
             }
             using var key = keys.Open();
-            return key is null ? (null, "the key of its certificate is gone") : (signed.CopyWithPrivateKey(key), null);
+            if (key is null)
+            {
+                return (null, "the key of its certificate is gone");
+            }
+            var whole = signed.CopyWithPrivateKey(key);
+            if (!OperatingSystem.IsWindows() || keys is not SecretRelayKeys)
+            {
+                return (whole, null);
+            }
+            // Windows' TLS takes no key that is only in memory: loaded anew, it is where Windows finds it for as long as the certificate is open.
+            using (whole)
+            {
+                return (X509CertificateLoader.LoadPkcs12(whole.Export(X509ContentType.Pkcs12), password: null), null);
+            }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or CryptographicException or ArgumentException or System.ComponentModel.Win32Exception)
         {

@@ -252,6 +252,11 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
         {
             return state.Complete(command, notRemotely);
         }
+        // Whether a remote device's request is done is said by the person at this machine themselves (#774): not from another machine, by no assistant, and by the watchtower not even at their word in its chat.
+        if (Standing.IsRemoteAsk(command, state) && !(Standing.IsThePersons(command) && command.PersonsWord is null && Standing.Of(command, state, Get<Watchtower>().Name).Kind == StandingKind.Person))
+        {
+            return state.Complete(command, $"what a remote device asks for is approved by the person at {Get<NodeOptions>().Machine} themselves: on the card, in pilot's window there");
+        }
         // Who sends it decides what it may do (Standing): the lookout and a flight's session are fenced from what is the
         // person's alone (a merge or a landing by any route, a card's included; the node's settings and setup; a review posted to
         // GitHub in the person's name; the answer to an overlap), a flight's session from other flights too, and the node
@@ -1244,6 +1249,11 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
             return ClosedAlready(command, card, args);
         }
 
+        if (card.Kind == CardKinds.RemoteAsk)
+        {
+            return await AnswerRemoteAskAsync(command, card, args, cancellationToken);
+        }
+
         if (command.Verb == Verbs.Dismiss)
         {
             // An answer underway owns the card: closing it from under the answer would lose what the answer comes to (#792).
@@ -1382,11 +1392,56 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
         return await RunChoiceAsync(command, card, choice, given, inProgress, answering, cancellationToken);
     }
 
+    // A remote device's request (#774), which the person here allows, denies, or denies for good. What came of it goes to the device and into the audit log, whichever it was.
+    private async Task<CommandResult> AnswerRemoteAskAsync(CommandRequest command, CardRow card, string[] args, CancellationToken cancellationToken)
+    {
+        var approvals = Get<RemoteAccess>().Approvals;
+        var choice = command.Verb == Verbs.Answer ? ChoiceOf(card, args) : null;
+        if (command.Verb == Verbs.Answer && choice is null)
+        {
+            return state.Complete(command, $"card {card.Id} offers {string.Join(", ", card.Choices.Select((c, i) => $"{i + 1} {c.Label}"))}, not '{string.Join(' ', args).Trim()}'");
+        }
+        if (choice is not { Label: RemoteApprovals.AllowLabel })
+        {
+            approvals.Deny(card.Id, command.Who);
+            state.CloseCard(card.Id, choice?.Label ?? "dismissed", command.Who);
+            RecordCardDecision(command, card, DecisionKinds.Dismiss, choice?.Label ?? "dismissed", "");
+            return choice is { Verb: Verbs.Setup } ? await RunChoiceCommandAsync(command, card, choice, cancellationToken) : state.Complete(command, null);
+        }
+        if (approvals.Approve(card.Id, command.Who) is { } notNow)
+        {
+            return state.Complete(command, notNow);
+        }
+        state.CloseCard(card.Id, choice.Label, command.Who);
+        RecordCardDecision(command, card, DecisionKinds.Card, choice.Label, "");
+        var run = RunChoiceCommandAsync(command, card, choice, cancellationToken);
+        _ = SettleRemoteAskAsync(approvals, card.Id, run);
+        var result = await run;
+        return result.Ok ? state.Complete(command, null, waiting: result.Waiting) : state.Complete(command, $"{choice.Label} was refused: {result.Error}");
+    }
+
+    // Waits for what really comes of an allowed request, which may be queued behind another command.
+    private async Task SettleRemoteAskAsync(RemoteApprovals approvals, string card, Task<CommandResult> run)
+    {
+        try
+        {
+            var result = await run;
+            result = result.Later is { } later ? await later : result;
+            approvals.Done(card, result.Ok ? null : result.Error ?? "refused");
+        }
+        catch (Exception ex)
+        {
+            // The one who answered is told by whoever waits for the command. The card does not open again: what it asked for was cut off, and may be asked for anew.
+            approvals.Done(card, ex is OperationCanceledException ? "pilot stopped before it was done" : ex.Message, failed: true);
+            state.CloseCard(card, "it was cut off", "node");
+        }
+    }
+
     /// <summary>How long after a choice closed a card a repeat of that choice is told it is done already, rather than that the card is closed.</summary>
     internal static readonly TimeSpan RepeatAnswerWindow = TimeSpan.FromMinutes(5);
 
     // The choice an answer's args name, as the answer reads them, or null: a closed card keeps its choices to tell a repeat from another press.
-    private static CardChoice? ChoiceOf(CardRow card, string[] args) =>
+    internal static CardChoice? ChoiceOf(CardRow card, string[] args) =>
         FindChoice(card, string.Join(' ', args).Trim()) ?? (args.Length > 1 && FindChoice(card, args[0].Trim()) is { AsksFor: not null } asking ? asking : null);
 
     // A card closed already: the same choice a moment ago is that answer's repeat (ok, saying who answered and when, like a join of an

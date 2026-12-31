@@ -304,6 +304,10 @@ public sealed record Standing(StandingKind Kind, string? Flight = null, string? 
     public static bool IsAsk(CommandRequest command, NodeState state) =>
         command.Verb is Verbs.Answer or Verbs.Dismiss && CardOf(command, state) is { State: CardState.Open, Kind: CardKinds.AssistantAsk };
 
+    /// <summary>Whether <paramref name="command"/> answers or dismisses an open request of a remote device (<see cref="CardKinds.RemoteAsk"/>).</summary>
+    public static bool IsRemoteAsk(CommandRequest command, NodeState state) =>
+        command.Verb is Verbs.Answer or Verbs.Dismiss && CardOf(command, state) is { State: CardState.Open, Kind: CardKinds.RemoteAsk };
+
     /// <summary>
     /// Whether <paramref name="command"/> answers an open watchtower-refused card with its Run choice (PIL1353). Claude Code refused that very
     /// command for the watchtower, so running it is the person's: the watchtower, an assistant and a flight's session are refused it.

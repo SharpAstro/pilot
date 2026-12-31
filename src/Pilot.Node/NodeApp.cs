@@ -302,7 +302,7 @@ public static partial class NodeApp
 
             using var socket = await context.WebSockets.AcceptWebSocketAsync();
             using var stopping = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted, lifetime.ApplicationStopping);
-            await hub.ServeAsync(socket, since, stream is { Length: > 0 } ? stream : null, stopping.Token, scope, kind, NodeLan.IsRemote(context), context.Features.Get<RemotePeer>() is not null);
+            await hub.ServeAsync(socket, since, stream is { Length: > 0 } ? stream : null, stopping.Token, scope, kind, NodeLan.IsRemote(context), context.Features.Get<RemotePeer>()?.Name);
         }).OpenRemotely("Opened the live view of flights, cards and sessions");
 
         MapGrantRoutes(app);
@@ -524,7 +524,7 @@ public static partial class NodeApp
             if (context.Features.Get<RemotePeer>() is { } device)
             {
                 var remotely = context.RequestServices.GetRequiredService<RemoteAccess>();
-                var (status, refused, no) = remotely.Take(device, command, context.Request.Headers[RemoteStart.TicketHeader]);
+                var (status, refused, no, waits) = remotely.Take(device, command, context.Request.Headers[RemoteStart.TicketHeader]);
                 RemoteGate.SaysItself(context);
                 if (refused is not null)
                 {
@@ -533,6 +533,11 @@ public static partial class NodeApp
                         RemoteGate.EndAfterThis(context);
                     }
                     return Results.Json(ResponseEnvelope<CommandResult>.Fail(refused, status), PilotJsonContext.Default.ResponseEnvelopeCommandResult, statusCode: status);
+                }
+                // What is the person's alone is not done now: they are asked here, and what they say comes on the live view.
+                if (waits is not null)
+                {
+                    return Answer(remotely.Approvals.Ask(device, command, no, waits));
                 }
                 var asked = command;
                 settle = ran => remotely.SettleAsync(device, no, asked, ran);

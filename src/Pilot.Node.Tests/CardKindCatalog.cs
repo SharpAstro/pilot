@@ -325,6 +325,7 @@ internal static class CardKindCatalog
         new("pair-again", "Handled", ["NodeLan.cs"], "NoTokensTests.WhatAnOlderPilotGaveAndHeldEndsAtTheStartAndThePersonReadsHowTheTwoArePaired"),
         new("pair-turned-away", "Handled", ["NodeLan.Pairing.cs"], "PairingTests.AnAskThatIsTurnedAwayIsSaidHereOnce"),
         new("pair-code", "Ring", ["NodeLan.Asking.cs"], "PairingTests.EachMachinesCodeIsTypedOnTheOtherAndThenTheTwoTalkEncrypted", "this node asked another to be paired less than five minutes ago, and that one's code was not typed here yet", [nameof(Verbs.AnswerGrant)]),
+        new("remote-ask", "Ring", ["Remote/RemoteApprovals.cs"], "RemoteApprovalTests.ItWaitsForThePersonHereAndIsDoneWhenTheyAllowIt", "a device that is connected remotely asked for it less than five minutes ago, and the person here has not answered yet", [nameof(Verbs.Setup)]),
         new("fleet-changed", "Handled", ["NodeLan.Fleet.cs"], "OneFleetTests.WhoeverIsPairedWithOneIsPairedWithAllAndSaysSoOnALine"),
         new("fleet-unheard", "ForYou", ["NodeLan.Fleet.cs"], "OneFleetTests.OneThatHasNotHeardOfARemovalIsNamedOnACardUntilItHas"),
         new("machine-work-ended", "Handled", ["NodeLan.cs"], "PairedNodesTests.WhatAMachineHadGoingHereEndsWithItAndALineSaysWhat"),

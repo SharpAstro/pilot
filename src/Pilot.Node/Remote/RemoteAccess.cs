@@ -65,6 +65,7 @@ internal sealed class RemoteAccess : IDisposable
         (_options, _state, _lan, _signIn, _audit, _devices, _logins, _listener, _time, _logger) = (options, state, lan, signIn, audit, devices, logins, listener, time, logger);
         _on = options.Saved?.RemoteConnections ?? false;
         _tries = new RemotePace(30, TimeSpan.FromSeconds(5), time);
+        Approvals = new RemoteApprovals(state, options, time, TryWrite);
         _lan.Unpaired += OnUnpaired;
     }
 
@@ -76,6 +77,9 @@ internal sealed class RemoteAccess : IDisposable
 
     /// <summary>Called when <see cref="IsOpen"/> may have changed: whoever waits at the relay looks again whether to.</summary>
     public event Action? Changed;
+
+    /// <summary>What waits for the person's approval.</summary>
+    public RemoteApprovals Approvals { get; }
 
     /// <summary>The start of a key's fingerprint, as it is shown and logged.</summary>
     public static string ShortOf(LanPeerKey key)
@@ -113,13 +117,31 @@ internal sealed class RemoteAccess : IDisposable
                 why = on ? ex.Message : null;
             }
         }
+        if (!on)
+        {
+            Approvals.Withdraw(device: null, "remote connections were switched off");
+        }
         Changed?.Invoke();
         return why;
     }
 
-    /// <summary>Writes that pilot started with remote connections on: the setting may have been changed in the file while it did not run.</summary>
+    /// <summary>
+    /// Writes that pilot started with remote connections on: the setting may have been changed in the file while it did not run. What still waited for the person when a pilot before this one ended is over.
+    /// </summary>
     public void SayStarted()
     {
+        Approvals.CloseOld();
+        try
+        {
+            foreach (var left in _audit.Read(most: 1000).Entries.Where(e => e.Result == RemoteAuditResults.Waiting))
+            {
+                TryWrite(left with { Kind = RemoteAuditKinds.Result, Of = left.No, Sent = null, Result = RemoteAuditResults.Refused, Why = RemoteApprovals.StartedAnew });
+            }
+        }
+        catch (RemoteAuditException ex)
+        {
+            LogFailed(ex);
+        }
         if (_on)
         {
             TryWrite(Change("pilot started, with remote connections on", by: null));
@@ -154,6 +176,7 @@ internal sealed class RemoteAccess : IDisposable
             {
                 _devices.Change(device, kept => kept with { Off = true });
                 End(device, $"{called} was switched off for remote connections");
+                Approvals.Withdraw(device, $"{called} was switched off for remote connections");
             }
             _audit.Write(Change($"{called} switched {(allowed ? "on" : "off")}", by) with { Key = ShortOf(device) });
             if (allowed)
@@ -398,22 +421,24 @@ internal sealed class RemoteAccess : IDisposable
     public string Ticket(RemotePeer peer) => CountedOf(peer.Key).Tickets.Give();
 
     /// <summary>
-    /// Takes a command that came remotely: why it is refused, or the number of its line in the audit log, under which <see cref="SettleAsync"/> then writes what came of it.
+    /// Takes a command that came remotely: why it is refused, or the number of its line in the audit log, under which <see cref="SettleAsync"/> then writes what came of it. One that waits for the person comes
+    /// with what they are asked, which <see cref="RemoteApprovals.Ask"/> then does.
     /// </summary>
-    public (int Status, string? Refused, long No) Take(RemotePeer peer, CommandRequest command, string? ticket)
+    public (int Status, string? Refused, long No, RemoteQuestion? Waits) Take(RemotePeer peer, CommandRequest command, string? ticket)
     {
+        var ruling = RemoteRules.Of(command, _state);
         var asked = Asked(peer, PlainText.Line(RemoteRules.WordsOf(command, _state), most: 1000), PlainText.Line($"{command.Verb} {command.Target}"));
         var (status, why) = !CountedOf(peer.Key).Commands.Take() ? (StatusCodes.Status429TooManyRequests, "too many commands: wait a minute")
             : !CountedOf(peer.Key).Tickets.Take(ticket) ? (StatusCodes.Status409Conflict, RemoteTickets.TooLate)
-            : (StatusCodes.Status403Forbidden, RemoteRules.Refusal(command, fromCard: false, _state));
+            : (StatusCodes.Status403Forbidden, ruling.Why);
         try
         {
-            var no = _audit.Write(why is null ? asked : asked with { Result = RemoteAuditResults.Refused, Why = why });
-            return (status, why, no);
+            var no = _audit.Write(why is not null ? asked with { Result = RemoteAuditResults.Refused, Why = why } : ruling.Question is null ? asked : asked with { Result = RemoteAuditResults.Waiting });
+            return (status, why, no, ruling.Question);
         }
         catch (RemoteAuditException ex)
         {
-            return (StatusCodes.Status503ServiceUnavailable, LogFailed(ex, peer), 0);
+            return (StatusCodes.Status503ServiceUnavailable, LogFailed(ex, peer), 0, null);
         }
     }
 
@@ -490,7 +515,11 @@ internal sealed class RemoteAccess : IDisposable
 
     private Counted CountedOf(LanPeerKey device) => _counted.GetOrAdd(device, _ => new Counted(_time));
 
-    private void OnUnpaired(LanPeerKey device) => End(device, "its pairing was taken back");
+    private void OnUnpaired(LanPeerKey device)
+    {
+        End(device, "its pairing was taken back");
+        Approvals.Withdraw(device, "its pairing was taken back");
+    }
 
     private void End(LanPeerKey device, string why)
     {
@@ -557,16 +586,17 @@ internal sealed class RemoteAccess : IDisposable
         }
     }
 
-    // For what has happened already, or is refused anyway: a line that cannot be written ends the connections, and changes nothing about it.
-    private void TryWrite(RemoteAuditEntry entry)
+    // For what has happened already, or is refused anyway: a line that cannot be written ends the connections, and changes nothing about it. Why it is not written, or null.
+    private string? TryWrite(RemoteAuditEntry entry)
     {
         try
         {
             _audit.Write(entry);
+            return null;
         }
         catch (RemoteAuditException ex)
         {
-            LogFailed(ex);
+            return LogFailed(ex);
         }
     }
 

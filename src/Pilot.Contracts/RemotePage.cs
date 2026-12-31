@@ -132,6 +132,9 @@ public static class RemoteAuditResults
     public const string Refused = "refused";
     public const string Failed = "failed";
     public const string Changed = "changed";
+
+    /// <summary>It waits for the person's approval.</summary>
+    public const string Waiting = "waiting";
 }
 
 /// <summary>One line of the audit log.</summary>

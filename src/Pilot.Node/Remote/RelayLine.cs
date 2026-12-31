@@ -104,10 +104,18 @@ internal sealed class RelayLine(Uri relay, NodeOptions options, RemoteAccess acc
     }
 
     /// <summary>What is still missing before remote connections can be allowed; null when nothing is.</summary>
-    public string? Missing() =>
-        signIn.AccountNumber is null ? $"{options.Machine} is not signed in with GitHub yet (pilot settings setup {SignInKeys.Check})"
-        : pass.Read() is not (not null, _) ? $"{options.Machine} is not registered with the relay yet (pilot settings setup {RemoteKeys.Access})"
-        : null;
+    public string? Missing()
+    {
+        if (signIn.AccountNumber is null)
+        {
+            return $"{options.Machine} is not signed in with GitHub yet (pilot settings setup {SignInKeys.Check})";
+        }
+        var (certificate, why) = pass.Read();
+        using (certificate)
+        {
+            return certificate is not null ? null : $"{options.Machine} is not registered with the relay yet{(why is null ? "" : $", as {why}")} (pilot settings setup {RemoteKeys.Access})";
+        }
+    }
 
     /// <summary>Tries at once what it would only try later: something has changed.</summary>
     public void LookAgain()
@@ -148,6 +156,7 @@ internal sealed class RelayLine(Uri relay, NodeOptions options, RemoteAccess acc
         finally
         {
             access.Changed -= LookAgain;
+            access.Approvals.Withdraw(device: null, "pilot stopped");
             // Each says in the audit log that it ended.
             await Task.WhenAll(_served.Keys);
         }

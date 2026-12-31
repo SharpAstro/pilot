@@ -61,6 +61,9 @@ internal sealed class FakeRelay : IAsyncDisposable
     /// <summary>The status with which it refuses a node; null when it lets it wait.</summary>
     public int? Refuses { get; set; }
 
+    /// <summary>Whether it ends each connection as soon as it is open.</summary>
+    public bool EndsAtOnce { get; set; }
+
     /// <summary>What each node that came showed as its login, in order.</summary>
     public ConcurrentQueue<string> Shown { get; } = [];
 
@@ -114,6 +117,11 @@ internal sealed class FakeRelay : IAsyncDisposable
             return;
         }
         using var socket = await http.WebSockets.AcceptWebSocketAsync();
+        if (EndsAtOnce)
+        {
+            await socket.CloseAsync(WebSocketCloseStatus.NormalClosure, null, _stop.Token);
+            return;
+        }
         var waits = new Waiting(http.Request.RouteValues["node"]?.ToString() ?? "", socket, _stop.Token);
         var goes = waits.First;
         lock (_waiting)

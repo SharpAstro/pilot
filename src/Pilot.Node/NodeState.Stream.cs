@@ -68,9 +68,9 @@ public sealed partial class NodeState
                 // snapshot of tens of MB is never one array on the LOH nor one write into Kestrel's pinned blocks (#794).
                 // A client's snapshot holds what a client can show (ClientSnapshotLocked), not the node's whole history.
                 var building = System.Diagnostics.Stopwatch.StartNew();
-                var inPlay = scope == SnapshotScopes.InPlay || sink.Remote;
+                var inPlay = scope == SnapshotScopes.InPlay || sink.RemoteDevice is not null;
                 var snapshot = inPlay ? InPlaySnapshotLocked(sink.Elsewhere) : ClientSnapshotLocked(sink.Elsewhere);
-                snapshot = sink.Remote ? Remotely(snapshot) : snapshot;
+                snapshot = sink.RemoteDevice is not null ? Remotely(snapshot) : snapshot;
                 var builtMs = building.Elapsed.TotalMilliseconds;
                 sink.TryWriteSnapshot(snapshot);
                 StageLog?.Invoke($"client snapshot built in {builtMs:0.#} ms under the lock, client {ClientKinds.Parse(kind)}, scope {(inPlay ? SnapshotScopes.InPlay : SnapshotScopes.Full)}: {snapshot.Sessions?.Length ?? 0} sessions, {snapshot.Flights?.Length ?? 0} flights, {snapshot.Cards?.Length ?? 0} cards, {snapshot.Jobs?.Length ?? 0} jobs");
@@ -127,8 +127,8 @@ public sealed partial class NodeState
     }
 
     // The change as this client is sent it. In the place of one that is not for it stands a message that says nothing, under the same number, so that its numbers run on without a gap.
-    private byte[] For(INodeEventSink sink, long seq, byte[] json, byte[]? elsewhere, bool remotely) =>
-        sink.Remote && !remotely ? Serialize(new CardsRemovedEvent { Seq = seq, At = _time.GetUtcNow(), Ids = [] })
+    private byte[] For(INodeEventSink sink, long seq, byte[] json, byte[]? elsewhere, string? remotely) =>
+        sink.RemoteDevice is { } device && remotely != EveryDevice && remotely != device ? Serialize(new CardsRemovedEvent { Seq = seq, At = _time.GetUtcNow(), Ids = [] })
         : sink.Elsewhere ? elsewhere ?? json : json;
 
     /// <summary>Whether a device that is connected remotely is sent <paramref name="delta"/>: a list of what it is, so a new kind of change is not until somebody puts it here.</summary>
@@ -136,6 +136,12 @@ public sealed partial class NodeState
         or FlightAddedEvent or FlightChangedEvent or FlightArchivedEvent or FlightWithdrawnEvent or LegAddedEvent or LegChangedEvent or LegRemovedEvent
         or CardAddedEvent or CardChangedEvent or CardsRemovedEvent or MergeAddedEvent or MergeChangedEvent or MergeRemovedEvent or PrReviewAddedEvent or PrReviewChangedEvent
         or DecisionEvent or ChatChangedEvent or NodeChangedEvent;
+
+    private const string EveryDevice = "*";
+
+    // Which device a change is for that is connected remotely: every one, none, or the one whose command it is that came to something, as that says what was asked for.
+    private static string? DeviceFor(NodeEvent delta) =>
+        IsSentRemotely(delta) ? EveryDevice : delta is CommandResultEvent { Result.Who: var who } && RemoteWho.TryRead(who, out var device) ? device : null;
 
     // The same of a snapshot: no jobs with their command lines, no notes, no repos and their issues, nothing of the account.
     private static SnapshotEvent Remotely(SnapshotEvent whole) => new()
@@ -166,7 +172,7 @@ public sealed partial class NodeState
         };
         ApplyToState(delta);
         _seq = delta.Seq;
-        var (elsewhere, remotely) = (ForElsewhere(delta), IsSentRemotely(delta));
+        var (elsewhere, remotely) = (ForElsewhere(delta), DeviceFor(delta));
         Hold(delta.Seq, json, elsewhere, remotely);
         WriteToSinks(delta.Seq, json, elsewhere, remotely);
         ReportSnapshotOutcome();
@@ -185,7 +191,7 @@ public sealed partial class NodeState
     }
 
     /// <summary>Writes one serialized event to every live client, <paramref name="elsewhere"/> instead to those on other machines when there is one; one that cannot keep up is dropped and told. Under the lock.</summary>
-    private void WriteToSinks(long seq, byte[] json, byte[]? elsewhere, bool remotely)
+    private void WriteToSinks(long seq, byte[] json, byte[]? elsewhere, string? remotely)
     {
         for (var i = _sinks.Count - 1; i >= 0; i--)
         {
@@ -198,7 +204,7 @@ public sealed partial class NodeState
         }
     }
 
-    private void Hold(long seq, byte[] json, byte[]? elsewhere, bool remotely)
+    private void Hold(long seq, byte[] json, byte[]? elsewhere, string? remotely)
     {
         _held.Enqueue((seq, json, elsewhere, remotely));
         while (_held.Count > _retainedDeltas)

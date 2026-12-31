@@ -94,7 +94,8 @@ public sealed class RemoteAudit(string dataFolder, TimeProvider time)
             (unread, last) = (0, entry.No);
             if (entry is { Kind: RemoteAuditKinds.Result, Of: { } of })
             {
-                results[of] = entry;
+                // The newest says how it ended: before it there may be that it was approved.
+                results.TryAdd(of, entry);
                 continue;
             }
             if (results.Remove(entry.No, out var result))

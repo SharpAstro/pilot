@@ -12,8 +12,8 @@ public sealed class RemoteCommandTests
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private static CardRow Question(RemoteWorld world, CardBin bin = CardBin.ForYou, string verb = Verbs.Dismiss, string? target = null, params string[] args) =>
-        world.Node.State.RaiseCard(bin, "a-kind", "flight/TIA1", "Which name for the release?", choices:
+    private static CardRow Question(RemoteWorld world, string verb = Verbs.Dismiss, string? target = null, params string[] args) =>
+        world.Node.State.RaiseCard(CardBin.ForYou, "a-kind", "flight/TIA1", "Which name for the release?", choices:
         [
             new CardChoice { Label = "Orion", Verb = verb, Target = target ?? "card/none", Args = args },
         ]);
@@ -64,15 +64,11 @@ public sealed class RemoteCommandTests
     public static TheoryData<string, string, string[], string> NotRemotely => new()
     {
         { Verbs.Run, "repo", ["dotnet test"], "run is not possible remotely" },
-        { Verbs.Set, Verbs.NodeTarget, [NodeSettings.RemoteConnectionsKey, "on"], "it needs your confirmation at this computer" },
-        { Verbs.Set, Verbs.NodeTarget, [NodeSettings.MaintenanceKey, "on"], "it needs your confirmation at this computer" },
-        { Verbs.Setup, Verbs.NodeTarget, [RemoteKeys.Allow, "LE1"], "it needs your confirmation at this computer" },
-        { Verbs.Merge, "flight/TIA1", [], "it needs your confirmation at this computer" },
-        { Verbs.Land, "flight/TIA1", [], "it needs your confirmation at this computer" },
-        { Verbs.AnswerGrant, Verbs.NodeTarget, ["a1", "allow"], "it needs your confirmation at this computer" },
-        { Verbs.RevokeGrant, Verbs.NodeTarget, ["a1"], "it needs your confirmation at this computer" },
-        { Verbs.Update, Verbs.NodeTarget, [], "it needs your confirmation at this computer" },
-        { Verbs.RestartNode, Verbs.NodeTarget, [], "it needs your confirmation at this computer" },
+        { Verbs.Set, Verbs.NodeTarget, [NodeSettings.RemoteConnectionsKey, "on"], "it is only possible at this computer" },
+        { Verbs.Set, Verbs.NodeTarget, [NodeSettings.MaintenanceKey, "on"], "it is only possible at this computer" },
+        { Verbs.Setup, Verbs.NodeTarget, [RemoteKeys.Allow, "LE1"], "it is only possible at this computer" },
+        { Verbs.AnswerGrant, Verbs.NodeTarget, ["a1", "allow"], "it is only possible at this computer" },
+        { Verbs.RevokeGrant, Verbs.NodeTarget, ["a1"], "it is only possible at this computer" },
         { Verbs.Say, "session/s1", ["hello"], "say is not possible remotely" },
         { Verbs.CreateFlight, "repo", ["12"], "create-flight is not possible remotely" },
         { Verbs.Stop, "session/s1", [], "stop is not possible remotely" },
@@ -94,22 +90,8 @@ public sealed class RemoteCommandTests
         world.Audit[^1].ShouldStartWith($"LE1: {verb} ");
     }
 
-    [Fact]
-    public async Task ACardThatRingsWaitsForThePersonHere()
-    {
-        await using var world = await RemoteWorld.StartAsync();
-        var card = Question(world, CardBin.Ring);
-        using var client = await ConnectedAsync(world);
-
-        (await client.SendAsync(Verbs.Answer, Verbs.CardTarget(card.Id), "Orion")).Error.ShouldBe("it needs your confirmation at this computer");
-        (await client.SendAsync(Verbs.Dismiss, Verbs.CardTarget(card.Id))).Error.ShouldBe("it needs your confirmation at this computer");
-
-        world.Node.State.FindCard(card.Id).ShouldNotBeNull().State.ShouldBe(CardState.Open);
-    }
-
     [Theory]
-    [InlineData(Verbs.Merge, "flight/TIA1", "it needs your confirmation at this computer")]
-    [InlineData(Verbs.Set, Verbs.NodeTarget, "set is for the person at DU1")]
+    [InlineData(Verbs.Set, Verbs.NodeTarget, "it is only possible at this computer")]
     [InlineData(Verbs.Run, "repo", "run is not possible remotely")]
     public async Task AButtonDoesNoMoreThanItsCommandMay(string verb, string target, string why)
     {
@@ -119,10 +101,9 @@ public sealed class RemoteCommandTests
 
         var (status, _, error) = await client.SendAsync(Verbs.Answer, Verbs.CardTarget(card.Id), "Orion");
 
-        status.ShouldBe(400);
-        error.ShouldNotBeNull().ShouldContain(why);
+        (status, error).ShouldBe((403, why));
         world.Node.State.FindCard(card.Id).ShouldNotBeNull().State.ShouldBe(CardState.Open);
-        await world.AuditSaysAsync($"Answered a card: Which name for the release? (Orion) (refused, Orion was refused: {why}");
+        world.Audit[^1].ShouldBe($"LE1: Answered a card: Which name for the release? (Orion) (refused, {why})");
     }
 
     [Fact]
