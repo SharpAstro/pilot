@@ -139,6 +139,9 @@ internal sealed class RemoteConnection : ConnectionContext, IDuplexPipe
     /// <summary>Why this node ended it; null when it did not.</summary>
     public string? Why => Volatile.Read(ref _why);
 
+    /// <summary>What broke it on the way (<see cref="SealedStream.Broke"/>), which the server tells nobody; null when nothing did.</summary>
+    public Exception? Broke => _stream.Broke;
+
     /// <summary>Ends it now, with what runs on it.</summary>
     public void End(string why)
     {

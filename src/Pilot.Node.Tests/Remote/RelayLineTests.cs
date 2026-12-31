@@ -22,12 +22,12 @@ public sealed class RelayLineTests
         await Task.Delay(300, Ct);
         world.Relay.Shown.ShouldBeEmpty();
 
-        world.Get<RemoteAccess>().Switch(on: true, by: null).ShouldBeNull();
+        (await world.Get<RemoteAccess>().SwitchAsync(on: true, by: null, Ct)).ShouldBeNull();
         await RemoteWorld.UntilAsync(() => world.Relay.Has == 2, () => $"{world.Relay.Has} wait");
         await StateAsync(world, RemoteStates.Ready);
         world.Relay.Shown.ShouldAllBe(login => login.StartsWith("Bearer ", StringComparison.Ordinal));
 
-        world.Get<RemoteAccess>().Switch(on: false, by: null).ShouldBeNull();
+        (await world.Get<RemoteAccess>().SwitchAsync(on: false, by: null, Ct)).ShouldBeNull();
         await RemoteWorld.UntilAsync(() => world.Relay.Has == 0, () => $"{world.Relay.Has} still wait");
         var asked = world.Relay.Shown.Count;
         world.Get<RelayLine>().LookAgain();
@@ -42,7 +42,7 @@ public sealed class RelayLineTests
     {
         await using var world = await RemoteWorld.StartAsync(on: false);
         world.Relay.Refuses = status;
-        world.Get<RemoteAccess>().Switch(on: true, by: null).ShouldBeNull();
+        (await world.Get<RemoteAccess>().SwitchAsync(on: true, by: null, Ct)).ShouldBeNull();
 
         await StateAsync(world, RemoteStates.Refused);
         world.Get<RelayLine>().Status.Line.ShouldStartWith(why);
@@ -61,7 +61,7 @@ public sealed class RelayLineTests
     {
         await using var world = await RemoteWorld.StartAsync(on: false);
         world.Relay.Refuses = 503;
-        world.Get<RemoteAccess>().Switch(on: true, by: null).ShouldBeNull();
+        (await world.Get<RemoteAccess>().SwitchAsync(on: true, by: null, Ct)).ShouldBeNull();
         await StateAsync(world, RemoteStates.NoNetwork);
         world.Get<RelayLine>().Status.Line.ShouldStartWith("The relay is busy, next try in ");
 
@@ -102,7 +102,7 @@ public sealed class RelayLineTests
     {
         await using var world = await RemoteWorld.StartAsync(on: false);
         world.Relay.EndsAtOnce = true;
-        world.Get<RemoteAccess>().Switch(on: true, by: null).ShouldBeNull();
+        (await world.Get<RemoteAccess>().SwitchAsync(on: true, by: null, Ct)).ShouldBeNull();
 
         await Task.Delay(2500, Ct);
 

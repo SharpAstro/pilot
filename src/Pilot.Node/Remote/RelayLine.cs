@@ -149,7 +149,7 @@ internal sealed class RelayLine(Uri relay, NodeOptions options, RemoteAccess acc
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        access.SayStarted();
+        await access.SayStartedAsync(stoppingToken);
         access.Changed += LookAgain;
         using var network = wake?.Subscribe(LookAgain);
         try
@@ -166,6 +166,7 @@ internal sealed class RelayLine(Uri relay, NodeOptions options, RemoteAccess acc
             access.Approvals.Withdraw(device: null, "pilot stopped");
             // Each says in the audit log that it ended.
             await Task.WhenAll(_served.Keys);
+            access.SayCounted();
         }
     }
 

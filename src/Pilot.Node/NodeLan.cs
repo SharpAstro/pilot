@@ -244,7 +244,7 @@ public sealed partial class NodeLan(NodeState state, NodeOptions options, TimePr
     private static string HolderOf(LanGrant grant) => grant.PeerKey?.ToString() ?? grant.Id;
 
     // Takes a grant back, the one way it is done here: what its machine is reading just now ends with it, and what it has the node go on with. False when there is no such grant.
-    private async Task<bool> EndGrantAsync(string id, CancellationToken cancellationToken)
+    private async Task<bool> EndGrantAsync(string id, CancellationToken cancellationToken, bool byPerson = true)
     {
         var grant = _grants.All.FirstOrDefault(g => g.Id == id);
         var holder = grant is null ? id : HolderOf(grant);
@@ -256,14 +256,15 @@ public sealed partial class NodeLan(NodeState state, NodeOptions options, TimePr
         {
             read.Request.Abort();
         }
-        if (grant?.PeerKey is { } unpaired)
+        if (grant?.PeerKey is not { } unpaired)
         {
-            Unpaired?.Invoke(unpaired);
+            return true;
         }
-        if (grant?.PeerKey?.ToString() is { } machine && work is not null)
+        var name = _fleet.Roll.Machines.GetValueOrDefault(holder)?.Name ?? NameOf(grant);
+        Unpaired?.Invoke(unpaired, name, byPerson);
+        if (work is not null)
         {
-            var name = _fleet.Roll.Machines.GetValueOrDefault(machine)?.Name ?? NameOf(grant);
-            var (jobs, schedules) = work.End(machine, name);
+            var (jobs, schedules) = work.End(holder, name);
             if (jobs.Count + schedules.Count > 0)
             {
                 string[] what = [.. jobs.Count == 0 ? [] : new[] { $"{(jobs.Count == 1 ? "job" : "jobs")} {string.Join(", ", jobs)}" }, .. schedules.Count == 0 ? [] : new[] { $"{(schedules.Count == 1 ? "schedule" : "schedules")} {string.Join(", ", schedules)}" }];
@@ -274,13 +275,33 @@ public sealed partial class NodeLan(NodeState state, NodeOptions options, TimePr
         return true;
     }
 
-    /// <summary>Called with the key of a machine whose pairing was taken back.</summary>
-    internal event Action<LanPeerKey>? Unpaired;
+    // Lets a machine command this one, the one way it is done here.
+    private async Task GrantAsync(string name, LanPeerKey peer, CancellationToken cancellationToken, bool byPerson = true)
+    {
+        var isNew = !_grants.TryFind(peer, out _);
+        await _grants.GrantAsync(name, peer, cancellationToken);
+        if (isNew)
+        {
+            Paired?.Invoke(peer, name, byPerson);
+        }
+    }
+
+    /// <summary>Called when a machine was paired that was not before: its key, what it is called here, and whether a person paired it at this machine; else it came with the fleet.</summary>
+    internal event Action<LanPeerKey, string, bool>? Paired;
+
+    /// <summary>Called when a pairing was taken back, with the same.</summary>
+    internal event Action<LanPeerKey, string, bool>? Unpaired;
 
     /// <summary>The machines that are paired with this one, each by its key and what it is called here.</summary>
     internal async Task<(LanPeerKey Key, string Name)[]> PairedAsync(CancellationToken cancellationToken)
     {
         await EnsureLoadedAsync(cancellationToken);
+        return PairedNow();
+    }
+
+    /// <summary>The same, once they are loaded (<see cref="EnsureLoadedAsync"/>).</summary>
+    internal (LanPeerKey Key, string Name)[] PairedNow()
+    {
         var held = new HeldGrantFile(_heldFile).Read();
         return [.. _grants.All.Where(g => g.PeerKey is not null).Select(g => (g.PeerKey ?? throw new InvalidOperationException("a pairing without a key"), NameOf(g, held)))
             .DistinctBy(p => p.Item1).OrderBy(p => p.Item2, StringComparer.OrdinalIgnoreCase)];

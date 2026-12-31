@@ -306,7 +306,7 @@ public sealed partial class NodeLan
         _fleet.Keep(after with { Machines = after.Machines.SetItems(last.OfType<FleetMachine>().Select(m => KeyValuePair.Create(m.Key, m))) }, gone);
         foreach (var key in gone)
         {
-            await EndAsync(key, cancellationToken);
+            await EndAsync(key, cancellationToken, byPerson);
         }
         if (!byPerson)
         {
@@ -494,7 +494,7 @@ public sealed partial class NodeLan
                 {
                     await EndGrantAsync(commander.Id, cancellationToken);
                 }
-                await _grants.GrantAsync(name, peer, cancellationToken);
+                await GrantAsync(name, peer, cancellationToken);
                 held.SavePaired(name, at, pairing, host);
                 if (own is not null)
                 {
@@ -702,7 +702,7 @@ public sealed partial class NodeLan
         }
         if (!_grants.TryFind(peer, out _))
         {
-            await _grants.GrantAsync(machine.Name, peer, cancellationToken);
+            await GrantAsync(machine.Name, peer, cancellationToken, byPerson: false);
         }
         if (HeldFor(peer, entries) is null)
         {
@@ -714,7 +714,7 @@ public sealed partial class NodeLan
     }
 
     // Ends what the machine with that key may do here, and drops what is held for its node. What cannot be written now is done with the next round.
-    private async Task EndAsync(string key, CancellationToken cancellationToken)
+    private async Task EndAsync(string key, CancellationToken cancellationToken, bool byPerson = false)
     {
         try
         {
@@ -722,7 +722,7 @@ public sealed partial class NodeLan
             {
                 if (_grants.TryFind(peer, out var grant))
                 {
-                    await EndGrantAsync(grant.Id, cancellationToken);
+                    await EndGrantAsync(grant.Id, cancellationToken, byPerson);
                 }
                 new HeldGrants(_heldFile).ForgetPeer(peer);
             }

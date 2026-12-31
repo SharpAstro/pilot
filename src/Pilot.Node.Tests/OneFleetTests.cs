@@ -4,6 +4,7 @@ using LAN.Lib;
 using Pilot.Commands;
 using Pilot.Contracts;
 using Pilot.Node.Flights;
+using Pilot.Node.Remote;
 using Shouldly;
 using Xunit;
 
@@ -258,6 +259,30 @@ public sealed class OneFleetTests : IDisposable
         (line.Kind, line.Bin, line.State, line.Choices.Length).ShouldBe((CardKinds.FleetChanged, CardBin.Handled, CardState.Closed, 0));
         line.Detail.ShouldBe("It may run any command here, as LE1/…, and this machine any command on LE1, until it is taken out of the fleet (pilot grants on any machine of it).");
         de1.Held.ByName("SE2").ShouldNotBeNull().ShouldSatisfyAllConditions(h => h.Address.ShouldBe(se2.Endpoint), h => h.Host.ShouldBe("SE2-HOST"));
+    }
+
+    [Fact]
+    public async Task TheLogOfTheRemoteConnectionsHasWhoCameWithTheFleetAndWhoWentWithIt()
+    {
+        var (de1, se1, le1) = (Start("DE1"), Start("SE1"), Start("LE1"));
+        var log = new RemoteAudit(de1.Folder, _time);
+        using var http = new HttpClient();
+        using var remote = new RemoteAccess(new NodeOptions("/s", de1.Folder, MachinePrefix: "DE1") { Saved = new NodeSettings { RemoteConnections = true } }, de1.State, de1.Lan, FakeSignIn.None, log,
+            new RemoteDevices(de1.Folder), new LoginCheck(http, _time), new RemoteListener(), _time);
+
+        await PairAsync(de1, se1);
+        await PairAsync(le1, se1);
+        await SettleAsync();
+        // Again with the same key is nothing new.
+        await PairAsync(de1, se1);
+        await SettleAsync();
+        await RevokeAsync(se1, le1);
+        await SettleAsync();
+        await RevokeAsync(de1, se1);
+
+        // Nobody for what the person did on this machine.
+        log.Read().Entries.Reverse().Select(e => (e.What, e.By)).ShouldBe(
+            [("SE1 paired, so it may connect", null), ("LE1 paired, so it may connect", "the fleet"), ("LE1 unpaired", "the fleet"), ("SE1 unpaired", null)]);
     }
 
     [Fact]

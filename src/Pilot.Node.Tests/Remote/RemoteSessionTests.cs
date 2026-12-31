@@ -203,10 +203,10 @@ public sealed class RemoteSessionTests
                 (await away.World.AtNodeAsync(Verbs.Setup, RemoteKeys.Disconnect, "LE1")).Error.ShouldBeNull();
                 break;
             case "off":
-                away.World.Get<RemoteAccess>().Switch(on: false, by: null).ShouldBeNull();
+                (await away.World.Get<RemoteAccess>().SwitchAsync(on: false, by: null, Ct)).ShouldBeNull();
                 // Else the device is sent to one of the connections that are just going.
                 await RemoteWorld.UntilAsync(() => away.World.Relay.Has == 0, () => $"{away.World.Relay.Has} still wait at the relay");
-                away.World.Get<RemoteAccess>().Switch(on: true, by: null).ShouldBeNull();
+                (await away.World.Get<RemoteAccess>().SwitchAsync(on: true, by: null, Ct)).ShouldBeNull();
                 break;
             default:
                 (await away.World.AtNodeAsync(Verbs.Setup, RemoteKeys.Block, "LE1")).Error.ShouldBeNull();

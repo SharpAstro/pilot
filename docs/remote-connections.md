@@ -91,14 +91,20 @@ on it can then ask and approve, so think twice before you switch this on for one
 
 `%LOCALAPPDATA%\pilot2\audit\remote-<year>-<month>.jsonl` (`~/.local/share/pilot2/audit` on Linux) has a line for:
 
-- every connection, with its end, how long it lasted and how much was asked for, and every try that was turned away
+- every connection, with its end, how long it lasted and how much was asked for, and what broke it: the network, or somebody who changed something on the way
+- every try that did not get in, one that broke off as it began too
 - every request, those that only read too, with its result and the reason
 - every approval that was asked for, and who gave or denied it, here or in the Claude app
 - every permission for a session, with its beginning and its end, and each job that ran under it, with its command
 - every change of the switches, and which session made it when it was not you
+- who may connect: the devices as you allow remote connections, and each that is paired or unpaired after that, here or with the fleet
 
 A line is written before its request is carried out. When it cannot be written, the request is refused and every remote
 connection ends. The lines are numbered, so a missing one shows. pilot never trims the log or deletes any of it.
+
+Whoever keeps trying does not decide how long the log gets. Thirty tries at once have a line each, and one more every five
+seconds. The others are counted, and the log says how many there were. Where pilot could not write the end of a connection,
+as in a power cut, it does so at its next start.
 
 ## Ending it
 
