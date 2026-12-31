@@ -97,7 +97,7 @@ internal sealed class RemoteApprovals(NodeState state, NodeOptions options, Time
     }
 
     /// <summary>The question about the request of <paramref name="card"/>, as the input of the tool <c>AskUserQuestion</c>; null when it does not wait, or is not asked in the Claude app.</summary>
-    public string? QuestionOf(string card) => !_inClaude || !_waiting.TryGetValue(card, out var asked) || asked.By is not null ? null
+    public string? QuestionOf(string card) => !_inClaude || WaitingUnder(card) is not { By: null } asked ? null
         : new JsonObject
         {
             ["questions"] = new JsonArray(new JsonObject
@@ -114,6 +114,19 @@ internal sealed class RemoteApprovals(NodeState state, NodeOptions options, Time
                 ]),
             }),
         }.ToJsonString(Readable);
+
+    // Its card is there a moment before it is known here what that asks for (Ask), and the watchtower may look at the card just then: it is told of it once.
+    private RemoteApproval? WaitingUnder(string card)
+    {
+        if (_waiting.TryGetValue(card, out var asked))
+        {
+            return asked;
+        }
+        lock (_asking)
+        {
+            return _waiting.GetValueOrDefault(card);
+        }
+    }
 
     private static string ForSession(string name, RemoteLeave leave) => $"{name} may then {leave.What} without asking, until it disconnects and for an hour at most.{leave.Means}";
 

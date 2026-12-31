@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Pilot.Contracts;
 using Pilot.Node.Flights;
 using Pilot.Node.Remote;
@@ -34,6 +35,46 @@ public sealed class RemoteApprovalTests
     }
 
     private static CardState StateOf(RemoteWorld world, CardRow card) => world.Node.State.FindCard(card.Id).ShouldNotBeNull().State;
+
+    /// <summary>Looks for the question the moment that its card comes up, as the watchtower may.</summary>
+    private sealed class LooksAtOnce(RemoteApprovals approvals) : INodeEventSink
+    {
+        public TaskCompletionSource<string?> Found { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public int Capacity => 1000;
+
+        public bool TryWrite(byte[] message)
+        {
+            using var said = JsonDocument.Parse(message);
+            if (said.RootElement.GetProperty("kind").GetString() == "cardAdded" && said.RootElement.GetProperty("card") is var card && card.GetProperty("kind").GetString() == CardKinds.RemoteAsk)
+            {
+                var id = card.GetProperty("id").GetString().ShouldNotBeNull();
+                var looks = Task.Run(() => approvals.QuestionOf(id));
+                // The one who raises it goes on only when it has looked, or waits for the answer.
+                looks.Wait(TimeSpan.FromMilliseconds(300));
+                _ = looks.ContinueWith(found => Found.TrySetResult(found.Result), TaskScheduler.Default);
+            }
+            return true;
+        }
+
+        public void Overflowed()
+        {
+        }
+    }
+
+    [Fact]
+    public async Task WhoeverSeesTheCardAtOnceFindsItsQuestionToo()
+    {
+        await using var world = await RemoteWorld.StartAsync();
+        (await world.AtNodeAsync(Verbs.Set, NodeSettings.RemoteInClaudeKey, "on")).Error.ShouldBeNull();
+        var looks = new LooksAtOnce(world.Get<RemoteAccess>().Approvals);
+        using var _ = world.Node.State.Subscribe(null, null, looks);
+        using var client = await ConnectedAsync(world);
+
+        (await client.SendAsync(Verbs.Answer, Verbs.CardTarget(Ringing(world).Id), "1")).Status.ShouldBe(202);
+
+        (await looks.Found.Task.WaitAsync(TimeSpan.FromSeconds(10), Ct)).ShouldNotBeNull().ShouldContain("LE1 asks remotely to press");
+    }
 
     [Fact]
     public async Task ItWaitsForThePersonHereAndIsDoneWhenTheyAllowIt()

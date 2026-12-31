@@ -224,7 +224,10 @@ public sealed class RemoteAudit(string dataFolder, TimeProvider time)
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            Problem = what == "written" ? ex.Message : Problem;
+            if (what == "written")
+            {
+                Problem = ex.Message;
+            }
             throw new RemoteAuditException($"The audit log cannot be {what}: {ex.Message}", ex);
         }
     }
