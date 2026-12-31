@@ -182,7 +182,10 @@ public sealed class DesktopCatSwitchTests : IDisposable
     public async Task WhileTheSwitchBringsTheCatTheRunningRowDoesNotSayThatThereIsNone()
     {
         var coming = new TaskCompletionSource();
-        var chrome = await ShowAsync(new BuddySettings { On = false }, new FakeCat(this, running: false) { Coming = coming.Task });
+        var chrome = await ShowAsync(new BuddySettings(), new FakeCat(this, running: false) { Coming = coming.Task });
+        // The probe has answered, so the row has something to say that would be out of date.
+        await UntilAsync(chrome, () => Texts(chrome).Contains("Not running"));
+        await PressToTheEndAsync(chrome);
 
         Press(chrome);
         await UntilAsync(chrome, () => Texts(chrome).Contains("Placement"));
