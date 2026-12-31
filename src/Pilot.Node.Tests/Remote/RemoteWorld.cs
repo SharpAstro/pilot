@@ -80,6 +80,11 @@ internal sealed class RemoteWorld : IAsyncDisposable
                 services.AddSingleton(provider => new RelayLine(world.Relay.Address, provider.GetRequiredService<NodeOptions>(), provider.GetRequiredService<RemoteAccess>(),
                     provider.GetRequiredService<GitHubSignIn>(), provider.GetRequiredService<RelayPass>(), time));
             });
+        if (on)
+        {
+            // It writes that beside all else as it starts, and whatever a test does comes after it.
+            await world.AuditSaysAsync("pilot started");
+        }
         return world;
     }
 
