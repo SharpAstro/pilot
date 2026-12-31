@@ -237,24 +237,31 @@ public sealed class RemoteGroupTests : IDisposable
     public async Task EachButtonAsksForItsOwnThing()
     {
         var off = await ShowAsync(Off with { Steps = On.Steps, Devices = Devices });
-        off.Press("settings:set:remote-connections");
         var asks = await ShowAsync(Off);
-        asks.Press("settings:remote:access");
         var asked = await ShowAsync(Off with { Steps = [SignedIn, Asked, Paired] });
-        asked.Press("settings:remote:copy");
         var inside = await ShowAsync(Inside);
-        inside.Press("settings:remote:end:a1b2 c3d4");
-        inside.Press("settings:remote:device:a1b2 c3d4");
-        inside.Press("settings:remote:device:9f0e 1d2c");
-        inside.Press("settings:set:remote-connections");
-        inside.Press("settings:set:remote-approve-in-claude");
-        (await ShowAsync(Trusted)).Press("settings:remote:revoke:a1b2 c3d4");
+        var trusted = await ShowAsync(Trusted);
 
-        await UntilAsync(() => _did.Count >= 9);
-        _did.ShouldBe(
-        [
-            "set remote-connections on", "setup remote-access", $"copied {Asked.ByHand.ShouldNotBeNull()[0]}", "setup remote-disconnect Pixel 9", "setup remote-block Pixel 9", "setup remote-allow Kitchen tablet", "set remote-connections off", "set remote-approve-in-claude on", "setup remote-revoke Pixel 9",
-        ]);
+        foreach (var (page, button, does) in new (Shown, string, string)[]
+        {
+            (off, "settings:set:remote-connections", "set remote-connections on"),
+            (asks, "settings:remote:access", "setup remote-access"),
+            (asked, "settings:remote:copy", $"copied {Asked.ByHand.ShouldNotBeNull()[0]}"),
+            (inside, "settings:remote:end:a1b2 c3d4", "setup remote-disconnect Pixel 9"),
+            (inside, "settings:remote:device:a1b2 c3d4", "setup remote-block Pixel 9"),
+            (inside, "settings:remote:device:9f0e 1d2c", "setup remote-allow Kitchen tablet"),
+            (inside, "settings:set:remote-connections", "set remote-connections off"),
+            (inside, "settings:set:remote-approve-in-claude", "set remote-approve-in-claude on"),
+            (trusted, "settings:remote:revoke:a1b2 c3d4", "setup remote-revoke Pixel 9"),
+        })
+        {
+            // Each is sent on a task of its own, so the next one waits for it.
+            page.Press(button);
+            await UntilAsync(() => !_did.IsEmpty);
+
+            _did.ShouldHaveSingleItem().ShouldBe(does);
+            _did.Clear();
+        }
     }
 
     [Fact]
