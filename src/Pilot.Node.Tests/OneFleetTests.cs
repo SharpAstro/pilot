@@ -280,9 +280,9 @@ public sealed class OneFleetTests : IDisposable
         await SettleAsync();
         await RevokeAsync(de1, se1);
 
-        // Nobody for what the person did on this machine.
-        log.Read().Entries.Reverse().Select(e => (e.What, e.By)).ShouldBe(
-            [("SE1 paired, so it may connect", null), ("LE1 paired, so it may connect", "the fleet"), ("LE1 unpaired", "the fleet"), ("SE1 unpaired", null)]);
+        // The person did the first and the last on this machine, and no session of theirs did any.
+        log.Read().Entries.Reverse().Select(e => (e.What, e.ByFleet, e.By)).ShouldBe(
+            [("SE1 paired, so it may connect", false, null), ("LE1 paired, so it may connect", true, null), ("LE1 unpaired", true, null), ("SE1 unpaired", false, null)]);
     }
 
     [Fact]

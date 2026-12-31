@@ -30,6 +30,9 @@ public sealed class RemotePeer(LanPeerKey key, string name, DateTimeOffset since
 
     public DateTimeOffset Until => until;
 
+    /// <summary>The number of the line that the connection has in the audit log, which its end names (<see cref="RemoteAuditEntry.Of"/>).</summary>
+    public long Line { get; init; }
+
     /// <summary>How many requests came over the connection.</summary>
     public long Requests => Interlocked.Read(ref _requests);
 

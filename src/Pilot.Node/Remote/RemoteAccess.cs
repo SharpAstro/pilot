@@ -23,9 +23,6 @@ internal sealed class RemoteAccess : IDisposable
     /// <summary>How long a connection lasts at most, whatever its login says.</summary>
     private static readonly TimeSpan Longest = TimeSpan.FromHours(1);
 
-    /// <summary>Who it was that paired a device here, or took that back, when a person did it at another machine of theirs.</summary>
-    private const string Fleet = "the fleet";
-
     /// <summary>How long after the log could not be written it is tried again.</summary>
     private static readonly TimeSpan TryLogAgain = TimeSpan.FromSeconds(30);
 
@@ -60,6 +57,9 @@ internal sealed class RemoteAccess : IDisposable
     private volatile bool _on;
     private DateTimeOffset _logTriedAt;
     private int _logDown;
+
+    // The ends of connections that have no line yet: one that cannot be written waits here until the log takes lines again. What is in it when pilot ends is the next start's to write.
+    private readonly Queue<RemoteAuditEntry> _ends = new();
 
     // Tries that came to nothing have a line each up to this pace. Beyond it they are counted, and the next line has the count: whoever keeps trying does not decide how long the log gets.
     private readonly RemotePace _tries;
@@ -207,13 +207,15 @@ internal sealed class RemoteAccess : IDisposable
             {
                 TryWrite(left with { Kind = RemoteAuditKinds.Result, Of = left.No, Sent = null, Result = RemoteAuditResults.Refused, Why = RemoteApprovals.StartedAnew });
             }
+            // Nobody is connected yet, so those are over, whether pilot crashed, the computer went off or the disk was full.
+            foreach (var left in _audit.WithoutEnd)
+            {
+                SayEnd(left.Device, left.Key, left.No, "its end could not be written at the time");
+            }
             foreach (var device in _devices.LeftOpen())
             {
-                if (TryWrite(EndOf(_lan.PairedNow().FirstOrDefault(d => d.Key == device).Name, ShortOf(device), "pilot ended before it did, and could not write when")) is null)
-                {
-                    // It was still there when the last line was written.
-                    _devices.Change(device, kept => kept with { Ended = before.FirstOrDefault()?.At ?? _time.GetUtcNow() });
-                }
+                // It was still there when the last line was written.
+                _devices.Change(device, kept => kept with { Ended = before.FirstOrDefault()?.At ?? _time.GetUtcNow() });
             }
         }
         catch (RemoteAuditException ex)
@@ -366,13 +368,21 @@ internal sealed class RemoteAccess : IDisposable
             var (why, until) = await MayConnectAsync(device, name, greeting, begins.Token);
             if (why is null && name is not null)
             {
-                peer = new RemotePeer(device, name, _time.GetUtcNow(), until);
-                why = TryWrite(new RemoteAuditEntry
+                var (since, line) = (_time.GetUtcNow(), 0L);
+                why = Try(() => line = _audit.Write(new RemoteAuditEntry
                 {
-                    No = 0, At = default, Kind = RemoteAuditKinds.Connect, Device = name, Key = peer.ShortKey, What = "Connected", Result = RemoteAuditResults.Allowed,
-                });
-                // Without that line there is none of its end either.
-                (peer, isSaid) = (why is null ? peer : null, true);
+                    No = 0, At = default, Kind = RemoteAuditKinds.Connect, Device = name, Key = ShortOf(device), What = "Connected", Result = RemoteAuditResults.Allowed,
+                }));
+                isSaid = true;
+                if (why is null)
+                {
+                    peer = new RemotePeer(device, name, since, until) { Line = line };
+                }
+                else
+                {
+                    // Not let in, as that has no line: it is one of the tries that are told of later.
+                    Count(1);
+                }
             }
             else
             {
@@ -394,7 +404,7 @@ internal sealed class RemoteAccess : IDisposable
             var words = $"{what} before {(device is null ? "it said who it is" : "it was let in")}";
             if (peer is not null)
             {
-                TryWrite(EndOf(peer, words));
+                SayEnd(peer, words);
             }
             else if (!isSaid)
             {
@@ -420,7 +430,7 @@ internal sealed class RemoteAccess : IDisposable
     {
         _open.TryRemove(connection, out var _);
         var peer = connection.Peer;
-        TryWrite(EndOf(peer, connection.Why ?? (connection.Broke is { } broke ? BrokeOff(broke) : null)));
+        SayEnd(peer, connection.Why ?? (connection.Broke is { } broke ? BrokeOff(broke) : null));
         try
         {
             if (_open.Keys.All(c => c.Peer.Key != peer.Key))
@@ -435,13 +445,33 @@ internal sealed class RemoteAccess : IDisposable
         }
     }
 
-    private RemoteAuditEntry EndOf(RemotePeer peer, string? why) => EndOf(peer.Name, peer.ShortKey,
+    private void SayEnd(RemotePeer peer, string? why) => SayEnd(peer.Name, peer.ShortKey, peer.Line,
         $"after {Words(_time.GetUtcNow() - peer.Since)}, {peer.Requests} {(peer.Requests == 1 ? "request" : "requests")}{(why is null ? "" : $"; {why}")}");
 
-    private static RemoteAuditEntry EndOf(string? name, string key, string why) => new()
+    // The end of the connection that began with that line. It waits before it is written, so none is lost to whoever finds the log working again just then.
+    private void SayEnd(string? name, string? key, long line, string why)
     {
-        No = 0, At = default, Kind = RemoteAuditKinds.Disconnect, Device = name, Key = key, What = "Disconnected", Result = RemoteAuditResults.Allowed, Why = why,
-    };
+        lock (_ends)
+        {
+            _ends.Enqueue(new RemoteAuditEntry
+            {
+                No = 0, At = default, Kind = RemoteAuditKinds.Disconnect, Device = name, Key = key, What = "Disconnected", Result = RemoteAuditResults.Allowed, Why = why, Of = line,
+            });
+        }
+        Try(WriteEnds);
+    }
+
+    private void WriteEnds()
+    {
+        lock (_ends)
+        {
+            while (_ends.TryPeek(out var end))
+            {
+                _audit.Write(end);
+                _ends.Dequeue();
+            }
+        }
+    }
 
     private static string Words(TimeSpan time) => time.TotalMinutes < 1 ? $"{Math.Max(0, (int)time.TotalSeconds)} s" : $"{(int)time.TotalMinutes} min";
 
@@ -673,7 +703,7 @@ internal sealed class RemoteAccess : IDisposable
     {
         if (IsOnNow())
         {
-            TryWrite(Change($"{name} paired{(Kept(device) is { Off: false } ? ", so it may connect" : "; it stays switched off")}", byPerson ? null : Fleet) with { Key = ShortOf(device) });
+            TryWrite(Change($"{name} paired{(Kept(device) is { Off: false } ? ", so it may connect" : "; it stays switched off")}", by: null) with { Key = ShortOf(device), ByFleet = !byPerson });
         }
     }
 
@@ -684,7 +714,7 @@ internal sealed class RemoteAccess : IDisposable
         Approvals.Withdraw(device, "its pairing was taken back");
         if (IsOnNow())
         {
-            TryWrite(Change($"{name} unpaired", byPerson ? null : Fleet) with { Key = ShortOf(device) });
+            TryWrite(Change($"{name} unpaired", by: null) with { Key = ShortOf(device), ByFleet = !byPerson });
         }
     }
 
@@ -719,46 +749,49 @@ internal sealed class RemoteAccess : IDisposable
 
     private bool LogIsUp()
     {
-        if (_audit.Problem is not null && !LogWorks())
+        if (IsLogFine())
         {
-            return false;
+            return true;
         }
-        if (Interlocked.Exchange(ref _logDown, 0) == 1)
-        {
-            // Whoever waited for it need not wait any longer.
-            Changed?.Invoke();
-        }
-        return true;
-    }
-
-    // Whether the log takes lines again, tried now and then.
-    private bool LogWorks()
-    {
         lock (_gate)
         {
-            if (_time.GetUtcNow() - _logTriedAt < TryLogAgain)
+            if (IsLogFine())
             {
-                return _audit.Problem is null;
+                return true;
+            }
+            // Tried now and then, and at once where another line got through.
+            if (_audit.Problem is not null && _time.GetUtcNow() - _logTriedAt < TryLogAgain)
+            {
+                return false;
             }
             _logTriedAt = _time.GetUtcNow();
             try
             {
-                _audit.Write(Change("The audit log can be written again", by: null) with { Why = "every remote connection was ended when it could not be" });
-                return true;
+                // Who may connect may have changed meanwhile, without a line.
+                _audit.Write(Change("The audit log can be written again", by: null) with { Why = $"every remote connection was ended when it could not be; {WhoMay()}" });
+                WriteEnds();
+                Interlocked.Exchange(ref _logDown, 0);
             }
             catch (RemoteAuditException)
             {
                 return false;
             }
         }
+        // Whoever waited for it need not wait any longer.
+        Changed?.Invoke();
+        return true;
     }
 
+    private bool IsLogFine() => _audit.Problem is null && Volatile.Read(ref _logDown) == 0;
+
     // For what has happened already, or is refused anyway: a line that cannot be written ends the connections, and changes nothing about it. Why it is not written, or null.
-    private string? TryWrite(RemoteAuditEntry entry)
+    private string? TryWrite(RemoteAuditEntry entry) => Try(() => _audit.Write(entry));
+
+    private string? Try(Action write)
     {
         try
         {
-            _audit.Write(entry);
+            write();
             return null;
         }
         catch (RemoteAuditException ex)
@@ -778,7 +811,16 @@ internal sealed class RemoteAccess : IDisposable
         {
             WriteTried(device, name, result, why, Interlocked.Exchange(ref _onlyCounted, 0));
         }
-        else if (Interlocked.Increment(ref _onlyCounted) == 1)
+        else
+        {
+            Count(1);
+        }
+    }
+
+    // Tries that have no line: the next line of one says how many they are, and when none comes they get a line of their own.
+    private void Count(int more)
+    {
+        if (more > 0 && Interlocked.Add(ref _onlyCounted, more) == more)
         {
             _rest.Change(CountedLimit, Timeout.InfiniteTimeSpan);
         }
@@ -802,8 +844,8 @@ internal sealed class RemoteAccess : IDisposable
                 Why = why is null || counted is null ? why ?? counted : $"{why}; {counted}",
             }) is not null)
         {
-            // Told with the first line that can be written again, this one too.
-            Interlocked.Add(ref _onlyCounted, more + (why is null ? 0 : 1));
+            // This one has none now either.
+            Count(more + (why is null ? 0 : 1));
         }
     }
 

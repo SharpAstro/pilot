@@ -261,7 +261,10 @@ public sealed class RemoteConnectionTests
         // It is tried again by itself, and says that there was a gap.
         time.Pass(TimeSpan.FromSeconds(31));
         (await world.PageAsync()).State.ShouldNotBe(RemoteStates.NoLog);
-        world.Audit.ShouldContain("-: The audit log can be written again (changed, every remote connection was ended when it could not be)");
+        world.Audit.ShouldContain("-: The audit log can be written again (changed, every remote connection was ended when it could not be; LE1 may connect)");
+        // Each of the two has its end, wherever it was by then.
+        await RemoteWorld.UntilAsync(() => world.Get<RemoteAudit>().WithoutEnd.Length == 0, () => string.Join('\n', world.Audit));
+        world.Audit.Count(l => l.StartsWith("LE1: Disconnected", StringComparison.Ordinal)).ShouldBe(2);
         (await device.RefusedAsync()).ShouldBeNull();
     }
 

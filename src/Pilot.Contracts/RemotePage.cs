@@ -192,11 +192,15 @@ public sealed record RemoteAuditEntry
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Why { get; init; }
 
-    /// <summary>For a <see cref="RemoteAuditKinds.Change"/> that a session made for this machine's person, its name; null for one of the person's own.</summary>
+    /// <summary>For a <see cref="RemoteAuditKinds.Change"/> that a session made for this machine's person, its name; null for one of the person's own, and for one that came with the fleet.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? By { get; init; }
 
-    /// <summary>For a <see cref="RemoteAuditKinds.Result"/>, the number of its request.</summary>
+    /// <summary>For a <see cref="RemoteAuditKinds.Change"/>, whether it came with the fleet: nobody did it at this machine, but at another one of the person's.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool ByFleet { get; init; }
+
+    /// <summary>For a <see cref="RemoteAuditKinds.Result"/>, the number of its request; for a <see cref="RemoteAuditKinds.Disconnect"/>, that of the line with which the connection began.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public long? Of { get; init; }
 }

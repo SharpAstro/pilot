@@ -18,14 +18,48 @@ public sealed partial class RemoteAuditOfConnectionsTests
     // The time passes where a test says so, and nowhere else: how long a connection lasted is in its line.
     private static RemoteTime Still() => new(DateTimeOffset.UtcNow);
 
-    /// <summary>Has <paramref name="device"/> connect, and leaves that as a pilot leaves it that crashed then, or whose computer went off.</summary>
-    private static async Task LeaveOpenAsync(RemoteWorld world, RemoteTestDevice device)
+    /// <summary>The next pilot, on what this one has on the disk at this moment: it ends without a word now, as in a crash or a power cut.</summary>
+    private sealed class NextPilot : IDisposable
     {
-        var devices = world.Get<RemoteDevices>();
-        (await device.RefusedAsync()).ShouldBeNull();
-        // The last thing that is kept of a connection, after its line in the log.
-        await RemoteWorld.UntilAsync(() => devices.Of(device.Key).Ended is not null, () => "the connection has not ended");
-        devices.Change(device.Key, kept => kept with { Ended = null });
+        public NextPilot(RemoteWorld world)
+        {
+            var (before, folder) = (world.Node.Options.DataFolder, Path.Combine(world.Node.Options.DataFolder, "next"));
+            var log = Directory.CreateDirectory(Path.Combine(folder, "audit")).FullName;
+            foreach (var file in Directory.EnumerateFiles(world.Get<RemoteAudit>().Folder))
+            {
+                File.Copy(file, Path.Combine(log, Path.GetFileName(file)));
+            }
+            File.Copy(Path.Combine(before, "remote-devices.json"), Path.Combine(folder, "remote-devices.json"));
+            (Log, Devices) = (new RemoteAudit(folder, world.Time), new RemoteDevices(folder));
+            Access = new RemoteAccess(world.Node.Options, world.Node.State, world.Get<NodeLan>(), world.Get<GitHubSignIn>(), Log, Devices, world.Get<LoginCheck>(), new RemoteListener(), world.Time);
+        }
+
+        public RemoteAccess Access { get; }
+
+        public RemoteAudit Log { get; }
+
+        public RemoteDevices Devices { get; }
+
+        public void Dispose() => Access.Dispose();
+    }
+
+    // The last moment of a month: the log has a file for each.
+    private static RemoteTime MonthsEnd() => new(new DateTimeOffset(2026, 12, 31, 23, 59, 0, TimeSpan.Zero));
+
+    /// <summary>What keeps the log from being written once it is <see cref="MonthsEnd"/>, and lets it be read: the file of the next month cannot be made.</summary>
+    private static DirectoryInfo InTheWayOf(RemoteAudit log, RemoteTime time)
+    {
+        var inTheWay = Directory.CreateDirectory(Path.Combine(log.Folder, "remote-2027-01.jsonl"));
+        time.Pass(TimeSpan.FromMinutes(2));
+        return inTheWay;
+    }
+
+    /// <summary>Somebody who is gone before it says who it is.</summary>
+    private static async Task NobodyAsync(RemoteAccess access)
+    {
+        var (device, node) = RemoteWay.Make();
+        device.Dispose();
+        await access.ServeAsync(node, Ct);
     }
 
     [Theory]
@@ -168,22 +202,41 @@ public sealed partial class RemoteAuditOfConnectionsTests
         world.Audit[^1].ShouldContain("remote-devices.json could not be written");
     }
 
-    [Fact]
-    public async Task WhatWasOpenWhenPilotEndedWithoutAWordHasItsEndAtTheNextStart()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task EachConnectionThatWasOpenWhenPilotEndedWithoutAWordHasItsEndAtTheNextStart(bool isDiskFull)
     {
-        await using var world = await RemoteWorld.StartAsync();
+        var time = MonthsEnd();
+        await using var world = await RemoteWorld.StartAsync(time: time);
         var laptop = await world.PairAsync("LE1");
-        await LeaveOpenAsync(world, laptop);
-        var last = world.Get<RemoteAudit>().Read(most: 1).Entries[0].At;
+        (await laptop.RefusedAsync()).ShouldBeNull();
+        await world.AuditSaysAsync("Disconnected");
+        // A window opens a few at once.
+        using var one = await laptop.ConnectAsync();
+        using var two = await laptop.ConnectAsync();
+        using var next = new NextPilot(world);
+        var last = next.Log.Read(most: 1).Entries[0].At;
+        var open = next.Log.WithoutEnd.Select(e => e.No).ToArray();
+        open.Length.ShouldBe(2);
+        var inTheWay = isDiskFull ? InTheWayOf(next.Log, time) : null;
 
-        await world.Get<RemoteAccess>().SayStartedAsync(Ct);
+        await next.Access.SayStartedAsync(Ct);
 
-        const string Started = "-: pilot started, with remote connections on (changed, LE1 may connect)";
-        world.Audit[^2..].ShouldBe(["LE1: Disconnected (allowed, pilot ended before it did, and could not write when)", Started]);
+        if (inTheWay is not null)
+        {
+            next.Log.WithoutEnd.Length.ShouldBe(2);
+            inTheWay.Delete();
+            next.Access.IsOpen.ShouldBeTrue();
+        }
+        var ends = next.Log.Read(search: "Disconnected", most: 2).Entries;
+        ends.Select(e => (e.Device, e.Why)).ShouldBe([("LE1", "its end could not be written at the time"), ("LE1", "its end could not be written at the time")]);
+        ends.Select(e => e.Of).ShouldBe(open.Reverse().Select(no => (long?)no));
         // It was there until then at least, and the page has no better time either.
-        world.Get<RemoteDevices>().Of(laptop.Key).Ended.ShouldBe(last);
-        await world.Get<RemoteAccess>().SayStartedAsync(Ct);
-        world.Audit[^2..].ShouldBe([Started, Started]);
+        next.Devices.Of(laptop.Key).Ended.ShouldBe(last);
+        // Nothing is left for the start after that.
+        await next.Access.SayStartedAsync(Ct);
+        next.Log.Read(most: 1).Entries[0].ShouldSatisfyAllConditions(e => e.What.ShouldBe("pilot started, with remote connections on"), e => e.No.ShouldBe(ends[0].No + (isDiskFull ? 1 : 2)));
     }
 
     [Theory]
@@ -199,9 +252,7 @@ public sealed partial class RemoteAuditOfConnectionsTests
 
         for (var i = 0; i < Lines + 5; i++)
         {
-            var (device, node) = RemoteWay.Make();
-            device.Dispose();
-            await access.ServeAsync(node, Ct);
+            await NobodyAsync(access);
         }
         int Counted() => world.Audit.Sum(l => OnlyCounted.Match(l) is { Success: true } count ? int.Parse(count.Groups[1].Value) : 0);
         if (!asTimePasses)
@@ -214,39 +265,82 @@ public sealed partial class RemoteAuditOfConnectionsTests
         world.Audit.Count(l => l.Contains("did not say who it is", StringComparison.Ordinal)).ShouldBe(Lines);
     }
 
-    [Fact]
-    public async Task WhatHappensWhileTheLogCannotBeWrittenIsToldOnceItCan()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AnEndThatCouldNotBeWrittenIsWrittenOnceItCanBe(bool atTheNextStart)
     {
-        var time = Still();
+        var time = MonthsEnd();
         await using var world = await RemoteWorld.StartAsync(time: time);
-        await LeaveOpenAsync(world, await world.PairAsync("LE1"));
+        var laptop = await world.PairAsync("LE1");
         var access = world.Get<RemoteAccess>();
-        // The next month's file cannot be made, and what is there can be read.
-        time.Pass(TimeSpan.FromDays(31));
-        var inTheWay = Directory.CreateDirectory(Path.Combine(world.Get<RemoteAudit>().Folder, $"remote-{time.GetUtcNow():yyyy-MM}.jsonl"));
+        var (device, node) = RemoteWay.Make();
+        var serving = access.ServeAsync(node, Ct);
+        (await laptop.GreetAsync(await laptop.ProveAsync(device))).Answer.Refused.ShouldBeNull();
         var lines = world.Audit.Length;
+        var inTheWay = InTheWayOf(world.Get<RemoteAudit>(), time);
 
-        await access.SayStartedAsync(Ct);
-        await NobodyAsync();
-        await NobodyAsync();
+        device.Dispose();
+        await serving;
+        await world.PairAsync("SE1");
         world.Audit.Length.ShouldBe(lines);
         inTheWay.Delete();
-        await NobodyAsync();
-        await access.SayStartedAsync(Ct);
+        using var next = atTheNextStart ? new NextPilot(world) : null;
+        // The page is what looks at it next.
+        time.Pass(TimeSpan.FromSeconds(31));
+        await (next?.Access.SayStartedAsync(Ct) ?? world.PageAsync());
 
-        world.Audit[lines..].ShouldBe(
-        [
-            "-: Tried to connect (refused, it asked for another computer, or did not say who it is; 2 more tries were only counted since the line before)",
-            "LE1: Disconnected (allowed, pilot ended before it did, and could not write when)",
-            "-: pilot started, with remote connections on (changed, LE1 may connect)",
-        ]);
+        (next?.Log ?? world.Get<RemoteAudit>()).Read(most: 2).Entries.Reverse().Select(e => (e.What, e.Why)).ShouldBe(atTheNextStart
+            ? [("Disconnected", "its end could not be written at the time"), ("pilot started, with remote connections on", "LE1, SE1 may connect")]
+            : [("The audit log can be written again", "every remote connection was ended when it could not be; LE1, SE1 may connect"), ("Disconnected", "after 2 min, 0 requests")]);
+    }
 
-        async Task NobodyAsync()
+    [Theory]
+    [InlineData(false, 1)]
+    [InlineData(true, 1)]
+    [InlineData(false, 3)]
+    public async Task TriesThatCameWhileTheLogCouldNotBeWrittenAreToldOfByThemselves(bool isPaired, int tries)
+    {
+        var time = MonthsEnd();
+        await using var world = await RemoteWorld.StartAsync(time: time);
+        var laptop = await world.PairAsync("LE1");
+        var access = world.Get<RemoteAccess>();
+        access.CountedLimit = TimeSpan.FromMilliseconds(50);
+        var lines = world.Audit.Length;
+        var inTheWay = InTheWayOf(world.Get<RemoteAudit>(), time);
+
+        for (var i = 0; i < tries; i++)
         {
-            var (device, node) = RemoteWay.Make();
-            device.Dispose();
-            await access.ServeAsync(node, Ct);
+            if (isPaired)
+            {
+                // It would be let in, and that cannot be written.
+                (await laptop.RefusedAsync()).ShouldBe("the audit log of DU1 cannot be written, so there are no remote connections");
+            }
+            else
+            {
+                await NobodyAsync(access);
+            }
         }
+        world.Audit.Length.ShouldBe(lines);
+        inTheWay.Delete();
+
+        await world.AuditSaysAsync($"-: Tried to connect (refused, {tries} more {(tries == 1 ? "try was" : "tries were")} only counted since the line before)");
+    }
+
+    [Fact]
+    public async Task ATryHasTheCountOfThoseThatCouldNotBeWritten()
+    {
+        var time = MonthsEnd();
+        await using var world = await RemoteWorld.StartAsync(time: time);
+        var access = world.Get<RemoteAccess>();
+        var inTheWay = InTheWayOf(world.Get<RemoteAudit>(), time);
+        await NobodyAsync(access);
+        await NobodyAsync(access);
+        inTheWay.Delete();
+
+        await NobodyAsync(access);
+
+        world.Audit[^1].ShouldBe("-: Tried to connect (refused, it asked for another computer, or did not say who it is; 2 more tries were only counted since the line before)");
     }
 
     [Fact]

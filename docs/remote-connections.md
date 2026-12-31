@@ -103,8 +103,9 @@ A line is written before its request is carried out. When it cannot be written, 
 connection ends. The lines are numbered, so a missing one shows. pilot never trims the log or deletes any of it.
 
 Whoever keeps trying does not decide how long the log gets. Thirty tries at once have a line each, and one more every five
-seconds. The others are counted, and the log says how many there were. Where pilot could not write the end of a connection,
-as in a power cut, it does so at its next start.
+seconds. The others are counted, as are those that come while the log cannot be written, and the log says how many there
+were. Where pilot could not write the end of a connection, as in a power cut or with a full disk, it does so at its next
+start, or once the log can be written again.
 
 ## Ending it
 

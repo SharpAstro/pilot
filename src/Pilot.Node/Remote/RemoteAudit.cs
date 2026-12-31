@@ -25,6 +25,9 @@ public sealed class RemoteAudit(string dataFolder, TimeProvider time)
     private long _last = -1;
     private long _entries;
 
+    // The connections that have no end in it, by the number of the line that they began with.
+    private readonly SortedDictionary<long, RemoteAuditEntry> _withoutEnd = [];
+
     /// <summary>The folder its files are in.</summary>
     public string Folder { get; } = Path.Combine(dataFolder, "audit");
 
@@ -48,6 +51,23 @@ public sealed class RemoteAudit(string dataFolder, TimeProvider time)
         }
     }
 
+    /// <summary>The connections that have no end in it, the one that began first in front: those that are open, and those whose end nobody could write.</summary>
+    /// <exception cref="RemoteAuditException">It cannot be read.</exception>
+    public RemoteAuditEntry[] WithoutEnd
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return Guarded("read", () =>
+                {
+                    Load();
+                    return _withoutEnd.Values.ToArray();
+                });
+            }
+        }
+    }
+
     /// <summary>Writes a line and returns its number.</summary>
     /// <param name="entry">What it says; its number and its time are given here.</param>
     /// <exception cref="RemoteAuditException">It could not be written.</exception>
@@ -58,17 +78,27 @@ public sealed class RemoteAudit(string dataFolder, TimeProvider time)
             return Guarded("written", () =>
             {
                 Load();
-                var at = time.GetUtcNow();
-                var line = JsonSerializer.SerializeToUtf8Bytes(entry with { No = _last + 1, At = at }, PilotJsonContext.Default.RemoteAuditEntry);
+                var next = entry with { No = _last + 1, At = time.GetUtcNow() };
+                var line = JsonSerializer.SerializeToUtf8Bytes(next, PilotJsonContext.Default.RemoteAuditEntry);
                 Directory.CreateDirectory(Folder);
-                Append(Path.Combine(Folder, $"{Prefix}{at.ToString("yyyy-MM", CultureInfo.InvariantCulture)}{Ending}"), line);
+                Append(Path.Combine(Folder, $"{Prefix}{next.At.ToString("yyyy-MM", CultureInfo.InvariantCulture)}{Ending}"), line);
                 _last++;
-                _entries += entry.Kind == RemoteAuditKinds.Result ? 0 : 1;
+                _entries += next.Kind == RemoteAuditKinds.Result ? 0 : 1;
+                if (IsBeginning(next))
+                {
+                    _withoutEnd.Add(next.No, next);
+                }
+                else if (next is { Kind: RemoteAuditKinds.Disconnect, Of: { } of })
+                {
+                    _withoutEnd.Remove(of);
+                }
                 Problem = null;
                 return _last;
             });
         }
     }
+
+    private static bool IsBeginning(RemoteAuditEntry entry) => entry is { Kind: RemoteAuditKinds.Connect, Result: RemoteAuditResults.Allowed };
 
     /// <summary>
     /// The entries before the number <paramref name="before"/> (all when null), the newest first and <paramref name="most"/> at most. What came of a command is in the command's own entry.
@@ -121,26 +151,41 @@ public sealed class RemoteAudit(string dataFolder, TimeProvider time)
     private static bool IsWanted(RemoteAuditEntry entry, string? search, string? only) =>
         (only is null || (only == RemoteAuditKinds.Change ? entry.Kind == RemoteAuditKinds.Change : entry.Result is RemoteAuditResults.Refused or RemoteAuditResults.Failed))
         && (search?.Trim() is not { Length: > 0 } words
-            || new[] { entry.What, entry.Why, entry.Device, entry.Key, entry.Sent }.Any(text => text?.Contains(words, StringComparison.OrdinalIgnoreCase) == true));
+            || new[] { entry.What, entry.Why, entry.Device, entry.Key, entry.Sent, entry.By, entry.ByFleet ? "the fleet" : null }.Any(text => text?.Contains(words, StringComparison.OrdinalIgnoreCase) == true));
 
     // By name, which is by month.
     private IEnumerable<string> Files() =>
         Directory.Exists(Folder) ? Directory.EnumerateFiles(Folder, $"{Prefix}*{Ending}").Order(StringComparer.Ordinal) : [];
 
-    // Under the gate: where the numbers go on, and how many entries there are.
+    // Under the gate: where the numbers go on, how many entries there are, and which connections have no end.
     private void Load()
     {
         if (_last >= 0)
         {
             return;
         }
-        var (last, entries) = (0L, 0L);
+        var (last, entries, ended) = (0L, 0L, new HashSet<long>());
+        // One that could not be read to its end begins anew.
+        _withoutEnd.Clear();
         foreach (var line in Files().Reverse().SelectMany(LinesBackwards))
         {
-            if (Parse(line) is { } entry)
+            if (Parse(line) is not { } entry)
             {
-                last = Math.Max(last, entry.No);
-                entries += entry.Kind == RemoteAuditKinds.Result ? 0 : 1;
+                continue;
+            }
+            last = Math.Max(last, entry.No);
+            entries += entry.Kind == RemoteAuditKinds.Result ? 0 : 1;
+            if (entry is { Kind: RemoteAuditKinds.Disconnect, Of: { } of })
+            {
+                // Before what it is the end of, but for a clock that was set back to another month in between.
+                if (!_withoutEnd.Remove(of))
+                {
+                    ended.Add(of);
+                }
+            }
+            else if (IsBeginning(entry) && !ended.Remove(entry.No))
+            {
+                _withoutEnd[entry.No] = entry;
             }
         }
         (_last, _entries) = (last, entries);

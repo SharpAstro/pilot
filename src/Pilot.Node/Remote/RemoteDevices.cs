@@ -63,7 +63,7 @@ internal sealed class RemoteDevices(string dataFolder)
         }
     }
 
-    /// <summary>The devices that were connected when pilot last ended without a word: it crashed, or the computer went off.</summary>
+    /// <summary>The devices that were connected when pilot last ended without a word, as in a power cut.</summary>
     /// <exception cref="IOException">The file cannot be read.</exception>
     public LanPeerKey[] LeftOpen()
     {
