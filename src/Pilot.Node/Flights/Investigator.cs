@@ -821,7 +821,7 @@ public sealed partial class Investigator(NodeState state, IWorkerLauncher worker
     }
 
     // How long run has waited at asks of its session since it started, overlapping asks counted once.
-    private static TimeSpan WaitedAtAsks(InvestigationRun run, CardRow[] asked, DateTimeOffset now)
+    internal static TimeSpan WaitedAtAsks(InvestigationRun run, CardRow[] asked, DateTimeOffset now)
     {
         var waited = TimeSpan.Zero;
         var counted = run.StartedAt;

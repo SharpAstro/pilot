@@ -282,7 +282,7 @@ public static class ChoiceConsequences
             return byKind;
         }
         // A session's ask is answered to that session, not to the watchtower.
-        if (choice.Verb == Verbs.AnswerAsk && choice.Target.StartsWith(Verbs.SessionTargetPrefix, StringComparison.Ordinal))
+        if (choice.Verb == Verbs.AnswerAsk && (cardKind == CardKinds.SessionAsk || choice.Target.StartsWith(Verbs.SessionTargetPrefix, StringComparison.Ordinal)))
         {
             return ArgOf(choice) switch
             {

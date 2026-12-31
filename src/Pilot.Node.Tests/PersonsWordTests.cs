@@ -228,6 +228,69 @@ public sealed class PersonsWordTests
         node.State.Cards().ShouldContain(c => c.Kind == CardKinds.PersonsWord);
     }
 
+    private static CardRow SessionAskCard(NodeHarness node) =>
+        node.State.RaiseCard(CardBin.Ring, CardKinds.SessionAsk, SessionAskCards.Subject("a1b2c3d4", "p1"), "du1-x asks leave to run", "the call",
+            [new CardChoice { Label = "Deny it", Verb = Verbs.AnswerAsk, Target = Verbs.SessionTarget("a1b2c3d4"), Args = ["p1", "deny"] }]);
+
+    [Fact]
+    public async Task ASessionsAskIsNotAnsweredOrDismissedWithoutThePersonsWord()
+    {
+        await using var node = await NodeHarness.StartAsync(Ct);
+        Transcript(node, Said(Words), Replied("on it"));
+        await Tower(node, "busy");
+        var card = SessionAskCard(node);
+
+        (await Answer(node, card, "Deny it", null)).Error.ShouldBe(Standing.SessionAskIsThePersons);
+        (await Send(node, new CommandRequest { Verb = Verbs.Dismiss, Target = Verbs.CardTarget(card.Id), Who = Lookout(node), Agent = true })).Error.ShouldBe(Standing.SessionAskIsThePersons);
+
+        node.State.Cards().Single(c => c.Id == card.Id).State.ShouldBe(CardState.Open);
+    }
+
+    [Fact]
+    public async Task ASessionsAskIsDismissedAtThePersonsWordAndRecorded()
+    {
+        await using var node = await NodeHarness.StartAsync(Ct);
+        Transcript(node, Said(Words), Replied("on it"));
+        await Tower(node, "busy");
+        var card = SessionAskCard(node);
+
+        var result = await Send(node, new CommandRequest { Verb = Verbs.Dismiss, Target = Verbs.CardTarget(card.Id), Who = Lookout(node), Agent = true, Why = Quote });
+
+        result.Error.ShouldBeNull();
+        node.State.Cards().Single(c => c.Id == card.Id).State.ShouldBe(CardState.Closed);
+        node.State.Cards().ShouldContain(c => c.Kind == CardKinds.PersonsWord);
+        node.State.Decisions().ShouldContain(d => d.ByKind == DecisionByKinds.Person);
+    }
+
+    [Fact]
+    public async Task ASessionsAskIsAnsweredAtThePersonsWordAndRecorded()
+    {
+        await using var node = await NodeHarness.StartAsync(Ct);
+        Transcript(node, Said(Words), Replied("on it"));
+        await Tower(node, "busy");
+        var card = SessionAskCard(node);
+
+        var result = await Answer(node, card, "Deny it", Quote);
+
+        // No ask p1 is held here, so the choice is refused by the hook's side: past the person-only fence, and the card stays.
+        result.Error.ShouldNotBeNull().ShouldNotBe(Standing.SessionAskIsThePersons);
+        node.State.Cards().Single(c => c.Id == card.Id).State.ShouldBe(CardState.Open);
+    }
+
+    // The watchtower acting on the person's message is an assistant, which is no more the person than the watchtower is: it takes their words.
+    [Fact]
+    public async Task ActingOnThePersonsMessageIsNotItselfTheirAnswerToASessionsAsk()
+    {
+        await using var node = await NodeHarness.StartAsync(Ct);
+        var card = SessionAskCard(node);
+        foreach (var verb in new[] { Verbs.Answer, Verbs.Dismiss })
+        {
+            var command = new CommandRequest { Verb = verb, Target = Verbs.CardTarget(card.Id), Args = ["Deny it"], Who = Lookout(node), Agent = true };
+
+            Standing.Of(command, node.State, Lookout(node), lookoutForPerson: true).Refusal(command, node.State).ShouldBe(Standing.SessionAskIsThePersons);
+        }
+    }
+
     [Fact]
     public async Task WithNoPersonsMessageInItsTurnTheWatchtowerStaysFenced()
     {

@@ -1149,7 +1149,7 @@ The node watches every flying leg's worker (`LegWatch`, every 30 s) and never le
 | stopped by the usage limit, with a reset time | A For-you card saying when it resumes; 2 min after the reset, says "carry on" to it (resumed as a real turn) and closes the card. Stopped again on the same reset, it rings. |
 | stopped by the API with no reset time | Rings, with **Resume** and **Redo leg**. |
 | idle (or ended) with its leg unfinished, 3 min past its last answer | Nudges it, twice at most, with what is left and how to finish or give up; then rings, with **Nudge** and **Redo leg**. |
-| waiting on a person | Rings with what it waits on; it is answered in its own session, or gone around. A permission prompt rings only once it is 2 min 30 s old. |
+| waiting on a person | A session the node holds the hook of has its `session-ask` card (**Held prompts**). Any other rings with what it waits on; it is answered in its own session, or gone around. A permission prompt rings only once it is 2 min 30 s old. |
 | failed, or never showed up 3 min after its start | Rings, with **Redo leg**. |
 
 A permission prompt may end with nobody there: Claude Code's built-in safety check denies its own prompt after 2 minutes
@@ -2707,7 +2707,8 @@ is tried again in 10 min. Five refusals in a row for one reason, over at least t
   lists, a card told before it rang, in a wake, or with no room in the brief is said again, marked, once its push is due, and a restart
   marks none twice.
   - *Pushed as soon as the card rings:* a question for you (from For you too: `assistant-ask`, `session-waiting`, `worker-waiting`,
-    `pair-asked`, `pair-code`), a ring raised by hand, and a failure only you
+    `pair-asked`, `pair-code`), a session's held question or permission prompt once its card rings (`session-ask`, never from
+    For you), a ring raised by hand, and a failure only you
     can decide (`leg-failed`, `conflict-decision`, `go-around-cap`, the review loop and its caps, a refusal, work that would be
     lost, your machine or money).
   - *A ring the watchtower raises*, new or on an existing card (`ring card/<id>`), is answered with the word to push it, once per card. While the
@@ -3944,13 +3945,25 @@ what the person decides, so nobody opens the session:
 
 ```bash
 # <row id> is the session's row; <ask id> names the held ask
-answer-ask session/<row id> <ask id> allow | deny [words] | answer <json of question to answer>
+answer-ask session/<row id> <ask id> allow | deny [words] | answer <json of question to answer> | words <own words>
 ```
 
 `allow` runs the call, `deny` gives the model the words as the tool's result, and `answer` allows an `AskUserQuestion`
 with its input's own fields and an `answers` object. There is no `always`: always-allow rules are the watchtower's. It is
-the person's command (or their grant's from another node), never a session's. The verb is sent by the node's clients;
-the card that shows an ask and sends it is not part of this yet.
+the person's command (or their grant's from another node), never a session's. `words` reads the person's own words
+against the questions (one question takes them whole; several take a `question => answer` line each, or tags such as
+`1A 2B`).
+
+**The card** (`session-ask`, one per ask, subject `session/<row id>/ask/<ask id>`). Its detail names the session, its
+flight and leg, and holds the whole call uncut, or every question. A permission prompt's card stands in For you at once,
+silently, and says until when an answer surely counts (Claude Code's safety check ends its own prompt after 2 minutes);
+it moves to the ring, and to the phone, only once the prompt is 2 min 30 s old. A question rings at once. Its buttons
+are **Allow once** and **Deny it**; for one single-choice question a button per option and **Answer in your words**; for
+several questions or answers the lists a reviewer's design card has. **Dismiss** denies the ask with the words that
+nobody answers it. Answering and dismissing are the person's: the watchtower presses them only with the person's words in
+`--why`. While an ask has its card, no `worker-waiting`, `session-waiting` or stall card stands beside it, no
+investigator is started for it, and the time an investigator itself waits at one does not count toward its 45 minutes.
+The card closes with the way the ask ended.
 
 - **Held:** a PermissionRequest the node does not allow itself, from a session on the node's roster (`SessionRoster`, or
   `PILOT_SESSION`), its subagents included, as the parent stands still meanwhile. Several asks of a session can be open at

@@ -72,6 +72,7 @@ internal static class CardKindCatalog
     private const string Tower = "Flights/Watchtower.cs";
     private const string TowerStream = "Flights/Watchtower.Stream.cs";
     private const string Asks = "Flights/Watchtower.Asks.cs";
+    private const string SessionAskFile = "Flights/SessionAskCards.cs";
     private const string Refused = "Flights/Watchtower.Refused.cs";
 
     public static readonly CardKindEntry[] All =
@@ -300,6 +301,7 @@ internal static class CardKindCatalog
         new("watchtower-stopped", "Ring|Handled", [Tower], "WatchtowerTests.OneTheUsageLimitStoppedIsResumedAfterTheReset", "the watchtower's session row is stopped by the API with no reset to resume at", [nameof(Verbs.RestartWatchtower)]),
         new("watchtower-waits", "Handled", [Tower, TowerStream], "StartGateTests.TheWatchtowerKeptByTheNodeWaitsForTheWindowAndStartsOnceItHasResetButARestartAskedForGoesAhead"),
         new("watchtower-ask", "ForYou", [Asks], "WatchtowerChatTests.APromptAndAQuestionEachRaiseACardWhoseButtonsAnswerThemAndTheCardClosesOnTheChatsAnswer"),
+        new("session-ask", "ForYou|Ring", [SessionAskFile], "SessionAskCardTests.APermissionPromptStandsInForYouWithTheWholeCallAndRingsOnlyOnceItHasOutlastedTheLimit", "the PermissionRequest hook of the session is held by the node, read from the hook's own input", [nameof(Verbs.AnswerAsk)]),
         new("push-unsent", "ForYou", ["Flights/Watchtower.PushUnsent.cs"], "PushUnsentTests.AnUnsentPushRaisesOneForYouCardNamingClaudeCodesWords"),
         new("watchtower-remote-refused", "ForYou", ["Flights/Watchtower.RemoteRefused.cs"], "RemoteRefusedTests.ARefusedRequestRaisesOneForYouCardWithClaudeCodesWordsAndTheWatchtowerIsNotToldOfIt"),
         new("watchtower-refused", "Ring", [Refused], "WatchtowerChatTests.Refused.ARefusedPilotCommandRingsACardOfItsOwnAndARefusedOtherCallOrAPressThatRanRingsNothing", "the watchtower's stream shows Claude Code refused its pilot command, which pressed no card's button", [nameof(Verbs.DoneChecked), nameof(Verbs.AllowRound)], ChoiceFiles: ["Flights/RefusedCommand.cs"]),
@@ -405,6 +407,7 @@ internal static class CardKindCatalog
         ["Flights/FlightCommander.Receive.cs|way"] = "the line the routing or the move wrote: where the flight went and why",
         ["Flights/FlightCommander.Route.cs|way"] = "the line the routing or the move wrote: where the flight went and why",
         ["Flights/Watchtower.Asks.cs|title"] = "RaiseAskCard: a prompt's title names the call it asks leave for, a question's its first question",
+        ["Flights/SessionAskCards.cs|title"] = "Raise: the asking session, then the call it asks leave for or its first question",
         ["NodeState.Flights.cs|logged.Title"] = "the planned card logged as Handled while its flight was held, raised again for the person once the hold lifts: \"<code>: <n> legs planned\"",
         ["NodeCommands.cs|title"] = "the title the person, the watchtower or a session gave to pilot raise",
         ["NodeSettingsCommands.cs|line"] = "the line the restart wrote: who restarted the node and how",

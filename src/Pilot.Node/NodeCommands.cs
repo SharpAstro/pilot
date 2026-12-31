@@ -1801,7 +1801,7 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
             return $"{Verbs.AnswerAsk} {command.Target} takes no always: the rules it keeps are the watchtower's, and a session asks by its own permission settings. Allow it once, or deny it";
         }
         var answer = read.Answer;
-        if (read.Words is { } words)
+        if (read.Words is { } said)
         {
             var asked = Get<SessionAsks>().Pending().FirstOrDefault(a => a.Id == read.Id);
             if (asked is { Questions: null })
@@ -1811,7 +1811,7 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
             // An ask that is not waiting any more is said by Answer, as for every other word.
             if (asked?.Questions is { } questions)
             {
-                answer = new AskAnswer(true, Answers: SessionAskCards.AnswersFrom(questions, words));
+                answer = new AskAnswer(true, Answers: SessionAskCards.AnswersFrom(questions, said));
             }
         }
         return Get<SessionAsks>().Answer([row.SessionId, .. row.EarlierSessionIds ?? []], read.Id, answer);
