@@ -1187,6 +1187,15 @@ lists; it stays a row until the node forgets it as any ended one (24 h after it 
 since; a session something still waits on stays as long as that does: a flight in the air, a PR review's fixer, the owner of a job
 that is open or not yet told, or a design's designer), and one that runs again is back by itself.
 
+**What leaves the live state.** The node's state, its snapshot and each client's copy hold what is in play. What is finished leaves in
+batches (`RetentionSweep`), each row on disk before the event that drops it:
+
+| What | When | Where it is then |
+|---|---|---|
+| An ended job, a closed card | `forget-ended-after` (3 days) after it ended; one of a flight still in the state stays | `jobs/<id>.row.json` and `cards/<month>.jsonl`, read by `pilot job <id>` and `pilot card show <id>` |
+| A closed PR review | the same setting, once its PR is not open and nothing may act on it: no fixer, no work a fixer left, no claim, no open card. The newest review of each repo stays, since it is what keeps the repo read | `pr-reviews/<owner>/<name>-<n>.json`, read whenever that PR's review is asked for. It comes back, with its rounds, when the PR is open again |
+| A landed flight, with its legs and cards | `archive-landed-after` (3 days) after it landed | the archive, read by `pilot status --archived` |
+
 **New flight**, in the Flights header, is the way to start one without typing: pick the repos (in the order their
 flights land, a library before the app that takes it), an open issue in each, and Create. Each repo gets a flight on its
 issue, waiting for the one before it, and a planner; its card offers the first leg's start. The repos are the git clones
@@ -1572,7 +1581,7 @@ pilot compact <session> [focus…]               # an idle background session's 
 pilot note <text…>
 pilot summary [<code>] [--fresh] [--fleet]     # the kept summary (Needs you, Where it is) with its age, tokens and cost; made when none or --fresh (see The summary)
 pilot summarise [<code>]                       # makes a new summary of the flights in play (or one flight) now, with one call of the summary model, never the watchtower; keeps and prints the answer
-pilot review-cost [--since <date>] [--until <date>] [--repo <repo>]   # per landed flight: its reviewer sessions (round, model, head) and their tokens, with totals and an average; pilot-node review-cost reads the data folder with no node
+pilot review-cost [--since <date>] [--until <date>] [--repo <repo>]   # per landed flight: its reviewer sessions (round, model, head) and their tokens, with totals and an average, archived flights included; pilot-node review-cost reads the data folder with no node
 pilot update [--check] [--adopt]               # the latest release, installed where the node runs from (see Install and update)
 pilot node restart [why…]                      # the node restarts in place once running commands are done (2 minutes at most); jobs carry on and are counted
 pilot archive <session> | --ended [--undo]      # put ended sessions away, out of the lists (or back)
@@ -3754,7 +3763,7 @@ the node looks at the program that sent it (Who is speaking, below). One place, 
 |---|---|---|
 | **Grant** | the grant of the paired machine that made the connection (never read from the wire), without the `Agent` flag: the person at that machine, or its node | as before: never the settings, setup or grants of this machine (but `maintenance`), neither by hand nor by the button of a card |
 | **Lookout** | `Who` is the watchtower's session name, whatever the flag, unless it is acting on the person's message (an assistant, below) | watch, ring, nudge, answer (a ring card too, with a button whose command it may send itself: a stall's Resume, Nudge or Redo leg); nothing your-only (so no dismissing a ring card) but at the person's word in its chat (below), and not a review's verdict or posting, `sync-repos`, `create-issue`, `fold`, `separate` or `connect-overlap` |
-| **Flight's session** | not the node's own command (recognised first, see Person); `Who` is a leg's worker or validator, a flight's reviewer or a PR review's reviewer, or a planner, worker or reviewer session row that names its flight | its own flight's legs, checks, artifacts and reviews, and a PR review its own PR; a `flight/` or `pr/` target that is another's is refused, as is `stop` or `compact` of a session and `cancel-job` of a job that is not its flight's (or its own); nothing your-only, nor `post-review`, `fold`, `separate`, `connect-overlap`, `create-issue`, `create-flight` or `sync-repos` |
+| **Flight's session** | not the node's own command (recognised first, see Person); `Who` is a leg's worker or validator, a flight's reviewer or a PR review's reviewer, or a planner, worker or reviewer session row that names its flight, or an agent named as a PR reviewer (`<machine>-review-<repo>-<n>`) whose review has left the state (of no PR then, so it acts on none) | its own flight's legs, checks, artifacts and reviews, and a PR review its own PR; a `flight/` or `pr/` target that is another's is refused, as is `stop` or `compact` of a session and `cancel-job` of a job that is not its flight's (or its own); nothing your-only, nor `post-review`, `fold`, `separate`, `connect-overlap`, `create-issue`, `create-flight` or `sync-repos` |
 | **A PR's fixer, a design's designer** | `Who` is the fixer of a PR's review (`<machine>-fix-<repo>-<n>`), or a designer by its name (`<machine>-dsn<n>-designer`) | as a flight's session, each for its own: a fixer pushes and ends the fix of its PR (`push-fix`, `end-fix`) and starts jobs; a designer works on its design, starts jobs (`run`) and follows them (`follow-job`), sees to its own (`cancel-job`, `pause-job`, `resume-job`, `stop-job`), and says how that stands (`report-state`, `raise`, `note`) |
 | **Assistant** | the `Agent` flag, as the command says it, on another machine too, or as the node saw it, from no session above; and the watchtower while it acts on a message the person sent it (the node's `tell`, the GUI or TUI chat, a human's `pilot say`) | everything asked in words; its your-only commands are run by the node, as described below |
 | **Person** | the node's own steps (`Who` is `node`, no `Agent` flag, no grant), recognised first, before any leg, review or session row, whatever a row says; and the rest: a GUI click, a CLI that somebody runs. An agent that calls itself `node` is refused: the name is the node's own | everything |

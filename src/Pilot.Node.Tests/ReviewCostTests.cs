@@ -153,6 +153,61 @@ public sealed class ReviewCostTests : IDisposable
     }
 
     [Fact]
+    public void AnArchivedFlightInTheWindowIsReportedAndOneOutsideItIsNotRead()
+    {
+        var data = Path.Combine(_folder, "data");
+        var archive = new FlightArchive(data);
+        foreach (var flight in new[] { Flight("PIL1", "pilot", Landed), Flight("PIL2", "pilot", Landed.AddDays(-30)) })
+        {
+            archive.Save(new ArchivedFlight { Row = FlightArchive.RowOf(flight, Landed.AddDays(3)), Flight = flight });
+        }
+        // Outside the window: a file that cannot be read would be said, were it opened.
+        File.WriteAllText(Path.Combine(FlightArchive.FolderIn(data), "PIL2.json"), "{");
+        var error = new StringWriter();
+        archive.Error = error;
+        var state = new NodeState(new InMemoryJournal(), TimeProvider.System) { Archive = archive };
+
+        var (report, problem) = ReviewCost.Run(["--since", "2026-10-22"], state, Profile);
+
+        problem.ShouldBeNull();
+        report.ShouldNotBeNull().ShouldContain("1 flight, 0 reviewer sessions");
+        report.ShouldContain("PIL1  pilot");
+        error.ToString().ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void AFlightThatIsLiveAndArchivedCountsOnceAsTheLiveOne()
+    {
+        var archive = new FlightArchive(Path.Combine(_folder, "data"));
+        var kept = Flight("PIL1", "pilot", Landed);
+        archive.Save(new ArchivedFlight { Row = FlightArchive.RowOf(kept, Landed.AddDays(3)), Flight = kept });
+        var live = Flight("PIL1", "pilot", Landed);
+
+        ReviewCost.WithArchived([live], archive.Rows(), archive, null, null, "pilot").ShouldHaveSingleItem().ShouldBeSameAs(live);
+        ReviewCost.WithArchived([], archive.Rows(), archive, null, null, "pilot").ShouldHaveSingleItem().Code.ShouldBe("PIL1", "the archived one is in the window, so only the live one kept it out");
+    }
+
+    [Fact]
+    public void TheOfflineArchiveIsFoundFromTheDataOrTheStoreFolderAndSaysAFileItCannotRead()
+    {
+        var data = Path.Combine(_folder, "data");
+        var store = Directory.CreateDirectory(Path.Combine(data, "store")).FullName;
+        File.WriteAllText(Path.Combine(store, FileJournal.SnapshotFile), "{}");
+        var flight = Flight("PIL1", "pilot", Landed);
+        new FlightArchive(data).Save(new ArchivedFlight { Row = FlightArchive.RowOf(flight, Landed.AddDays(3)), Flight = flight });
+        File.WriteAllText(Path.Combine(FlightArchive.FolderIn(data), "PIL2.json"), "{");
+
+        foreach (var folder in new[] { data, store, store + Path.DirectorySeparatorChar })
+        {
+            var error = new StringWriter();
+
+            ReviewCost.ReadArchive(folder, error).Rows().Select(r => r.Code).ShouldBe(["PIL1"], folder);
+
+            error.ToString().ShouldContain("PIL2.json is not read", customMessage: folder);
+        }
+    }
+
+    [Fact]
     public void TheCliAndTheMcpServerCarryTheCommand()
     {
         var root = PilotCommand.Build(_folder, TextWriter.Null, TextWriter.Null, "tests", agent: true);
