@@ -3564,8 +3564,24 @@ it is encrypted, and of a machine of the fleet that either button takes it out o
 
 Every job a session, an assistant, the lookout or the watchtower hands the node (`run`, a kept job's `--restart-if` line, `bench`'s fetch and
 command) and every leg check is reviewed before it runs (#224). `ScriptGate` asks `IScriptReviewer`: the shell's own parser first, then one Haiku
-call with a fixed prompt. A destructive line (`rm -rf`, `Remove-Item -Recurse`, `git branch -D`, a force push, `git reset --hard`, `gh pr close`, a
-kill) needs an `# evidence:` comment naming the thing and how it was shown safe, or a guard that exits before it.
+call with a fixed prompt. A destructive line (`rm -rf`, `Remove-Item -Recurse`, `git branch -D`, a force push, `git reset --hard`,
+`git checkout -f` or `--force`, `git switch -f`, `--force` or `--discard-changes`, `gh pr close`, a kill) needs an `# evidence:` comment naming the
+thing and how it was shown safe, or a guard that exits before it.
+**The node's scan knows only certain commands** (#2246). It hands the model what it found and says that a line it does not list may still delete or
+overwrite, so is the model's to judge; a guard it did not see is named "none seen". Some things it lists and never refuses by itself: a bash or sh
+`>|`, `1>|` or `2>|` to anything but `/dev/null`, since an overwrite in some folders needs no evidence (below). `git checkout -- <path>` and
+`git restore` are not in its list.
+**A guard** is an exit that runs when a check fails: `test || exit 1`, `cmd -or exit`, or an `exit` in the block such a check opens
+(`|| { echo no; exit 1; }`, `if ...; then echo no; exit 1; fi`, `if (...) { Write-Output no; exit 1 }`, an `else` too), on one line or several,
+with other plain commands before it. No guard is an exit in quoted text on one line, or one behind `&&` or `||` or in a nested `if`, loop or
+function inside the block. **A guard counts up to the end of what holds its check:** inside an `if`, `else`, `case`, `switch`, `catch` or `&&`/`||`
+block, a `( ... )`, a `$( ... )` or a pwsh `@( ... )`, only for the lines up to where that ends; a loop or a function body does not end it. A line that holds a destructive
+operation is no guard.
+**The text of `bash -c` and `sh -c`** (also `-lc`, a path or `.exe`, and nested a few deep) is read on top of the lines, at the script's own line
+numbers, with that line's evidence.
+**A text of more than one line in quotes or a heredoc** (what `ssh`, `wsl` or `bash <<'EOF'` is given) has its own guards read too. They count for
+that text's lines alone, since its exit leaves only the shell that runs it. The text is read as the shell named before it, else as the one whose
+block words it has (`then`, `fi`, `done`, `esac` for bash), so a block that ends inside it ends its guards there.
 **An overwrite in the scratch folder needs none** (#2152): `>`, `2>`, `Set-Content`, `Out-File`, a file opened to write or a program's `-o`, when
 the text shows by full path that the target is inside the scratch folder of the session that hands the script over
 (`<Claude profile>/jobs/<id>/tmp`), or inside a folder the script itself makes new in this run (`mktemp -d`, `tempfile.mkdtemp`, a `mkdir` that
@@ -3643,8 +3659,8 @@ result is taken over only when it read the same files with the same text. The fi
 - **Cache:** run and refuse verdicts are kept by SHA-256 of shell, folder and text (for a script file also its path and command; `script-reviews.json`, at most 500), so a repeat of the same
   text in the same folder makes no call. A kept refusal of a parser or of one of the node's scans is looked at again, so a fix to them frees a script.
   Beside each verdict is what it was judged under (`judged`, today a rules number, `ScriptJudged`): a kept refusal judged under other rules is
-  asked again once. A kept run judged under rules older than the last change that refuses more (the search rule, #2256) is asked again once too; an
-  overrule stands. Raise the number when the rules loosen or tighten, and the oldest a run stands under (`RunsStandFrom`) only when they tighten.
+  asked again once. A kept run judged under rules older than the last change that refuses more (the forced checkout and the text of `bash -c`,
+  #2246; the number is now 4) is asked again once too; an overrule stands. Raise the number when the rules loosen or tighten, and the oldest a run stands under (`RunsStandFrom`) only when they tighten.
   `judged` also names the scratch folders the model was told of (#2152): a kept refusal stands only for the same folders, and a kept run that had
   folders only for the same ones, so the same text from another session is reviewed again. The key and the card's detail do not hold them.
   `ScriptReviewLiveTests` asks the real model the rules' pairs (`PILOT_LIVE_CLAUDE=1`).
