@@ -78,6 +78,7 @@ internal sealed class RemoteAccess : IDisposable
         Approvals = new RemoteApprovals(state, options, time, TryWrite) { InClaude = options.Saved?.RemoteApproveInClaude ?? false };
         _lan.Paired += OnPaired;
         _lan.Unpaired += OnUnpaired;
+        _signIn.Changed += OnSignIn;
     }
 
     /// <summary>How long a connection has until it is decided whether it may go on.</summary>
@@ -137,7 +138,9 @@ internal sealed class RemoteAccess : IDisposable
     private string WhoMay()
     {
         string[] may = [.. _lan.PairedNow().Where(d => Kept(d.Key) is { Off: false }).Select(d => d.Name)];
-        return $"{(may.Length == 0 ? "no device may connect yet" : $"{string.Join(", ", may)} may connect")}{(Approvals.InClaude ? "; approval in the Claude app is on" : "")}";
+        var devices = may.Length == 0 ? "no device may connect yet" : $"{string.Join(", ", may)} may connect";
+        var login = _signIn.AccountName is { } account ? $"signed in with GitHub as {account}" : "not signed in with GitHub, so nobody gets in";
+        return $"{devices}; {login}{(Approvals.InClaude ? "; approval in the Claude app is on" : "")}";
     }
 
     private string? Switch(bool on, string? by)
@@ -737,6 +740,16 @@ internal sealed class RemoteAccess : IDisposable
         }
     }
 
+    // Whose logins count is as much a part of who may connect as the devices are.
+    private void OnSignIn(SignInChange change)
+    {
+        if (IsOnNow())
+        {
+            TryWrite(Change(change.IsIn ? $"Signed in with GitHub as {change.Account}" : $"Signed out of GitHub ({change.Account})", change.Session)
+                with { Why = change.Why, Doer = change.Why is null ? null : RemoteAuditDoers.Pilot });
+        }
+    }
+
     private void End(LanPeerKey device, string why)
     {
         foreach (var connection in _open.Keys.Where(c => c.Peer.Key == device))
@@ -889,6 +902,7 @@ internal sealed class RemoteAccess : IDisposable
     {
         _lan.Paired -= OnPaired;
         _lan.Unpaired -= OnUnpaired;
+        _signIn.Changed -= OnSignIn;
         _rest.Dispose();
     }
 }

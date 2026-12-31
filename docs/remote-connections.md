@@ -97,7 +97,8 @@ on it can then ask and approve, so think twice before you switch this on for one
 - every approval that was asked for, and who gave or denied it, here or in the Claude app
 - every permission for a session, with its beginning and its end, and each job that ran under it, with its command
 - every change of the switches
-- who may connect: the devices as you allow remote connections, and each that is paired or unpaired after that, here or with the fleet
+- who may connect, as you allow remote connections: the devices, and the GitHub account whose login counts, which is the one that this computer is signed in as
+- every change of that while they are allowed: a device that is paired or unpaired, here or with the fleet, and a sign-in with GitHub or a sign-out
 
 Each change says who made it: you, a session of yours, the fleet, or pilot itself, as when something has had its time.
 

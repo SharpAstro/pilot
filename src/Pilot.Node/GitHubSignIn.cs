@@ -54,11 +54,14 @@ public sealed class GitHubSignIn(UserSecrets secrets, string? builtIn, Func<Canc
     private (string Login, string Key, FirebaseSession Session)? _session;
     private string _foundDetail = "";
 
-    private sealed class Waiting(GitHubLogin login, GitHubAccount owner)
+    private sealed class Waiting(GitHubLogin login, GitHubAccount owner, string? session)
     {
         public GitHubLogin Login => login;
 
         public GitHubAccount Owner => owner;
+
+        /// <summary>The session that asked for the code; null for the person.</summary>
+        public string? Session => session;
 
         public CancellationTokenSource Stop { get; } = new();
     }
@@ -88,6 +91,12 @@ public sealed class GitHubSignIn(UserSecrets secrets, string? builtIn, Func<Canc
 
     /// <summary>The number of the account at GitHub that this machine is signed in as; null when it is not signed in.</summary>
     public string? AccountNumber => ReadLogin()?.Account.Number;
+
+    /// <summary>What that account is called; null when it is not signed in.</summary>
+    public string? AccountName => ReadLogin()?.Account.Name;
+
+    /// <summary>Called when this machine was signed in, or is signed in no more.</summary>
+    internal event Action<SignInChange>? Changed;
 
     /// <summary>A token that shows this machine's login to the relay, good for some minutes at least. Null when there is none: with why, for something that the person has to put right, and without when Google did not answer.</summary>
     public async Task<(string? Token, string? Refused)> TokenAsync(CancellationToken cancellationToken)
@@ -140,17 +149,34 @@ public sealed class GitHubSignIn(UserSecrets secrets, string? builtIn, Func<Canc
 
     private (string? Token, string? Refused) Failed(Login login, SignInProblem problem, string detail)
     {
+        SignInChange? over = null;
         lock (_gate)
         {
             (_lookedAt, _found, _foundDetail) = (time.GetUtcNow(), problem, detail);
             if (problem == SignInProblem.Ended && ReadLogin()?.Token == login.Token)
             {
-                Keep(LoginEntry, null);
-                (_found, _said) = (SignInProblem.None, $"Google ended the login of {login.Account.Name} ({detail}): sign in again");
-                logger?.LogWarning("sign-in: the login of {Account} is over ({Detail})", login.Account.Name, detail);
+                over = EndedByGoogle(login, detail);
             }
         }
+        Say(over);
         return (null, problem == SignInProblem.Unreachable ? null : $"Google refuses this computer's login ({detail}): sign in with GitHub again");
+    }
+
+    // Under the gate: that login is no use any more, so it is forgotten, and the row says why. What to say of it once the gate is open: nothing where it could not be forgotten, as it counts on then.
+    private SignInChange? EndedByGoogle(Login login, string detail)
+    {
+        var kept = Keep(LoginEntry, null);
+        (_found, _said) = (SignInProblem.None, $"Google ended the login of {login.Account.Name} ({detail}): sign in again");
+        logger?.LogWarning("sign-in: the login of {Account} is over ({Detail})", login.Account.Name, detail);
+        return kept is null ? new SignInChange(login.Account.Name, IsIn: false, Why: $"Google ended the login: {detail}") : null;
+    }
+
+    private void Say(SignInChange? change)
+    {
+        if (change is { } said)
+        {
+            Changed?.Invoke(said);
+        }
     }
 
     /// <summary>The row of the setup checklist, once Google was asked about the login where that is due.</summary>
@@ -197,7 +223,8 @@ public sealed class GitHubSignIn(UserSecrets secrets, string? builtIn, Func<Canc
     }
 
     /// <summary>Asks GitHub for a code, which <see cref="Check"/> then shows, and waits for the person to enter it. Null once there is a code; else why there is none.</summary>
-    public async Task<string?> StartAsync(CancellationToken cancellationToken)
+    /// <param name="session">The session that does it for the person; null for the person.</param>
+    public async Task<string?> StartAsync(string? session, CancellationToken cancellationToken)
     {
         await _starting.WaitAsync(cancellationToken);
         try
@@ -226,7 +253,7 @@ public sealed class GitHubSignIn(UserSecrets secrets, string? builtIn, Func<Canc
             {
                 return asked.Problem == SignInProblem.Unreachable ? "GitHub did not answer: try again later" : $"GitHub refused it ({asked.Detail})";
             }
-            var waiting = new Waiting(asked.Value, account);
+            var waiting = new Waiting(asked.Value, account, session);
             lock (_gate)
             {
                 (_waiting, _said) = (waiting, null);
@@ -255,8 +282,10 @@ public sealed class GitHubSignIn(UserSecrets secrets, string? builtIn, Func<Canc
     }
 
     /// <summary>Stops a sign-in that waits for its person, or forgets the login. Null when that is done; else why it is not.</summary>
-    public string? End()
+    /// <param name="session">The session that does it for the person; null for the person.</param>
+    public string? End(string? session)
     {
+        SignInChange over;
         lock (_gate)
         {
             if (_waiting is { } waiting)
@@ -265,13 +294,19 @@ public sealed class GitHubSignIn(UserSecrets secrets, string? builtIn, Func<Canc
                 waiting.Stop.Cancel();
                 return null;
             }
-            if (ReadLogin() is null)
+            if (ReadLogin() is not { } login)
             {
                 return "pilot is not signed in here";
             }
             _said = null;
-            return Keep(LoginEntry, null);
+            if (Keep(LoginEntry, null) is { } why)
+            {
+                return why;
+            }
+            over = new SignInChange(login.Account.Name, IsIn: false, session);
         }
+        Say(over);
+        return null;
     }
 
     /// <summary>Keeps the key that a sign-in needs, or forgets it (null), and then the built-in one counts again. Null when that is done; else why it is not.</summary>
@@ -305,6 +340,7 @@ public sealed class GitHubSignIn(UserSecrets secrets, string? builtIn, Func<Canc
                 SignInProblem.Unreachable => "GitHub said yes, and Google did not answer in time: sign in again",
                 _ => $"it was refused ({signedIn.Detail}){AboutKey(signedIn.Detail)}",
             };
+            SignInChange? done;
             lock (_gate)
             {
                 if (_waiting != waiting)
@@ -313,8 +349,10 @@ public sealed class GitHubSignIn(UserSecrets secrets, string? builtIn, Func<Canc
                 }
                 _waiting = null;
                 _said = signedIn.Ok ? Take(signedIn.Value, waiting.Owner) : said;
+                done = _said is null ? new SignInChange(waiting.Owner.Name, IsIn: true, waiting.Session) : null;
                 logger?.LogInformation("sign-in: {Outcome}", _said ?? $"signed in as {waiting.Owner.Name}");
             }
+            Say(done);
         }
         catch (OperationCanceledException) when (waiting.Stop.IsCancellationRequested)
         {
@@ -366,6 +404,7 @@ public sealed class GitHubSignIn(UserSecrets secrets, string? builtIn, Func<Canc
         // Off the lock it is started under.
         await Task.Yield();
         SignInResult<FirebaseSession> answer;
+        SignInChange? over = null;
         try
         {
             answer = await With(key).ResumeAsync(login.Token);
@@ -392,15 +431,14 @@ public sealed class GitHubSignIn(UserSecrets secrets, string? builtIn, Func<Canc
             (_found, _foundDetail) = (answer.Problem, answer.Detail);
             if (answer.Problem == SignInProblem.Ended)
             {
-                Keep(LoginEntry, null);
-                (_found, _said) = (SignInProblem.None, $"Google ended the login of {login.Account.Name} ({answer.Detail}): sign in again");
-                logger?.LogWarning("sign-in: the login of {Account} is over ({Detail})", login.Account.Name, answer.Detail);
+                over = EndedByGoogle(login, answer.Detail);
             }
             else if (answer.Ok && answer.Value.RefreshToken != login.Token)
             {
                 Keep(new Login(answer.Value.RefreshToken, login.Account, login.Since));
             }
         }
+        Say(over);
     }
 
     private FirebaseAuth With(string key) => new(new FirebaseConfig(key, Project, DatabaseUrl: ""), http, time);
@@ -459,3 +497,10 @@ public sealed class GitHubSignIn(UserSecrets secrets, string? builtIn, Func<Canc
         http.Dispose();
     }
 }
+
+/// <summary>This machine was signed in with GitHub, or is signed in no more.</summary>
+/// <param name="Account">What the account is called.</param>
+/// <param name="IsIn">Whether it is signed in as that now; else it was until now.</param>
+/// <param name="Session">The session that did it for this machine's person; null for the person, and where <paramref name="Why"/> says how it came.</param>
+/// <param name="Why">Why it is over though nobody here signed out; null otherwise.</param>
+internal readonly record struct SignInChange(string Account, bool IsIn, string? Session = null, string? Why = null);

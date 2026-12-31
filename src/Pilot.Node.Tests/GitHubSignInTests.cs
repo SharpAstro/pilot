@@ -61,7 +61,7 @@ public sealed class GitHubSignInTests
     private async Task<GitHubSignIn> SignedInAsync()
     {
         var signIn = New();
-        (await signIn.StartAsync(Ct)).ShouldBeNull();
+        (await signIn.StartAsync(session: null, Ct)).ShouldBeNull();
         _servers.Person = "yes";
         (await AfterAsync(signIn)).Ok.ShouldBeTrue();
         return signIn;
@@ -73,7 +73,7 @@ public sealed class GitHubSignInTests
         using var signIn = New();
         signIn.Check().ShouldSatisfyAllConditions(c => c.Ok.ShouldBeFalse(), c => c.Optional.ShouldBeTrue(), c => c.Fix.ShouldBe("Sign in with GitHub"), c => c.Code.ShouldBeNull());
 
-        (await signIn.StartAsync(Ct)).ShouldBeNull();
+        (await signIn.StartAsync(session: null, Ct)).ShouldBeNull();
 
         var waits = await AfterAsync(signIn);
         waits.Code.ShouldBe(new SetupCode { Code = FakeSignInServers.UserCode, Address = "https://github.com/login/device" });
@@ -93,7 +93,7 @@ public sealed class GitHubSignInTests
     public async Task TheLoginOfAnotherAccountThanGhsIsNotKept()
     {
         using var signIn = New();
-        await signIn.StartAsync(Ct);
+        await signIn.StartAsync(session: null, Ct);
         (_servers.Person, _servers.Account) = ("yes", "999");
 
         var over = await AfterAsync(signIn);
@@ -107,13 +107,13 @@ public sealed class GitHubSignInTests
     {
         _gh = null;
         using var signIn = New();
-        (await signIn.StartAsync(Ct)).ShouldNotBeNull().ShouldContain("see that gh is installed and signed in");
+        (await signIn.StartAsync(session: null, Ct)).ShouldNotBeNull().ShouldContain("see that gh is installed and signed in");
         using var without = new GitHubSignIn(new UserSecrets(_store, name => name), null, _ => throw new Win32Exception(2), new HttpClient(_servers, disposeHandler: false), _time);
-        (await without.StartAsync(Ct)).ShouldNotBeNull().ShouldContain("see that gh is installed and signed in");
+        (await without.StartAsync(session: null, Ct)).ShouldNotBeNull().ShouldContain("see that gh is installed and signed in");
 
         signIn.KeepKey(null).ShouldBeNull();
         _gh = new("4711", "ada");
-        (await signIn.StartAsync(Ct)).ShouldNotBeNull().ShouldContain("its key is missing: enter it under Sign-in key");
+        (await signIn.StartAsync(session: null, Ct)).ShouldNotBeNull().ShouldContain("its key is missing: enter it under Sign-in key");
         signIn.Check().ShouldSatisfyAllConditions(c => c.Fix.ShouldBeNull(), c => c.Line.ShouldStartWith("needs its key first"));
 
         _servers.Asked.ShouldBeEmpty();
@@ -139,14 +139,14 @@ public sealed class GitHubSignInTests
     public async Task OneThatCameToNothingSaysWhyAndCanBeStartedAgain(string word, string said)
     {
         using var signIn = New();
-        await signIn.StartAsync(Ct);
+        await signIn.StartAsync(session: null, Ct);
         _servers.Person = word;
 
         var over = await AfterAsync(signIn);
 
         (over.Said, over.Code, over.Fix).ShouldBe((said, null, "Sign in with GitHub"));
         _servers.Person = "yes";
-        (await signIn.StartAsync(Ct)).ShouldBeNull();
+        (await signIn.StartAsync(session: null, Ct)).ShouldBeNull();
         signIn.Check().Said.ShouldBeNull("the new one has not come to anything yet");
         (await AfterAsync(signIn)).Ok.ShouldBeTrue();
     }
@@ -166,7 +166,7 @@ public sealed class GitHubSignInTests
         _servers.GitHubRefuses = "unauthorized_client";
         using var signIn = New();
 
-        (await signIn.StartAsync(Ct)).ShouldBe("GitHub refused it (unauthorized_client)");
+        (await signIn.StartAsync(session: null, Ct)).ShouldBe("GitHub refused it (unauthorized_client)");
 
         signIn.Check().Code.ShouldBeNull();
     }
@@ -175,10 +175,10 @@ public sealed class GitHubSignInTests
     public async Task OneThatWasStoppedKeepsNothingEvenWhenThePersonEntersTheCodeAfterwards()
     {
         using var signIn = New();
-        await signIn.StartAsync(Ct);
+        await signIn.StartAsync(session: null, Ct);
         await _time.WhenWaiting(1).WaitAsync(Ct);
 
-        signIn.End().ShouldBeNull();
+        signIn.End(session: null).ShouldBeNull();
 
         _servers.Person = "yes";
         _time.Advance(TimeSpan.FromMinutes(1));
@@ -192,7 +192,7 @@ public sealed class GitHubSignInTests
     {
         using var signIn = New();
 
-        (await Task.WhenAll(Enumerable.Range(0, 4).Select(_ => Task.Run(() => signIn.StartAsync(Ct), Ct)))).ShouldAllBe(refused => refused == null);
+        (await Task.WhenAll(Enumerable.Range(0, 4).Select(_ => Task.Run(() => signIn.StartAsync(session: null, Ct), Ct)))).ShouldAllBe(refused => refused == null);
 
         _servers.Times("code").ShouldBe(1);
     }
@@ -201,7 +201,7 @@ public sealed class GitHubSignInTests
     public async Task WhereGoogleDoesNotAnswerAfterThePersonsYesItIsAskedAgainAndTheyAreNot()
     {
         using var signIn = New();
-        await signIn.StartAsync(Ct);
+        await signIn.StartAsync(session: null, Ct);
         (_servers.Person, _servers.Google) = ("yes", Task.FromException(new HttpRequestException("no route")));
 
         (await AfterAsync(signIn)).Code.ShouldNotBeNull("it is not over");
@@ -215,7 +215,7 @@ public sealed class GitHubSignInTests
     public async Task OneThatBreaksDoesNotWaitForever()
     {
         using var signIn = New();
-        await signIn.StartAsync(Ct);
+        await signIn.StartAsync(session: null, Ct);
         // Not silence, which the library reports, but something nobody thought of.
         (_servers.Person, _servers.Google) = ("yes", Task.FromException(new NotSupportedException("a broken answer")));
 
@@ -237,7 +237,7 @@ public sealed class GitHubSignInTests
         _time.Advance(TimeSpan.FromMinutes(11));
         await signIn.CheckAsync(Ct);
         _servers.Times("renew").ShouldBe(2);
-        (await signIn.StartAsync(Ct)).ShouldNotBeNull().ShouldContain("signed in already, as ada");
+        (await signIn.StartAsync(session: null, Ct)).ShouldNotBeNull().ShouldContain("signed in already, as ada");
     }
 
     [Fact]
@@ -301,7 +301,7 @@ public sealed class GitHubSignInTests
         using var signIn = FakeSignIn.With(_store, _servers, _time, () => _gh, _log, builtIn: "AIza-built-in");
         (signIn.KeySaid, signIn.Check().Fix).ShouldBe(("built in", "Sign in with GitHub"));
 
-        await signIn.StartAsync(Ct);
+        await signIn.StartAsync(session: null, Ct);
         _servers.Person = "yes";
         (await AfterAsync(signIn)).Ok.ShouldBeTrue();
         signIn.KeepKey(Key).ShouldBeNull();
@@ -322,7 +322,7 @@ public sealed class GitHubSignInTests
     {
         _store.Kept.Clear();
         using var signIn = FakeSignIn.With(_store, _servers, _time, () => _gh, _log, builtIn: "AIza-built-in");
-        await signIn.StartAsync(Ct);
+        await signIn.StartAsync(session: null, Ct);
         (_servers.Person, _servers.GoogleRefuses) = ("yes", refusal);
 
         (await AfterAsync(signIn)).Said.ShouldBe($"it was refused ({refusal}){more}");
@@ -362,18 +362,80 @@ public sealed class GitHubSignInTests
     {
         using var signIn = await SignedInAsync();
 
-        signIn.End().ShouldBeNull();
+        signIn.End(session: null).ShouldBeNull();
 
         Login.ShouldBeNull();
         (signIn.KeySaid, signIn.Check().Fix, signIn.Check().Said).ShouldBe(("set", "Sign in with GitHub", null));
-        signIn.End().ShouldBe("pilot is not signed in here");
+        signIn.End(session: null).ShouldBe("pilot is not signed in here");
+    }
+
+    [Fact]
+    public async Task WhoSignsThisMachineInOrOutIsSaidOnceItIsDone()
+    {
+        using var signIn = New();
+        var said = new List<SignInChange>();
+        signIn.Changed += said.Add;
+
+        // Stopped before anybody entered the code, and entered by somebody else: neither is a change.
+        await signIn.StartAsync("helper", Ct);
+        signIn.End(session: null).ShouldBeNull();
+        await signIn.StartAsync("helper", Ct);
+        (_servers.Person, _servers.Account) = ("yes", "999");
+        (await AfterAsync(signIn)).Ok.ShouldBeFalse();
+        said.ShouldBeEmpty();
+        await signIn.StartAsync("helper", Ct);
+        _servers.Account = "4711";
+        (await AfterAsync(signIn)).Ok.ShouldBeTrue();
+        // Nor is what could not be done.
+        _store.Refuses = new Win32Exception(5, "Access is denied.");
+        signIn.End("helper").ShouldNotBeNull();
+        said.ShouldBe([new SignInChange("ada", IsIn: true, "helper")]);
+        _store.Refuses = null;
+        signIn.End(session: null).ShouldBeNull();
+
+        said.ShouldBe([new SignInChange("ada", IsIn: true, "helper"), new SignInChange("ada", IsIn: false)]);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ALoginThatGoogleEndedIsSaidToBeOverOnceItIsForgotten(bool atTheChecklist)
+    {
+        (await SignedInAsync()).Dispose();
+        _servers.GoogleRefuses = "USER_DISABLED";
+        using var signIn = New();
+        var said = new List<SignInChange>();
+        signIn.Changed += said.Add;
+
+        _store.Refuses = new Win32Exception(5, "Access is denied.");
+        await LookAsync();
+        // It counts on until it can be.
+        (signIn.AccountName, said.Count).ShouldBe(("ada", 0));
+        _store.Refuses = null;
+        await LookAsync();
+        await LookAsync();
+
+        said.ShouldBe([new SignInChange("ada", IsIn: false, Why: "Google ended the login: USER_DISABLED")]);
+
+        async Task LookAsync()
+        {
+            _time.Advance(TimeSpan.FromMinutes(10));
+            if (atTheChecklist)
+            {
+                await signIn.CheckAsync(Ct);
+            }
+            else
+            {
+                (await signIn.TokenAsync(Ct)).Token.ShouldBeNull();
+            }
+        }
     }
 
     [Fact]
     public async Task AStoreThatDoesNotTakeTheLoginIsSaid()
     {
         using var signIn = New();
-        await signIn.StartAsync(Ct);
+        await signIn.StartAsync(session: null, Ct);
         (_servers.Person, _store.Refuses) = ("yes", new Win32Exception(1783, "The stub received bad data."));
 
         (await AfterAsync(signIn)).ShouldSatisfyAllConditions(c => c.Ok.ShouldBeFalse(), c => c.Said.ShouldBe("the test's store (sign-in) did not take it: The stub received bad data."));
@@ -388,7 +450,7 @@ public sealed class GitHubSignInTests
         (_servers.RefreshToken, _servers.Person) = (new string('t', 5000), "yes");
         using (var signIn = FakeSignIn.With(secrets, _servers, _time, () => _gh, _log))
         {
-            await signIn.StartAsync(Ct);
+            await signIn.StartAsync(session: null, Ct);
             (await AfterAsync(signIn)).Ok.ShouldBeTrue();
         }
 
@@ -396,7 +458,7 @@ public sealed class GitHubSignInTests
         (await restarted.CheckAsync(Ct)).Ok.ShouldBeTrue();
         secrets.Get(GitHubSignIn.LoginEntry).ShouldNotBeNull().ShouldContain($"\"{_servers.RefreshToken}\"");
 
-        restarted.End().ShouldBeNull();
+        restarted.End(session: null).ShouldBeNull();
         windows.Kept.Keys.ShouldBe([GitHubSignIn.KeyEntry]);
     }
 
@@ -416,12 +478,12 @@ public sealed class GitHubSignInTests
         var said = new List<string?>();
         void Hear(GitHubSignIn signIn) => said.Add(System.Text.Json.JsonSerializer.Serialize(signIn.Check(), PilotJsonContext.Default.SetupCheck));
         var signIn = New();
-        said.Add(await signIn.StartAsync(Ct));
+        said.Add(await signIn.StartAsync(session: null, Ct));
         Hear(signIn);
         _servers.Person = "yes";
         await AfterAsync(signIn);
         Hear(signIn);
-        said.Add(await signIn.StartAsync(Ct));
+        said.Add(await signIn.StartAsync(session: null, Ct));
         _servers.GoogleRefuses = "USER_DISABLED";
         _time.Advance(TimeSpan.FromMinutes(11));
         await signIn.CheckAsync(Ct);
