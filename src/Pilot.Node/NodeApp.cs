@@ -458,9 +458,9 @@ public static partial class NodeApp
         // Then the new-flight wizard's reads: the repos a flight can be made in, and a repo's open issues (through gh).
         toGranted.MapGet(NodeWire.SettingsRoute, async (NodeSettingsCommands settings, CancellationToken cancellationToken) =>
             Results.Json(ResponseEnvelope<SettingsPage>.Ok(await settings.PageAsync(cancellationToken)), PilotJsonContext.Default.ResponseEnvelopeSettingsPage));
-        // The setup checks run programs (netsh, gh): their own route, cached with the time they were measured.
-        toGranted.MapGet(NodeWire.SettingsChecksRoute, async (NodeSettingsCommands settings, bool? refresh, string? only, CancellationToken cancellationToken) =>
-            Results.Json(ResponseEnvelope<SetupChecks>.Ok(await settings.SetupChecksAsync(refresh ?? false, cancellationToken, only)), PilotJsonContext.Default.ResponseEnvelopeSetupChecks));
+        // The setup checks run programs (netsh, gh): their own route, cached with the time they were measured, and at once as last measured where a page asks for those that are held.
+        toGranted.MapGet(NodeWire.SettingsChecksRoute, async (NodeSettingsCommands settings, bool? refresh, string? only, bool? held, CancellationToken cancellationToken) =>
+            Results.Json(ResponseEnvelope<SetupChecks>.Ok(held == true ? settings.HeldChecks() : await settings.SetupChecksAsync(refresh ?? false, cancellationToken, only)), PilotJsonContext.Default.ResponseEnvelopeSetupChecks));
         toGranted.MapGet(NodeWire.ReposRoute, (RepoCatalog repos) =>
             Results.Json(ResponseEnvelope<RepoInfo[]>.Ok(repos.Repos()), PilotJsonContext.Default.ResponseEnvelopeRepoInfoArray));
         toGranted.MapGet(NodeWire.RepoStatusRoute, async (RepoWatch watch, bool? refresh, CancellationToken cancellationToken) =>
