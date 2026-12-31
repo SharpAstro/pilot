@@ -221,9 +221,29 @@ public sealed class RemoteSessionTests
 
         away.World.Audit.ShouldContain($"-: LE1 has to ask again to run jobs: {why} (changed)");
         (await away.World.PageAsync()).Devices.ShouldHaveSingleItem().May.ShouldBeEmpty();
+        if (how == "disconnected")
+        {
+            // Before its connection ends, since it may be back at once.
+            away.World.Audit.Where(l => l.StartsWith("-: LE1 has to ask again", StringComparison.Ordinal) || l.StartsWith("-: LE1 disconnected", StringComparison.Ordinal) || l.StartsWith("LE1: Disconnected", StringComparison.Ordinal))
+                .First().ShouldStartWith("-: LE1 has to ask again");
+        }
         // Only a device that was blocked has its jobs ended: a long one goes on when its person closes the lid.
         away.Jobs.ShouldHaveSingleItem().State.ShouldBe(how == "blocked" ? JobState.Cancelled : JobState.Running);
         away.World.Audit.Count(a => a.StartsWith("-: LE1 switched off, and its jobs were ended: j", StringComparison.Ordinal)).ShouldBe(how == "blocked" ? 1 : 0);
+    }
+
+    [Fact]
+    public async Task WithItsPairingItsPermissionAndItsJobsEnd()
+    {
+        await using var away = await Away.StartAsync();
+        await away.AllowJobsAsync();
+
+        var grant = (await away.World.Node.Client.GrantsAsync(Ct)).Response.ShouldNotBeNull().ShouldHaveSingleItem();
+        (await away.World.AtNodeAsync(Verbs.RevokeGrant, grant.Id)).Error.ShouldBeNull();
+
+        await away.World.AuditSaysAsync("-: LE1 has to ask again to run jobs: its pairing was taken back (changed)");
+        away.World.Get<RemoteAccess>().Approvals.MayOf(away.Device.Key).ShouldBeEmpty();
+        await RemoteWorld.UntilAsync(() => away.Jobs.Single().State == JobState.Cancelled, () => $"its job is {away.Jobs.Single().State}");
     }
 
     private static async Task LeaveAsync(Away away)

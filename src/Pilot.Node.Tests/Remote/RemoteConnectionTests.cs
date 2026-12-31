@@ -204,7 +204,9 @@ public sealed class RemoteConnectionTests
     [Fact]
     public async Task WhoeverKeepsTryingDoesNotFillTheLog()
     {
-        await using var world = await RemoteWorld.StartAsync();
+        // One more line is let in every five seconds, so the time only passes where the test says so.
+        var time = new RemoteTime(DateTimeOffset.UtcNow);
+        await using var world = await RemoteWorld.StartAsync(time: time);
         var stranger = await world.StrangerAsync();
         const int Lines = 30;
 
@@ -213,13 +215,12 @@ public sealed class RemoteConnectionTests
             (await stranger.RefusedAsync()).ShouldNotBeNull();
         }
 
-        // Some are counted only, and the next line says how many.
-        world.Audit.Count(e => e.Contains("Tried to connect", StringComparison.Ordinal)).ShouldBeInRange(Lines, Lines + 4);
-        await RemoteWorld.UntilAsync(() =>
-        {
-            stranger.RefusedAsync().GetAwaiter().GetResult();
-            return world.Audit.Any(e => e.Contains(" refused since the line before", StringComparison.Ordinal));
-        }, () => "no line says how many tries were not written");
+        // The others are counted only, and the next line says how many.
+        world.Audit.Count(e => e.Contains("Tried to connect", StringComparison.Ordinal)).ShouldBe(Lines);
+        time.Pass(TimeSpan.FromSeconds(5));
+        (await stranger.RefusedAsync()).ShouldNotBeNull();
+        world.Audit.Count(e => e.Contains("Tried to connect", StringComparison.Ordinal)).ShouldBe(Lines + 1);
+        world.Audit[^1].ShouldContain("; 5 more tries were refused since the line before");
     }
 
     [Fact]

@@ -227,9 +227,10 @@ internal sealed class RemoteAccess : IDisposable
         {
             return $"{called} is not connected";
         }
+        // First of all, since it may connect again at once.
+        Approvals.EndSession(device, "it was disconnected at this computer", by);
         End(device, "ended at this computer");
         TryWrite(Change($"{called} disconnected", by) with { Key = ShortOf(device) });
-        Approvals.EndSession(device, "it was disconnected at this computer", by);
         return null;
     }
 
@@ -560,9 +561,9 @@ internal sealed class RemoteAccess : IDisposable
 
     private void OnUnpaired(LanPeerKey device)
     {
+        Approvals.EndSession(device, "its pairing was taken back");
         End(device, "its pairing was taken back");
         Approvals.Withdraw(device, "its pairing was taken back");
-        Approvals.EndSession(device, "its pairing was taken back");
     }
 
     private void End(LanPeerKey device, string why)
