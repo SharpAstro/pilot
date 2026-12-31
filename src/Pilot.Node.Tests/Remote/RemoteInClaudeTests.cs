@@ -37,7 +37,8 @@ public sealed class RemoteInClaudeTests
 
         public CardRow Card => World.Node.State.Cards().Where(c => c.Kind == CardKinds.RemoteAsk).ShouldHaveSingleItem();
 
-        public static async Task<Asking> StartAsync(bool inClaude = true)
+        /// <param name="job">What the device asks to run; null for its other request, which presses a card's button.</param>
+        public static async Task<Asking> StartAsync(bool inClaude = true, string? job = null)
         {
             var world = await RemoteWorld.StartAsync();
             if (inClaude)
@@ -56,7 +57,8 @@ public sealed class RemoteInClaudeTests
                 Pilot = "pilot", Streams = asking._launcher, Error = new StringWriter(), Remotely = world.Get<RemoteAccess>().Approvals,
             };
             (await asking.Device.SeeAsync(NodeWire.NodeRoute)).Status.ShouldBe(200);
-            (await asking.Device.SendAsync(Verbs.Answer, Verbs.CardTarget(about.Id), "1")).Status.ShouldBe(202);
+            world.Node.State.PutRepos(new ReposRow { Repos = [new RepoStatus { Name = "widget", Path = world.Node.Options.DataFolder }], ReadAt = DateTimeOffset.UtcNow });
+            (await (job is null ? asking.Device.SendAsync(Verbs.Answer, Verbs.CardTarget(about.Id), "1") : asking.Device.SendAsync(Verbs.Run, Verbs.NodeTarget, "widget", "0", job))).Status.ShouldBe(202);
             // It is told of the card as it starts.
             await asking.Tower.LookAsync(Ct);
             asking.Claude.Emit($$"""{"type":"system","subtype":"init","session_id":"{{asking._launcher.SessionOf(0)}}","model":"sonnet"}""");
@@ -122,6 +124,47 @@ public sealed class RemoteInClaudeTests
         (asking.StateOf(asking.About), asking.StateOf(asking.Card)).ShouldBe((CardState.Closed, CardState.Closed));
         asking.World.Audit.Count(a => a.StartsWith("LE1: Answered a card", StringComparison.Ordinal)).ShouldBe(1);
         asking.World.Node.State.Decisions().ShouldContain(d => d.Question == asking.Card.Title && d.Choice == "Allow it" && d.By == "the Claude app");
+    }
+
+    [Fact]
+    public async Task ARealAnswerFromAPhoneIsReadAsTheStandInsAre()
+    {
+        await using var asking = await Asking.StartAsync();
+        var changes = new System.Collections.Concurrent.ConcurrentQueue<StreamSessionChange>();
+        asking.Tower.CurrentStream().ShouldNotBeNull().Changed += changes.Enqueue;
+
+        foreach (var line in File.ReadLines(Path.Combine(AppContext.BaseDirectory, "Fixtures", "RemoteControl", "question-in-app.jsonl")))
+        {
+            asking.Claude.Emit(line);
+        }
+
+        await RemoteWorld.UntilAsync(() => changes.Any(c => c.Kind == StreamChangeKind.AnsweredInClaude), () => $"no answer among {string.Join(", ", changes.Select(c => c.Kind))}");
+        var answered = changes.Single(c => c.Kind == StreamChangeKind.AnsweredInClaude);
+        answered.Answers.ShouldNotBeNull().ShouldHaveSingleItem().Value.ShouldBe("Allow it");
+        // It is about no card of this node's, so nothing comes of it here.
+        asking.StateOf(asking.Card).ShouldBe(CardState.Open);
+    }
+
+    [Fact]
+    public async Task AJobIsAllowedThereForTheWholeSession()
+    {
+        // With all that has a meaning in JSON or in Markdown, it is read there as it is.
+        const string Job = "git log --format=\"%h **%s**\" -- <!-- 'a\\b' -->";
+        await using var asking = await Asking.StartAsync(job: Job);
+        var input = asking.Given.ShouldNotBeNull();
+        TextOf(input).ShouldStartWith($"LE1 asks remotely to run a job in widget: `{Job}`. Allow it only if you asked for it on LE1 just now. It waits until ");
+        input["questions"].ShouldNotBeNull()[0].ShouldNotBeNull()["options"].ShouldNotBeNull().AsArray().Select(o => (string?)o.ShouldNotBeNull()["label"]).ShouldBe(["Allow it", "Allow for this session", "Deny it", "Block this device"]);
+
+        asking.Asks(input);
+        await asking.ShownAsync();
+        asking.AnswersInApp(input, "Allow for this session");
+
+        await asking.World.AuditSaysAsync("(allowed, approved for this session in the Claude app, job ");
+        asking.World.Get<RemoteAudit>().Read(most: 20).Entries.Single(e => e.What.StartsWith("LE1 may run jobs for this session", StringComparison.Ordinal)).By.ShouldBe("the Claude app");
+        asking.World.Node.State.Jobs().ShouldHaveSingleItem().Command.ShouldBe(Job);
+        (await asking.Device.SendAsync(Verbs.Run, Verbs.NodeTarget, "widget", "0", "git status")).Status.ShouldBe(200);
+        await asking.World.AuditSaysAsync("LE1: Job in widget: git status (allowed, allowed for this session at ");
+        asking.World.Audit[^1].ShouldContain(" in the Claude app");
     }
 
     [Theory]

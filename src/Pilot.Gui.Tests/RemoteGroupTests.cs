@@ -40,7 +40,7 @@ public sealed class RemoteGroupTests : IDisposable
         Line(1204, At(14, 45), RemoteAuditKinds.Disconnect, "Pixel 9", "Disconnected", RemoteAuditResults.Allowed, "after 25 min, 48 requests"),
         Line(1203, At(14, 41), RemoteAuditKinds.Request, "Pixel 9", "Answered a card: PR #63 is ready (Merge)", RemoteAuditResults.Waiting),
         Line(1202, At(14, 21), RemoteAuditKinds.Request, "Pixel 9", "Viewed the decisions", RemoteAuditResults.Allowed),
-        Line(1201, At(14, 20), RemoteAuditKinds.Request, "Pixel 9", "run repo dotnet test", RemoteAuditResults.Refused, "run is not possible remotely"),
+        Line(1201, At(14, 20), RemoteAuditKinds.Request, "Pixel 9", "set node maintenance on", RemoteAuditResults.Refused, "it is only possible at this computer"),
         Line(1200, At(14, 20), RemoteAuditKinds.Connect, "Pixel 9", "Connected", RemoteAuditResults.Allowed),
         Line(1199, At(13, 58), RemoteAuditKinds.Connect, null, "Tried to connect", RemoteAuditResults.Refused, "it is not paired with this computer") with { Key = "0c1d 2e3f" },
         Line(1198, At(13, 39), RemoteAuditKinds.Change, null, "Kitchen tablet switched off", RemoteAuditResults.Changed),
@@ -57,6 +57,8 @@ public sealed class RemoteGroupTests : IDisposable
     };
 
     private static readonly RemotePage Inside = On with { State = RemoteStates.Connected, Devices = [Devices[0], Devices[1] with { ConnectedSince = At(14, 20), LastRequest = At(14, 50), LastConnected = null, LastEnded = null }, Devices[2]] };
+
+    private static readonly RemotePage Trusted = Inside with { Devices = [Devices[0], Inside.Devices[1] with { May = [new RemotePermission { What = "run jobs", Until = At(15, 41) }] }, Devices[2]] };
 
     private readonly List<IDisposable> _made = [];
 
@@ -184,6 +186,7 @@ public sealed class RemoteGroupTests : IDisposable
             ("ready-to-allow", Off with { Steps = On.Steps, Devices = Devices }, ["off"], [Switch]),
             ("ready", On, ["Ready, no device connected", "today, 14:20 to 14:45", "yesterday, 18:20 to 18:52", "never", "See all 1,204 ›", "Waits for your approval"], [Switch, "settings:audit:open", "settings:remote:device:a1b2 c3d4"]),
             ("inside", Inside, ["Pixel 9 connected", "Pixel 9 connected, since 14:20", "last request 1m ago", "connected now, since 14:20"], [Switch, "settings:remote:end:a1b2 c3d4"]),
+            ("trusted", Trusted, ["Pixel 9 may run jobs without asking until 15:41", "You allowed it for this session. It ends when the device disconnects, too."], [Switch, "settings:remote:revoke:a1b2 c3d4"]),
             ("offline", On with { State = RemoteStates.NoNetwork, Line = "No network, next try in 30 s" }, ["on, no network", "No network, next try in 30 s, 14:00", "It tries again by itself."], [Switch]),
             ("refused", On with { State = RemoteStates.Refused, Fix = RemoteKeys.Access, Line = "The relay refused this computer: request access again. Your devices stay paired" },
                 ["on, refused", "The relay refused this computer, 14:00", "Request access again. Your devices stay paired."], [Switch, "settings:remote:access"]),
@@ -215,7 +218,7 @@ public sealed class RemoteGroupTests : IDisposable
         var shown = await ShowAsync(Inside, width, height: 1000);
         shown.Words().ShouldNotContain("Merge or land a flight");
         shown.Press("settings:remote:can");
-        shown.Words().ShouldContain("Needs your approval Merge or land a flight");
+        shown.Words().ShouldContain("Needs your approval Run a job, which can be any command Merge or land a flight");
         await CaptureAsync(shown, $"can-{width}");
 
         shown.Press("settings:audit:open");
@@ -244,11 +247,12 @@ public sealed class RemoteGroupTests : IDisposable
         inside.Press("settings:remote:device:9f0e 1d2c");
         inside.Press("settings:set:remote-connections");
         inside.Press("settings:set:remote-approve-in-claude");
+        (await ShowAsync(Trusted)).Press("settings:remote:revoke:a1b2 c3d4");
 
-        await UntilAsync(() => _did.Count >= 8);
+        await UntilAsync(() => _did.Count >= 9);
         _did.ShouldBe(
         [
-            "set remote-connections on", "setup remote-access", $"copied {Asked.ByHand.ShouldNotBeNull()[0]}", "setup remote-disconnect Pixel 9", "setup remote-block Pixel 9", "setup remote-allow Kitchen tablet", "set remote-connections off", "set remote-approve-in-claude on",
+            "set remote-connections on", "setup remote-access", $"copied {Asked.ByHand.ShouldNotBeNull()[0]}", "setup remote-disconnect Pixel 9", "setup remote-block Pixel 9", "setup remote-allow Kitchen tablet", "set remote-connections off", "set remote-approve-in-claude on", "setup remote-revoke Pixel 9",
         ]);
     }
 
@@ -285,7 +289,7 @@ public sealed class RemoteGroupTests : IDisposable
         shown.Words().ShouldNotContain("Show older lines");
 
         shown.Press("settings:audit:only:1");
-        await UntilAsync(() => !shown.Words().Contains("Kitchen tablet switched off", StringComparison.Ordinal) && shown.Words().Contains("run is not possible remotely", StringComparison.Ordinal));
+        await UntilAsync(() => !shown.Words().Contains("Kitchen tablet switched off", StringComparison.Ordinal) && shown.Words().Contains("set node maintenance on", StringComparison.Ordinal));
         shown.Chrome.Settings.AuditSearch.Text = "nothing has this";
         await UntilAsync(() => shown.Words().Contains("No line has 'nothing has this'", StringComparison.Ordinal));
 

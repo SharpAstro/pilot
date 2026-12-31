@@ -63,7 +63,8 @@ public sealed class RemoteCommandTests
 
     public static TheoryData<string, string, string[], string> NotRemotely => new()
     {
-        { Verbs.Run, "repo", ["dotnet test"], "run is not possible remotely" },
+        { Verbs.Bench, Verbs.NodeTarget, ["widget", "--ref", "main", "--", "dotnet run"], "bench is not possible remotely" },
+        { Verbs.CancelJob, "job/j1", [], "cancel-job is not possible remotely" },
         { Verbs.Set, Verbs.NodeTarget, [NodeSettings.RemoteConnectionsKey, "on"], "it is only possible at this computer" },
         { Verbs.Set, Verbs.NodeTarget, [NodeSettings.MaintenanceKey, "on"], "it is only possible at this computer" },
         { Verbs.Setup, Verbs.NodeTarget, [RemoteKeys.Allow, "LE1"], "it is only possible at this computer" },

@@ -45,6 +45,7 @@ internal sealed class RemoteAccess : IDisposable
     private readonly RemoteDevices _devices;
     private readonly LoginCheck _logins;
     private readonly RemoteListener _listener;
+    private readonly IWorkOfMachines? _work;
     private readonly TimeProvider _time;
     private readonly ILogger<RemoteAccess>? _logger;
 
@@ -60,9 +61,9 @@ internal sealed class RemoteAccess : IDisposable
     private int _uncounted;
 
     public RemoteAccess(NodeOptions options, NodeState state, NodeLan lan, GitHubSignIn signIn, RemoteAudit audit, RemoteDevices devices, LoginCheck logins, RemoteListener listener, TimeProvider time,
-        ILogger<RemoteAccess>? logger = null)
+        ILogger<RemoteAccess>? logger = null, IWorkOfMachines? work = null)
     {
-        (_options, _state, _lan, _signIn, _audit, _devices, _logins, _listener, _time, _logger) = (options, state, lan, signIn, audit, devices, logins, listener, time, logger);
+        (_options, _state, _lan, _signIn, _audit, _devices, _logins, _listener, _time, _logger, _work) = (options, state, lan, signIn, audit, devices, logins, listener, time, logger, work);
         _on = options.Saved?.RemoteConnections ?? false;
         _tries = new RemotePace(30, TimeSpan.FromSeconds(5), time);
         Approvals = new RemoteApprovals(state, options, time, TryWrite) { InClaude = options.Saved?.RemoteApproveInClaude ?? false };
@@ -120,6 +121,7 @@ internal sealed class RemoteAccess : IDisposable
         if (!on)
         {
             Approvals.Withdraw(device: null, "remote connections were switched off");
+            Approvals.EndSession(device: null, "remote connections were switched off", by);
         }
         Changed?.Invoke();
         return why;
@@ -191,14 +193,17 @@ internal sealed class RemoteAccess : IDisposable
         }
         try
         {
-            // Off is done first and written after, so that no failure of the log keeps a device in.
+            // Off is done first and written after, so that no failure of the log keeps a device in. What it has running here ends too: whoever has the device may have started it.
+            string[] ended = [];
             if (!allowed)
             {
                 _devices.Change(device, kept => kept with { Off = true });
                 End(device, $"{called} was switched off for remote connections");
                 Approvals.Withdraw(device, $"{called} was switched off for remote connections");
+                Approvals.EndSession(device, $"{called} was switched off for remote connections", by);
+                ended = [.. _work?.EndJobs(device.ToString(), $"{called} being switched off for remote connections") ?? []];
             }
-            _audit.Write(Change($"{called} switched {(allowed ? "on" : "off")}", by) with { Key = ShortOf(device) });
+            _audit.Write(Change($"{called} switched {(allowed ? "on" : "off")}{(ended.Length == 0 ? "" : $", and its jobs were ended: {string.Join(", ", ended)}")}", by) with { Key = ShortOf(device) });
             if (allowed)
             {
                 _devices.Change(device, kept => kept with { Off = false });
@@ -224,8 +229,14 @@ internal sealed class RemoteAccess : IDisposable
         }
         End(device, "ended at this computer");
         TryWrite(Change($"{called} disconnected", by) with { Key = ShortOf(device) });
+        Approvals.EndSession(device, "it was disconnected at this computer", by);
         return null;
     }
+
+    /// <summary>Has the device called <paramref name="name"/> ask again for what the person allowed it for its session. Null when that is done; else why it is not.</summary>
+    public async Task<string?> RevokeAsync(string name, string? by, CancellationToken cancellationToken) =>
+        await FindAsync(name, cancellationToken) is not (var device, var called) ? $"no device called {name} is paired with {_options.Machine}"
+        : Approvals.EndSession(device, "taken back at this computer", by) ? null : $"{called} asks for everything already";
 
     private async Task<(LanPeerKey, string)?> FindAsync(string name, CancellationToken cancellationToken) =>
         (await _lan.PairedAsync(cancellationToken)).Where(d => string.Equals(d.Name, name.Trim(), StringComparison.OrdinalIgnoreCase)).Select(d => ((LanPeerKey, string)?)d).FirstOrDefault();
@@ -278,6 +289,7 @@ internal sealed class RemoteAccess : IDisposable
             }
             connection = new RemoteConnection(stream, new RemotePeer(stream.Peer, name, since, until));
             _open[connection] = 0;
+            Approvals.Came(stream.Peer);
             _devices.Change(stream.Peer, kept => kept with { Connected = since, Ended = null });
             // Switched off while it was let in: whoever did that ended what was open then, and this was not.
             if (StillOut(connection.Peer) is { } gone)
@@ -319,6 +331,7 @@ internal sealed class RemoteAccess : IDisposable
         {
             if (_open.Keys.All(c => c.Peer.Key != peer.Key))
             {
+                Approvals.Left(peer.Key);
                 _devices.Change(peer.Key, kept => kept with { Ended = now });
             }
         }
@@ -440,36 +453,46 @@ internal sealed class RemoteAccess : IDisposable
     /// <summary>A ticket for the device's next command.</summary>
     public string Ticket(RemotePeer peer) => CountedOf(peer.Key).Tickets.Give();
 
-    /// <summary>
-    /// Takes a command that came remotely: why it is refused, or the number of its line in the audit log, under which <see cref="SettleAsync"/> then writes what came of it. One that waits for the person comes
-    /// with what they are asked, which <see cref="RemoteApprovals.Ask"/> then does.
-    /// </summary>
-    public (int Status, string? Refused, long No, RemoteQuestion? Waits) Take(RemotePeer peer, CommandRequest command, string? ticket)
+    /// <summary>What becomes of a command (<see cref="Take"/>).</summary>
+    /// <param name="Refused">Why it is refused, with its HTTP status.</param>
+    /// <param name="No">Its line in the audit log, under which <see cref="SettleAsync"/> writes what came of it.</param>
+    /// <param name="Waits">What the person is asked about it first, which <see cref="RemoteApprovals.Ask"/> does.</param>
+    /// <param name="Command">The command as it goes on.</param>
+    /// <param name="Allowed">That the person allowed such things for the device's session, and when; null for what needs no approval.</param>
+    public readonly record struct Taken(int Status, string? Refused, long No, RemoteQuestion? Waits, CommandRequest Command, string? Allowed = null);
+
+    /// <summary>Takes a command that came remotely. Its line is in the audit log when this returns, or it is refused.</summary>
+    public Taken Take(RemotePeer peer, CommandRequest command, string? ticket)
     {
         var ruling = RemoteRules.Of(command, _state);
         var asked = Asked(peer, PlainText.Line(RemoteRules.WordsOf(command, _state), most: 1000), PlainText.Line($"{command.Verb} {command.Target}"));
         var (status, why) = !CountedOf(peer.Key).Commands.Take() ? (StatusCodes.Status429TooManyRequests, "too many commands: wait a minute")
             : !CountedOf(peer.Key).Tickets.Take(ticket) ? (StatusCodes.Status409Conflict, RemoteTickets.TooLate)
             : (StatusCodes.Status403Forbidden, ruling.Why);
+        var allowed = why is null && ruling.Question is { } question ? Approvals.AllowedFor(peer.Key, question) : null;
         try
         {
-            var no = _audit.Write(why is not null ? asked with { Result = RemoteAuditResults.Refused, Why = why } : ruling.Question is null ? asked : asked with { Result = RemoteAuditResults.Waiting });
-            return (status, why, no, ruling.Question);
+            var no = _audit.Write(why is not null ? asked with { Result = RemoteAuditResults.Refused, Why = why }
+                : ruling.Question is null ? asked
+                : allowed is not null ? asked with { Why = allowed }
+                : asked with { Result = RemoteAuditResults.Waiting });
+            return allowed is null ? new Taken(status, why, no, ruling.Question, command) : new Taken(status, null, no, null, (ruling.Question?.As ?? command) with { IsApproved = true }, allowed);
         }
         catch (RemoteAuditException ex)
         {
-            return (StatusCodes.Status503ServiceUnavailable, LogFailed(ex, peer), 0, null);
+            return new Taken(StatusCodes.Status503ServiceUnavailable, LogFailed(ex, peer), 0, null, command);
         }
     }
 
-    /// <summary>Waits for what comes of the command <paramref name="no"/>, and writes it.</summary>
-    public async Task SettleAsync(RemotePeer peer, long no, CommandRequest command, Task<CommandResult> run)
+    /// <summary>Waits for what comes of the command that was taken, and writes it.</summary>
+    public async Task SettleAsync(RemotePeer peer, Taken taken, Task<CommandResult> run)
     {
+        var (command, no) = (taken.Command, taken.No);
         string result, why;
         try
         {
             var came = await run;
-            (result, why) = (came.Ok ? RemoteAuditResults.Allowed : RemoteAuditResults.Refused, came.Error ?? came.Waiting ?? "");
+            (result, why) = (came.Ok ? RemoteAuditResults.Allowed : RemoteAuditResults.Refused, came.Error ?? came.Waiting ?? $"{taken.Allowed}{RemoteApprovals.Job(command, came.Made)}");
         }
         catch (Exception ex)
         {
@@ -492,7 +515,7 @@ internal sealed class RemoteAccess : IDisposable
             {
                 Name = d.Name, Key = ShortOf(d.Key), Allowed = kept is { Off: false },
                 ConnectedSince = now.FirstOrDefault()?.Since, LastRequest = now.Max(p => p.LastRequest),
-                LastConnected = now.Length > 0 ? null : kept?.Connected, LastEnded = now.Length > 0 ? null : kept?.Ended,
+                LastConnected = now.Length > 0 ? null : kept?.Connected, LastEnded = now.Length > 0 ? null : kept?.Ended, May = Approvals.MayOf(d.Key),
             };
         }).ToArray();
         var (state, said, since) = !_on ? (RemoteStates.Off, "", null)
@@ -539,6 +562,7 @@ internal sealed class RemoteAccess : IDisposable
     {
         End(device, "its pairing was taken back");
         Approvals.Withdraw(device, "its pairing was taken back");
+        Approvals.EndSession(device, "its pairing was taken back");
     }
 
     private void End(LanPeerKey device, string why)

@@ -22,7 +22,7 @@ internal sealed class RemoteWorld : IAsyncDisposable
     private readonly List<IDisposable> _with = [];
 
     private RemoteWorld(FakeRelay relay, FakeLogins google, FakeSignInServers servers, MemoryCredentialStore secrets, TimeProvider time) =>
-        (Relay, Google, Servers, Secrets, Time) = (relay, google, servers, secrets, time);
+        (Relay, Google, Servers, Secrets, Time, Jobs) = (relay, google, servers, secrets, time, new FakeJobLauncher(time));
 
     public FakeRelay Relay { get; }
 
@@ -33,6 +33,9 @@ internal sealed class RemoteWorld : IAsyncDisposable
     public MemoryCredentialStore Secrets { get; }
 
     public TimeProvider Time { get; }
+
+    /// <summary>What the node's jobs run on: no process.</summary>
+    public FakeJobLauncher Jobs { get; }
 
     private NodeHarness? _node;
 
@@ -57,7 +60,7 @@ internal sealed class RemoteWorld : IAsyncDisposable
         // It has a key, as every node that was made known to the relay: it waits there under a name made of that.
         folder ??= Path.Combine(Path.GetTempPath(), "p2t", Guid.NewGuid().ToString("N")[..8]);
         await DeviceKeys.For(Path.Combine(folder, "data")).ReadOrMakeAsync(Ct);
-        world._node = await NodeHarness.StartAsync(Ct, lanPort: PairedTestMachine.FreePort(), machine: "DU1", folder: folder, time: time == TimeProvider.System ? null : time, saved: new NodeSettings { RemoteConnections = on },
+        world._node = await NodeHarness.StartAsync(Ct, lanPort: PairedTestMachine.FreePort(), machine: "DU1", folder: folder, time: time == TimeProvider.System ? null : time, saved: new NodeSettings { RemoteConnections = on }, jobLauncher: world.Jobs,
             services: services =>
             {
                 // The harness reads each command before the node does, and then the node sets no limit any more to how long one may be.

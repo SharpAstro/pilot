@@ -41,7 +41,8 @@ public sealed class EventHub(NodeState state, PageViews views, ILogger<EventHub>
     /// <summary>Serves one accepted socket until it closes, the client falls behind, or the node stops.</summary>
     /// <param name="elsewhere">Whether the client is on another machine (<see cref="INodeEventSink.Elsewhere"/>).</param>
     /// <param name="remoteDevice">The device, when it is connected remotely (<see cref="INodeEventSink.RemoteDevice"/>).</param>
-    public async Task ServeAsync(WebSocket socket, long? since, string? stream, CancellationToken stopping, string? scope = null, string? kind = null, bool elsewhere = false, string? remoteDevice = null)
+    /// <param name="machine">The key of the client's machine, when that is another one (<see cref="INodeEventSink.Machine"/>).</param>
+    public async Task ServeAsync(WebSocket socket, long? since, string? stream, CancellationToken stopping, string? scope = null, string? kind = null, bool elsewhere = false, string? remoteDevice = null, string? machine = null)
     {
         var named = ClientKinds.Parse(kind);
         var scoped = scope == SnapshotScopes.InPlay ? SnapshotScopes.InPlay : SnapshotScopes.Full;
@@ -49,7 +50,7 @@ public sealed class EventHub(NodeState state, PageViews views, ILogger<EventHub>
         {
             SnapshotSent = (ms, bytes) => logger.LogInformation("Client snapshot serialised and sent in {Ms:0.#} ms, {Bytes} bytes, client {Kind}, scope {Scope}", ms, bytes, named, scoped),
         };
-        var client = new EventClient(queue, elsewhere, remoteDevice);
+        var client = new EventClient(queue, elsewhere, remoteDevice, machine);
         Interlocked.Increment(ref _clients);
         try
         {
@@ -208,7 +209,7 @@ public sealed class EventHub(NodeState state, PageViews views, ILogger<EventHub>
     }
 
     /// <summary>A client as <see cref="NodeState"/> sees it: a sink over its queue, dropped when it overflows.</summary>
-    private sealed class EventClient(EventStreamQueue queue, bool elsewhere, string? remoteDevice) : INodeEventSink
+    private sealed class EventClient(EventStreamQueue queue, bool elsewhere, string? remoteDevice, string? machine) : INodeEventSink
     {
         public EventStreamQueue Queue { get; } = queue;
 
@@ -217,6 +218,8 @@ public sealed class EventHub(NodeState state, PageViews views, ILogger<EventHub>
         public bool Elsewhere => elsewhere;
 
         public string? RemoteDevice => remoteDevice;
+
+        public string? Machine => machine;
 
         public bool TryWrite(byte[] message) => Queue.TryEnqueue(message);
 

@@ -20,6 +20,9 @@ public interface INodeEventSink
     /// </summary>
     string? RemoteDevice => null;
 
+    /// <summary>The key of the machine it is read on, null on this one: a device that is connected remotely is sent the jobs that it asked for (<see cref="JobRow.Machine"/>), and no other.</summary>
+    string? Machine => null;
+
     /// <summary>Queues one message, or answers false at once when it cannot hold it.</summary>
     bool TryWrite(byte[] message);
 

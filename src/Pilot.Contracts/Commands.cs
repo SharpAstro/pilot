@@ -55,6 +55,10 @@ public sealed record CommandRequest
     [JsonIgnore]
     public string? Remote { get; init; }
 
+    /// <summary>Whether the person approved it for the device it came from (<see cref="Remote"/>), by itself or for that device's session (#774). Set by the node and never read from the wire.</summary>
+    [JsonIgnore]
+    public bool IsApproved { get; init; }
+
     /// <summary>Whether it is the person's answer in the Claude app, which the node had from Claude Code itself (#774). Set by the node and never read from the wire.</summary>
     [JsonIgnore]
     public bool InClaude { get; init; }

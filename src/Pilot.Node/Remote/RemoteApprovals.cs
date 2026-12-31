@@ -22,6 +22,8 @@ internal sealed record RemoteApproval(long No, LanPeerKey Device, string Name, C
 /// for that for some minutes. The device may be in other hands, and whoever has it can ask, but not answer: the card is shown on this machine alone.
 /// <para><b>Everything is in the audit log.</b> The request has its line before anybody is asked, the approval before it is carried out, and then what came of it.</para>
 /// <para><b>Asking again and again does not help.</b> A device gets a few cards and then has to wait, and longer once it was denied: a person who is asked often enough presses yes to be left alone.</para>
+/// <para><b>Some of it they may allow for the device's session</b> (<see cref="RemoteLeave"/>), so that they are asked once: until it disconnects, for an hour at most, or until they take it back. What ends up
+/// in a repo's main branch, or changes pilot itself, they are asked about every time.</para>
 /// </summary>
 /// <param name="log">Writes a line of the audit log: null when it is written, else why it is not.</param>
 internal sealed class RemoteApprovals(NodeState state, NodeOptions options, TimeProvider time, Func<RemoteAuditEntry, string?> log)
@@ -32,10 +34,17 @@ internal sealed class RemoteApprovals(NodeState state, NodeOptions options, Time
     /// <summary>How long a device that was denied is not asked for again.</summary>
     public static readonly TimeSpan QuietAfterDeny = TimeSpan.FromMinutes(10);
 
+    /// <summary>How long what is allowed for a session lasts at most.</summary>
+    public static readonly TimeSpan SessionLasts = TimeSpan.FromHours(1);
+
+    /// <summary>How long a device may be away before its session is over: a train goes through a tunnel.</summary>
+    public static readonly TimeSpan AwayFor = TimeSpan.FromMinutes(5);
+
     /// <summary>What ends the ones of a pilot before this one.</summary>
     public const string StartedAnew = "pilot was started anew";
 
     public const string AllowLabel = "Allow it";
+    public const string SessionLabel = "Allow for this session";
     public const string DenyLabel = "Deny it";
     public const string BlockLabel = "Block this device";
 
@@ -58,6 +67,14 @@ internal sealed class RemoteApprovals(NodeState state, NodeOptions options, Time
     private readonly ConcurrentDictionary<LanPeerKey, DateTimeOffset> _denied = new();
     private readonly Lock _asking = new();
     private volatile bool _inClaude;
+
+    // What is allowed for a session, by the device and what it may do (RemoteLeave.What).
+    private sealed record Allowed(string Name, DateTimeOffset Until, string Says);
+
+    private readonly ConcurrentDictionary<(LanPeerKey Device, string What), Allowed> _allowed = new();
+
+    // Since when a device has no connection; one that is not in here has one, or never had.
+    private readonly ConcurrentDictionary<LanPeerKey, DateTimeOffset> _away = new();
 
     /// <summary>Called when one does not wait any more, with its card and why: a question about it in the Claude app is taken back.</summary>
     public event Action<string, string>? Over;
@@ -85,15 +102,20 @@ internal sealed class RemoteApprovals(NodeState state, NodeOptions options, Time
         {
             ["questions"] = new JsonArray(new JsonObject
             {
-                ["question"] = PlainText.Line($"{asked.Name} asks remotely to {asked.Question.Does}{(asked.Question.Card is { } about ? $", on the card \"{about.Title}\"" : "")}. Allow it only if you asked for it on {asked.Name} just now. It waits until {Clock(asked.Until)}. ({Mark}{card})"),
+                ["question"] = PlainText.Line($"{asked.Name} asks remotely to {asked.Question.Does}{(asked.Question.Card is { } about ? $", on the card \"{about.Title}\"" : asked.Question.Line is { } line ? $": `{line}`" : "")}. Allow it only if you asked for it on {asked.Name} just now. It waits until {Clock(asked.Until)}. ({Mark}{card})", most: 1000),
                 ["header"] = "Approval",
                 ["multiSelect"] = false,
                 ["options"] = new JsonArray(
+                [
                     Option(AllowLabel, $"{options.Machine} does it now."),
+                    .. asked.Question.ForSession is { } leave ? [Option(SessionLabel, ForSession(asked.Name, leave))] : Array.Empty<JsonNode>(),
                     Option(DenyLabel, $"It is not done, and {asked.Name} cannot ask again for {QuietAfterDeny.TotalMinutes:0} minutes."),
-                    Option(BlockLabel, $"It is not done, and {asked.Name} cannot connect remotely any more.")),
+                    Option(BlockLabel, $"It is not done, and {asked.Name} cannot connect remotely any more."),
+                ]),
             }),
         }.ToJsonString(Readable);
+
+    private static string ForSession(string name, RemoteLeave leave) => $"{name} may then {leave.What} without asking, until it disconnects and for an hour at most.{leave.Means}";
 
     private static JsonObject Option(string label, string says) => new() { ["label"] = label, ["description"] = says };
 
@@ -122,24 +144,25 @@ internal sealed class RemoteApprovals(NodeState state, NodeOptions options, Time
     public CommandResult Ask(RemotePeer peer, CommandRequest command, long no, RemoteQuestion question)
     {
         // By its label, since a number may be another button's by the time somebody answers.
-        command = question.Button is { } button ? command with { Args = [button.Label] } : command;
+        command = question.Button is { } button ? command with { Args = [button.Label] } : question.As ?? command;
         var asked = new RemoteApproval(no, peer.Key, peer.Name, command, question, time.GetUtcNow() + WaitsFor);
         lock (_asking)
         {
-            var before = _waiting.Values.FirstOrDefault(a => a.By is null && a.Command.Target == command.Target);
-            if (before is not null && before.Device == peer.Key && before.Command.Verb == command.Verb && before.Command.Args.SequenceEqual(command.Args, StringComparer.Ordinal))
+            var before = _waiting.Values.Where(a => a.By is null && a.Command.Target == command.Target).ToArray();
+            if (before.FirstOrDefault(a => a.Device == peer.Key && a.Command.Verb == command.Verb && a.Command.Args.SequenceEqual(command.Args, StringComparer.Ordinal)) is { } same)
             {
-                log(Outcome(asked, RemoteAuditResults.Refused, $"it waits already, as no. {before.No}"));
-                return state.Complete(command, null, waiting: Waits(before));
+                log(Outcome(asked, RemoteAuditResults.Refused, $"it waits already, as no. {same.No}"));
+                return state.Complete(command, null, waiting: Waits(same));
             }
-            var why = before is not null ? "another request about it waits for an answer" : NotNow(asked);
+            // Two about one card or flight get in each other's way. A job is about nothing that another one is.
+            var why = command.Verb != Verbs.Run && before.Any(a => a.Command.Verb != Verbs.Run) ? "another request about it waits for an answer" : NotNow(asked);
             if (why is null)
             {
                 var card = Raise(asked);
-                if (card.State == CardState.Open)
+                // Only on a card of its own: what the person allows is what that card says.
+                if (card.State == CardState.Open && _waiting.TryAdd(card.Id, asked))
                 {
-                    _waiting[card.Id] = asked;
-                    _ = EndInTimeAsync();
+                    _ = EndInTimeAsync(WaitsFor);
                     return state.Complete(command, null, waiting: Waits(asked));
                 }
                 why = "it cannot be done now";
@@ -166,10 +189,15 @@ internal sealed class RemoteApprovals(NodeState state, NodeOptions options, Time
 
     private CardRow Raise(RemoteApproval asked)
     {
-        var about = asked.Question.Card is { } card ? $"The card: {card.Title}\n\n" : "";
-        var raised = state.RaiseCard(CardBin.Ring, CardKinds.RemoteAsk, asked.Command.Target, $"{asked.Name} asks remotely to {asked.Question.Does}",
-            $"{about}Allow it only if you asked for it on {asked.Name} just now. If you did not, somebody else may have that device: block it. It waits until {Clock(asked.Until)}.",
-            [Allows(asked)], cause: $"{CardKinds.RemoteAsk} {asked.No.ToString(CultureInfo.InvariantCulture)}", thisMachineOnly: true);
+        var about = asked.Question.Card is { } card ? $"The card: {card.Title}\n\n" : asked.Question.Line is { } line ? $"The job, as {asked.Name} sent it: `{line}`\n\n" : "";
+        var leave = asked.Question.ForSession;
+        var session = leave is null ? "" : $"\n\n\"{SessionLabel}\": {ForSession(asked.Name, leave)}";
+        // An open card of the same kind and subject is that card and no second one, and each job needs its own.
+        var subject = asked.Question.Line is null ? asked.Command.Target : $"remote/{asked.No.ToString(CultureInfo.InvariantCulture)}";
+        CardChoice[] allows = leave is null ? [Allows(asked)] : [Allows(asked), Allows(asked) with { Label = SessionLabel, Consequence = $"Does it. {ForSession(asked.Name, leave)}" }];
+        var raised = state.RaiseCard(CardBin.Ring, CardKinds.RemoteAsk, subject, $"{asked.Name} asks remotely to {asked.Question.Does}",
+            $"{about}Allow it only if you asked for it on {asked.Name} just now. If you did not, somebody else may have that device: block it. It waits until {Clock(asked.Until)}.{session}",
+            allows, cause: $"{CardKinds.RemoteAsk} {asked.No.ToString(CultureInfo.InvariantCulture)}", thisMachineOnly: true);
         // To deny it, the card's own id is needed, which is only known now.
         state.UpdateChoices(raised.Id,
         [
@@ -180,15 +208,20 @@ internal sealed class RemoteApprovals(NodeState state, NodeOptions options, Time
         return raised;
     }
 
-    private CardChoice Allows(RemoteApproval asked) =>
-        new() { Label = AllowLabel, Verb = asked.Command.Verb, Target = asked.Command.Target, Args = asked.Command.Args, Why = $"asked for on {asked.Name} over a remote connection, and approved by the person" };
+    // The command of a job stands at the very button that runs it: a narrow panel cuts a card's detail short, and what a button does it shows whole.
+    private static CardChoice Allows(RemoteApproval asked) => new()
+    {
+        Label = AllowLabel, Verb = asked.Command.Verb, Target = asked.Command.Target, Args = asked.Command.Args, Why = $"asked for on {asked.Name} over a remote connection, and approved by the person",
+        Consequence = asked.Question.Line is { } line ? $"Runs this as a job: {line}" : null,
+    };
 
     private string Waits(RemoteApproval asked) => $"it waits for your approval at {options.Machine}{(_inClaude ? " or in the Claude app" : "")} until {Clock(asked.Until)}";
 
     private static string Clock(DateTimeOffset at) => at.ToLocalTime().ToString("HH:mm", CultureInfo.InvariantCulture);
 
     /// <summary>The person allows the request of <paramref name="card"/>: null when it is to be done now, which the audit log says then; else why it is not.</summary>
-    public string? Approve(string card, string by)
+    /// <param name="forSession">Whether they allow the device to do such things for its session.</param>
+    public string? Approve(string card, string by, bool forSession = false)
     {
         if (!_waiting.TryGetValue(card, out var asked) || asked.By is not null)
         {
@@ -205,12 +238,13 @@ internal sealed class RemoteApprovals(NodeState state, NodeOptions options, Time
             Withdraw(card, asked, "the card it is about has changed meanwhile");
             return "the card it is about has changed meanwhile: ask for it again on the device";
         }
-        var approved = asked with { By = $"approved {Where(by)}" };
+        var leave = forSession ? asked.Question.ForSession : null;
+        var approved = asked with { By = $"approved {(leave is null ? "" : "for this session ")}{Where(by)}" };
         if (!_waiting.TryUpdate(card, approved, asked))
         {
             return WaitsNoMore;
         }
-        var notWritten = log(Outcome(approved, RemoteAuditResults.Waiting, approved.By));
+        var notWritten = log(Outcome(approved, RemoteAuditResults.Waiting, approved.By)) ?? (leave is null ? null : AllowForSession(asked, leave, by));
         if (notWritten is not null)
         {
             _waiting.TryRemove(card, out _);
@@ -221,6 +255,76 @@ internal sealed class RemoteApprovals(NodeState state, NodeOptions options, Time
         return notWritten;
     }
 
+    // In force once the log has its line. Null then; else why it is not.
+    private string? AllowForSession(RemoteApproval asked, RemoteLeave leave, string by)
+    {
+        var now = time.GetUtcNow();
+        var until = now + SessionLasts;
+        if (log(Change(asked.Device, $"{asked.Name} may {leave.What} for this session, until {Clock(until)}", by == ClaudeApp ? by : null)) is { } notWritten)
+        {
+            return notWritten;
+        }
+        _allowed[(asked.Device, leave.What)] = new Allowed(asked.Name, until, $"allowed for this session at {Clock(now)}{(by == ClaudeApp ? $" in {ClaudeApp}" : "")}");
+        _ = EndInTimeAsync(SessionLasts);
+        // It may have gone while it waited.
+        _ = EndInTimeAsync(AwayFor);
+        return null;
+    }
+
+    /// <summary>What lets <paramref name="device"/> have that done without asking, as the audit log says it; null when nothing does, and the person is asked.</summary>
+    public string? AllowedFor(LanPeerKey device, RemoteQuestion question)
+    {
+        EndLate();
+        return question.ForSession is { } leave && _allowed.TryGetValue((device, leave.What), out var allowed) ? allowed.Says : null;
+    }
+
+    /// <summary>What <paramref name="device"/> may do for its session without asking.</summary>
+    public RemotePermission[] MayOf(LanPeerKey device) =>
+        [.. _allowed.Where(a => a.Key.Device == device).OrderBy(a => a.Key.What, StringComparer.Ordinal).Select(a => new RemotePermission { What = a.Key.What, Until = a.Value.Until })];
+
+    /// <summary>The device is connected: its session goes on, or begins when it was away for too long.</summary>
+    public void Came(LanPeerKey device)
+    {
+        EndLate();
+        _away.TryRemove(device, out _);
+    }
+
+    /// <summary>The device has no connection any more: its session is over unless it comes back soon.</summary>
+    public void Left(LanPeerKey device)
+    {
+        _away[device] = time.GetUtcNow();
+        _ = EndInTimeAsync(AwayFor);
+    }
+
+    /// <summary>Takes back what <paramref name="device"/> may do for its session without asking, or what every one may when that is null; whether there was anything.</summary>
+    /// <param name="by">The session that does it for the person; null for the person and for what ends by itself.</param>
+    public bool EndSession(LanPeerKey? device, string why, string? by = null)
+    {
+        var any = false;
+        foreach (var (key, allowed) in _allowed)
+        {
+            any |= (device is null || key.Device == device) && EndSession(key, allowed, why, by);
+        }
+        return any;
+    }
+
+    private bool EndSession((LanPeerKey Device, string What) key, Allowed allowed, string why, string? by)
+    {
+        if (!_allowed.TryRemove(new KeyValuePair<(LanPeerKey, string), Allowed>(key, allowed)))
+        {
+            return false;
+        }
+        log(Change(key.Device, $"{allowed.Name} has to ask again to {key.What}: {why}", by));
+        return true;
+    }
+
+    private static RemoteAuditEntry Change(LanPeerKey device, string what, string? by) =>
+        new() { No = 0, At = default, Kind = RemoteAuditKinds.Change, Key = RemoteAccess.ShortOf(device), What = what, By = by, Result = RemoteAuditResults.Changed };
+
+    /// <summary>The job that <paramref name="card"/> asked for, once it is approved, as the device's own command: it is the one who may see and end it. Null for whatever else was asked for.</summary>
+    public CommandRequest? JobOf(string card) =>
+        _waiting.TryGetValue(card, out var asked) && asked is { By: not null, Command.Verb: Verbs.Run } ? asked.Command with { IsApproved = true, RequestId = null } : null;
+
     private static bool IsStill(CardChoice shown, CardChoice? now) =>
         now is not null && now.Verb == shown.Verb && now.Target == shown.Target && now.Args.SequenceEqual(shown.Args, StringComparer.Ordinal);
 
@@ -228,14 +332,18 @@ internal sealed class RemoteApprovals(NodeState state, NodeOptions options, Time
 
     /// <summary>What came of the request of <paramref name="card"/> once it was allowed: <paramref name="why"/> it was not done, or null when it was.</summary>
     /// <param name="failed">Whether it broke off, and was not refused.</param>
-    public void Done(string card, string? why, bool failed = false)
+    /// <param name="made">What it made, such as the job.</param>
+    public void Done(string card, string? why, bool failed = false, string? made = null)
     {
         if (_waiting.TryRemove(card, out var asked))
         {
-            log(Outcome(asked, why is null ? RemoteAuditResults.Allowed : failed ? RemoteAuditResults.Failed : RemoteAuditResults.Refused, why is null ? asked.By ?? "" : $"{asked.By}, and then: {why}"));
-            state.Complete(asked.Command, why);
+            log(Outcome(asked, why is null ? RemoteAuditResults.Allowed : failed ? RemoteAuditResults.Failed : RemoteAuditResults.Refused, why is null ? $"{asked.By}{Job(asked.Command, made)}" : $"{asked.By}, and then: {why}"));
+            state.Complete(asked.Command, why, made: made);
         }
     }
+
+    /// <summary>The job that came of a command, as it goes behind what the audit log says of it; nothing for any other command.</summary>
+    public static string Job(CommandRequest command, string? made) => command.Verb == Verbs.Run && made is not null ? $", job {made}" : "";
 
     /// <summary>The person denied the request of <paramref name="card"/>, which <paramref name="by"/> is.</summary>
     public void Deny(string card, string by)
@@ -273,9 +381,9 @@ internal sealed class RemoteApprovals(NodeState state, NodeOptions options, Time
         }
     }
 
-    private async Task EndInTimeAsync()
+    private async Task EndInTimeAsync(TimeSpan wait)
     {
-        await Task.Delay(WaitsFor, time);
+        await Task.Delay(wait, time);
         EndLate();
     }
 
@@ -287,6 +395,17 @@ internal sealed class RemoteApprovals(NodeState state, NodeOptions options, Time
             if (asked.By is null && time.GetUtcNow() >= asked.Until)
             {
                 Withdraw(card, asked, state.FindCard(card) is { State: CardState.Closed, Outcome: { Length: > 0 } outcome } ? $"its card was closed at {options.Machine}: {outcome}" : $"nobody approved it within {WaitsFor.TotalMinutes:0} minutes");
+            }
+        }
+        foreach (var (key, allowed) in _allowed)
+        {
+            if (time.GetUtcNow() is var now && now >= allowed.Until)
+            {
+                EndSession(key, allowed, "its hour is over", by: null);
+            }
+            else if (_away.TryGetValue(key.Device, out var since) && now >= since + AwayFor)
+            {
+                EndSession(key, allowed, "it disconnected", by: null);
             }
         }
     }

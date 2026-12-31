@@ -70,7 +70,7 @@ public sealed partial class NodeState
                 var building = System.Diagnostics.Stopwatch.StartNew();
                 var inPlay = scope == SnapshotScopes.InPlay || sink.RemoteDevice is not null;
                 var snapshot = inPlay ? InPlaySnapshotLocked(sink.Elsewhere) : ClientSnapshotLocked(sink.Elsewhere);
-                snapshot = sink.RemoteDevice is not null ? Remotely(snapshot) : snapshot;
+                snapshot = sink.RemoteDevice is not null ? Remotely(snapshot, sink.Machine) : snapshot;
                 var builtMs = building.Elapsed.TotalMilliseconds;
                 sink.TryWriteSnapshot(snapshot);
                 StageLog?.Invoke($"client snapshot built in {builtMs:0.#} ms under the lock, client {ClientKinds.Parse(kind)}, scope {(inPlay ? SnapshotScopes.InPlay : SnapshotScopes.Full)}: {snapshot.Sessions?.Length ?? 0} sessions, {snapshot.Flights?.Length ?? 0} flights, {snapshot.Cards?.Length ?? 0} cards, {snapshot.Jobs?.Length ?? 0} jobs");
@@ -128,8 +128,11 @@ public sealed partial class NodeState
 
     // The change as this client is sent it. In the place of one that is not for it stands a message that says nothing, under the same number, so that its numbers run on without a gap.
     private byte[] For(INodeEventSink sink, long seq, byte[] json, byte[]? elsewhere, string? remotely) =>
-        sink.RemoteDevice is { } device && remotely != EveryDevice && remotely != device ? Serialize(new CardsRemovedEvent { Seq = seq, At = _time.GetUtcNow(), Ids = [] })
+        sink.RemoteDevice is { } device && !(remotely is not null && (remotely == EveryDevice || remotely == device || remotely == JobsOf(sink.Machine))) ? Serialize(new CardsRemovedEvent { Seq = seq, At = _time.GetUtcNow(), Ids = [] })
         : sink.Elsewhere ? elsewhere ?? json : json;
+
+    // For the device with that key, in a form that no device's name has.
+    private static string JobsOf(string? machine) => $"jobs of\n{machine}";
 
     /// <summary>Whether a device that is connected remotely is sent <paramref name="delta"/>: a list of what it is, so a new kind of change is not until somebody puts it here.</summary>
     internal static bool IsSentRemotely(NodeEvent delta) => delta is SessionAddedEvent or SessionChangedEvent or SessionRemovedEvent
@@ -139,13 +142,19 @@ public sealed partial class NodeState
 
     private const string EveryDevice = "*";
 
-    // Which device a change is for that is connected remotely: every one, none, or the one whose command it is that came to something, as that says what was asked for.
-    private static string? DeviceFor(NodeEvent delta) =>
-        IsSentRemotely(delta) ? EveryDevice : delta is CommandResultEvent { Result.Who: var who } && RemoteWho.TryRead(who, out var device) ? device : null;
-
-    // The same of a snapshot: no jobs with their command lines, no notes, no repos and their issues, nothing of the account.
-    private static SnapshotEvent Remotely(SnapshotEvent whole) => new()
+    // Which device a change is for that is connected remotely: every one, none, or the one whose command it is that came to something, or whose job, as those say what was asked for.
+    private static string? DeviceFor(NodeEvent delta) => IsSentRemotely(delta) ? EveryDevice : delta switch
     {
+        CommandResultEvent { Result.Who: var who } when RemoteWho.TryRead(who, out var device) => device,
+        JobAddedEvent { Job.Machine: { Length: > 0 } machine } => JobsOf(machine),
+        JobChangedEvent { Job.Machine: { Length: > 0 } machine } => JobsOf(machine),
+        _ => null,
+    };
+
+    // The same of a snapshot: no jobs with their command lines but the device's own, no notes, no repos and their issues, nothing of the account.
+    private static SnapshotEvent Remotely(SnapshotEvent whole, string? machine) => new()
+    {
+        Jobs = [.. whole.Jobs.Where(job => Remote.RemoteRules.IsOf(job, machine))],
         Seq = whole.Seq, At = whole.At, Stream = whole.Stream, Notes = [], Sessions = whole.Sessions, Flights = whole.Flights, Legs = whole.Legs, Cards = whole.Cards, Merges = whole.Merges,
         PrReviews = whole.PrReviews, CardHighWater = whole.CardHighWater, FlightCardHighWater = whole.FlightCardHighWater, Node = whole.Node,
     };

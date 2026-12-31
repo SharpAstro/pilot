@@ -248,7 +248,7 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
             return state.Complete(command, Standing.OnlyAt(Get<NodeOptions>().Machine, command.Verb));
         }
         // What came over a remote connection may do what is on its list and no more (#774). A card's button that was pressed there comes through here as what it runs, and is looked at again.
-        if (command.Remote is not null && RemoteRules.Refusal(command, _fromCard.Value is not null, state) is { } notRemotely)
+        if (command is { Remote: not null, IsApproved: false } && RemoteRules.Refusal(command, _fromCard.Value is not null, state) is { } notRemotely)
         {
             return state.Complete(command, notRemotely);
         }
@@ -1411,20 +1411,21 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
         {
             return state.Complete(command, $"card {card.Id} offers {string.Join(", ", card.Choices.Select((c, i) => $"{i + 1} {c.Label}"))}, not '{string.Join(' ', args).Trim()}'");
         }
-        if (choice is not { Label: RemoteApprovals.AllowLabel })
+        if (choice is not { Label: RemoteApprovals.AllowLabel or RemoteApprovals.SessionLabel })
         {
             approvals.Deny(card.Id, command.Who);
             state.CloseCard(card.Id, choice?.Label ?? "dismissed", command.Who);
             RecordCardDecision(command, card, DecisionKinds.Dismiss, choice?.Label ?? "dismissed", "");
             return choice is { Verb: Verbs.Setup } ? await RunChoiceCommandAsync(command, card, choice, cancellationToken) : state.Complete(command, null);
         }
-        if (approvals.Approve(card.Id, command.Who) is { } notNow)
+        if (approvals.Approve(card.Id, command.Who, forSession: choice.Label == RemoteApprovals.SessionLabel) is { } notNow)
         {
             return state.Complete(command, notNow);
         }
         state.CloseCard(card.Id, choice.Label, command.Who);
         RecordCardDecision(command, card, DecisionKinds.Card, choice.Label, "");
-        var run = RunChoiceCommandAsync(command, card, choice, cancellationToken);
+        // A job is the device's own, and whatever else the person allowed is theirs.
+        var run = approvals.JobOf(card.Id) is { } job ? RunAsync(job, cancellationToken) : RunChoiceCommandAsync(command, card, choice, cancellationToken);
         _ = SettleRemoteAskAsync(approvals, card.Id, run);
         var result = await run;
         return result.Ok ? state.Complete(command, null, waiting: result.Waiting) : state.Complete(command, $"{choice.Label} was refused: {result.Error}");
@@ -1437,7 +1438,7 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
         {
             var result = await run;
             result = result.Later is { } later ? await later : result;
-            approvals.Done(card, result.Ok ? null : result.Error ?? "refused");
+            approvals.Done(card, result.Ok ? null : result.Error ?? "refused", made: result.Made);
         }
         catch (Exception ex)
         {

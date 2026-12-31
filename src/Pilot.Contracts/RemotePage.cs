@@ -22,6 +22,9 @@ public static class RemoteKeys
 
     /// <summary><c>settings setup remote-disconnect &lt;name&gt;</c>: ends what a device has open now. It may connect again.</summary>
     public const string Disconnect = "remote-disconnect";
+
+    /// <summary><c>settings setup remote-revoke &lt;name&gt;</c>: takes back what a device may do for its session without asking (<see cref="RemoteDevice.May"/>). It stays connected.</summary>
+    public const string Revoke = "remote-revoke";
 }
 
 /// <summary>How the remote connections of a node stand (<see cref="RemotePage.State"/>).</summary>
@@ -111,6 +114,18 @@ public sealed record RemoteDevice
     /// <summary>When that ended.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public DateTimeOffset? LastEnded { get; init; }
+
+    /// <summary>What it may do for its session without asking, as the person allowed it.</summary>
+    public RemotePermission[] May { get; init => field = value ?? []; } = [];
+}
+
+/// <summary>What a device may do without asking until it disconnects, or until a time at the latest.</summary>
+public sealed record RemotePermission
+{
+    /// <summary>As it follows "LE1 may": <c>run jobs</c>.</summary>
+    public required string What { get; init; }
+
+    public required DateTimeOffset Until { get; init; }
 }
 
 /// <summary>What an entry of the audit log is about.</summary>

@@ -24,10 +24,13 @@ A device is never paired over a remote connection. That takes both screens in on
 
 | | |
 | --- | --- |
-| It sees | the flights, cards, sessions and merges in play, the last decisions, and the chat with the watchtower |
-| It may | write to the watchtower, read cards, and answer or dismiss the cards that are for you |
-| It asks, and you approve | a merge, a landing, failed checks run again, a card that rings, an update, a restart |
-| It never does | run a command, change a setting, pair or remove a device, change who may connect, read a transcript, a job or a file, see the audit log |
+| It sees | the flights, cards, sessions and merges in play, the last decisions, the chat with the watchtower, and its own jobs with their output |
+| It may | write to the watchtower, read cards, answer or dismiss the cards that are for you, and cancel its own jobs |
+| It asks, and you approve | a job, a merge, a landing, failed checks run again, a card that rings, an update, a restart |
+| It never does | change a setting, pair or remove a device, change who may connect, read a transcript, a file or another job, see the audit log |
+
+**A job is a command, and can do on this computer whatever you can.** So it can also read a file or change a setting for a
+device that may not do that itself. The approval is what stands between the two: read the command before you allow it.
 
 These are lists of what is allowed. A new command, page or kind of change is not possible remotely until somebody puts it
 on one of them, and a test fails when it is on none.
@@ -41,11 +44,31 @@ counts as your own word, so the watchtower does nothing on it that it may only d
 ## What waits for your approval
 
 A request that is yours alone has a card at this computer, for five minutes: Allow it, Deny it, or Block this device. No
-device can answer it, and no assistant can either. The question is in pilot's own words. Nothing that the device wrote is
-in it, and what is done is what the card showed: when that changed meanwhile, the request is void.
+device can answer it, and no assistant can either. The question is in pilot's own words. The one thing in it that the
+device wrote is the command of a job, which is shown whole and marked as such. It is one line of at most 300 characters,
+and names the repo or the flight that it runs in. What is done is what the card showed: when that changed meanwhile, the
+request is void.
 
 A device gets three such cards and then one more every ten minutes. Once you have denied one, it is not asked for again
 for ten minutes.
+
+### For a whole session
+
+For jobs, and for running failed checks again, there is a further answer: "Allow for this session". That device then does
+the same kind of thing without asking. Everything else you are asked about every time, and so are other devices.
+
+It ends:
+
+- an hour after you allowed it, at the latest
+- once the device has been disconnected for five minutes, so a tunnel does not end it and a closed laptop does
+- with "Revoke permission" on the Settings page (`pilot settings setup remote-revoke <name>`), which an assistant may do for
+  you too
+- when you disconnect or block the device, switch remote connections off, or restart pilot
+
+Jobs that run by then go on, so you can start a long one and close the laptop. Only blocking a device, or removing its
+pairing, ends its jobs too.
+
+For that time, whoever has the device in their hands can run anything on this computer.
 
 ### In the Claude app too
 
@@ -67,6 +90,7 @@ on it can then ask and approve, so think twice before you switch this on for one
 - every connection, with its end, how long it lasted and how much was asked for, and every try that was turned away
 - every request, those that only read too, with its result and the reason
 - every approval that was asked for, and who gave or denied it, here or in the Claude app
+- every permission for a session, with its beginning and its end, and each job that ran under it, with its command
 - every change of the switches, and which session made it when it was not you
 
 A line is written before its request is carried out. When it cannot be written, the request is refused and every remote
@@ -85,8 +109,8 @@ An assistant may do the first two for you. It may never let anybody in.
 ## What this does not protect from
 
 - **Somebody with your unlocked device in their hands.** Until you block it, they see what the device sees and may do
-  what it may do. They cannot approve anything, unless you approve in the Claude app and your Claude account is on that
-  device too. Each thing they do is in the log.
+  what it may do, and while you allow it jobs for its session, that is everything. They cannot approve anything, unless you
+  approve in the Claude app and your Claude account is on that device too. Each thing they do is in the log.
 - **Whoever controls this computer.** They need no remote connection, and could change the log's files.
 - **What the relay sees.** It knows which device is connected to which computer, when, and how many bytes went through.
 - **An outage.** Without Cloudflare, Google or GitHub there is no remote connection. At home everything goes on.

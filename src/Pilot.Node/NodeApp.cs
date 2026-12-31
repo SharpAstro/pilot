@@ -302,7 +302,7 @@ public static partial class NodeApp
 
             using var socket = await context.WebSockets.AcceptWebSocketAsync();
             using var stopping = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted, lifetime.ApplicationStopping);
-            await hub.ServeAsync(socket, since, stream is { Length: > 0 } ? stream : null, stopping.Token, scope, kind, NodeLan.IsRemote(context), context.Features.Get<RemotePeer>()?.Name);
+            await hub.ServeAsync(socket, since, stream is { Length: > 0 } ? stream : null, stopping.Token, scope, kind, NodeLan.IsRemote(context), context.Features.Get<RemotePeer>()?.Name, context.Items[NodeLan.GrantMachineKey] as string);
         }).OpenRemotely("Opened the live view of flights, cards and sessions");
 
         MapGrantRoutes(app);
@@ -396,13 +396,16 @@ public static partial class NodeApp
         // With its pid, the process tree under it and, when its wrapper has exited while a process it started holds it, that fact.
         // With ?all=1 its whole output instead (bounded), optionally only the lines matching ?grep=<regex> with ?context=<n> around each.
         // A job the node took out of its live state (#2038) is found here too: FindJob reads its row from the disk, where its log is.
-        toGranted.MapGet(NodeWire.JobPattern, (string id, NodeState state) =>
-            state.FindJob(id) is { } job
+        // A device that is connected remotely gets the jobs that it asked for, and is told of no other.
+        static JobRow? JobFor(HttpContext http, NodeState state, string id) =>
+            state.FindJob(id) is { } job && (http.Features.Get<RemotePeer>() is null || RemoteRules.IsOf(job, http.Items[NodeLan.GrantMachineKey] as string)) ? job : null;
+        toGranted.MapGet(NodeWire.JobPattern, (HttpContext http, string id, NodeState state) =>
+            JobFor(http, state, id) is { } job
                 ? Results.Json(ResponseEnvelope<JobRow>.Ok(job), PilotJsonContext.Default.ResponseEnvelopeJobRow)
-                : Results.Json(ResponseEnvelope<JobRow>.Fail($"There is no job {id}", 404), PilotJsonContext.Default.ResponseEnvelopeJobRow, statusCode: 404));
-        toGranted.MapGet(NodeWire.JobLogPattern, (string id, string? all, string? grep, int? context, NodeState state, JobRunner jobs) =>
+                : Results.Json(ResponseEnvelope<JobRow>.Fail($"There is no job {id}", 404), PilotJsonContext.Default.ResponseEnvelopeJobRow, statusCode: 404)).OpenRemotely("Viewed a job of its own");
+        toGranted.MapGet(NodeWire.JobLogPattern, (HttpContext http, string id, string? all, string? grep, int? context, NodeState state, JobRunner jobs) =>
         {
-            if (state.FindJob(id) is not { } job)
+            if (JobFor(http, state, id) is not { } job)
             {
                 return Results.Json(ResponseEnvelope<JobLog>.Fail($"There is no job {id}", 404), PilotJsonContext.Default.ResponseEnvelopeJobLog, statusCode: 404);
             }
@@ -435,7 +438,7 @@ public static partial class NodeApp
             {
                 return Results.Json(ResponseEnvelope<JobLog>.Fail($"--grep {grep} took too long to match; make it simpler", 400), PilotJsonContext.Default.ResponseEnvelopeJobLog, statusCode: 400);
             }
-        });
+        }).OpenRemotely("Read the output of a job of its own");
 
         // One file a job left in its artifacts directory; a name that is not a plain file of that folder is refused.
         toGranted.MapGet(NodeWire.JobArtifactPattern, (string id, string name, NodeState state) =>
@@ -524,23 +527,23 @@ public static partial class NodeApp
             if (context.Features.Get<RemotePeer>() is { } device)
             {
                 var remotely = context.RequestServices.GetRequiredService<RemoteAccess>();
-                var (status, refused, no, waits) = remotely.Take(device, command, context.Request.Headers[RemoteStart.TicketHeader]);
+                var taken = remotely.Take(device, command, context.Request.Headers[RemoteStart.TicketHeader]);
                 RemoteGate.SaysItself(context);
-                if (refused is not null)
+                if (taken.Refused is { } refused)
                 {
-                    if (status == StatusCodes.Status503ServiceUnavailable)
+                    if (taken.Status == StatusCodes.Status503ServiceUnavailable)
                     {
                         RemoteGate.EndAfterThis(context);
                     }
-                    return Results.Json(ResponseEnvelope<CommandResult>.Fail(refused, status), PilotJsonContext.Default.ResponseEnvelopeCommandResult, statusCode: status);
+                    return Results.Json(ResponseEnvelope<CommandResult>.Fail(refused, taken.Status), PilotJsonContext.Default.ResponseEnvelopeCommandResult, statusCode: taken.Status);
                 }
                 // What is the person's alone is not done now: they are asked here, and what they say comes on the live view.
-                if (waits is not null)
+                if (taken.Waits is { } waits)
                 {
-                    return Answer(remotely.Approvals.Ask(device, command, no, waits));
+                    return Answer(remotely.Approvals.Ask(device, command, taken.No, waits));
                 }
-                var asked = command;
-                settle = ran => remotely.SettleAsync(device, no, asked, ran);
+                command = taken.Command;
+                settle = ran => remotely.SettleAsync(device, taken, ran);
             }
             var run = commands.RunAsync(command, lifetime.ApplicationStopping);
             _ = settle?.Invoke(run);

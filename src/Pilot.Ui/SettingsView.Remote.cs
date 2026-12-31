@@ -130,6 +130,10 @@ internal sealed partial class SettingsView<TSurface>
         foreach (var device in page.Devices)
         {
             add(Part.Row, DeviceRow(device, now), [device.Name, device.Key, "device"]);
+            if (device.May.Length > 0)
+            {
+                add(Part.Row, MayRow(device), [device.Name, "without asking", "Revoke permission", .. device.May.Select(m => m.What)]);
+            }
         }
         add(Part.Row, CanDo(), ["What remote devices can do", .. Can.SelectMany(c => c.What)]);
         if (inClaude is not null)
@@ -327,6 +331,15 @@ internal sealed partial class SettingsView<TSurface>
             .WithGap(12f).CrossCenter().Pad(8f, 4f).RowH(RemoteRowHeight);
     }
 
+    // What a device may do for its session without asking, under its own row, and the button that takes that back.
+    private Layout.Node MayRow(RemoteDevice device)
+    {
+        var action = $"settings:remote:revoke:{device.Key}";
+        var may = string.Join(" and ", device.May.Select(m => $"{m.What} without asking until {Clock(m.Until)}"));
+        return Framed(StateLine(Layout.IconKind.Warning, Todo, $"{device.Name} may {may}", "You allowed it for this session. It ends when the device disconnects, too.",
+            Send is null ? null : NodePill("Revoke permission", action, () => Act(Verbs.Setup, [RemoteKeys.Revoke, device.Name], $"{device.Name}: revoking the permission…", action))), Todo);
+    }
+
     /// <summary>When a device was connected last: now, never, or from when to when.</summary>
     internal string LastOf(RemoteDevice device, DateTimeOffset now) => device switch
     {
@@ -353,8 +366,8 @@ internal sealed partial class SettingsView<TSurface>
     internal static readonly (string Title, string[] What)[] Can =
     [
         ("Allowed", ["View flights, cards, sessions and decisions", "Message the watchtower", "Answer the cards that are for you"]),
-        ("Needs your approval", ["Merge or land a flight", "Answer a card that rings", "Update or restart pilot"]),
-        ("Not allowed", ["Run jobs or commands", "Change settings or pair devices", "Read files, transcripts or this log"]),
+        ("Needs your approval", ["Run a job, which can be any command", "Merge or land a flight", "Answer a card that rings", "Update or restart pilot"]),
+        ("Not allowed", ["Change settings or pair devices", "Read files, transcripts or this log"]),
     ];
 
     private Layout.Node CanDo()

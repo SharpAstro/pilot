@@ -26,7 +26,7 @@ public sealed class RemoteRequestTests
         var open = routes.Where(r => RemoteGate.AccessOf(r) != global::Node.Lib.Hosting.NodeRouteAccess.ThisMachineOnly).Select(r => r.RoutePattern.RawText).Order(StringComparer.Ordinal);
 
         // Whoever adds one here has decided that a stolen device may ask for it.
-        open.ShouldBe([NodeWire.ChatRoute, NodeWire.CommandsRoute, NodeWire.DecisionsRoute, NodeWire.EventsRoute, NodeWire.NodeRoute, NodeWire.SessionsRoute]);
+        open.ShouldBe([NodeWire.ChatRoute, NodeWire.CommandsRoute, NodeWire.DecisionsRoute, NodeWire.EventsRoute, NodeWire.JobPattern, NodeWire.JobLogPattern, NodeWire.NodeRoute, NodeWire.SessionsRoute]);
         // None of those is this machine's alone, and none that is not open says what it is called.
         routes.Where(r => RemoteGate.WhatOf(r) is not null).Select(r => r.RoutePattern.RawText).Order(StringComparer.Ordinal).ShouldBe(open);
     }

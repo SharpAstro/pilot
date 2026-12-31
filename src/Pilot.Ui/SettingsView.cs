@@ -521,7 +521,7 @@ internal sealed partial class SettingsView<TSurface>(Renderer<TSurface> renderer
                 await ReadSignInAsync(loadSignIn, CancellationToken.None).ConfigureAwait(false);
                 await ReadRemoteAsync(CancellationToken.None).ConfigureAwait(false);
             }
-            else if (args is [RemoteKeys.Setting or RemoteKeys.Access or RemoteKeys.Allow or RemoteKeys.Block or RemoteKeys.Disconnect, ..])
+            else if (args is [RemoteKeys.Setting or RemoteKeys.Access or RemoteKeys.Allow or RemoteKeys.Block or RemoteKeys.Disconnect or RemoteKeys.Revoke, ..])
             {
                 await ReadRemoteAsync(CancellationToken.None).ConfigureAwait(false);
             }
