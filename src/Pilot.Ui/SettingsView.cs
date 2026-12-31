@@ -116,6 +116,10 @@ internal sealed partial class SettingsView<TSurface>(Renderer<TSurface> renderer
 
     internal override Action<string>? SelectionCopy => CopyText;
 
+    protected override RectF32 SelectionViewport => _scroll.Viewport;
+
+    internal override bool SelectionBlocked => base.SelectionBlocked || About is { IsOpen: true };
+
     /// <summary>Reads the node's repos (its repos route), which the lists of repos offer by name; null where there is no node to read.</summary>
     public Func<CancellationToken, Task<RepoInfo[]>>? LoadRepos { get; set; }
 

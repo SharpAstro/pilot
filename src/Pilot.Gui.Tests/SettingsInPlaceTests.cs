@@ -154,6 +154,65 @@ public sealed class SettingsInPlaceTests : IDisposable
     }
 
     [Fact]
+    public async Task WhatIsSelectedIsPaintedInTheListAlone()
+    {
+        var copied = new List<string>();
+        var chrome = await OpenAsync(wire: settings => settings.CopyText = copied.Add);
+        chrome.Settings.JumpTo("group:jobs");
+        Draw(chrome);
+        // Down until the top of the list goes through the middle of a line of text, where its letters are.
+        SelectableTextRegion[] cut = [];
+        for (var i = 0; i < 200 && cut.Length == 0; i++)
+        {
+            chrome.Settings.Scroll.AtomOffset++;
+            Draw(chrome);
+            var edge = chrome.Settings.Scroll.Viewport.Y;
+            cut = [.. chrome.Settings.SelectableTextRegions.ToArray().Where(r => MathF.Abs(r.Y + r.Height / 2f - edge) < 4f)];
+        }
+        cut.ShouldNotBeEmpty();
+        var (line, top) = (cut[0], chrome.Settings.Scroll.Viewport.Y);
+        byte[] Above()
+        {
+            byte[] all = [.. _renderer.Surface.Pixels];
+            return all[..((int)top * _renderer.Surface.Width * 4)];
+        }
+        var before = Above();
+
+        Drag(chrome, line, top + 1f);
+        Draw(chrome);
+
+        // Not over the search row, which is above it.
+        Above().AsSpan().SequenceEqual(before).ShouldBeTrue("the row above the list is painted over");
+        chrome.HandleInput(new InputEvent.KeyDown(InputKey.C, InputModifier.Ctrl)).ShouldBeTrue();
+        copied.ShouldBe([line.Text]);
+    }
+
+    private static void Drag(PilotChrome<RgbaImage> chrome, SelectableTextRegion text, float y)
+    {
+        chrome.HandleInput(new InputEvent.MouseDown(text.X + 0.5f, y));
+        chrome.HandleInput(new InputEvent.MouseMove(text.X + text.Width - 0.5f, y, MouseButton.Left));
+        chrome.HandleInput(new InputEvent.MouseUp(text.X + text.Width - 0.5f, y));
+    }
+
+    [Fact]
+    public async Task NothingIsSelectedUnderTheAboutCard()
+    {
+        var chrome = await OpenAsync(wire: settings => settings.CopyText = _ => { });
+        Draw(chrome);
+        var text = chrome.Settings.SelectableTextRegions.ToArray().First(r => r.Text == "machine 1");
+
+        chrome.Settings.About.ShouldNotBeNull().Toggle();
+        Draw(chrome);
+        Drag(chrome, text, text.Y + text.Height / 2f);
+        chrome.Settings.Selection.HasSelection.ShouldBeFalse();
+
+        chrome.Settings.About.ShouldNotBeNull().Close();
+        Draw(chrome);
+        Drag(chrome, text, text.Y + text.Height / 2f);
+        chrome.Settings.Selection.HasSelection.ShouldBeTrue();
+    }
+
+    [Fact]
     public async Task FarDownInALongGroupItIsTheOneThatIsMarked()
     {
         // Its own heading is far above then, and the next one is near.
