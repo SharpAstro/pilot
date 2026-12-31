@@ -99,6 +99,9 @@ internal sealed partial class SettingsView<TSurface>(Renderer<TSurface> renderer
     /// <summary>Reads the setup checks on their own (<c>true</c> asks the node to measure them again); null where there is no node to read.</summary>
     public Func<bool, CancellationToken, Task<SetupChecks>>? LoadChecks { get; set; }
 
+    /// <summary>Reads the setup checks as the node last measured them, which it has at once: the page stands on them while <see cref="LoadChecks"/> runs them, so its groups are where they will be. Null leaves one row to stand for them.</summary>
+    public Func<CancellationToken, Task<SetupChecks?>>? LoadHeldChecks { get; set; }
+
     /// <summary>Reads the sign-in's check on its own, which the node answers at once; null where there is no node to read, and from one that has none.</summary>
     public Func<CancellationToken, Task<SetupCheck?>>? LoadSignIn { get; set; }
 
@@ -169,8 +172,10 @@ internal sealed partial class SettingsView<TSurface>(Renderer<TSurface> renderer
         UsePalette(Night);
         BeginFrame();
         PageWidth = Scale.ToDesignX(bounds.Width);
-        var arranged = RenderLayout(Tree(now), bounds);
-        if (RevealJump(arranged))
+        var tree = Tree(now);
+        var top = _scroll.Offset;
+        var arranged = RenderLayout(tree, bounds);
+        if (RevealJump(arranged) || KeepInPlace(arranged, top))
         {
             Render(now, bounds);
             return;
@@ -308,6 +313,23 @@ internal sealed partial class SettingsView<TSurface>(Renderer<TSurface> renderer
         Changed?.Invoke();
     }
 
+    // They are of an earlier time, so their rows say "checking…" until the read after this one has answered.
+    private async Task ReadHeldChecksAsync(Func<CancellationToken, Task<SetupChecks?>> load, CancellationToken cancellationToken)
+    {
+        try
+        {
+            if (await load(cancellationToken).ConfigureAwait(false) is { Checks.Length: > 0 } held)
+            {
+                System.Collections.Immutable.ImmutableInterlocked.Update(ref _read, read => read.Checks is null ? read with { Checks = held } : read);
+                Changed?.Invoke();
+            }
+        }
+        catch (Exception ex) when (ex is HttpRequestException or IOException or InvalidOperationException or System.Text.Json.JsonException)
+        {
+            // What is wrong, the read after this one says.
+        }
+    }
+
     /// <summary>
     /// Reads the setup checks. <paramref name="waited"/> says someone waits on this read (the first, a refresh, the one after a fix):
     /// the rows then say "checking…" until it answers; the quiet read the page makes now and then does not blank them.
@@ -327,6 +349,10 @@ internal sealed partial class SettingsView<TSurface>(Renderer<TSurface> renderer
         }
         try
         {
+            if (Checks is null && LoadHeldChecks is { } loadHeld)
+            {
+                await ReadHeldChecksAsync(loadHeld, cancellationToken).ConfigureAwait(false);
+            }
             var measured = await load(refresh, cancellationToken).ConfigureAwait(false);
             // An answer older than the one already shown (a slow read passed by a refresh) is not shown.
             System.Collections.Immutable.ImmutableInterlocked.Update(ref _read, read => ticket > read.ChecksTicket
@@ -942,10 +968,15 @@ internal sealed partial class SettingsView<TSurface>(Renderer<TSurface> renderer
         var lead = new List<Layout.Node>(OtherNodesRow());
         _anchors = [];
         _jumps = [];
+        _names = new(ReferenceEqualityComparer.Instance);
         // Known before any row is built: the rows' room is the page's less the list of groups.
         _jumpShown = (PageWidth ?? WideRoom) >= JumpListMinPage;
         var pieces = new List<Piece<Layout.Node>>();
-        void Add(Part part, Layout.Node node, params string?[] texts) => pieces.Add(new Piece<Layout.Node>(part, [.. texts.OfType<string>()], node));
+        void Add(Part part, Layout.Node node, params string?[] texts)
+        {
+            pieces.Add(new Piece<Layout.Node>(part, [.. texts.OfType<string>()], node));
+            Name(part, node, texts.FirstOrDefault());
+        }
         if (LoadChecks is not null)
         {
             Add(Part.Section, Anchor("section:setup", "Setup", SetupSection(read)));
@@ -964,7 +995,7 @@ internal sealed partial class SettingsView<TSurface>(Renderer<TSurface> renderer
                         // Shown once: as the Desktop cat section's Start at logon switch.
                         continue;
                     }
-                    Add(Part.Row, CheckRow(check, i, measured.CheckedAt, now, read.Checking), check.Title, check.Line, check.Key);
+                    Add(Part.Row, CheckRow(check, i, measured.CheckedAt, now, read.Checking), check.Title, check.Line, check.Key, check.Fix, check.Key == SignInKeys.Check ? "sign in, log in, login, account" : null);
                 }
             }
         }
@@ -1017,6 +1048,7 @@ internal sealed partial class SettingsView<TSurface>(Renderer<TSurface> renderer
             _scroll = new ListScrollController { Mode = ScrollBarMode.Interactive };
         }
         var kept = Filter(pieces, query);
+        _order = kept;
         // The jump list names only the sections the query left on the page, so it never offers a jump to nothing.
         _jumps.RemoveAll(j => !_anchors.TryGetValue(j.Key, out var anchor) || !kept.Any(k => ReferenceEquals(k, anchor)));
         // The search row is outside the scroll and always the same height, so nothing under the pointer moves as the list changes.

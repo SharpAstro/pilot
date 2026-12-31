@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.Json;
 using Pilot.Contracts;
 using Pilot.Node.Updates;
 
@@ -18,7 +19,7 @@ public sealed class NodeSettingsCommands(NodeOptions options, NodeState state, N
     private static readonly TimeSpan ChecksFor = TimeSpan.FromSeconds(10);
 
     private readonly SemaphoreSlim _checking = new(1, 1);
-    private (DateTimeOffset At, SetupCheck[] Checks)? _checks;
+    private volatile SetupChecks? _checks;
 
     /// <summary>The settings page: <c>settings.json</c> and the node's own state, no setup check (they run programs).</summary>
     public Task<SettingsPage> PageAsync(CancellationToken cancellationToken)
@@ -43,11 +44,19 @@ public sealed class NodeSettingsCommands(NodeOptions options, NodeState state, N
         {
             return new SetupChecks { Checks = [signIn.Check()], CheckedAt = time.GetUtcNow() };
         }
-        // The sign-in's is as it stands now, and never of an earlier measurement.
+        // The sign-in's is as it stands now, and never of an earlier measurement. It comes first, as its button is the one that a person looks for.
         var signedIn = signIn.CheckAsync(cancellationToken);
-        var (at, checks) = await ChecksAsync(refresh, cancellationToken);
-        return new SetupChecks { Checks = [.. checks, await signedIn], CheckedAt = at };
+        var measured = await ChecksAsync(refresh, cancellationToken);
+        return measured with { Checks = [await signedIn, .. measured.Checks] };
     }
+
+    /// <summary>
+    /// The setup checks as last measured, however long ago that was and before a restart too: at once, with nothing run. A page stands on them until <see cref="SetupChecksAsync"/> has answered, which takes seconds.
+    /// No checks where this node never measured them.
+    /// </summary>
+    public SetupChecks HeldChecks() => (_checks ?? ReadChecks()) is { Checks.Length: > 0 } last
+        ? last with { Checks = [signIn.Check(), .. last.Checks] }
+        : new SetupChecks { Checks = [], CheckedAt = time.GetUtcNow() };
 
     /// <summary>Runs the setup checks again now and keeps them as the page's cache, as a fix does; <c>setup-repo</c> calls it after its machine fixes.</summary>
     public async Task RefreshChecksAsync(CancellationToken cancellationToken) => await ChecksAsync(fresh: true, cancellationToken);
@@ -406,7 +415,37 @@ public sealed class NodeSettingsCommands(NodeOptions options, NodeState state, N
         return state.Complete(command, error, way: error is null ? $"{key}: done" : null);
     }
 
-    private async Task<(DateTimeOffset At, SetupCheck[] Checks)> ChecksAsync(bool fresh, CancellationToken cancellationToken)
+    // The last measurement outlives the node: after a restart, as every update is one, a page has its rows at once as well.
+    private string ChecksFile => Path.Combine(options.DataFolder, "setup-checks.json");
+
+    private SetupChecks? ReadChecks()
+    {
+        try
+        {
+            return JsonSerializer.Deserialize(File.ReadAllBytes(ChecksFile), PilotJsonContext.Default.SetupChecks);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        {
+            // None yet, or none to read: a page waits for the checks to run.
+            return null;
+        }
+    }
+
+    private void WriteChecks(SetupChecks measured)
+    {
+        try
+        {
+            var temp = ChecksFile + ".tmp";
+            File.WriteAllBytes(temp, JsonSerializer.SerializeToUtf8Bytes(measured, PilotJsonContext.Default.SetupChecks));
+            AtomicFile.Replace(temp, ChecksFile);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Only the first page after a restart misses it.
+        }
+    }
+
+    private async Task<SetupChecks> ChecksAsync(bool fresh, CancellationToken cancellationToken)
     {
         await _checking.WaitAsync(cancellationToken);
         try
@@ -414,14 +453,17 @@ public sealed class NodeSettingsCommands(NodeOptions options, NodeState state, N
             var now = time.GetUtcNow();
             // An elevated fix that starts or ends waiting for Windows moves the generation: the checks are measured again, so the row says so at once.
             var generation = setup.FixGeneration;
-            if (!fresh && _checks is { } cached && now - cached.At < ChecksFor && generation == _checksGeneration)
+            if (!fresh && _checks is { } cached && now - cached.CheckedAt < ChecksFor && generation == _checksGeneration)
             {
                 return cached;
             }
-            var checks = await Task.Run(() => setup.Checks().Select(check => check with { Runs = NodeSetup.RunsOf(check.Key) }).ToArray(), cancellationToken);
-            _checks = (now, checks);
-            _checksGeneration = generation;
-            return _checks.Value;
+            return await Task.Run(() =>
+            {
+                var measured = new SetupChecks { Checks = [.. setup.Checks().Select(check => check with { Runs = NodeSetup.RunsOf(check.Key) })], CheckedAt = now };
+                (_checks, _checksGeneration) = (measured, generation);
+                WriteChecks(measured);
+                return measured;
+            }, cancellationToken);
         }
         finally
         {

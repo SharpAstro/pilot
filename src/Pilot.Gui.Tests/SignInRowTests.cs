@@ -193,6 +193,21 @@ public sealed class SignInRowTests : IDisposable
         _did.ShouldBe([$"{Verbs.Setup} sign-in", "read alone"]);
     }
 
+    [Theory]
+    [InlineData("login", true)]
+    [InlineData("log in", true)]
+    [InlineData("sign in", true)]
+    [InlineData("github", true)]
+    [InlineData("login", false)]
+    [InlineData("sign in", false)]
+    public async Task TheSearchFindsItByWhatAPersonCallsIt(string words, bool signedOut)
+    {
+        var shown = await ShowAsync(signedOut ? SignedOut : SignedIn);
+        shown.Chrome.Settings.Search.Text = words;
+
+        shown.Texts().ShouldContain("pilot signed in with GitHub");
+    }
+
     [Fact]
     public async Task AWholeReadThatWasAlreadyOutDoesNotPutTheOldRowBack()
     {
