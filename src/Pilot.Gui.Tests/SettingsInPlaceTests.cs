@@ -37,12 +37,13 @@ public sealed class SettingsInPlaceTests : IDisposable
         Checks = [.. Enumerable.Range(1, 21).Select(i => new SetupCheck { Key = $"check-{i}", Title = $"Check {i}", Ok = true, Line = i % 4 == 0 ? $"{line}: {new string('x', 40)} {new string('y', 40)} {new string('z', 40)}" : line })],
     };
 
-    private async Task<PilotChrome<RgbaImage>> OpenAsync(Func<CancellationToken, Task<SetupChecks?>>? held = null)
+    private async Task<PilotChrome<RgbaImage>> OpenAsync(Func<CancellationToken, Task<SetupChecks?>>? held = null, Action<SettingsView<RgbaImage>>? wire = null)
     {
         var chrome = new PilotChrome<RgbaImage>(_renderer, new SessionsView<RgbaImage>(_renderer)) { FontPath = SessionsCapture.FontPath, DpiScale = _scale };
         chrome.Settings.Load = _ => Task.FromResult(Page);
         chrome.Settings.LoadChecks = (_, ct) => _measured.Task.WaitAsync(ct);
         chrome.Settings.LoadHeldChecks = held;
+        wire?.Invoke(chrome.Settings);
         chrome.Show(PilotPage.Settings);
         await UntilAsync(chrome, () => chrome.Settings.Page is not null);
         return chrome;
@@ -110,6 +111,72 @@ public sealed class SettingsInPlaceTests : IDisposable
             Draw(chrome);
 
             chrome.Settings.JumpHere.ShouldBe(group);
+        }
+    }
+
+    // The group opens above what was in view, and moves all of that down.
+    [Fact]
+    public async Task AFoldedGroupPressedFromFarBelowItIsGoneToAtItsHeading()
+    {
+        var chrome = await OpenAsync();
+        chrome.Settings.JumpTo("group:more");
+        Draw(chrome);
+        chrome.Settings.Scroll.AtomOffset += 1100;
+        Draw(chrome);
+        chrome.Settings.JumpHere.ShouldBe("group:more");
+
+        chrome.Settings.JumpTo("group:jobs");
+        var top = TopOf(chrome, Jobs);
+
+        chrome.Settings.JumpHere.ShouldBe("group:jobs");
+        TopOf(chrome, Jobs).ShouldBe(top, 1f);
+    }
+
+    [Fact]
+    public async Task FarDownInALongGroupItIsTheOneThatIsMarked()
+    {
+        // So low that no heading at all is near.
+        _height = 420f;
+        var chrome = await OpenAsync();
+        chrome.Settings.JumpTo("group:more");
+        Draw(chrome);
+        var heading = chrome.Settings.Scroll.AtomOffset;
+
+        for (var further = 100; further <= 1200; further += 100)
+        {
+            chrome.Settings.Scroll.AtomOffset = heading + further;
+            Draw(chrome);
+
+            chrome.Settings.ScrollOffset.ShouldBe(heading + further, 1f, "the list ends before that");
+            chrome.Settings.JumpHere.ShouldBe("group:more", $"{further} px below its heading");
+        }
+    }
+
+    // A machine may stand in both lists, under Given by this node and under Held by you.
+    [Fact]
+    public async Task TheListStaysWhereItIsPutWithAMachineInBothListsOfGrants()
+    {
+        // Short enough that a held row is the first in view while its machine's given row is still arranged.
+        _height = 520f;
+        var names = Enumerable.Range(1, 8).Select(i => $"DE{i}").ToArray();
+        var chrome = await OpenAsync(wire: settings =>
+        {
+            settings.LoadGrants = _ => Task.FromResult<GrantInfo[]>([.. names.Select(n => new GrantInfo { Id = $"id-{n}", Name = n, GrantedAt = Live.At })]);
+            settings.LoadHeld = () => [.. names.Select(n => new HeldGrant(n, "", "token"))];
+        });
+        await UntilAsync(chrome, () => chrome.Settings.Held.Length > 0 && chrome.Settings.Given.Length > 0);
+        chrome.Settings.JumpTo("section:grants");
+        Draw(chrome);
+        var from = chrome.Settings.ScrollOffset;
+
+        for (var offset = (int)from; offset < from + 1400; offset += 40)
+        {
+            chrome.Settings.Scroll.AtomOffset = offset;
+            Draw(chrome);
+            var put = chrome.Settings.ScrollOffset;
+            Draw(chrome);
+
+            chrome.Settings.ScrollOffset.ShouldBe(put, 1f, $"put at {offset}");
         }
     }
 

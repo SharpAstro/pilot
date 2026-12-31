@@ -232,28 +232,17 @@ internal sealed partial class SettingsView<TSurface>
         return false;
     }
 
-    // Marks where the page stands: the last arranged section whose top is at or above the top of the view.
-    private void NoteHere(ImmutableArray<Layout.ArrangedNode<float>> arranged)
+    // Marks where the page stands: the section of the last row that begins at or above the top of the view. In a long section its heading is too far up to be arranged, and its rows tell.
+    private void NoteHere()
     {
         string? here = null;
-        foreach (var (key, _) in _jumps)
+        // A jump puts a heading under the list's own margin, which grows with the display's scale; a pixel is the layout's rounding.
+        var top = _scroll.Offset + _scroll.ContentInsetPx + 1f;
+        foreach (var (name, start, _) in _laid)
         {
-            if (!_anchors.TryGetValue(key, out var node))
+            if ((start <= top || here is null) && _anchors.ContainsKey(SectionOf(name)))
             {
-                continue;
-            }
-            foreach (var a in arranged)
-            {
-                if (ReferenceEquals(a.Node, node))
-                {
-                    var (start, _) = _scroll.ContentExtentOf(new RectF32(a.Bounds.X, a.Bounds.Y, a.Bounds.Width, a.Bounds.Height));
-                    // A jump puts a heading under the list's own margin, which grows with the display's scale; a pixel is the layout's rounding.
-                    if (start <= _scroll.Offset + _scroll.ContentInsetPx + 1f || here is null)
-                    {
-                        here = key;
-                    }
-                    break;
-                }
+                here = SectionOf(name);
             }
         }
         if (here is not null && here != _here)

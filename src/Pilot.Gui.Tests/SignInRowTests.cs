@@ -195,6 +195,23 @@ public sealed class SignInRowTests : IDisposable
     }
 
     [Fact]
+    public async Task AmongChecksOfHoursAgoItIsNotShownAsOld()
+    {
+        var other = new SetupCheck { Key = "autostart", Title = "pilot starts at logon", Ok = true, Line = "it does" };
+        var shown = await ShowAsync(SignedOut);
+        // As after a restart: the node still has what it measured hours ago, with the sign-in as it is now, and measures again.
+        var whole = new TaskCompletionSource<SetupChecks>();
+        shown.Chrome.Settings.LoadChecks = (_, _) => Task.FromResult(new SetupChecks { CheckedAt = DateTimeOffset.UtcNow - TimeSpan.FromHours(5), Checks = [SignedOut, other] });
+        shown.Press("settings:checks:refresh");
+        await UntilAsync(() => shown.Chrome.Settings.Checks?.Checks.Length == 2);
+        shown.Draw();
+
+        shown.Texts().ShouldContain("optional");
+        shown.Texts().ShouldContain("done · checked 5h ago (stale)");
+        whole.SetResult(new SetupChecks { CheckedAt = DateTimeOffset.UtcNow, Checks = [SignedOut, other] });
+    }
+
+    [Fact]
     public async Task ItsButtonEndsWhereRefreshDoesInTheMiddleOfTheRow()
     {
         foreach (var check in new[] { SignedOut, SignedIn })
