@@ -280,7 +280,7 @@ public static class ReviewCost
         {
             folder = data;
         }
-        return new FlightArchive(folder) { Error = error };
+        return new FlightArchive(folder, error);
     }
 
     /// <summary>

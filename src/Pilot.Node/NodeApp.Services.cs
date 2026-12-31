@@ -70,7 +70,7 @@ public static partial class NodeApp
                         StageLog = line => logWriter.WriteLine(line),
                         Designs = () => services.GetRequiredService<Pilot.Node.Designs.DesignStore>().List(),
                         TokensByFlight = () => services.GetRequiredService<SpendLedger>().TokensByFlight(),
-                        Archive = new FlightArchive(options.DataFolder) { Error = logWriter },
+                        Archive = new FlightArchive(options.DataFolder, logWriter),
                         JobRecords = new JobRecords(options.DataFolder) { Error = logWriter },
                         PrReviewRecords = new PrReviewRecords(options.DataFolder) { Error = logWriter },
                     };

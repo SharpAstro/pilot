@@ -173,7 +173,38 @@ public sealed class ReviewCostTests : IDisposable
         report.ShouldNotBeNull().ShouldContain("1 flight, 0 reviewer sessions");
         report.ShouldContain("PIL1  pilot");
         error.ToString().ShouldBeEmpty();
-        ReviewCost.WithArchived([Flight("PIL1", "pilot", Landed)], archive.Rows(), archive, null, null, "tianwen").Count().ShouldBe(1, "a live flight counts once");
+    }
+
+    [Fact]
+    public void AFlightThatIsLiveAndArchivedCountsOnceAsTheLiveOne()
+    {
+        var archive = new FlightArchive(Path.Combine(_folder, "data"));
+        var kept = Flight("PIL1", "pilot", Landed);
+        archive.Save(new ArchivedFlight { Row = FlightArchive.RowOf(kept, Landed.AddDays(3)), Flight = kept });
+        var live = Flight("PIL1", "pilot", Landed);
+
+        ReviewCost.WithArchived([live], archive.Rows(), archive, null, null, "pilot").ShouldHaveSingleItem().ShouldBeSameAs(live);
+        ReviewCost.WithArchived([], archive.Rows(), archive, null, null, "pilot").ShouldHaveSingleItem().Code.ShouldBe("PIL1", "the archived one is in the window, so only the live one kept it out");
+    }
+
+    [Fact]
+    public void TheOfflineArchiveIsFoundFromTheDataOrTheStoreFolderAndSaysAFileItCannotRead()
+    {
+        var data = Path.Combine(_folder, "data");
+        var store = Directory.CreateDirectory(Path.Combine(data, "store")).FullName;
+        File.WriteAllText(Path.Combine(store, FileJournal.SnapshotFile), "{}");
+        var flight = Flight("PIL1", "pilot", Landed);
+        new FlightArchive(data).Save(new ArchivedFlight { Row = FlightArchive.RowOf(flight, Landed.AddDays(3)), Flight = flight });
+        File.WriteAllText(Path.Combine(FlightArchive.FolderIn(data), "PIL2.json"), "{");
+
+        foreach (var folder in new[] { data, store, store + Path.DirectorySeparatorChar })
+        {
+            var error = new StringWriter();
+
+            ReviewCost.ReadArchive(folder, error).Rows().Select(r => r.Code).ShouldBe(["PIL1"], folder);
+
+            error.ToString().ShouldContain("PIL2.json is not read", customMessage: folder);
+        }
     }
 
     [Fact]
