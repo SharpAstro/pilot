@@ -88,10 +88,7 @@ public sealed class WatchtowerToolsTests : IDisposable
     public void Dispose()
     {
         _profile.Dispose();
-        if (Directory.Exists(_data))
-        {
-            Directory.Delete(_data, recursive: true);
-        }
+        TestDirs.DeleteTree(_data);
     }
 
     private CardRow[] ToolCards(bool openOnly = false) => [.. _state.Cards(openOnly).Where(c => c.Kind == CardKinds.WatchtowerToolsMissing)];
