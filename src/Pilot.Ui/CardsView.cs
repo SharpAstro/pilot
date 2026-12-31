@@ -1898,7 +1898,10 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
                 {
                     // An ask's detail is the whole call its Allow runs: drawn whole, uncapped, so the tail of a long command is seen (PIL855).
                     // The full card draws any detail so, each of its lines a paragraph, as the panel's fold would cut it.
-                    lines.Add(full ? WrappedProse.Lines(detail.Split('\n'), NotificationToast.SummarySize, Body, legs: legs) : WrappedProse.Of(detail, 11f, Body, legs: legs));
+                    // A session's ask keeps its lines in the panel too, so its call starts on a line of its own (#2243).
+                    lines.Add(full ? WrappedProse.Lines(detail.Split('\n'), NotificationToast.SummarySize, Body, legs: legs)
+                        : card.Kind == CardKinds.SessionAsk ? WrappedProse.Lines(detail.Split('\n'), 11f, Body, legs: legs)
+                        : WrappedProse.Of(detail, 11f, Body, legs: legs));
                 }
                 else
                 {
