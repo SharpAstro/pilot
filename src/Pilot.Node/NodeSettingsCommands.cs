@@ -471,6 +471,9 @@ public sealed class NodeSettingsCommands(NodeOptions options, NodeState state, N
         }
     }
 
+    /// <summary>The row of <paramref name="key"/> as it stands, for the answer to a command that changed it elsewhere (<see cref="Remote.RemoteSettings"/>).</summary>
+    internal SettingRow RowOf(string key) => Row(key, NodeSettings.Read(options.SettingsFile));
+
     private SettingRow Row(string key, NodeSettings saved)
     {
         var running = Running(key);
@@ -570,6 +573,8 @@ public sealed class NodeSettingsCommands(NodeOptions options, NodeState state, N
         NodeSettings.DoingLinesPerHourKey => roles.DoingLinesPerHour.ToString(CultureInfo.InvariantCulture),
         NodeSettings.ReviewLimitKey => roles.ReviewLimit.ToString(CultureInfo.InvariantCulture),
         NodeSettings.AcceptFleetFlightsKey => roles.AcceptsFleetFlights ? "on" : "off",
+        NodeSettings.RemoteConnectionsKey => NodeSettings.Read(options.SettingsFile).RemoteConnections ?? false ? "on" : "off",
+        NodeSettings.RemoteInClaudeKey => NodeSettings.Read(options.SettingsFile).RemoteApproveInClaude ?? false ? "on" : "off",
         NodeSettings.AutopilotKey => roles.Autopilot ? "on" : "off",
         NodeSettings.ReviewDeepFirstKey => roles.ReviewDeepFirst ? "on" : "off",
         NodeSettings.DeleteLandedBranchesKey => roles.DeleteLandedBranches ? "on" : "off",
@@ -715,6 +720,10 @@ public sealed class NodeSettingsCommands(NodeOptions options, NodeState state, N
                 () => "", when: SettingCondition.On(NodeSettings.BenchAuthKey, NodeSettings.AuthServicePrincipal), needed: true),
             Row(NodeSettings.BenchSpSecretKey, SettingGroups.Cloud, () => ("Bench service principal secret", "The service principal's secret, kept only in this node's settings file. Only whether it is set is shown", []),
                 () => "", when: SettingCondition.On(NodeSettings.BenchAuthKey, NodeSettings.AuthServicePrincipal), needed: true),
+            Row(NodeSettings.RemoteConnectionsKey, SettingGroups.Remote, () => ("Allow remote connections", "Your paired devices can connect from any network. The connection is end-to-end encrypted. Can only be changed at this computer", ["on", "off"]),
+                () => "off", live: true),
+            Row(NodeSettings.RemoteInClaudeKey, SettingGroups.Remote, () => ("Approve in the Claude app", "What needs your approval is also asked in the Claude app, by the watchtower. Whoever is signed in to your Claude account can approve it there. Can only be changed at this computer", ["on", "off"]),
+                () => "off", live: true),
             Row(NodeSettings.LanPortKey, SettingGroups.Machine, () => ("LAN port", "The TCP port other machines reach this node on", []),
                 () => NodeWire.DefaultLanPort.ToString(CultureInfo.InvariantCulture), when: SettingCondition.On(NodeSettings.LanKey, "on")),
             Row(NodeSettings.LanLoopbackKey, SettingGroups.Machine, () => ("LAN loopback only", "Listen on this machine's loopback only and announce nothing, for a node reached over SSH (pilot nodes add --ssh), as on a cloud VM", ["on", "off"]),
@@ -767,9 +776,9 @@ public sealed class NodeSettingsCommands(NodeOptions options, NodeState state, N
                 () => NodeSettings.DurationText(NodeSettings.DefaultMaintenanceIdle), live: true, when: SettingCondition.Not(NodeSettings.MaintenanceEveryKey, "off")),
             Row(NodeSettings.RebootBoundKey, SettingGroups.Machine, () => ("Reboot save bound", "How long a session told to save itself for a reboot (pilot node reboot request) has to write its file before the node writes one from what it knows and ends the session", ["2m", "5m", "10m", "30m"]),
                 () => NodeSettings.DurationText(NodeSettings.DefaultRebootBound), live: true),
-            Row(NodeSettings.ArchiveLandedAfterKey, SettingGroups.Flights, () => ("Archive landed flights after", "How long a landed flight stays in the live state and the lists before the node archives it (nothing open about it, its plane folder gone; its branch is deleted by its own sweep and archiving does not wait for it); the archive keeps it readable (pilot status --archived). off keeps landed flights where they are", ["1d", "7d", "30d", "off"]),
+            Row(NodeSettings.ArchiveLandedAfterKey, SettingGroups.Flights, () => ("Archive landed flights after", "How long a landed flight stays in the live state and the lists before the node archives it (nothing open about it, its plane folder gone; its branch is deleted by its own sweep and archiving does not wait for it); the archive keeps it readable (pilot status --archived). off keeps landed flights where they are", ["1d", "3d", "7d", "30d", "off"]),
                 () => NodeSettings.DurationText(NodeSettings.DefaultArchiveLandedAfter), live: true),
-            Row(NodeSettings.ForgetEndedAfterKey, SettingGroups.CleanUp, () => ("Forget ended jobs and closed cards after", "How long an ended job or a closed card stays in the live state, the snapshot and the lists before the node takes it out. A job's row, log and artifacts and a card stay on disk, and pilot job <id> and pilot card show <id> still read them; their ids are never used again. Jobs and cards of a flight still in the state, jobs a live leg or review names, and cards a hold still reads stay. At least 1d, the longest hold on a closed card (a dismissal holds a day). off keeps every one", ["1d", "3d", "7d", "off"]),
+            Row(NodeSettings.ForgetEndedAfterKey, SettingGroups.CleanUp, () => ("Forget ended jobs, closed cards and PR reviews after", "How long an ended job, a closed card or a closed PR review stays in the live state, the snapshot and the lists before the node takes it out. A job's row, log and artifacts and a card stay on disk, and pilot job <id> and pilot card show <id> still read them; their ids are never used again. A PR review stays on disk too and comes back when its PR is open again. Jobs and cards of a flight still in the state, jobs a live leg or review names, cards a hold still reads, and reviews of a PR that is open stay. At least 1d, the longest hold on a closed card (a dismissal holds a day). off keeps every one", ["1d", "3d", "7d", "off"]),
                 () => NodeSettings.DurationText(NodeSettings.DefaultForgetEndedAfter), live: true),
             Row(NodeSettings.AdoptAfterKey, SettingGroups.Flights, () => ("Adopt after", "How long a peer node must have been unheard before this node may take over a flight it flew from the pushed branch (pilot flight adopt); the old node stands down when it returns", ["30m", "1h", "2h", "6h"]),
                 () => NodeSettings.DurationText(NodeSettings.DefaultAdoptAfter), live: true, when: SettingCondition.On(NodeSettings.LanKey, "on")),

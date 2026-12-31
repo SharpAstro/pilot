@@ -1269,6 +1269,10 @@ if (feed is not null && client is not null && clients is not null)
             ? checks
             : throw new InvalidOperationException("the node did not send its setup checks");
         chrome.Settings.LoadHeldChecks = async ct => (await client.GetHeldSetupChecksAsync(ct)).Response;
+        chrome.Settings.LoadRemote = async (lines, ct) => (await client.GetRemoteAsync(lines, ct)).Response;
+        chrome.Settings.LoadRemoteAudit = async (before, search, only, ct) => await client.GetRemoteAuditAsync(ct, before, SettingsCommands.AuditPart, search, only) is { Success: true, Response: { } part }
+            ? part
+            : throw new InvalidOperationException("the node did not send its audit log");
         chrome.Settings.LoadSignIn = async ct => (await client.GetSetupChecksAsync(ct, only: SignInKeys.Check)).Response?.Checks.FirstOrDefault(c => c.Key == SignInKeys.Check);
         chrome.Settings.CopyText = text => SetClipboardText(text);
         chrome.Settings.LoadRepos = async ct => (await client.GetReposAsync(ct)) is { Success: true, Response: { } repos }

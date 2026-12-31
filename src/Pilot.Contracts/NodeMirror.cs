@@ -252,7 +252,7 @@ public sealed class NodeMirror
             return;
         }
 
-        if (Slim && nodeEvent is NoteAddedEvent or JobAddedEvent or JobChangedEvent or JobsRemovedEvent or PrReviewAddedEvent or PrReviewChangedEvent or IdeasChangedEvent or IdeaMovedEvent
+        if (Slim && nodeEvent is NoteAddedEvent or JobAddedEvent or JobChangedEvent or JobsRemovedEvent or PrReviewAddedEvent or PrReviewChangedEvent or PrReviewsRemovedEvent or IdeasChangedEvent or IdeaMovedEvent
             or MilestonesChangedEvent or IssuesChangedEvent or SummaryChangedEvent or UsageChangedEvent or AdmissionChangedEvent or FollowUpsChangedEvent
             or MachineChangedEvent or PullRequestsChangedEvent or ReposChangedEvent)
         {
@@ -359,6 +359,12 @@ public sealed class NodeMirror
                 break;
             case PrReviewChangedEvent changed:
                 _prReviews[Verbs.PrTarget(changed.Review.Repo, changed.Review.Number)] = changed.Review;
+                break;
+            case PrReviewsRemovedEvent gone:
+                foreach (var target in gone.Targets)
+                {
+                    _prReviews.Remove(target);
+                }
                 break;
             case IdeasChangedEvent ideas:
                 _ideas = ideas.Ideas;

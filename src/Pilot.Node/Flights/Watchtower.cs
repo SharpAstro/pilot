@@ -862,6 +862,11 @@ public sealed partial class Watchtower(
             // Every look: a watchtower of this node but the current, renamed or not, is stopped.
             await StopOthersAsync(row?.Id, cancellationToken);
 
+            if (row is not null && !Live(row) && await RetryRestartAsync(row, now, cancellationToken))
+            {
+                return;
+            }
+
             if (watching is null)
             {
                 // Nothing to watch: none is started, and an idle one goes once it has been quiet long enough.
@@ -869,6 +874,11 @@ public sealed partial class Watchtower(
                 if (Streams is null && row is { State: SessionState.Idle } && now - _watchingAt >= QuietFor)
                 {
                     await StopQuietAsync(row, cancellationToken);
+                }
+                else if (row is { ApiError: null } && Live(row))
+                {
+                    // Its person may be away, and reach it in the Claude app alone.
+                    await FollowAccountAsync(row, now, cancellationToken);
                 }
                 return;
             }
@@ -965,7 +975,7 @@ public sealed partial class Watchtower(
                     }
                 }
                 // Kept by the node by itself, so held while the 5-hour window is spent, and started by the next look once it has reset;
-                // a restart asked for (restart-watchtower, or the card's Try now) is a person's, and goes ahead.
+                // a restart asked for (restart-watchtower, or the card's button) is a person's, and goes ahead.
                 if (now >= _nextTry && !Gate.Hold(WatchtowerGateKey, Models.StartLimit, Models.WeekLimit, Waits, Verbs.WatchtowerTarget, "The watchtower waits to start", model: Models.Model(RoleModels.Watchtower)))
                 {
                     var lost = _transientWhy is { } cause && row is not null && row.Id == _resumeRefused ? $"{watching}, and the last one ended and {cause}" : null;
@@ -990,23 +1000,19 @@ public sealed partial class Watchtower(
                 }
                 return;
             }
+            if (await FollowAccountAsync(row, now, cancellationToken))
+            {
+                return;
+            }
             if (Streams is not null && row.State == SessionState.Idle && now >= _nextTry && StreamSettingDrift(row) is { } drift)
             {
                 // The brain's model or effort changed in Settings: at its next idle it restarts on the new ones, in the same conversation.
                 var change = $"the settings now say {drift.Model ?? "its model"}{(drift.Effort is null ? "" : " at " + drift.Effort)}, it ran on {row.Model}{(row.Effort is null ? "" : " at " + row.Effort)}";
                 if (!Gate.Hold(WatchtowerGateKey, Models.StartLimit, Models.WeekLimit, Waits, Verbs.WatchtowerTarget, "The watchtower waits to restart on its new model", model: drift.Model ?? Models.Model(RoleModels.Watchtower)))
                 {
-                    try
+                    if (await RelaunchOnSettingAsync(row, change, cancellationToken))
                     {
-                        if (await RelaunchOnSettingAsync(row, change, cancellationToken))
-                        {
-                            await Error.WriteLineAsync($"watchtower: restarted the stream session {row.Id} on its new model and effort: {change}");
-                        }
-                    }
-                    catch (Exception ex) when (ex is IOException or InvalidOperationException or System.ComponentModel.Win32Exception)
-                    {
-                        _nextTry = now + RetryAfter;
-                        RaiseDown("The watchtower could not restart on its new model",$"{ex.Message}; the node tries again in {RetryAfter.TotalMinutes:0} minutes");
+                        await Error.WriteLineAsync($"watchtower: restarted the stream session {row.Id} on its new model and effort: {change}");
                     }
                 }
                 return;
@@ -1246,7 +1252,8 @@ public sealed partial class Watchtower(
         string fingerprint;
         HashSet<string> alreadyTold;
         // The open cards as the brief lists them, and those it marks for the phone: claimed until the start is over, as a say's are.
-        CardRow[] open = [.. state.CardsForAll(openOnly: true).Where(c => c.Held is null)];
+        // What is shown on this machine only is not for it, but a remote device's request (Tellable).
+        CardRow[] open = [.. state.Cards(openOnly: true).Where(c => c.Held is null && (!c.ThisMachineOnly || c.Kind == CardKinds.RemoteAsk))];
         HashSet<string> marked = [];
         // What was counted of unsent pushes was the watchtower's before this one.
         _unsent.Clear();
@@ -1268,6 +1275,7 @@ public sealed partial class Watchtower(
             var brief = Briefs.Watchtower(Name, state.Flights(), state.Legs(), open, Pilot, Models.Model(RoleModels.Watchtower), options.Machine, alreadyTold, StaleSection.Read(state, time.GetUtcNow(), Models.Stale), state.StandingOrders(), Path.GetFullPath(RulesFile), Schedules?.Standing(), time.LocalTimeZone, marked,
                 reboot: rebootFile is { } saved ? (RebootPrep.ReadPathOf(saved.File), saved.Text) : null);
             fingerprint = BriefFingerprint();
+            brief += Streams is null ? "" : AsksInClaude(open);
             var start = new WorkerStart(Name, folder, null, brief, Model: Models.Model(RoleModels.Watchtower), Effort: Models.Effort(RoleModels.Watchtower),
                 // The bg session takes --remote-control; the stream session, a print-mode process, asks for Remote Control by a control request (PIL1861).
                 RemoteControl: true,
@@ -1380,8 +1388,8 @@ public sealed partial class Watchtower(
         _parkedVersion = Version;
         const string title = "The watchtower cannot start";
         var detail = $"{reason}; it failed {_failures} times in a row for this reason, so the node stopped trying on a timer. "
-            + "It tries again when a new node release is installed, when a card is closed, or when you press Try now.";
-        CardChoice[] choices = [new CardChoice { Label = "Try now", Verb = Verbs.RestartWatchtower, Target = Verbs.WatchtowerTarget, Args = ["tried again from its card"] }];
+            + "It tries again when a new node release is installed or when a card is closed.";
+        CardChoice[] choices = [FreshNow];
         var card = state.RaiseCard(CardBin.Ring, Down, Verbs.WatchtowerTarget, title, detail, choices);
         state.UpdateCard(card.Id, title, detail, choices, null);
         _parkedOpen = [.. state.Cards(openOnly: true).Select(c => c.Id)];
@@ -1653,9 +1661,9 @@ public sealed partial class Watchtower(
     }
 
     // Not a Handled line, not about itself, not its own ask, its unsent push nor its refused Remote Control. Nor a card that is shown on this machine only: that one asks what only the person at its screen can see, and other machines
-    // show the watchtower's chat.
+    // show the watchtower's chat. But a remote device's request is told, so that the person hears of it on their phone: they are away, and it says nothing that the device does not know.
     private static bool Tellable(CardRow card) =>
-        card.Bin != CardBin.Handled && card.Kind is not (AskKind or PushUnsentKind or RemoteRefusedKind) && card.Subject != Verbs.WatchtowerTarget && !card.ThisMachineOnly
+        card.Bin != CardBin.Handled && card.Kind is not (AskKind or PushUnsentKind or RemoteRefusedKind) && card.Subject != Verbs.WatchtowerTarget && (!card.ThisMachineOnly || card.Kind == CardKinds.RemoteAsk)
         // A session's prompt that may end by itself is told once it rings (#2086): until then it bothers nobody.
         && !(card.Kind == CardKinds.SessionAsk && card.Bin == CardBin.ForYou);
 
@@ -1795,7 +1803,7 @@ public sealed partial class Watchtower(
             _pushing.UnionWith(marked);
         }
         // The phone table (#1861) decides which cards the watchtower pushes: it is told by the mark, never left to decide alone.
-        var composed = fresh.Count == 0 ? "" : CardNotice.Compose(fresh, c => marked.Contains(c.Id));
+        var composed = fresh.Count == 0 ? "" : CardNotice.Compose(fresh, c => marked.Contains(c.Id)) + AsksInClaude(fresh, row);
         var text = fresh.Count == 0 ? wakeText : wakes.Count == 0 ? composed : wakeText + "\n\n" + composed;
         _sayRuns++;
         CommandResult result;

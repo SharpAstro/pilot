@@ -201,6 +201,178 @@ public sealed class WatchtowerRemoteControlTests : IDisposable
         Requests(_launcher.Process(0)).Count(r => r.GetProperty("request").GetProperty("subtype").GetString() == "remote_control").ShouldBe(1);
     }
 
+    // Which account Claude Code's file names, and which the node's figures of the last minute do.
+    private AccountRow? _login;
+
+    private void SignIn(string email, string organization = "Example", bool seen = true)
+    {
+        _login = new AccountRow { Email = email, Organization = organization };
+        _tower.Account = () => _login;
+        if (seen)
+        {
+            _state.PutUsage(new UsageRow { Account = _login, ReadAt = _time.GetUtcNow() });
+        }
+    }
+
+    [Theory]
+    [InlineData("ada@example.org", "Another")]
+    [InlineData("bob@example.org", "Example")]
+    public async Task SignedInToAnotherClaudeAccountItGetsANewLinkAtItsNextIdleAndItsConversationGoesOn(string email, string organization)
+    {
+        SignIn("ada@example.org");
+        await UpWithLinkAsync();
+        var session = Row().SessionId;
+
+        SignIn(email, organization);
+        await _tower.LookAsync(Ct);
+
+        // The old link opens nothing any more, and is gone before there is a new one.
+        Row().RemoteControlUrl.ShouldBeNull();
+        _launcher.Started.Count.ShouldBe(2);
+        var arguments = _launcher.Started[1].Arguments;
+        arguments[arguments.ToList().IndexOf("--resume") + 1].ShouldBe(session);
+        var again = _launcher.Process(1);
+        // It costs no turn.
+        again.Said.ShouldBeEmpty();
+        again.Emit(Granted(again).Replace("PLACEHOLDER0000000000", "PLACEHOLDER1111111111"));
+        await Until(() => _tower.Current() is { RemoteControlUrl: { } url } && url.Contains("1111111111"), "the new account's link");
+        (Row().SessionId, _state.Sessions().Count(s => s.Role == SessionRole.Watchtower)).ShouldBe((session, 1));
+
+        // And that is that.
+        await _tower.LookAsync(Ct);
+        _launcher.Started.Count.ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task InATurnItsOldLinkIsGoneAndItIsNotRestarted()
+    {
+        SignIn("ada@example.org");
+        await UpWithLinkAsync();
+        await _tower.CurrentStream().ShouldNotBeNull().SendAsync("a long job", Ct);
+        await Until(() => Row().State == SessionState.Working, "the turn");
+
+        SignIn("bob@example.org");
+        await _tower.LookAsync(Ct);
+
+        (_launcher.Started.Count, Row().RemoteControlUrl).ShouldBe((1, null));
+        _launcher.Process(0).Emit(Result);
+        await Until(() => Row().State == SessionState.Idle, "the turn's end");
+        await _tower.LookAsync(Ct);
+        _launcher.Started.Count.ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task SignedInToTheFirstAccountAgainBeforeItsNextIdleItHasItsLinkBackAndIsNotRestarted()
+    {
+        SignIn("ada@example.org");
+        await UpWithLinkAsync();
+        await _tower.CurrentStream().ShouldNotBeNull().SendAsync("a long job", Ct);
+        await Until(() => Row().State == SessionState.Working, "the turn");
+        SignIn("bob@example.org");
+        await _tower.LookAsync(Ct);
+        Row().RemoteControlUrl.ShouldBeNull();
+
+        // Figures that a session of the first account wrote late are no sign-in.
+        _state.PutUsage(new UsageRow { Account = new AccountRow { Email = "ada@example.org", Organization = "Example" }, ReadAt = _time.GetUtcNow() });
+        await _tower.LookAsync(Ct);
+        Row().RemoteControlUrl.ShouldBeNull();
+
+        SignIn("ada@example.org");
+        await _tower.LookAsync(Ct);
+        Row().RemoteControlUrl.ShouldBe(Link);
+        _launcher.Process(0).Emit(Result);
+        await Until(() => Row().State == SessionState.Idle, "the turn's end");
+        await _tower.LookAsync(Ct);
+
+        (_launcher.Started.Count, Row().RemoteControlUrl).ShouldBe((1, Link));
+    }
+
+    [Fact]
+    public async Task WithNothingToWatchItGetsANewLinkToo()
+    {
+        SignIn("ada@example.org");
+        await UpWithLinkAsync();
+        _state.PutFlight(_state.Flights().ShouldHaveSingleItem() with { State = FlightState.Landed });
+        _tower.Keeping().ShouldBeNull();
+        await _tower.LookAsync(Ct);
+        _launcher.Started.Count.ShouldBe(1);
+
+        SignIn("bob@example.org");
+        await _tower.LookAsync(Ct);
+
+        (_launcher.Started.Count, Row().RemoteControlUrl).ShouldBe((2, null));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AStartThatFailsForTheNewLinkIsTriedAgainOnTheSameSession(bool quiet)
+    {
+        SignIn("ada@example.org");
+        await UpWithLinkAsync();
+        var session = Row().SessionId;
+        if (quiet)
+        {
+            _state.PutFlight(_state.Flights().ShouldHaveSingleItem() with { State = FlightState.Landed });
+        }
+
+        SignIn("bob@example.org");
+        _launcher.Fail = new IOException("claude is not there");
+        await _tower.LookAsync(Ct);
+        Row().State.ShouldBe(SessionState.Ended);
+        _state.Cards(openOnly: true).ShouldHaveSingleItem().Title.ShouldContain("new Claude account");
+
+        // Not before the retry time, and no fresh one in its place.
+        _launcher.Fail = null;
+        await _tower.LookAsync(Ct);
+        _launcher.Started.Count.ShouldBe(1);
+
+        _time.Advance(_tower.RetryAfter);
+        await _tower.LookAsync(Ct);
+
+        _launcher.Started.Count.ShouldBe(2);
+        var arguments = _launcher.Started[1].Arguments;
+        arguments[arguments.ToList().IndexOf("--resume") + 1].ShouldBe(session);
+        _launcher.Process(1).Said.ShouldBeEmpty();
+        _state.Cards(openOnly: true).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task WhileTheMachineIsMadeReadyToRebootTheRestartWaits()
+    {
+        SignIn("ada@example.org");
+        await UpWithLinkAsync();
+        var hold = new RebootHold();
+        _tower.Gate = new StartGate(_state, _time) { Reboot = hold };
+        hold.Set(_time.GetUtcNow());
+
+        SignIn("bob@example.org");
+        await _tower.LookAsync(Ct);
+        (_launcher.Started.Count, Row().RemoteControlUrl).ShouldBe((1, null));
+
+        hold.Set(null);
+        await _tower.LookAsync(Ct);
+        _launcher.Started.Count.ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task TheSameAccountOrNoneOnRecordChangesNothing()
+    {
+        SignIn("ada@example.org");
+        await UpWithLinkAsync();
+
+        // Read again, written another way; signed out for now; and figures that a session of the old account wrote late.
+        SignIn("Ada@Example.org");
+        await _tower.LookAsync(Ct);
+        SignIn("bob@example.org");
+        _login = null;
+        await _tower.LookAsync(Ct);
+        SignIn("ada@example.org", seen: false);
+        await _tower.LookAsync(Ct);
+
+        (_launcher.Started.Count, Row().RemoteControlUrl).ShouldBe((1, Link));
+    }
+
     [Fact]
     public async Task ATurnBegunOnThePhoneIsATurnNotTheNodesAndLeavesTheQueueAndTimingsRight()
     {

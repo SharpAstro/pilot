@@ -214,7 +214,8 @@ public sealed class SessionLedger(string? file = null, TimeProvider? time = null
     }
 
     /// <summary>Notes that the node woke the session (a compaction, a say); the resume mark is done with.</summary>
-    public void Resumed(IEnumerable<string> ids, string how)
+    /// <param name="runs">Whether a process of it runs already, though it is told nothing: its account is open once more then. Any other is opened by its next turn (<see cref="Observe"/>).</param>
+    public void Resumed(IEnumerable<string> ids, string how, bool runs = false)
     {
         lock (_lock)
         {
@@ -222,7 +223,8 @@ public sealed class SessionLedger(string? file = null, TimeProvider? time = null
             if (FindLocked(entries, ids) is { } entry)
             {
                 // A resume that works proves the session resumable, whatever an earlier refusal said (#1766).
-                Replace(entries, entry, entry with { Resumes = [.. entry.Resumes, how], ResumeMark = null, ResumeRefusedAt = null, ResumeRefusal = null });
+                var next = entry with { Resumes = [.. entry.Resumes, how], ResumeMark = null, ResumeRefusedAt = null, ResumeRefusal = null };
+                Replace(entries, entry, runs ? next with { EndedAt = null, EndReason = null, EndedBy = null, WallSeconds = 0 } : next);
                 Save(entries);
             }
         }

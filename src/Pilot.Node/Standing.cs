@@ -205,9 +205,9 @@ public sealed record Standing(StandingKind Kind, string? Flight = null, string? 
 
     /// <summary>
     /// Whether the person gave <paramref name="command"/>: at their window or in a terminal, or by their own word to the watchtower that sends it. What a session
-    /// sends by itself is not, nor is a step of the node's own.
+    /// sends by itself is not, nor is a step of the node's own, nor what came remotely (#774), as the device may be in other hands.
     /// </summary>
-    public static bool IsThePersons(CommandRequest command) => command.PersonsWord is not null || command is { Agent: false, Autopilot: false } && command.Who != LegWatch.Who;
+    public static bool IsThePersons(CommandRequest command) => command.PersonsWord is not null || command is { Agent: false, Autopilot: false, Remote: null } && command.Who != LegWatch.Who;
 
     /// <summary>Whether <paramref name="command"/> is one of the node's own steps: its name, from no agent and under no grant.</summary>
     public static bool IsNodesOwn(CommandRequest command) => command is { Who: LegWatch.Who, Agent: false, Grant: null };
@@ -251,6 +251,11 @@ public sealed record Standing(StandingKind Kind, string? Flight = null, string? 
         if (state.PrReviews().FirstOrDefault(r => string.Equals(r.Reviewer, who, StringComparison.Ordinal)) is { } prReview)
         {
             return new Standing(StandingKind.FlightSession, Pr: Verbs.PrTarget(prReview.Repo, prReview.Number));
+        }
+        // A closed PR's review leaves the state after a while; a reviewer resumed after that is still a PR's session, now of no PR.
+        if (command.Agent && SessionRoles.IsPrReviewerName(who))
+        {
+            return new Standing(StandingKind.FlightSession);
         }
         // A PR's fixer is that PR's, and one whose review has gone on without it is no PR's.
         var fixes = state.PrReviews().FirstOrDefault(r => string.Equals(r.Fixer, who, StringComparison.Ordinal));
@@ -303,6 +308,10 @@ public sealed record Standing(StandingKind Kind, string? Flight = null, string? 
     /// </summary>
     public static bool IsAsk(CommandRequest command, NodeState state) =>
         command.Verb is Verbs.Answer or Verbs.Dismiss && CardOf(command, state) is { State: CardState.Open, Kind: CardKinds.AssistantAsk };
+
+    /// <summary>Whether <paramref name="command"/> answers or dismisses an open request of a remote device (<see cref="CardKinds.RemoteAsk"/>).</summary>
+    public static bool IsRemoteAsk(CommandRequest command, NodeState state) =>
+        command.Verb is Verbs.Answer or Verbs.Dismiss && CardOf(command, state) is { State: CardState.Open, Kind: CardKinds.RemoteAsk };
 
     /// <summary>
     /// Whether <paramref name="command"/> answers an open watchtower-refused card with its Run choice (PIL1353). Claude Code refused that very
@@ -363,6 +372,13 @@ public sealed record Standing(StandingKind Kind, string? Flight = null, string? 
         command.Verb is Verbs.Answer or Verbs.Dismiss && CardOf(command, state) is { Kind: CardKinds.SessionAsk };
 
     /// <summary>
+    /// Whether <paramref name="command"/> decides, by a card, what a session or the script review was not allowed by itself: what the watchtower or a session's ask waits on, a command that was refused to it, or a script to run
+    /// anyway. It is the person's, and remotely it needs more than a press (<see cref="Remote.RemoteRules"/>).
+    /// </summary>
+    public static bool OverrulesOrAnswersForYou(CommandRequest command, NodeState state) =>
+        AnswersWatchtowerAsk(command, state) || AnswersSessionAsk(command, state) || IsRefusedRun(command, state) || IsRunAnyway(command, state);
+
+    /// <summary>
     /// Whether <paramref name="command"/> dismisses an open card that its own sender raised with <see cref="Verbs.Raise"/> (pilot #2220): never an assistant's
     /// ask or a card the node raised, and never one that only came in the sender's name, or with the person's word. A name is used again by a later
     /// session, so the session id decides where both are known.
@@ -395,6 +411,11 @@ public sealed record Standing(StandingKind Kind, string? Flight = null, string? 
         if (command.Verb == Verbs.Set && Kind != StandingKind.Person && command.Args is [{ } key, ..] && string.Equals(key.Trim(), NodeSettings.AutopilotKey, StringComparison.OrdinalIgnoreCase))
         {
             return "autopilot is the person's to change: set it from the GUI, or from a terminal you run yourself";
+        }
+        // Who may reach this machine from another network is the person's to say; whoever keeps somebody out does no harm.
+        if (Kind != StandingKind.Person && Remote.RemoteSettings.LetsIn(command))
+        {
+            return "who may connect remotely is the person's to allow: on the Settings page, or in a terminal they run themselves";
         }
         // The key of the sign-in goes to the user's secrets and nowhere else. An assistant's command is kept with its words: in the session's transcript, and on the card or the line that says what was done.
         // Every value is looked at: an empty one is dropped before the setting is read, so the key can come after it.
@@ -460,7 +481,7 @@ public sealed record Standing(StandingKind Kind, string? Flight = null, string? 
             case StandingKind.FlightSession when OutsideItsFlight(command.Target):
                 return Flight is { } code
                     ? $"{command.Target} is not {code}'s: a flight's session acts on its own flight only"
-                    : $"{command.Target} is not the PR this review is of ({Pr}): a review acts on its own PR only";
+                    : $"{command.Target} is not the PR this review is of ({Pr ?? "none any more"}): a review acts on its own PR only";
             // The reviewer gives its flight's verdict and nobody else of the flight: a worker's word on its own work is none, also once the review asked for changes.
             case StandingKind.FlightSession when command.Verb == Verbs.Review && state.Flights().FirstOrDefault(f => string.Equals(f.Code, Flight, StringComparison.OrdinalIgnoreCase))?.Review?.IsReviewer(command.Who) != true:
                 return "a review's verdict is its reviewer's, and a pass over the changes it asks for is the person's: a flight's other sessions give neither";
@@ -495,7 +516,7 @@ public sealed record Standing(StandingKind Kind, string? Flight = null, string? 
     /// <summary>Whether <paramref name="command"/> answers (any choice) an open card in the ring bin that is no assistant's ask.</summary>
     private static bool AnswersRing(CommandRequest command, NodeState state) => command.Verb == Verbs.Answer && IsRing(command, state) && !IsAsk(command, state);
 
-    private string What() => Design is { } design ? $"the designer of {design}" : Fixes ? $"the fix of PR {Pr}" : $"the review of PR {Pr}";
+    private string What() => Design is { } design ? $"the designer of {design}" : Fixes ? $"the fix of PR {Pr}" : $"the review of PR {Pr ?? "none any more"}";
 
     private string OwnerName() => Flight is { } code ? $"{code}'s" : Design is not null ? "this design's" : Fixes ? "this fix's" : "this review's";
 

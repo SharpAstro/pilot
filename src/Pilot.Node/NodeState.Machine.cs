@@ -389,9 +389,11 @@ public sealed partial class NodeState
     /// minutes old stale, so the read time is renewed well within that. The per-repo read stamps are what a peer takes a read by (#834),
     /// so a read that only renews them is kept in the state at once, which is what a peer asks for, and is put on the stream when a
     /// client is attached to hear it (a peer following this node is one); with none, the journal gets no delta for it.
+    /// A PR it lists as open whose review left the state (#2280) has it back first, so nobody sees the PR open and its review gone.
     /// </summary>
     public void PutPullRequests(PullRequestsRow read)
     {
+        BringBackReviewsOf(read.PullRequests);
         lock (_gate)
         {
             read = WithoutForgotten(read);

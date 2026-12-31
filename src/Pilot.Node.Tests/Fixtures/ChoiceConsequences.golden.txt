@@ -652,6 +652,11 @@ reboot-ready [ForYou]
 received [Handled]
   (no choice names a verb in its raising call)
 
+remote-ask [Ring]
+  setup: Runs the setup that fixes this. You see the card close when it holds.
+  "Deny it" (dismiss denied): Closes this card with the refusal recorded. Nothing runs; the node is told it was denied.
+  "Block this device" (setup remote-block LE1): Denies the request and ends the device's connection. It cannot connect again until you allow it in the settings.
+
 removal-held [Handled]
   (no choice names a verb in its raising call)
 

@@ -714,7 +714,7 @@ public sealed class PrRecheck : IHostedService
     private static bool IsFlightOf(FlightRow flight, string repo, int number) => PeerHolds.IsFlightOf(flight, repo, number);
 
     private PrReviewRow? OwnReview(Entry entry) =>
-        state.PrReviews().FirstOrDefault(r => r.Number == entry.Number && string.Equals(r.Repo, entry.Repo, StringComparison.OrdinalIgnoreCase));
+        state.FindPrReview(entry.Repo, entry.Number);
 
     /// <summary>The endpoint of a peer that holds a flight on, or a review of, the PR; null when none does. A peer that does not answer holds nothing for this.</summary>
     private Task<string?> PeerHasAsync(Entry entry, CancellationToken cancellationToken) =>

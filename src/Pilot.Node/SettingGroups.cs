@@ -10,6 +10,7 @@ namespace Pilot.Node;
 public static class SettingGroups
 {
     public const string Machine = "machine";
+    public const string Remote = "remote";
     public const string Usage = "usage";
     public const string Models = "models";
     public const string Flights = "flights";
@@ -24,6 +25,7 @@ public static class SettingGroups
     public static IReadOnlyList<SettingGroup> All { get; } =
     [
         new(Machine, "This machine", "How this node is reached, updated and shown on this computer"),
+        new(Remote, "Remote connections", "Reach this computer from another network"),
         new(Usage, "Usage limits", "How much of the account's 5-hour and 7-day windows the node may spend"),
         new(Models, "Models", "The model and effort each role of a session runs on"),
         new(Flights, "Flights and merging", "How flights are taken, reviewed and merged"),

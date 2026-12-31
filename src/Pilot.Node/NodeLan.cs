@@ -256,6 +256,10 @@ public sealed partial class NodeLan(NodeState state, NodeOptions options, TimePr
         {
             read.Request.Abort();
         }
+        if (grant?.PeerKey is { } unpaired)
+        {
+            Unpaired?.Invoke(unpaired);
+        }
         if (grant?.PeerKey?.ToString() is { } machine && work is not null)
         {
             var name = _fleet.Roll.Machines.GetValueOrDefault(machine)?.Name ?? NameOf(grant);
@@ -269,6 +273,28 @@ public sealed partial class NodeLan(NodeState state, NodeOptions options, TimePr
         }
         return true;
     }
+
+    /// <summary>Called with the key of a machine whose pairing was taken back.</summary>
+    internal event Action<LanPeerKey>? Unpaired;
+
+    /// <summary>The machines that are paired with this one, each by its key and what it is called here.</summary>
+    internal async Task<(LanPeerKey Key, string Name)[]> PairedAsync(CancellationToken cancellationToken)
+    {
+        await EnsureLoadedAsync(cancellationToken);
+        var held = new HeldGrantFile(_heldFile).Read();
+        return [.. _grants.All.Where(g => g.PeerKey is not null).Select(g => (g.PeerKey ?? throw new InvalidOperationException("a pairing without a key"), NameOf(g, held)))
+            .DistinctBy(p => p.Item1).OrderBy(p => p.Item2, StringComparer.OrdinalIgnoreCase)];
+    }
+
+    /// <summary>What the machine with the key <paramref name="peer"/> is called here; null when it is not paired with this one.</summary>
+    internal async Task<string?> NameOfPairedAsync(LanPeerKey peer, CancellationToken cancellationToken)
+    {
+        await EnsureLoadedAsync(cancellationToken);
+        return _grants.TryFind(peer, out var grant) ? NameOf(grant) : null;
+    }
+
+    /// <summary>Whether the machine with the key <paramref name="peer"/> is paired with this one now.</summary>
+    internal bool IsPaired(LanPeerKey peer) => _isLoaded && _grants.TryFind(peer, out _);
 
     /// <summary>Where an ask stands; its asker is still there, as it reads.</summary>
     public GrantTicket Ticket(string id)

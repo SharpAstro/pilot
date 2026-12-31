@@ -67,6 +67,11 @@ public enum StreamChangeKind
     /// </summary>
     Answered,
     /// <summary>
+    /// The person answered a question where Claude Code itself shows it (the Claude app, over Remote Control) and not through the node: <see cref="StreamSessionChange.Ask"/> is the question as it was asked, and
+    /// <see cref="StreamSessionChange.Answers"/> what they chose, both as Claude Code's own line about that call says it.
+    /// </summary>
+    AnsweredInClaude,
+    /// <summary>
     /// Claude Code refused one of its shell calls (the auto mode classifier, a deny rule, a safety check): <see cref="StreamSessionChange.Command"/>
     /// is the command and <see cref="StreamSessionChange.Outcome"/> what refused it, in <see cref="TranscriptBook.DenialOf"/>'s words. The call's
     /// result is its only record, so nobody else hears of it.
@@ -96,7 +101,11 @@ public enum StreamChangeKind
 /// <param name="Outcome">How an ask left (<see cref="StreamChangeKind.Answered"/>): <c>allowed</c>, <c>denied</c>, <c>answered</c> or <c>cancelled</c>, with the person's words where there are any; what refused a call (<see cref="StreamChangeKind.Refused"/>).</param>
 /// <param name="Command">The shell command that was refused (<see cref="StreamChangeKind.Refused"/>), or the finished call's message input (<see cref="StreamChangeKind.ToolFinished"/>).</param>
 /// <param name="Tool">The name of the tool that finished (<see cref="StreamChangeKind.ToolFinished"/> only).</param>
-public sealed record StreamSessionChange(StreamChangeKind Kind, TurnTiming? Turn = null, int? ExitCode = null, bool Requested = false, string? Error = null, PendingAsk? Ask = null, string? Outcome = null, string? Command = null, string? Tool = null);
+public sealed record StreamSessionChange(StreamChangeKind Kind, TurnTiming? Turn = null, int? ExitCode = null, bool Requested = false, string? Error = null, PendingAsk? Ask = null, string? Outcome = null, string? Command = null, string? Tool = null)
+{
+    /// <summary>Each question's text to the answer the person gave in the Claude app (<see cref="StreamChangeKind.AnsweredInClaude"/> only).</summary>
+    public IReadOnlyDictionary<string, string>? Answers { get; init; }
+}
 
 /// <summary>One MCP server of a session's init line: its name and status (<c>connected</c>, <c>failed</c>, <c>pending</c>), null when the line gave none.</summary>
 public sealed record McpServerStatus(string Name, string? Status);
@@ -247,6 +256,8 @@ public sealed class StreamSession : IAsyncDisposable
     private readonly Queue<TurnTiming> _timings = new();
     // can_use_tool requests claude waits on, oldest first, until a control response goes out or claude calls them off.
     private readonly List<PendingAsk> _pending = [];
+    // The questions that claude called off, by the id of their call: answered in the Claude app, or not at all. The call's result says which.
+    private readonly Dictionary<string, PendingAsk> _calledOff = new(StringComparer.Ordinal);
     private int _requests;
     private bool _stopping;
     private bool _starting;
@@ -957,6 +968,7 @@ public sealed class StreamSession : IAsyncDisposable
                         }
                         break;
                     case "user":
+                        AnsweredInClaude(root, changes);
                         // A tool's answer: the tool has finished, and the model's next step reads what was written meanwhile.
                         var answered = false;
                         foreach (var (answeredId, _) in ToolResults(root))
@@ -989,6 +1001,7 @@ public sealed class StreamSession : IAsyncDisposable
                         // Claude waits on nothing once the turn is over: what was asked and not answered is moot, and no result of a later
                         // turn answers a call of this one.
                         CallOffAll(changes);
+                        _calledOff.Clear();
                         _shellCalls.Clear();
                         _calls.Clear();
                         if (_running.Count > 0)
@@ -1005,6 +1018,10 @@ public sealed class StreamSession : IAsyncDisposable
                     case "control_cancel_request":
                         if (Str(root, "request_id") is { } cancelled && _pending.FindIndex(a => a.Id == cancelled) is >= 0 and var at)
                         {
+                            if (_pending[at] is { IsQuestion: true, ToolUseId: { } call } question)
+                            {
+                                _calledOff[call] = question;
+                            }
                             changes.Add(new StreamSessionChange(StreamChangeKind.Answered, Ask: _pending[at], Outcome: "cancelled"));
                             _pending.RemoveAt(at);
                         }
@@ -1034,6 +1051,32 @@ public sealed class StreamSession : IAsyncDisposable
     }
 
     // With the lock held.
+    // Under the lock. The result of a question that the node did not answer: the person did, in the Claude app, and the line has their answers. One that the node answered is in neither list, and a line about several
+    // calls, or of a subagent, says nothing about whose the answers are.
+    private void AnsweredInClaude(JsonElement line, List<StreamSessionChange> changes)
+    {
+        if (Str(line, "parent_tool_use_id") is not null || ToolResults(line).ToArray() is not [var (call, _)])
+        {
+            return;
+        }
+        if (!_calledOff.Remove(call, out var question))
+        {
+            // Claude did not call it off first.
+            if (_pending.FindIndex(a => a.IsQuestion && a.ToolUseId == call) is not (>= 0 and var at))
+            {
+                return;
+            }
+            question = _pending[at];
+            _pending.RemoveAt(at);
+            changes.Add(new StreamSessionChange(StreamChangeKind.Answered, Ask: question, Outcome: "cancelled"));
+        }
+        if (line.TryGetProperty("tool_use_result", out var result) && result.ValueKind == JsonValueKind.Object && result.TryGetProperty("answers", out var given) && given.ValueKind == JsonValueKind.Object)
+        {
+            var answers = given.EnumerateObject().Where(a => a.Value.ValueKind == JsonValueKind.String).ToDictionary(a => a.Name, a => a.Value.GetString() ?? "", StringComparer.Ordinal);
+            changes.Add(new StreamSessionChange(StreamChangeKind.AnsweredInClaude, Ask: question) { Answers = answers });
+        }
+    }
+
     private void CallOffAll(List<StreamSessionChange> changes)
     {
         foreach (var ask in _pending)

@@ -46,7 +46,7 @@ public sealed record AskWords(string Id, AskAnswer Answer, bool Always)
     }
 
     /// <summary>A question's answers from a JSON object (each value a label, or an array of labels joined by a comma); null when it is no such object.</summary>
-    private static Dictionary<string, string>? AnswersOf(string json)
+    internal static Dictionary<string, string>? AnswersOf(string json)
     {
         try
         {
