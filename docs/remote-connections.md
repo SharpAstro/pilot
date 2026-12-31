@@ -24,10 +24,10 @@ A device is never paired over a remote connection. That takes both screens in on
 
 | | |
 | --- | --- |
-| It sees | the flights, cards, sessions and merges in play, the last decisions, the chat with the watchtower, and its own jobs with their output |
+| It sees | the flights, cards, sessions and merges in play, the last decisions, the chat with the watchtower, its own jobs with their output, and how pilot stands (maintenance, autopilot, the watchtower) |
 | It may | write to the watchtower, read cards, answer or dismiss the cards that are for you, and cancel its own jobs |
 | It asks, and you approve | a job, a merge, a landing, failed checks run again, a card that rings, an update, a restart |
-| It never does | change a setting, pair or remove a device, change who may connect, read a transcript, a file or another job, see the audit log |
+| It never does | change a setting, pair or remove a device, change who may connect, read a transcript, a file or another job, see the audit log, your Claude account or your SSH connections |
 
 **A job is a command, and can do on this computer whatever you can.** So it can also read a file or change a setting for a
 device that may not do that itself. The approval is what stands between the two: read the command before you allow it.

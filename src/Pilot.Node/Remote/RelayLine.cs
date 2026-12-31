@@ -48,6 +48,9 @@ internal sealed class RelayLine(Uri relay, NodeOptions options, RemoteAccess acc
     private readonly ConcurrentDictionary<Task, byte> _served = new();
     private CancellationTokenSource _look = new();
 
+    // Why this machine's key cannot be read, once that was so.
+    private volatile string? _noKey;
+
     /// <summary>How it stands with the relay: one of <see cref="RemoteStates"/>, that in words, and since when.</summary>
     public (string State, string Line, DateTimeOffset? Since) Status
     {
@@ -61,8 +64,8 @@ internal sealed class RelayLine(Uri relay, NodeOptions options, RemoteAccess acc
         }
     }
 
-    /// <summary>The step that helps when it is refused: the sign-in, or the relay's own. Null when it is not refused.</summary>
-    public string? Fix => Status is not { State: RemoteStates.Refused, Line: var line } ? null : line == NoLogin || signIn.AccountNumber is null ? SignInKeys.Check : RemoteKeys.Access;
+    /// <summary>The step that helps when it is refused: the sign-in, or the relay's own. Null when it is not refused, and for a key that cannot be read, where the line says what to do.</summary>
+    public string? Fix => Status is not { State: RemoteStates.Refused, Line: var line } || line == _noKey ? null : line == NoLogin || signIn.AccountNumber is null ? SignInKeys.Check : RemoteKeys.Access;
 
     /// <summary>The step that has the relay let this machine in, as the settings show it.</summary>
     public SetupCheck Step()
@@ -176,7 +179,7 @@ internal sealed class RelayLine(Uri relay, NodeOptions options, RemoteAccess acc
             var wait = Timeout.InfiniteTimeSpan;
             if (access.IsOpen)
             {
-                var (state, line, again) = await WaitForDeviceAsync(slot, look, stopping);
+                var (state, line, again) = await TryToWaitAsync(slot, look, stopping);
                 if (state is null)
                 {
                     pause = FirstPause;
@@ -205,6 +208,33 @@ internal sealed class RelayLine(Uri relay, NodeOptions options, RemoteAccess acc
     }
 
     private static TimeSpan Jittered(TimeSpan pause) => pause * (0.8 + 0.4 * Random.Shared.NextDouble());
+
+    // One try, whatever goes wrong in it: an error that got out of the loop would stop the whole node, and again at each start, as the switch stays on.
+    private async Task<(string? State, string Line, TimeSpan? Again)> TryToWaitAsync(int slot, CancellationToken look, CancellationToken stopping)
+    {
+        try
+        {
+            return await WaitForDeviceAsync(slot, look, stopping);
+        }
+        catch (DeviceKeyException ex)
+        {
+            _noKey = ex.Message;
+            return (RemoteStates.Refused, ex.Message, AfterRefusal);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !stopping.IsCancellationRequested)
+        {
+            var why = $"It failed: {PlainText.Line(ex.Message)}";
+            lock (_gate)
+            {
+                // Once, and not at every try.
+                if (!_slots[slot].Line.StartsWith(why, StringComparison.Ordinal))
+                {
+                    logger?.LogError(ex, "remote: the wait at the relay failed");
+                }
+            }
+            return (RemoteStates.NoNetwork, why, null);
+        }
+    }
 
     // Null once a device came, or the connection has to be opened anew at once; else how it failed, and when to try again if not after the usual pause.
     private async Task<(string? State, string Line, TimeSpan? Again)> WaitForDeviceAsync(int slot, CancellationToken look, CancellationToken stopping)

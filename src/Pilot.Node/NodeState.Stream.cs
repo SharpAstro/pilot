@@ -127,9 +127,32 @@ public sealed partial class NodeState
     }
 
     // The change as this client is sent it. In the place of one that is not for it stands a message that says nothing, under the same number, so that its numbers run on without a gap.
-    private byte[] For(INodeEventSink sink, long seq, byte[] json, byte[]? elsewhere, string? remotely) =>
-        sink.RemoteDevice is { } device && !(remotely is not null && (remotely == EveryDevice || remotely == device || remotely == JobsOf(sink.Machine))) ? Serialize(new CardsRemovedEvent { Seq = seq, At = _time.GetUtcNow(), Ids = [] })
-        : sink.Elsewhere ? elsewhere ?? json : json;
+    private byte[] For(INodeEventSink sink, long seq, byte[] json, byte[]? elsewhere, string? remotely)
+    {
+        // Without a card that is for this machine only, where its reader is on another one.
+        var there = sink.Elsewhere ? elsewhere ?? json : json;
+        if (sink.RemoteDevice is not { } device)
+        {
+            return there;
+        }
+        var its = remotely == EveryDeviceInPart ? InPart(there) : remotely is not null && (remotely == EveryDevice || remotely == device || remotely == JobsOf(sink.Machine)) ? there : null;
+        return its ?? Serialize(new CardsRemovedEvent { Seq = seq, At = _time.GetUtcNow(), Ids = [] });
+    }
+
+    // The same change without what no device is told; null for a kind that nothing is said about here. Made as it is sent, since most nodes have no device.
+    private static byte[]? InPart(byte[] json) => JsonSerializer.Deserialize(json, PilotJsonContext.Default.NodeEvent) switch
+    {
+        NodeChangedEvent node => Serialize(node with { Row = ForDevice(node.Row) }),
+        SessionAddedEvent added => Serialize(added with { Session = ForDevice(added.Session) }),
+        SessionChangedEvent changed => Serialize(changed with { Session = ForDevice(changed.Session) }),
+        _ => null,
+    };
+
+    /// <summary>What a device that is connected remotely is told of the node's row: a list of what it is, so what is new there is not told until somebody puts it here. Not whose account it is, nor its SSH connections.</summary>
+    internal static NodeRow ForDevice(NodeRow row) => new() { Maintenance = row.Maintenance, Autopilot = row.Autopilot, AcceptsFleetFlights = row.AcceptsFleetFlights, Watchtower = row.Watchtower };
+
+    /// <summary>What it is told of a session: all but the account that it runs on.</summary>
+    internal static SessionRow ForDevice(SessionRow row) => row with { Account = null };
 
     // For the device with that key, in a form that no device's name has.
     private static string JobsOf(string? machine) => $"jobs of\n{machine}";
@@ -142,21 +165,26 @@ public sealed partial class NodeState
 
     private const string EveryDevice = "*";
 
+    // Every one too, but not all that the row says (InPart).
+    private const string EveryDeviceInPart = "* in part";
+
     // Which device a change is for that is connected remotely: every one, none, or the one whose command it is that came to something, or whose job, as those say what was asked for.
-    private static string? DeviceFor(NodeEvent delta) => IsSentRemotely(delta) ? EveryDevice : delta switch
+    private static string? DeviceFor(NodeEvent delta) => delta switch
     {
+        NodeChangedEvent or SessionAddedEvent { Session.Account: not null } or SessionChangedEvent { Session.Account: not null } => EveryDeviceInPart,
+        _ when IsSentRemotely(delta) => EveryDevice,
         CommandResultEvent { Result.Who: var who } when RemoteWho.TryRead(who, out var device) => device,
         JobAddedEvent { Job.Machine: { Length: > 0 } machine } => JobsOf(machine),
         JobChangedEvent { Job.Machine: { Length: > 0 } machine } => JobsOf(machine),
         _ => null,
     };
 
-    // The same of a snapshot: no jobs with their command lines but the device's own, no notes, no repos and their issues, nothing of the account.
+    // The same of a snapshot: no jobs with their command lines but the device's own, no notes, no repos and their issues, nothing of the account nor of the SSH connections.
     private static SnapshotEvent Remotely(SnapshotEvent whole, string? machine) => new()
     {
         Jobs = [.. whole.Jobs.Where(job => Remote.RemoteRules.IsOf(job, machine))],
-        Seq = whole.Seq, At = whole.At, Stream = whole.Stream, Notes = [], Sessions = whole.Sessions, Flights = whole.Flights, Legs = whole.Legs, Cards = whole.Cards, Merges = whole.Merges,
-        PrReviews = whole.PrReviews, CardHighWater = whole.CardHighWater, FlightCardHighWater = whole.FlightCardHighWater, Node = whole.Node,
+        Seq = whole.Seq, At = whole.At, Stream = whole.Stream, Notes = [], Sessions = [.. whole.Sessions.Select(ForDevice)], Flights = whole.Flights, Legs = whole.Legs, Cards = whole.Cards, Merges = whole.Merges,
+        PrReviews = whole.PrReviews, CardHighWater = whole.CardHighWater, FlightCardHighWater = whole.FlightCardHighWater, Node = whole.Node is { } node ? ForDevice(node) : null,
     };
 
     private static bool IsShown(CardRow card, bool elsewhere) => !elsewhere || !card.ThisMachineOnly;

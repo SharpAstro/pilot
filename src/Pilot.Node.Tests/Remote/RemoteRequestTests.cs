@@ -90,11 +90,14 @@ public sealed class RemoteRequestTests
     {
         await using var world = await RemoteWorld.StartAsync();
         world.Node.State.RaiseCard(CardBin.ForYou, "a-kind", Verbs.NodeTarget, "Which name for the release?");
+        await NoteAsync(world);
         using var client = await (await world.PairAsync("LE1")).ConnectAsync();
         // Whatever it asks for, it gets what is in play.
         using var view = await client.WatchAsync("?scope=all");
 
-        using var snapshot = JsonDocument.Parse(await RemoteTestClient.NextAsync(view));
+        var first = await RemoteTestClient.NextAsync(view);
+        first.ShouldNotContain("secret");
+        using var snapshot = JsonDocument.Parse(first);
         var root = snapshot.RootElement;
         root.GetProperty("kind").GetString().ShouldBe("snapshot");
         root.GetProperty("cards").EnumerateArray().Select(c => c.GetProperty("title").GetString()).ShouldContain("Which name for the release?");
@@ -108,7 +111,7 @@ public sealed class RemoteRequestTests
         }
 
         // What follows has every number, and says of what it is not told nothing but that something was there.
-        await NoteAsync(world);
+        await NoteAsync(world, "flight/TIA1");
         world.Node.State.RaiseCard(CardBin.ForYou, "a-kind", "flight/TIA1", "And the next one?");
         await UntilTheCardAsync(view, root.GetProperty("seq").GetInt64(), "And the next one?");
         world.Audit.ShouldContain("LE1: Opened the live view of flights, cards and sessions (allowed)");
@@ -132,9 +135,12 @@ public sealed class RemoteRequestTests
         }
     }
 
-    // A change that no remote device is told.
-    private static async Task NoteAsync(RemoteWorld world) =>
+    // What no remote device is told: a note, and a card that is for the person at this computer only.
+    private static async Task NoteAsync(RemoteWorld world, string about = Verbs.NodeTarget)
+    {
         (await world.Node.Client.SendAsync(new CommandRequest { Verb = Verbs.Note, Target = Verbs.NodeTarget, Args = ["a note with a secret in it"], Who = "ada" }, Ct)).Success.ShouldBeTrue();
+        world.Node.State.RaiseCard(CardBin.Ring, "a-secret-kind", about, "A secret between ada and this computer", thisMachineOnly: true).State.ShouldBe(CardState.Open);
+    }
 
     [Fact]
     public async Task ADeviceThatComesBackIsToldWhatItMissedInTheSameWay()
@@ -156,6 +162,87 @@ public sealed class RemoteRequestTests
         using var second = await again.WatchAsync($"?since={seen}&stream={stream}");
 
         await UntilTheCardAsync(second, seen, "Which name for the release?");
+    }
+
+    [Fact]
+    public async Task WhatWasDecidedOnACardOfThisComputerOnlyIsToldToNoDevice()
+    {
+        await using var world = await RemoteWorld.StartAsync();
+        var state = world.Node.State;
+        CardChoice[] choices = [new CardChoice { Label = "Orion", Verb = Verbs.Dismiss, Target = "" }];
+        var (all, ours) = (state.RaiseCard(CardBin.Ring, "a-kind", "flight/TIA1", "Which name for the release?", choices: choices), state.RaiseCard(CardBin.Ring, "a-secret-kind", "flight/TIA2", "A secret one", choices: choices, thisMachineOnly: true));
+        foreach (var card in new[] { all, ours })
+        {
+            (await world.Node.Client.SendAsync(new CommandRequest { Verb = Verbs.Answer, Target = Verbs.CardTarget(card.Id), Args = ["1"], Who = "ada" }, Ct)).Response.ShouldNotBeNull().Error.ShouldBeNull();
+        }
+        using var client = await (await world.PairAsync()).ConnectAsync();
+
+        var told = (await client.SeeAsync(NodeWire.DecisionsRoute)).Body;
+
+        told.ShouldContain("Which name for the release?");
+        told.ShouldNotContain("secret");
+        told.ShouldNotContain("wants to pair");
+        state.Decisions().Select(d => d.Question).ShouldBe(["Which name for the release?", "A secret one", "LE1 wants to pair with this machine"], ignoreOrder: true);
+    }
+
+    [Fact]
+    public async Task WhoseAccountItIsAndItsSshConnectionsAreToldToNoDevice()
+    {
+        const string Login = "secret@example.org";
+        await using var world = await RemoteWorld.StartAsync();
+        var state = world.Node.State;
+        // The node puts its own row again every two seconds, with the account of its figures.
+        state.PutUsage(new UsageRow { Account = new AccountRow { Email = Login }, ReadAt = DateTimeOffset.UtcNow });
+        void Put(bool autopilot, string id, string name)
+        {
+            state.PutNode(new NodeRow
+            {
+                Autopilot = autopilot, Account = new AccountRow { Email = Login }, Tunnels = [new TunnelRow("SE1", "secret@se1", "127.0.0.1:50001", TunnelStates.Down, DateTimeOffset.UtcNow, "secret@se1: refused")],
+            });
+            state.PutSession(new SessionRow
+            {
+                Id = id, SessionId = $"{id}-1111-4222-8333-444455556666", Name = name, Kind = SessionKind.Background, Cwd = "/r/w", Role = SessionRole.Worker, State = SessionState.Working,
+                ContextTokens = 1, ContextWindow = 200_000, SpendWeighted = 0, StartedAt = DateTimeOffset.UtcNow, Account = Login,
+            });
+        }
+        async Task<string> UntilAsync(WebSocket view, string last)
+        {
+            var said = new StringBuilder();
+            while (!said.ToString().Contains(last, StringComparison.Ordinal))
+            {
+                said.AppendLine(await RemoteTestClient.NextAsync(view));
+            }
+            return said.ToString();
+        }
+        Put(autopilot: false, "a1b2c3d4", "the first");
+        var device = await world.PairAsync();
+        using var client = await device.ConnectAsync();
+        using var view = await client.WatchAsync();
+
+        // What is there, what changes, and what it missed: each says the rest of the row.
+        var snapshot = await RemoteTestClient.NextAsync(view);
+        Put(autopilot: true, "a1b2c3d4", "its new name");
+        Put(autopilot: false, "b2c3d4e5", "the second");
+        var changes = await UntilAsync(view, "the second");
+        view.Abort();
+        var root = JsonDocument.Parse(snapshot).RootElement;
+        using var again = await device.ConnectAsync();
+        using var second = await again.WatchAsync($"?since={root.GetProperty("seq").GetInt64()}&stream={root.GetProperty("stream").GetString()}");
+        var missed = await UntilAsync(second, "the second");
+        second.Abort();
+        using var asks = await device.ConnectAsync();
+        var sessions = (await asks.SeeAsync(NodeWire.SessionsRoute)).Body;
+
+        snapshot.ShouldContain("the first");
+        root.GetProperty("node").GetProperty("autopilot").GetBoolean().ShouldBeFalse();
+        foreach (var said in new[] { changes, missed })
+        {
+            said.ShouldSatisfyAllConditions(s => s.ShouldContain("its new name"), s => s.ShouldContain("\"autopilot\":true"), s => s.ShouldContain("nodeChanged"));
+        }
+        sessions.ShouldContain("the second");
+        new[] { snapshot, changes, missed, sessions, (await asks.SeeAsync(NodeWire.NodeRoute)).Body }.ShouldAllBe(said => !said.Contains("secret", StringComparison.Ordinal));
+        // At this machine it is there.
+        state.Sessions().Single(s => s.Id == "b2c3d4e5").Account.ShouldBe(Login);
     }
 
     [Fact]

@@ -273,7 +273,7 @@ public static partial class NodeApp
             catch (TimeoutException)
             {
             }
-            return Results.Json(ResponseEnvelope<SessionRow[]>.Ok(context.Features.Get<RemotePeer>() is null ? state.Sessions() : state.SessionsInPlay()), PilotJsonContext.Default.ResponseEnvelopeSessionRowArray);
+            return Results.Json(ResponseEnvelope<SessionRow[]>.Ok(context.Features.Get<RemotePeer>() is null ? state.Sessions() : [.. state.SessionsInPlay().Select(NodeState.ForDevice)]), PilotJsonContext.Default.ResponseEnvelopeSessionRowArray);
         }).OpenRemotely("Viewed the sessions");
 
         toGranted.MapGet(NodeWire.EventsRoute, async (HttpContext context, EventHub hub, IHostApplicationLifetime lifetime) =>
@@ -373,6 +373,8 @@ public static partial class NodeApp
                 {
                     // Over a remote connection the last ones: it is no way to take the whole book along.
                     Decisions = [.. state.Decisions(flight, kind, since is { Length: > 0 } ? DateTimeOffset.Parse(since, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AssumeLocal) : null)
+                        // What was decided on a card of this machine only stays here, as on the live view.
+                        .Where(d => !d.ThisMachineOnly || !NodeLan.IsRemote(context))
                         .TakeLast(context.Features.Get<RemotePeer>() is null ? int.MaxValue : 200)],
                 }), PilotJsonContext.Default.ResponseEnvelopeDecisionReport)).OpenRemotely("Viewed the decisions");
 

@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Hosting;
 using Pilot.Contracts;
 using Pilot.Node.Remote;
 using Shouldly;
@@ -108,6 +109,39 @@ public sealed class RelayLineTests
         // Two that wait, each at once and after about a second.
         world.Relay.Shown.Count.ShouldBeInRange(2, 6);
         world.Get<RelayLine>().Status.ShouldSatisfyAllConditions(s => s.State.ShouldBe(RemoteStates.NoNetwork), s => s.Line.ShouldStartWith("The relay ended the connection, next try in "));
+    }
+
+    [Fact]
+    public async Task AKeyThatCannotBeReadIsSaidAndStopsNoNode()
+    {
+        await using var world = await RemoteWorld.StartAsync(keyIsGone: true);
+
+        await StateAsync(world, RemoteStates.Refused);
+
+        var line = world.Get<RelayLine>();
+        line.Status.Line.ShouldStartWith("This machine's key is not in ");
+        // The line says what to do. To ask the relay for access again would not help.
+        line.Fix.ShouldBeNull();
+        world.Relay.Shown.ShouldBeEmpty();
+        world.Get<IHostApplicationLifetime>().ApplicationStopping.IsCancellationRequested.ShouldBeFalse();
+        (await world.PageAsync()).State.ShouldBe(RemoteStates.Refused);
+    }
+
+    [Fact]
+    public async Task AnErrorThatNobodyThoughtOfEndsOneTryAndNotTheNode()
+    {
+        await using var world = await RemoteWorld.StartAsync();
+        await RemoteWorld.UntilAsync(() => world.Relay.Has == 2, () => $"{world.Relay.Has} wait");
+        world.Secrets.Breaks = new InvalidOperationException("the store is\nupside down");
+
+        await world.Relay.EndWaitingAsync(4001);
+
+        await RemoteWorld.UntilAsync(() => world.Get<RelayLine>().Status is { State: RemoteStates.NoNetwork, Line: var line } && line.StartsWith("It failed: the store is upside down, next try in ", StringComparison.Ordinal),
+            () => $"it says {world.Get<RelayLine>().Status}");
+        world.Get<IHostApplicationLifetime>().ApplicationStopping.IsCancellationRequested.ShouldBeFalse();
+
+        world.Secrets.Breaks = null;
+        await StateAsync(world, RemoteStates.Ready);
     }
 
     [Fact]

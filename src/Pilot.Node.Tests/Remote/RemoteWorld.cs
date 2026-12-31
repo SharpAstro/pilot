@@ -46,7 +46,8 @@ internal sealed class RemoteWorld : IAsyncDisposable
     /// <param name="on">Whether the person allowed remote connections before the node started.</param>
     /// <param name="signedIn">Whether this machine is signed in with GitHub.</param>
     /// <param name="folder">The folder of a node that was here before.</param>
-    public static async Task<RemoteWorld> StartAsync(bool on = true, bool signedIn = true, TimeProvider? time = null, string? folder = null)
+    /// <param name="keyIsGone">Whether the key it was paired with cannot be read any more.</param>
+    public static async Task<RemoteWorld> StartAsync(bool on = true, bool signedIn = true, TimeProvider? time = null, string? folder = null, bool keyIsGone = false)
     {
         time ??= TimeProvider.System;
         var secrets = new MemoryCredentialStore();
@@ -59,7 +60,17 @@ internal sealed class RemoteWorld : IAsyncDisposable
         var world = new RemoteWorld(await FakeRelay.StartAsync(), new FakeLogins(time), servers, secrets, time);
         // It has a key, as every node that was made known to the relay: it waits there under a name made of that.
         folder ??= Path.Combine(Path.GetTempPath(), "p2t", Guid.NewGuid().ToString("N")[..8]);
-        await DeviceKeys.For(Path.Combine(folder, "data")).ReadOrMakeAsync(Ct);
+        var data = Path.Combine(folder, "data");
+        if (keyIsGone)
+        {
+            // The note says that there was one, and nothing else has it.
+            Directory.CreateDirectory(data);
+            await File.WriteAllTextAsync(Path.Combine(data, "device-key.json"), "{}", Ct);
+        }
+        else
+        {
+            await DeviceKeys.For(data).ReadOrMakeAsync(Ct);
+        }
         world._node = await NodeHarness.StartAsync(Ct, lanPort: PairedTestMachine.FreePort(), machine: "DU1", folder: folder, time: time == TimeProvider.System ? null : time, saved: new NodeSettings { RemoteConnections = on }, jobLauncher: world.Jobs,
             services: services =>
             {

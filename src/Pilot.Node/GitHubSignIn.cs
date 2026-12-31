@@ -426,7 +426,7 @@ public sealed class GitHubSignIn(UserSecrets secrets, string? builtIn, Func<Canc
         {
             return secrets.Store.Get(entry);
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or Win32Exception)
         {
             logger?.LogWarning("sign-in: {Place} cannot be read: {Why}", secrets.Where(entry), ex.Message);
             return null;
