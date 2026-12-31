@@ -44,6 +44,22 @@ public class StalenessTests
     private static StalenessReading Read(FlightRow[]? flights = null, LegRow[]? legs = null, CardRow[]? cards = null, JobRow[]? jobs = null, PullRequestsRow? prs = null, StaleBounds? bounds = null) =>
         Staleness.Read(flights ?? [], legs ?? [], cards ?? [], jobs ?? [], prs, Now, bounds ?? Bounds, TimeZoneInfo.Utc);
 
+    /// <summary>A card counts for its own flight and that flight's legs, and never for one whose code only starts the same.</summary>
+    [Theory]
+    [InlineData("flight/DIR17", true)]
+    [InlineData("flight/DIR17/main", true)]
+    [InlineData("flight/DIR178", false)]
+    [InlineData("flight/DIR178/main", false)]
+    public void ACardIsReadForTheFlightItNamesOnly(string subject, bool counts)
+    {
+        var flight = Flight("DIR17", age: TimeSpan.FromHours(3));
+        var answered = Card("c1", subject, bin: CardBin.ForYou, state: CardState.Closed) with { ClosedAt = Now - TimeSpan.FromMinutes(1), ClosedBy = "gui" };
+
+        var move = Staleness.LastMove(flight, [], [answered], null, TimeZoneInfo.Utc).ShouldNotBeNull();
+
+        move.At.ShouldBe(counts ? Now - TimeSpan.FromMinutes(1) : flight.CreatedAt);
+    }
+
     [Fact]
     public void AFlightWaitingForThePrThatHoldsItsFixIsNoStaleFlight()
     {
