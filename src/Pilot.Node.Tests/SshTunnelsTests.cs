@@ -310,8 +310,8 @@ public sealed class SshTunnelsTests : IDisposable
     public async Task ANodeThatThisMachineIsPairedWithProvesItToTheProbeAndNothingElseIsTakenForIt()
     {
         using var machine = new PairedTestMachine();
-        await using var node = await NodeHarness.StartAsync(Ct, lanPort: PairedTestMachine.FreePort(), machine: "VM1");
-        await using var other = await NodeHarness.StartAsync(Ct, lanPort: PairedTestMachine.FreePort(), machine: "VM1");
+        await using var node = await NodeHarness.StartAsync(Ct, lanPort: TestPorts.Free(), machine: "VM1");
+        await using var other = await NodeHarness.StartAsync(Ct, lanPort: TestPorts.Free(), machine: "VM1");
         var held = new HeldGrantFile(machine.Held);
         static SshNode To(NodeHarness there) => new("VM1", "me@vm1", there.Options.LanPort);
 

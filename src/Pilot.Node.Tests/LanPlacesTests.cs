@@ -329,7 +329,7 @@ public sealed class LanPlacesTests : IDisposable
     public async Task ANodeClosesThoseThatWaitBeyondItsPlacesAndGoesOnServingAMachineItLetIn()
     {
         var all = new LanPlaces(places: 4);
-        await using var node = await NodeHarness.StartAsync(Ct, lanPort: PairedTestMachine.FreePort(), machine: "SE1", services: services => services.AddSingleton(all));
+        await using var node = await NodeHarness.StartAsync(Ct, lanPort: TestPorts.Free(), machine: "SE1", services: services => services.AddSingleton(all));
         using var paired = NodeClient.Remote($"127.0.0.1:{node.Options.LanPort}", await _laptop.PairWithAsync(node, "LE2"), "SE1", _laptop.Keys);
         await using var events = await paired.OpenEventsAsync(null, null, Ct);
         (await events.ReadAsync(Ct)).ShouldBeOfType<SnapshotEvent>();

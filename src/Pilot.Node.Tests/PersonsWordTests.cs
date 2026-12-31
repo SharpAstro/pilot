@@ -120,7 +120,7 @@ public sealed class PersonsWordTests
     [Fact]
     public async Task TheCodeOfAPairingIsNotTakenAtThePersonsWord()
     {
-        await using var node = await NodeHarness.StartAsync(Ct, lanPort: PairedTestMachine.FreePort());
+        await using var node = await NodeHarness.StartAsync(Ct, lanPort: TestPorts.Free());
         Transcript(node, Said(Words), Replied("on it"));
         await Tower(node, "busy");
         using var laptop = new PairedTestMachine();

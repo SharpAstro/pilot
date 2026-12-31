@@ -26,13 +26,6 @@ public sealed class HeldTokenFleetTests : IDisposable
 
     private void Hold(string name, string address, string pairing) => new HeldGrantFile(HeldFile).Update(e => { e.Add(new HeldGrant(name, address, pairing)); return true; });
 
-    private static int FreePort()
-    {
-        using var listener = new TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-        return ((IPEndPoint)listener.LocalEndpoint).Port;
-    }
-
     private static LanPeer Heard(string prefix, int port, IPAddress? at = null) =>
         new("p-" + prefix, NodeWire.LanService, $"{prefix} HOST", new IPEndPoint(at ?? IPAddress.Loopback, port), "n-" + prefix, "HOST", 1,
             new Dictionary<string, string> { ["machine"] = prefix }, DateTimeOffset.UnixEpoch);
@@ -66,7 +59,7 @@ public sealed class HeldTokenFleetTests : IDisposable
     [Fact]
     public async Task APeerWhoseHintIsStaleButWhichIsHeardAtANewAddressIsReachedThereByItsPairing()
     {
-        var (stale, now) = (FreePort(), FreePort());
+        var (stale, now) = (TestPorts.Free(), TestPorts.Free());
         await using var node = await NodeHarness.StartAsync(Ct, lanPort: now, machine: "SE7");
         Hold("SE7", $"127.0.0.1:{stale}", await _machine.PairWithAsync(node, "TE2"));
 
@@ -86,7 +79,7 @@ public sealed class HeldTokenFleetTests : IDisposable
     [Fact]
     public async Task APeerNotHeardIsReachedAtItsLastAddress()
     {
-        var port = FreePort();
+        var port = TestPorts.Free();
         await using var node = await NodeHarness.StartAsync(Ct, lanPort: port, machine: "SE7");
         Hold("SE7", $"127.0.0.1:{port}", await _machine.PairWithAsync(node, "TE2"));
 
@@ -138,7 +131,7 @@ public sealed class HeldTokenFleetTests : IDisposable
     [Fact]
     public async Task APeerThatLetsThisMachineInNoMoreIsNamedInEveryReadOfIt()
     {
-        var port = FreePort();
+        var port = TestPorts.Free();
         await using var node = await NodeHarness.StartAsync(Ct, lanPort: port, machine: "SE7");
         Hold("SE7", $"127.0.0.1:{port}", await _machine.PairWithAsync(node, "TE2"));
         await TakeBackAsync(node);
@@ -194,7 +187,7 @@ public sealed class HeldTokenFleetTests : IDisposable
     [Fact]
     public async Task AJobStreamOpenedAfterAPlaceGivesOnlyWhatChangedSince()
     {
-        var port = FreePort();
+        var port = TestPorts.Free();
         await using var node = await NodeHarness.StartAsync(Ct, lanPort: port, machine: "SE7");
         Hold("SE7", $"127.0.0.1:{port}", await _machine.PairWithAsync(node, "TE2"));
         var peer = new HeldTokenFleet(HeldFile, () => []).Peers().ShouldHaveSingleItem();
@@ -211,7 +204,7 @@ public sealed class HeldTokenFleetTests : IDisposable
     [Fact]
     public async Task AJobStreamOpenedAfterAPlaceTheNodeNoLongerHoldsGivesASnapshot()
     {
-        var port = FreePort();
+        var port = TestPorts.Free();
         await using var node = await NodeHarness.StartAsync(Ct, retainedDeltas: 3, lanPort: port, machine: "SE7");
         Hold("SE7", $"127.0.0.1:{port}", await _machine.PairWithAsync(node, "TE2"));
         var peer = new HeldTokenFleet(HeldFile, () => []).Peers().ShouldHaveSingleItem();
@@ -246,7 +239,7 @@ public sealed class HeldTokenFleetTests : IDisposable
     public async Task AWriteToAClosedPortIsNeverDelivered()
     {
         await _machine.Keys.ReadOrMakeAsync(Ct);
-        Hold("SE7", $"127.0.0.1:{FreePort()}", PairedTestMachine.PairingWithSomebody());
+        Hold("SE7", $"127.0.0.1:{TestPorts.Free()}", PairedTestMachine.PairingWithSomebody());
         var peer = new HeldTokenFleet(HeldFile, () => []).Peers().ShouldHaveSingleItem();
 
         var thrown = await ThrownByAsync(peer.SendAsync(Create(), Ct));
@@ -324,7 +317,7 @@ public sealed class HeldTokenFleetTests : IDisposable
         var root = Path.Combine(_machine.Folder, "repos");
         using var repos = new SeededRepos(root);
         repos.Seed("alpha", remoteUrl: "https://github.com/SharpAstro/alpha.git", files: new Dictionary<string, string> { [RepoCatalog.MarkerFile] = "# PILOT.md\n" });
-        var port = FreePort();
+        var port = TestPorts.Free();
         await using var node = await NodeHarness.StartAsync(Ct, lanPort: port, machine: "SE7", repoRoots: [root], git: repos.Git);
         node.GitHub.AddIssue(Path.Combine(root, "alpha"), "Open one", null);
         var watch = node.App.Services.GetRequiredService<RepoWatch>();

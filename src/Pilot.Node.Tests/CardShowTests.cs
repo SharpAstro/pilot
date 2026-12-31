@@ -140,7 +140,7 @@ public sealed class CardShowTests : IAsyncLifetime
     public async Task ARequestRefusedWithNoCommandResultIsNotTheNodesRefusal()
     {
         // A machine that the node does not let in gets its 403 envelope, which carries no CommandResult: that says nothing about the card.
-        var port = FreePort();
+        var port = TestPorts.Free();
         await using var lan = await NodeHarness.StartAsync(Ct, lanPort: port);
         var card = lan.State.RaiseCard(CardBin.ForYou, "test", "node", "Look at me");
         using var machine = new PairedTestMachine();
@@ -149,12 +149,5 @@ public sealed class CardShowTests : IAsyncLifetime
         found.Card.ShouldBeNull();
         found.NodeRefused.ShouldBeFalse();
         found.Refusal.ShouldNotBeNull().ShouldContain("needs a grant");
-    }
-
-    private static int FreePort()
-    {
-        using var listener = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
-        listener.Start();
-        return ((System.Net.IPEndPoint)listener.LocalEndpoint).Port;
     }
 }

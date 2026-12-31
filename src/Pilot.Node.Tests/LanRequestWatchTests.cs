@@ -1,5 +1,3 @@
-using System.Net;
-using System.Net.Sockets;
 using Pilot.Contracts;
 using Shouldly;
 using Xunit;
@@ -11,13 +9,6 @@ namespace Pilot.Node.Tests;
 public sealed class LanRequestWatchTests
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
-
-    private static int FreePort()
-    {
-        using var listener = new TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-        return ((IPEndPoint)listener.LocalEndpoint).Port;
-    }
 
     private static (LanRequestWatch Watch, List<string> Lines, Func<Task> Next) Watching(TimeSpan threshold)
     {
@@ -41,7 +32,7 @@ public sealed class LanRequestWatchTests
     [Fact]
     public async Task ALanRequestIsNamedWithItsConnectRequestAndAnswer()
     {
-        var port = FreePort();
+        var port = TestPorts.Free();
         await using var node = await NodeHarness.StartAsync(Ct, lanPort: port);
         var (watch, lines, next) = Watching(TimeSpan.Zero);
         using (watch)
@@ -120,7 +111,7 @@ public sealed class LanRequestWatchTests
     [Fact]
     public async Task AQuickRequestUnderTheThresholdIsNotNamed()
     {
-        var port = FreePort();
+        var port = TestPorts.Free();
         await using var node = await NodeHarness.StartAsync(Ct, lanPort: port);
         var (watch, lines, _) = Watching(NodeHarness.SlowPhase);
         using (watch)

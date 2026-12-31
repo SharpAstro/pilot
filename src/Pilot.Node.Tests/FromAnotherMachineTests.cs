@@ -30,7 +30,7 @@ public sealed class FromAnotherMachineTests
     [Fact]
     public async Task AnAssistantThereIsRefusedWhatOneHereIsInTheSameWords()
     {
-        await using var node = await NodeHarness.StartAsync(Ct, lanPort: PairedTestMachine.FreePort(), machine: "SE1");
+        await using var node = await NodeHarness.StartAsync(Ct, lanPort: TestPorts.Free(), machine: "SE1");
         using var de1 = new PairedTestMachine();
         using var there = await PairedAsync(node, de1);
         var ask = Ask(node);
@@ -61,7 +61,7 @@ public sealed class FromAnotherMachineTests
     [Fact]
     public async Task ThePersonThereAnswersThisNodesCardsFromTheirWindow()
     {
-        await using var node = await NodeHarness.StartAsync(Ct, lanPort: PairedTestMachine.FreePort(), machine: "SE1");
+        await using var node = await NodeHarness.StartAsync(Ct, lanPort: TestPorts.Free(), machine: "SE1");
         using var de1 = new PairedTestMachine();
         using var there = await PairedAsync(node, de1);
         var ask = Ask(node);
@@ -77,7 +77,7 @@ public sealed class FromAnotherMachineTests
     [Fact]
     public async Task WhatAnAssistantThereDoesOfThePersonsIsSaidAsWhatOneHereDoes()
     {
-        await using var node = await NodeHarness.StartAsync(Ct, lanPort: PairedTestMachine.FreePort(), machine: "SE1");
+        await using var node = await NodeHarness.StartAsync(Ct, lanPort: TestPorts.Free(), machine: "SE1");
         using var de1 = new PairedTestMachine();
         using var there = await PairedAsync(node, de1);
         CardRow Ring() => node.State.RaiseCard(CardBin.Ring, "test", Verbs.NodeTarget, "Something rings");
@@ -92,7 +92,7 @@ public sealed class FromAnotherMachineTests
     [Fact]
     public async Task ACardsButtonGivesNoMoreThanTheCommandBehindIt()
     {
-        await using var node = await NodeHarness.StartAsync(Ct, lanPort: PairedTestMachine.FreePort(), machine: "SE1");
+        await using var node = await NodeHarness.StartAsync(Ct, lanPort: TestPorts.Free(), machine: "SE1");
         using var de1 = new PairedTestMachine();
         using var there = await PairedAsync(node, de1);
         var grant = (await node.Client.GrantsAsync(Ct)).Response.ShouldNotBeNull().ShouldHaveSingleItem();

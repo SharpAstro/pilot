@@ -1,6 +1,4 @@
 using System.Diagnostics;
-using System.Net;
-using System.Net.Sockets;
 using Microsoft.Extensions.DependencyInjection;
 using Pilot.Contracts;
 using Pilot.Node.Flights;
@@ -179,13 +177,7 @@ public sealed class MaintenanceTests : IDisposable
     [Fact]
     public async Task ALanGrantMayPutANodeInMaintenanceAndChangeNothingElse()
     {
-        int port;
-        using (var listener = new TcpListener(IPAddress.Loopback, 0))
-        {
-            listener.Start();
-            port = ((IPEndPoint)listener.LocalEndpoint).Port;
-        }
-        await using var node = await NodeHarness.StartAsync(Ct, lanPort: port);
+        await using var node = await NodeHarness.StartAsync(Ct, lanPort: TestPorts.Free());
         using var machine = new PairedTestMachine();
         using var granted = await machine.LetInAsync(node, "SE2");
         CommandRequest Set(params string[] args) => new() { Verb = Verbs.Set, Target = Verbs.NodeTarget, Args = args, Who = "tests" };

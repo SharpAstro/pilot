@@ -284,7 +284,7 @@ public sealed class LfsTests : IDisposable
             // HttpListener cannot bind port 0, so a probed port can be taken before Start; retry with a fresh port and listener.
             for (var attempt = 1; ; attempt++)
             {
-                var prefix = $"http://127.0.0.1:{FreePort()}/";
+                var prefix = $"http://127.0.0.1:{TestPorts.Free()}/";
                 var listener = new System.Net.HttpListener();
                 listener.Prefixes.Add(prefix);
                 try
@@ -332,15 +332,6 @@ public sealed class LfsTests : IDisposable
             await _serving;
             _stop.Dispose();
         }
-    }
-
-    private static int FreePort()
-    {
-        var probe = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
-        probe.Start();
-        var port = ((System.Net.IPEndPoint)probe.LocalEndpoint).Port;
-        probe.Stop();
-        return port;
     }
 
     [Fact]

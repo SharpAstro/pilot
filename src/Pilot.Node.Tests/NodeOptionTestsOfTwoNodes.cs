@@ -36,7 +36,7 @@ public sealed class NodeOptionTestsOfTwoNodes : IAsyncLifetime
     public async ValueTask InitializeAsync()
     {
         _se1OrNull = await NodeHarness.StartAsync(Ct, machine: "SE1");
-        _port = PairedTestMachine.FreePort();
+        _port = TestPorts.Free();
         _de1OrNull = await NodeHarness.StartAsync(Ct, lanPort: _port, machine: "DE1");
         var machine = new PairedTestMachine(Path.Combine(De1.Folder, "se1"));
         new HeldGrants(machine.Held).SavePaired("DE1", $"127.0.0.1:{_port}", await machine.PairWithAsync(De1, "SE1"));
@@ -152,7 +152,7 @@ public sealed class NodeOptionTestsOfTwoNodes : IAsyncLifetime
     [InlineData("taint", "gpu=1:NoSchedule")]
     public async Task ALabelOrTaintOnANodeThatDoesNotAnswerSaysSoAsEveryCommandDoes(string verb, string text)
     {
-        var dead = $"127.0.0.1:{PairedTestMachine.FreePort()}";
+        var dead = $"127.0.0.1:{TestPorts.Free()}";
         var output = new StringWriter();
         var error = new StringWriter();
 

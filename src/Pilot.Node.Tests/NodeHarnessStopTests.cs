@@ -1,5 +1,3 @@
-using System.Net;
-using System.Net.Sockets;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Shouldly;
@@ -11,13 +9,6 @@ namespace Pilot.Node.Tests;
 public sealed class NodeHarnessStopTests
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
-
-    private static int FreePort()
-    {
-        using var listener = new TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-        return ((IPEndPoint)listener.LocalEndpoint).Port;
-    }
 
     [Fact]
     public async Task AStopNamesEachHostedServiceAndTheServer()
@@ -37,7 +28,7 @@ public sealed class NodeHarnessStopTests
     public async Task ALanNodesServerLineNamesTheConnectionsToItsPort()
     {
         var lines = new List<string>();
-        var port = FreePort();
+        var port = TestPorts.Free();
         var node = await NodeHarness.StartAsync(Ct, lanPort: port);
         node.StopReport.Threshold = TimeSpan.Zero;
         node.StopReport.Writer = line => { lock (lines) { lines.Add(line); } };

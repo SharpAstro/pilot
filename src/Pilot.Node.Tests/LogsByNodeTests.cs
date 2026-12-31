@@ -60,7 +60,7 @@ public sealed class LogsByNodeTests : IAsyncLifetime
     public async ValueTask InitializeAsync()
     {
         _se1OrNull = await NodeHarness.StartAsync(Ct, machine: "SE1");
-        _port = PairedTestMachine.FreePort();
+        _port = TestPorts.Free();
         _de1OrNull = await NodeHarness.StartAsync(Ct, lanPort: _port, machine: "DE1", services: services => services.AddSingleton<IStartupFilter>(_older));
         _machine = new PairedTestMachine(Path.Combine(De1.Folder, "se1"));
         new HeldGrants(_machine.Held).SavePaired("DE1", $"127.0.0.1:{_port}", await _machine.PairWithAsync(De1, "SE1"));

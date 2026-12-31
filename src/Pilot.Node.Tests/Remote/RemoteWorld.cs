@@ -1,4 +1,3 @@
-using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Net.WebSockets;
@@ -71,7 +70,7 @@ internal sealed class RemoteWorld : IAsyncDisposable
         {
             await DeviceKeys.For(data).ReadOrMakeAsync(Ct);
         }
-        world._node = await NodeHarness.StartAsync(Ct, lanPort: PairedTestMachine.FreePort(), machine: "DU1", folder: folder, time: time == TimeProvider.System ? null : time, saved: new NodeSettings { RemoteConnections = on }, jobLauncher: world.Jobs,
+        world._node = await NodeHarness.StartAsync(Ct, lanPort: TestPorts.Free(), machine: "DU1", folder: folder, time: time == TimeProvider.System ? null : time, saved: new NodeSettings { RemoteConnections = on }, jobLauncher: world.Jobs,
             services: services =>
             {
                 // The harness reads each command before the node does, and then the node sets no limit any more to how long one may be.

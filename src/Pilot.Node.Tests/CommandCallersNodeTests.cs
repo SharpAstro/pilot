@@ -1,4 +1,3 @@
-using System.Net;
 using System.Net.Sockets;
 using Pilot.Contracts;
 using Shouldly;
@@ -15,13 +14,6 @@ namespace Pilot.Node.Tests;
 public sealed class CommandCallersNodeTests
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
-
-    private static int FreePort()
-    {
-        using var listener = new TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-        return ((IPEndPoint)listener.LocalEndpoint).Port;
-    }
 
     [Fact]
     public async Task ARequestOnTheSocketIsCountedByTheProcessAtItsOtherEnd()
@@ -47,7 +39,7 @@ public sealed class CommandCallersNodeTests
     public async Task WhereTheNodeAnswersMcpOnItsPortItsOwnProcessIsNoCaller(bool shared)
     {
         var traffic = new NodeTraffic();
-        await using var node = await NodeHarness.StartAsync(Ct, traffic: traffic, sessionPorts: (FreePort(), 0), shared: shared);
+        await using var node = await NodeHarness.StartAsync(Ct, traffic: traffic, sessionPorts: (TestPorts.Free(), 0), shared: shared);
 
         await node.Client.GetNodeAsync(Ct);
 
@@ -57,7 +49,7 @@ public sealed class CommandCallersNodeTests
     [Fact]
     public async Task ARequestFromTheLanWithNoGrantIsCountedByItsAddressAndNeverFails()
     {
-        var port = FreePort();
+        var port = TestPorts.Free();
         var traffic = new NodeTraffic();
         await using var node = await NodeHarness.StartAsync(Ct, lanPort: port, traffic: traffic);
         using var remote = NodeClient.Remote($"127.0.0.1:{port}");

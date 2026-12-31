@@ -109,7 +109,7 @@ public sealed class PairedSearchTests : IAsyncLifetime
         return _all[^1];
     }
 
-    private static string Nobody() => $"127.0.0.1:{PairedTestMachine.FreePort()}";
+    private static string Nobody() => $"127.0.0.1:{TestPorts.Free()}";
 
     private sealed class Places(string[] recorded, Func<string[]> announced) : IPairedPlaces
     {
