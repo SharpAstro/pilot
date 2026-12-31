@@ -851,7 +851,7 @@ public sealed partial class Watchtower(
             // Every look: a watchtower of this node but the current, renamed or not, is stopped.
             await StopOthersAsync(row?.Id, cancellationToken);
 
-            if (row is not null && !Live(row) && await RetryAccountRestartAsync(row, now, cancellationToken))
+            if (row is not null && !Live(row) && await RetryRestartAsync(row, now, cancellationToken))
             {
                 return;
             }
@@ -964,7 +964,7 @@ public sealed partial class Watchtower(
                     }
                 }
                 // Kept by the node by itself, so held while the 5-hour window is spent, and started by the next look once it has reset;
-                // a restart asked for (restart-watchtower, or the card's Try now) is a person's, and goes ahead.
+                // a restart asked for (restart-watchtower, or the card's button) is a person's, and goes ahead.
                 if (now >= _nextTry && !Gate.Hold(WatchtowerGateKey, Models.StartLimit, Models.WeekLimit, Waits, Verbs.WatchtowerTarget, "The watchtower waits to start", model: Models.Model(RoleModels.Watchtower)))
                 {
                     var lost = _transientWhy is { } cause && row is not null && row.Id == _resumeRefused ? $"{watching}, and the last one ended and {cause}" : null;
@@ -999,17 +999,9 @@ public sealed partial class Watchtower(
                 var change = $"the settings now say {drift.Model ?? "its model"}{(drift.Effort is null ? "" : " at " + drift.Effort)}, it ran on {row.Model}{(row.Effort is null ? "" : " at " + row.Effort)}";
                 if (!Gate.Hold(WatchtowerGateKey, Models.StartLimit, Models.WeekLimit, Waits, Verbs.WatchtowerTarget, "The watchtower waits to restart on its new model", model: drift.Model ?? Models.Model(RoleModels.Watchtower)))
                 {
-                    try
+                    if (await RelaunchOnSettingAsync(row, change, cancellationToken))
                     {
-                        if (await RelaunchOnSettingAsync(row, change, cancellationToken))
-                        {
-                            await Error.WriteLineAsync($"watchtower: restarted the stream session {row.Id} on its new model and effort: {change}");
-                        }
-                    }
-                    catch (Exception ex) when (ex is IOException or InvalidOperationException or System.ComponentModel.Win32Exception)
-                    {
-                        _nextTry = now + RetryAfter;
-                        RaiseDown("The watchtower could not restart on its new model", ex.Message);
+                        await Error.WriteLineAsync($"watchtower: restarted the stream session {row.Id} on its new model and effort: {change}");
                     }
                 }
                 return;
@@ -1383,8 +1375,8 @@ public sealed partial class Watchtower(
         _parkedVersion = Version;
         const string title = "The watchtower cannot start";
         var detail = $"{reason}; it failed {_failures} times in a row for this reason, so the node stopped trying on a timer. "
-            + "It tries again when a new node release is installed, when a card is closed, or when you press Try now.";
-        CardChoice[] choices = [new CardChoice { Label = "Try now", Verb = Verbs.RestartWatchtower, Target = Verbs.WatchtowerTarget, Args = ["tried again from its card"] }];
+            + "It tries again when a new node release is installed or when a card is closed.";
+        CardChoice[] choices = [FreshNow];
         var card = state.RaiseCard(CardBin.Ring, Down, Verbs.WatchtowerTarget, title, detail, choices);
         state.UpdateCard(card.Id, title, detail, choices, null);
         _parkedOpen = [.. state.Cards(openOnly: true).Select(c => c.Id)];
