@@ -176,9 +176,10 @@ public sealed class SessionAskCardTests
     [InlineData("closed")]
     [InlineData("bound")]
     [InlineData("stopping")]
-    public async Task TheCardStaysWhenTheHookGoesAndRingsOnceTheSessionIsSeenStillWaiting(string how)
+    public async Task TheCardStaysWhenTheHookGoesAndRingsOnlyOnceThePromptSeenStillStandingHasOutlastedThePatience(string how)
     {
         using var closed = new CancellationTokenSource();
+        var asked = _time.GetUtcNow();
         var held = _asks.HoldAsync(Bash(), closed.Token);
         var id = Card().Id;
 
@@ -202,9 +203,76 @@ public sealed class SessionAskCardTests
         _asks.Looked(_time.GetUtcNow(), [new ClaudeAgentRow(Row, Session, 4, "/work", "background", "w", "waiting", "working", null, null)]);
 
         var card = Card();
-        card.Bin.ShouldBe(CardBin.Ring);
+        card.Bin.ShouldBe(CardBin.ForYou);
         card.Detail.ShouldNotBeNull().ShouldContain("ended without a decision");
         card.Detail.ShouldContain(LongCommand);
+        if (how != "bound")
+        {
+            card.Detail.ShouldContain("ends by itself at ");
+            _time.Advance(asked + Patience - TimeSpan.FromSeconds(1) - _time.GetUtcNow());
+            _cards.Look(_time.GetUtcNow(), Patience);
+            Card().Bin.ShouldBe(CardBin.ForYou);
+            _time.Advance(TimeSpan.FromSeconds(1));
+        }
+        _cards.Look(_time.GetUtcNow(), Patience);
+
+        var rung = Card();
+        (rung.Id, rung.Bin).ShouldBe((id, CardBin.Ring));
+        rung.Detail.ShouldNotBeNull().ShouldContain("ended without a decision");
+        rung.Detail.ShouldNotContain("ends by itself at ");
+    }
+
+    [Fact]
+    public async Task ACutOffPromptThatNoLookHasSeenStandingDoesNotRing()
+    {
+        using var closed = new CancellationTokenSource();
+        var held = _asks.HoldAsync(Bash(), closed.Token);
+        await closed.CancelAsync();
+        await held;
+
+        _time.Advance(Patience);
+        _cards.Look(_time.GetUtcNow(), Patience);
+
+        Card().Bin.ShouldBe(CardBin.ForYou);
+    }
+
+    [Fact]
+    public async Task AQuestionCutOffStaysRinging()
+    {
+        using var closed = new CancellationTokenSource();
+        var held = _asks.HoldAsync(Question(), closed.Token);
+        await closed.CancelAsync();
+        await held;
+
+        _time.Advance(SessionAsks.Settles);
+        _asks.Looked(_time.GetUtcNow(), [new ClaudeAgentRow(Row, Session, 4, "/work", "background", "w", "waiting", "working", null, null)]);
+
+        Card().Bin.ShouldBe(CardBin.Ring);
+        Card().Detail.ShouldNotBeNull().ShouldContain("ended without a decision");
+    }
+
+    [Fact]
+    public async Task ALaterPromptOfTheSameSessionClosesTheCardOfOneCutOffBefore()
+    {
+        using var closed = new CancellationTokenSource();
+        var first = _asks.HoldAsync(Bash(), closed.Token);
+        var earlier = Card().Id;
+        await closed.CancelAsync();
+        await first;
+
+        // Side by side with the first: both may stand.
+        var beside = _asks.HoldAsync(Bash(), Ct);
+        _state.Cards(openOnly: true).Count(c => c.Kind == CardKinds.SessionAsk).ShouldBe(2);
+
+        _time.Advance(SessionAsks.Settles);
+        var next = _asks.HoldAsync(Bash(), Ct);
+
+        var ended = _state.Cards().Single(c => c.Id == earlier);
+        ended.State.ShouldBe(CardState.Closed);
+        ended.Outcome.ShouldNotBeNull().ShouldEndWith(", the session went on");
+        _state.Cards(openOnly: true).Count(c => c.Kind == CardKinds.SessionAsk).ShouldBe(2);
+        _asks.Stop();
+        await Task.WhenAll(beside, next);
     }
 
     [Fact]

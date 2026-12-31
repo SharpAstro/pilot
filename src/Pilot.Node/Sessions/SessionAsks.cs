@@ -49,8 +49,9 @@ public sealed record SessionAskChange(SessionAsk Ask, SessionAskEnd? End, string
 /// <summary>
 /// An ask that ended without an answer and still takes one (pilot #2243). <paramref name="MayStand"/>: the node no longer holds its
 /// hook but the prompt may still stand (a restart, the bound, a closed request). Otherwise the session went on, at <paramref name="EndedAt"/>.
+/// <paramref name="Standing"/>: a look has since seen the session still at that prompt, and no answer to it is on its way.
 /// </summary>
-public sealed record LateAsk(SessionAsk Ask, bool MayStand, DateTimeOffset? EndedAt);
+public sealed record LateAsk(SessionAsk Ask, bool MayStand, DateTimeOffset? EndedAt, bool Standing = false);
 
 /// <summary>
 /// The permission prompts and questions of the node's own background sessions (pilot #2243): the node holds the session's
@@ -75,20 +76,23 @@ public sealed class SessionAsks
     private readonly HookBook hooks;
     private readonly TimeProvider time;
     private readonly string? file;
+    private readonly TextWriter error;
 
-    public SessionAsks(HookBook hooks, TimeProvider time, string? file = null)
+    /// <param name="hooks">The hooks' state, told of each answer.</param>
+    /// <param name="time">The clock.</param>
+    /// <param name="file">The store (<see cref="FileIn"/>), read here; null keeps none.</param>
+    /// <param name="error">Where a store that cannot be read or written is said; null says it nowhere.</param>
+    public SessionAsks(HookBook hooks, TimeProvider time, string? file = null, TextWriter? error = null)
     {
         this.hooks = hooks;
         this.time = time;
         this.file = file;
+        this.error = error ?? TextWriter.Null;
         Load();
     }
 
     /// <summary>The store's file, in <paramref name="dataFolder"/>.</summary>
     public static string FileIn(string dataFolder) => Path.Combine(dataFolder, "session-asks.json");
-
-    /// <summary>Where this says what it would have said on stderr; nothing for one built without.</summary>
-    public TextWriter Error { get; set; } = TextWriter.Null;
 
     /// <summary>The ids of a session: the one asked about and its earlier ones, so a grant follows a resume.</summary>
     public Func<string, IReadOnlyCollection<string>> IdsOf { get; set; } = id => [id];
@@ -176,6 +180,7 @@ public sealed class SessionAsks
             Guid.NewGuid().ToString("N")[..12], sessionId, ClaudeAgentsJson.Text(hook, "agent_id") is { Length: > 0 } agent ? agent : null, tool, input,
             tool == PendingAsk.QuestionTool && input.ValueKind == JsonValueKind.Object ? StreamSession.QuestionsOf(input) : null, time.GetUtcNow());
         var open = new Open(ask);
+        List<SessionAsk> before;
         lock (_gate)
         {
             if (_stopping)
@@ -183,8 +188,20 @@ public sealed class SessionAsks
                 return null;
             }
             _open.Add(ask.Id, open);
+            // One cut off before, of the same asker, has ended: it asks something else now. One of the same moment may stand beside this
+            // one, as calls run side by side, so that is left to the looks.
+            before = [.. _late.Values.Where(e => e is { EndedAt: null, Claimed: false } && e.Ask.SessionId == sessionId && e.Ask.AgentId == ask.AgentId
+                && ask.At - e.Ask.At >= Settles).Select(e => e.Ask)];
+            foreach (var earlier in before)
+            {
+                _late[earlier.Id].EndedAt = ask.At;
+            }
         }
         Save();
+        foreach (var earlier in before)
+        {
+            Changed?.Invoke(new SessionAskChange(earlier, SessionAskEnd.GoneOn, "the session went on to another prompt"));
+        }
         Changed?.Invoke(new SessionAskChange(ask, null, null));
         await using var bound = time.CreateTimer(_ => End(ask.Id, SessionAskEnd.Bound, $"no answer in {Waited.Say(Bound)}"), null, Bound, Timeout.InfiniteTimeSpan);
         using var abort = closed.Register(() => End(ask.Id, SessionAskEnd.Closed, "Claude Code closed the request"));
@@ -335,7 +352,7 @@ public sealed class SessionAsks
         lock (_gate)
         {
             Expire();
-            return _late.TryGetValue(askId, out var e) ? new LateAsk(e.Ask, e.EndedAt is null, e.EndedAt) : null;
+            return _late.TryGetValue(askId, out var e) ? new LateAsk(e.Ask, e.EndedAt is null, e.EndedAt, e is { EndedAt: null, SaidStanding: true, Claimed: false }) : null;
         }
     }
 
@@ -589,7 +606,7 @@ public sealed class SessionAsks
         {
             // Only the kind: the file holds tool inputs.
             _late.Clear();
-            Error.WriteLine($"session asks: could not read {file} ({ex.GetType().Name})");
+            error.WriteLine($"session asks: could not read {file} ({ex.GetType().Name})");
         }
     }
 
@@ -642,7 +659,7 @@ public sealed class SessionAsks
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                Error.WriteLine($"session asks: could not write {file} ({ex.GetType().Name})");
+                error.WriteLine($"session asks: could not write {file} ({ex.GetType().Name})");
             }
         }
     }

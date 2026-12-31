@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using Pilot.Contracts;
+using Pilot.Node.Sessions;
 using Shouldly;
 using Xunit;
 
@@ -161,6 +162,27 @@ public sealed class HttpHookInstallTests : IDisposable
         Check(setup, "Claude Code hooks").Ok.ShouldBeTrue();
         Check(setup, "Merge guard").Ok.ShouldBeTrue();
         File.ReadAllText(settings).ShouldContain(Url(NodeWire.HooksRoute));
+    }
+
+    [Fact]
+    public async Task AnOlderPilotsShortPermissionRequestHookIsSaidAsThatAndReplaced()
+    {
+        var (setup, settings) = Setup(Both(Theirs));
+        var held = $"\"timeout\": {(int)SessionAsks.HookTimeout.TotalSeconds}";
+        var text = File.ReadAllText(settings);
+        text.ShouldContain(held);
+        File.WriteAllText(settings, text.Replace(held, "\"timeout\": 2", StringComparison.Ordinal));
+
+        var hooks = Check(setup, "Claude Code hooks");
+        (hooks.Ok, hooks.Fix).ShouldBe((false, "Replace hooks"));
+        hooks.Line.ShouldContain("PermissionRequest");
+        hooks.Line.ShouldNotContain("are not in");
+
+        (await setup.FixAsync(NodeSetup.HooksKey, TestContext.Current.CancellationToken)).ShouldBeNull();
+        Check(setup, "Claude Code hooks").Ok.ShouldBeTrue();
+
+        File.WriteAllText(settings, HookCommands.Remove(File.ReadAllText(settings)));
+        Check(setup, "Claude Code hooks").Line.ShouldContain("are not in");
     }
 
     [Fact]

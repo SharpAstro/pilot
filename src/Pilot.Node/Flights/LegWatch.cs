@@ -2969,6 +2969,10 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
     /// <summary>The button that answers a waiting session in words (#2243).</summary>
     internal const string AnswerLabel = "Answer it";
 
+    /// <summary>Whether <paramref name="choice"/> of <paramref name="card"/> is the answer in words to a question a session asked in words (#2243): the person's to give.</summary>
+    internal static bool IsAnswerInWords(CardRow card, CardChoice choice) =>
+        card.Kind is CardKinds.SessionWaiting or Waiting && choice is { Verb: Verbs.Say, AsksFor: not null } && choice.Target.StartsWith(Verbs.SessionTargetPrefix, StringComparison.Ordinal);
+
     /// <summary>The words' choice of a session the node started that asks in words: a say to it, which is its next turn.</summary>
     private static CardChoice AnswerChoice(SessionRow session) =>
         new() { Label = AnswerLabel, Verb = Verbs.Say, Target = Verbs.SessionTarget(session.Id), AsksFor = "Your answer" };

@@ -164,7 +164,8 @@ public sealed class LateAnswerTests
         await using var _ = node;
         var card = Card(node);
         card.State.ShouldBe(CardState.Open);
-        card.Bin.ShouldBe(CardBin.Ring);
+        // Seconds old, so it does not ring yet: SessionAskCardTests holds the patience.
+        card.Bin.ShouldBe(CardBin.ForYou);
         card.Detail.ShouldNotBeNull().ShouldContain("ended without a decision");
         card.Detail.ShouldContain("restarts its turn");
         card.Detail.ShouldContain("rm -rf $X");

@@ -950,14 +950,15 @@ public sealed class SessionMessenger(NodeState state, SessionTracker tracker, IS
         // stops the session first, so it cut the turn short, and Claude Code then woke a copy on the person's default model and effort,
         // which the model check found and copied again (#1555: PIL1521's worker, 2026-12-01 12:39, two duplicate workers). The words
         // go to the running job instead, as for a Working row.
-        if (row.State == SessionState.Idle && tracker.Profile.JobTempo(row.SessionId) == ClaudeProfile.ActiveTempo)
+        // One that reported blocked reads as waiting from the report on, before its turn has ended (#2243).
+        if ((row.State == SessionState.Idle || AsksInWords(row)) && tracker.Profile.JobTempo(row.SessionId) == ClaudeProfile.ActiveTempo)
         {
             if (compact)
             {
                 // A compaction is only ever the session's next turn: relayed it would be a peer's words, and the callers would record it done.
                 throw new SessionDeliveryException($"{row.Name} is working, not idle: a compaction is only ever its next turn, never words said into one");
             }
-            await log.WriteLineAsync($"{row.Name} ({row.Id}): Claude Code shows its job in a turn (tempo {ClaudeProfile.ActiveTempo}) though its row reads idle; not stopped or resumed, the words go to it");
+            await log.WriteLineAsync($"{row.Name} ({row.Id}): Claude Code shows its job in a turn (tempo {ClaudeProfile.ActiveTempo}) though its row reads {row.State.ToString().ToLowerInvariant()}; not stopped or resumed, the words go to it");
             await log.FlushAsync(CancellationToken.None);
             return null;
         }

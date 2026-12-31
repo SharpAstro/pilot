@@ -107,7 +107,7 @@ public static partial class NodeApp
         builder.Services.AddSingleton(services =>
         {
             var tracker = services.GetRequiredService<SessionTracker>();
-            var asks = new SessionAsks(services.GetRequiredService<HookBook>(), services.GetRequiredService<TimeProvider>(), SessionAsks.FileIn(options.DataFolder))
+            var asks = new SessionAsks(services.GetRequiredService<HookBook>(), services.GetRequiredService<TimeProvider>(), SessionAsks.FileIn(options.DataFolder), logWriter)
             {
                 IdsOf = id => services.GetRequiredService<NodeState>().Sessions().FirstOrDefault(r => r.SessionId == id || r.EarlierSessionIds?.Contains(id) == true)
                     is { } row ? [row.SessionId, .. row.EarlierSessionIds ?? []] : [id],

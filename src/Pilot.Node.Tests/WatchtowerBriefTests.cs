@@ -371,6 +371,14 @@ public class WatchtowerBriefTests
     }
 
     [Fact]
+    public void TheBriefTellsItToAnswerASessionsQuestionInWordsOnlyWithTheirWords()
+    {
+        var brief = Brief();
+        brief.ShouldContain("`mcp__pilot__answer <card> \"Answer it\" <their answer> --why \"<their words, quoted>\"`");
+        brief.ShouldContain("the node refuses it without their words");
+    }
+
+    [Fact]
     public void TheBriefSaysHowToDismissACardAtTheirWord()
     {
         var brief = Brief();

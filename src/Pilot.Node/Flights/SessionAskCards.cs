@@ -8,12 +8,12 @@ namespace Pilot.Node.Flights;
 /// <summary>
 /// One card for every ask the node holds (<see cref="SessionAsks"/>, pilot #2243), answered by its buttons, by the person in the
 /// watchtower's chat or from the phone, so nobody opens the session. A question rings at once. A permission prompt stands in For you,
-/// silent, and rings only once it has outlasted Claude Code's own limit (#2086, <see cref="Look"/>): one that ends by itself bothers
-/// nobody. The card closes with the ask's end. No investigator is started for it: only the person can answer.
+/// silent, and rings only once it has outlasted Claude Code's own limit (#2086, <see cref="Look"/>), held or cut off: one that ends by
+/// itself bothers nobody. The card closes with the ask's end. No investigator is started for it: only the person can answer.
 /// <para>
 /// An ask that ended without an answer still takes one (<see cref="SessionAsks.Late"/>). One whose session went on has its card closed,
-/// and a late answer is taken all the same. One the node merely stopped holding (a restart, the bound) keeps its card, which rings once
-/// the session is seen to still stand at the prompt.
+/// and a late answer is taken all the same. One the node merely stopped holding (a restart, the bound) keeps its card, which says so once
+/// the session is seen to still stand at the prompt, and rings by the same patience.
 /// </para>
 /// </summary>
 public sealed partial class SessionAskCards(NodeState state, SessionAsks asks, TimeProvider time)
@@ -49,8 +49,8 @@ public sealed partial class SessionAskCards(NodeState state, SessionAsks asks, T
             .ToHashSet(StringComparer.Ordinal);
 
     /// <summary>
-    /// Raises the card of an ask that opened, rings that of one cut off whose session still stands at it, closes that of one that was
-    /// answered or whose session went on. An ask cut off otherwise (closed, the bound, the node stopping) keeps its card as it is.
+    /// Raises the card of an ask that opened, says on that of one cut off that its session still stands at it (<see cref="Look"/> rings
+    /// it), closes that of one that was answered or whose session went on. An ask cut off otherwise (closed, the bound, the node stopping) keeps its card as it is.
     /// </summary>
     public void Changed(SessionAskChange change)
     {
@@ -58,7 +58,7 @@ public sealed partial class SessionAskCards(NodeState state, SessionAsks asks, T
         {
             if (CardOf(change.Ask.Id) is { } standing)
             {
-                state.UpdateCard(standing.Id, standing.Title, CutDetail(change.Ask, RowOf(change.Ask)), standing.Choices, standing.Link, bin: CardBin.Ring);
+                state.UpdateCard(standing.Id, standing.Title, CutDetail(change.Ask, RowOf(change.Ask)), standing.Choices, standing.Link);
             }
         }
         else if (change.End is null)
@@ -87,12 +87,12 @@ public sealed partial class SessionAskCards(NodeState state, SessionAsks asks, T
         }
         state.ReopenCard(card.Id, refusedAnswer: false);
         var detail = card.Detail ?? "";
-        if (detail.IndexOf("\n\n" + NotDelivered, StringComparison.Ordinal) is var at and >= 0)
-        {
-            detail = detail[..at];
-        }
-        state.UpdateCard(card.Id, card.Title, $"{detail}\n\n{NotDelivered}{reason}", card.Choices, card.Link);
+        state.UpdateCard(card.Id, card.Title, $"{detail[..^FailureOn(card).Length]}\n\n{NotDelivered}{reason}", card.Choices, card.Link);
     }
+
+    // The paragraph on the card that says its last answer did not arrive, with the blank line before it; empty when there is none.
+    private static string FailureOn(CardRow card) =>
+        card.Detail is { } detail && detail.IndexOf("\n\n" + NotDelivered, StringComparison.Ordinal) is var at and >= 0 ? detail[at..] : "";
 
     /// <summary>A late answer is with the session: its card, if open, closes with how it was answered.</summary>
     public void SentLate(string askId, string outcome)
@@ -119,8 +119,8 @@ public sealed partial class SessionAskCards(NodeState state, SessionAsks asks, T
     }
 
     /// <summary>
-    /// Rings the card of every held permission prompt that has stood for <paramref name="patience"/>, and closes a card whose ask is
-    /// gone: neither held nor taking a late answer any more.
+    /// Rings the card of every permission prompt that has stood for <paramref name="patience"/>, held or cut off and since seen still
+    /// standing, and closes a card whose ask is gone: neither held nor taking a late answer any more.
     /// </summary>
     public void Look(DateTimeOffset now, TimeSpan patience)
     {
@@ -133,9 +133,14 @@ public sealed partial class SessionAskCards(NodeState state, SessionAsks asks, T
             }
             else
             {
-                if (card.Answering is null && LateOf(card) is null)
+                var late = LateOf(card);
+                if (card.Answering is null && late is null)
                 {
                     state.CloseCard(card.Id, "the ask is gone: it ended, or the node was restarted since", "node");
+                }
+                else if (card is { Bin: CardBin.ForYou, Answering: null } && late is { Standing: true } && now - late.Ask.At >= patience)
+                {
+                    state.UpdateCard(card.Id, card.Title, CutDetail(late.Ask, RowOf(late.Ask)) + FailureOn(card), card.Choices, card.Link, bin: CardBin.Ring);
                 }
                 continue;
             }
@@ -286,6 +291,10 @@ public sealed partial class SessionAskCards(NodeState state, SessionAsks asks, T
             $"{Who(ask, row)}: the request for your answer ended without a decision, and the session still stands at it.",
             "An answer stops its process and restarts its turn with your answer; its name, model and jobs stay.",
         };
+        if (!ask.IsQuestion && time.GetUtcNow() < ask.At + SafetyCheckEnds)
+        {
+            parts.Add($"If it is Claude Code's own safety check, it ends by itself at {Clock(ask.At + SafetyCheckEnds)} and the session works another way.");
+        }
         if ((ask.IsQuestion ? AskCardParts.QuestionsDetail(ask.Questions) : AskCardParts.Call(ask.Input)) is { Length: > 0 } call)
         {
             parts.Add(call);

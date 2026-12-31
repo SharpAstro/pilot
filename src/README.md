@@ -4012,8 +4012,10 @@ and the banner has **Show the card** instead. A person's own session keeps its l
 
 **Answer it** takes words and sends them as a `say`. A session that waits by its own blocked report has ended its turn and is
 idle in the agents listing, so it is resumed with the words as an idle one is, and they are its next turn (a say relayed to
-one at a standing prompt changes nothing). The blocked report is dropped with the answer, also when the watchtower pressed
-it with the person's words, so the card does not come back.
+one at a standing prompt changes nothing); one whose turn has not ended yet gets them relayed into it. The blocked report is dropped with the answer, also when the watchtower pressed
+it with the person's words, so the card does not come back. The answer is the person's: the watchtower's press is refused
+unless `--why` quotes what the person said to it in that turn, any other session's is refused, and so is one over a remote
+connection. The card's other choices and its dismissal go as before.
 
 **Held prompts** (pilot #2243). The node holds the PermissionRequest hook of a session it started and answers it with
 what the person decides, so nobody opens the session:
@@ -4048,8 +4050,9 @@ data folder (owner-only, and the input, which can hold a secret, goes to no log)
   answer`, or the watchtower with the person's words) and goes to the session as a say that says it came late.
 - **The hold is gone but the prompt still stands** (the node restarted, the 12 hour bound passed, the request was closed,
   or a session started before the update cancelled its hook at 2 s): the card stays, and at the next look that finds the
-  session still `waiting` it rings and says that the request ended without a decision. If the look finds it went on or
-  gone, the card closes as above.
+  session still `waiting` it says that the request ended without a decision. It rings by the same patience as a held one:
+  a permission prompt once it is 2 min 30 s old, a question at once. If a look finds that the session went on or is gone,
+  or the same session asks something else 10 s or more after it, the card closes as above.
 - **Why a plain say is not enough:** `pilot say` to a background session at a prompt reports `relayed` and the session
   stays blocked (measured on 2.1.358). Ending its process and resuming it with the words frees it: the call reads as
   `[Tool call interrupted: ...]` and the words are its next turn. So an answer to such an ask stops the session's process
@@ -4068,7 +4071,7 @@ data folder (owner-only, and the input, which can hold a secret, goes to no log)
 - **For how long:** a minute under the 12 hours that the entry's `timeout` allows, on the HTTP and the command form
   alike; `pilot-node hook` waits that long for this event only, and every other event keeps 2 s. An install made before
   has the 2 s timeout until setup or `hooks install` writes the new entry: Claude Code then closes the request after 2 s,
-  which ends the ask, and the prompt stays in the session.
+  which ends the ask, and the prompt stays in the session. The setup check says so and offers **Replace hooks**.
 - **How it ends, once each:** answered; the request closed; a `Stop`, `StopFailure`, `UserPromptSubmit`, `SessionStart`
   or `SessionEnd` hook of the session (not a subagent's; a `PreToolUse` is no sign, as calls run side by side); two looks
   of the tracker in a row, each more than 10 s after the hook, that find the session unlisted, without a process or with a

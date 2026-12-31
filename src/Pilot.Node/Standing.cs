@@ -354,6 +354,9 @@ public sealed record Standing(StandingKind Kind, string? Flight = null, string? 
     /// <summary>What a session is told when it sends <see cref="Verbs.AnswerAsk"/> for a session.</summary>
     public const string SessionAskIsThePersons = $"{Verbs.AnswerAsk} is the person's: a session's permission prompts and questions are theirs to answer, and no session answers its own or another's";
 
+    /// <summary>What a session is told when it answers, by its card, a question that a session asked in words.</summary>
+    public const string WaitingAnswerIsThePersons = "a session's question is the person's to answer: the watchtower gives their words once they said them in its chat, quoted in --why, and no session answers its own or another's";
+
     /// <summary>What a session is told when it sends <see cref="Verbs.RevokeAllow"/>: the always-allow list is the person's, as the answers that grow it are.</summary>
     public const string AllowListIsThePersons = $"{Verbs.RevokeAllow} is the person's: the watchtower's always-allow rules are theirs to keep and to drop";
 
@@ -371,12 +374,17 @@ public sealed record Standing(StandingKind Kind, string? Flight = null, string? 
     private static bool AnswersSessionAsk(CommandRequest command, NodeState state) =>
         command.Verb is Verbs.Answer or Verbs.Dismiss && CardOf(command, state) is { Kind: CardKinds.SessionAsk };
 
+    /// <summary>Whether <paramref name="command"/> answers, on its open card, a question a session asked in words (#2243); the card's other choices (a fresh worker) and its dismissal answer nothing.</summary>
+    private static bool AnswersInWords(CommandRequest command, NodeState state) =>
+        command.Verb == Verbs.Answer && CardOf(command, state) is { State: CardState.Open } card
+        && NodeCommands.ChoiceOf(card, command.Args ?? []) is { } choice && LegWatch.IsAnswerInWords(card, choice);
+
     /// <summary>
-    /// Whether <paramref name="command"/> decides, by a card, what a session or the script review was not allowed by itself: what the watchtower or a session's ask waits on, a command that was refused to it, or a script to run
+    /// Whether <paramref name="command"/> decides, by a card, what a session or the script review was not allowed by itself: what the watchtower or a session's ask or question waits on, a command that was refused to it, or a script to run
     /// anyway. It is the person's, and remotely it needs more than a press (<see cref="Remote.RemoteRules"/>).
     /// </summary>
     public static bool OverrulesOrAnswersForYou(CommandRequest command, NodeState state) =>
-        AnswersWatchtowerAsk(command, state) || AnswersSessionAsk(command, state) || IsRefusedRun(command, state) || IsRunAnyway(command, state);
+        AnswersWatchtowerAsk(command, state) || AnswersSessionAsk(command, state) || AnswersInWords(command, state) || IsRefusedRun(command, state) || IsRunAnyway(command, state);
 
     /// <summary>
     /// Whether <paramref name="command"/> dismisses an open card that its own sender raised with <see cref="Verbs.Raise"/> (pilot #2220): never an assistant's
@@ -443,6 +451,8 @@ public sealed record Standing(StandingKind Kind, string? Flight = null, string? 
             // if a session had sent it (DE1's question answered from SE1's chat, 2026-11-12). A session there says that it is one.
             case not (StandingKind.Person or StandingKind.Grant) when AnswersSessionAsk(command, state):
                 return SessionAskIsThePersons;
+            case not (StandingKind.Person or StandingKind.Grant) when AnswersInWords(command, state):
+                return WaitingAnswerIsThePersons;
             case not (StandingKind.Person or StandingKind.Grant) when AnswersWatchtowerAsk(command, state):
                 return command.Target.StartsWith(Verbs.SessionTargetPrefix, StringComparison.Ordinal) ? SessionAskIsThePersons : AskIsThePersons;
             case not (StandingKind.Person or StandingKind.Grant) when command.Verb == Verbs.RevokeAllow:

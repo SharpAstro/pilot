@@ -137,10 +137,9 @@ public sealed class WaitingCardTests
         card.Summary.ShouldNotBeNull().ShouldNotContain("its own session");
     }
 
-    [Theory]
-    [InlineData("gui", false)]
-    [InlineData("du1-watchtower", true)]
-    public async Task TheAnswersWordsAreTheSessionsNextTurnAndItsCardDoesNotComeBack(string who, bool agent)
+    // The watchtower's press of it, with the person's words and without: PersonsWordTests.
+    [Fact]
+    public async Task TheAnswersWordsAreTheSessionsNextTurnAndItsCardDoesNotComeBack()
     {
         const string name = "du1-tia1-asks";
         await using var node = await NodeHarness.StartAsync(Ct);
@@ -161,7 +160,7 @@ public sealed class WaitingCardTests
         await watch.LookAsync(Ct);
         var card = node.State.Cards(openOnly: true).Where(c => c.Kind == CardKinds.SessionWaiting).ShouldHaveSingleItem();
 
-        var result = (await node.Client.SendAsync(new CommandRequest { Verb = Verbs.Answer, Target = Verbs.CardTarget(card.Id), Args = ["Answer it", "the left one"], Who = who, Agent = agent }, Ct))
+        var result = (await node.Client.SendAsync(new CommandRequest { Verb = Verbs.Answer, Target = Verbs.CardTarget(card.Id), Args = ["Answer it", "the left one"], Who = "gui" }, Ct))
             .Response.ShouldNotBeNull();
 
         result.Error.ShouldBeNull();

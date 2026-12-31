@@ -171,6 +171,26 @@ public static class HookCommands
         return Equivalent(settings, updated) ? settings : updated;
     }
 
+    /// <summary>
+    /// Whether <paramref name="settings"/> lack nothing of what <see cref="Install"/> writes but the PermissionRequest entry's timeout: an
+    /// install made before the node held prompts (pilot #2243), whose requests Claude Code closes after seconds.
+    /// </summary>
+    public static bool OnlyHoldsTooShort(string settings, string nodePath, string? socket, int port = 0, string? token = null)
+    {
+        const string Held = "PermissionRequest";
+        var root = Parse(settings);
+        if (root["hooks"] is not JsonObject hooks || hooks[Held] is not JsonArray entries)
+        {
+            return false;
+        }
+        foreach (var handler in entries.OfType<JsonObject>().Select(e => e["hooks"]).OfType<JsonArray>().SelectMany(a => a).Where(IsOurs).OfType<JsonObject>())
+        {
+            handler["timeout"] = (int)TimeoutOf(Held).TotalSeconds;
+        }
+        var held = Write(root);
+        return !Equivalent(settings, held) && ReferenceEquals(Install(held, nodePath, socket, port, token), held);
+    }
+
     /// <summary><paramref name="settings"/> without pilot's hooks, an event left with none dropped, and nothing else touched.</summary>
     public static string Remove(string settings)
     {

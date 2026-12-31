@@ -376,7 +376,9 @@ public sealed class SessionAsksTests : IDisposable
         new SessionAsks(_book, _time, StoreFile).Late("b").ShouldBeNull();
 
         File.WriteAllText(StoreFile, "not json");
-        new SessionAsks(_book, _time, StoreFile).Late("a").ShouldBeNull();
+        var said = new StringWriter();
+        new SessionAsks(_book, _time, StoreFile, said).Late("a").ShouldBeNull();
+        said.ToString().ShouldContain("could not read");
     }
 
     [Fact]

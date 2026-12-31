@@ -1561,8 +1561,7 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
     {
         CommandResult result;
         // A waiting session answered in words on its card (#2243): taken before the say, which resumes it under a new row state.
-        var answered = choice is { Verb: Verbs.Say, AsksFor: not null } && card.Kind is CardKinds.SessionWaiting or LegWatch.Waiting
-            && choice.Target.StartsWith(Verbs.SessionTargetPrefix, StringComparison.Ordinal)
+        var answered = LegWatch.IsAnswerInWords(card, choice)
             ? state.Sessions().FirstOrDefault(s => s.Id == choice.Target[Verbs.SessionTargetPrefix.Length..])
             : null;
         var answeredAt = answered is null ? default : Get<TimeProvider>().GetUtcNow();
