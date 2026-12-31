@@ -70,6 +70,9 @@ public static partial class SessionRoles
     [GeneratedRegex(@"^[a-z]{2}[0-9]+-review-[a-z0-9-]+-[0-9]+$", RegexOptions.CultureInvariant)]
     private static partial Regex PrReviewerName();
 
+    /// <summary>Whether a session name is a PR reviewer's.</summary>
+    public static bool IsPrReviewerName(string? name) => name is { Length: > 0 } && PrReviewerName().IsMatch(name);
+
     /// <summary>A design's designer as the node names it, <c>&lt;machine&gt;-dsn&lt;n&gt;-designer</c> (<c>de1-dsn3-designer</c>).</summary>
     [GeneratedRegex(@"^[a-z]{2}[0-9]+-dsn([0-9]+)-designer$", RegexOptions.CultureInvariant)]
     private static partial Regex DesignerName();
@@ -127,7 +130,7 @@ public static partial class SessionRoles
         }
 
         // <machine>-review-<repo>-<n> reviews a PR of any repo (#113), and flies no flight.
-        if (name is { Length: > 0 } && PrReviewerName().IsMatch(name))
+        if (IsPrReviewerName(name))
         {
             return new SessionRoleInfo(SessionRole.Reviewer, null, null, null);
         }

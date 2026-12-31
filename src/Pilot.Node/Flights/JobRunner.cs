@@ -1511,6 +1511,10 @@ public sealed partial class JobRunner(NodeState state, NodeOptions options, Time
         return state.Complete(command, null, way: widened ? "with the repo's Invariant guards (Category=Invariant), as a leg's check runs them" : null, made: jobId);
     }
 
+    /// <summary>Why <see cref="Run"/> would not take <paramref name="line"/> in <paramref name="cwd"/>, as far as those two say it; null when they say nothing against it. For whoever asks the person first.</summary>
+    internal static string? WhyNot(string line, string cwd) =>
+        SleepOnly.Refusal(line) ?? GitBash.Refusal(line) ?? TestRunner.Refusal(line, cwd) ?? (CheckScope.WholeSuite(line) is { } whole ? $"{whole} runs a whole test suite, which CI does on the PR: name the tests to run" : null);
+
     /// <summary>How many GUI jobs may run at once on this node (setting gui-slots); 0 turns the lane off. Live.</summary>
     public int GuiSlots { get; set; } = 1;
 

@@ -383,11 +383,11 @@ public sealed class FlightArchiveSweepTests : IDisposable
         (await sweep.SweepAsync(Ct)).ShouldBe(1);
         state.RestoreFlight("TIA1").RestoredAt.ShouldBe(Now);
 
-        time.Now = Now.AddDays(6);
+        time.Now = Now + NodeSettings.DefaultArchiveLandedAfter - TimeSpan.FromHours(1);
         (await sweep.SweepAsync(Ct)).ShouldBe(0);
         state.Flights().Select(f => f.Code).ShouldBe(["TIA1"]);
 
-        time.Now = Now.AddDays(7).AddMinutes(1);
+        time.Now = Now + NodeSettings.DefaultArchiveLandedAfter + TimeSpan.FromMinutes(1);
         (await sweep.SweepAsync(Ct)).ShouldBe(1);
         state.Flights().ShouldBeEmpty();
     }

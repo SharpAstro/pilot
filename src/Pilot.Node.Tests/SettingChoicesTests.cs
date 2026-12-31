@@ -16,7 +16,8 @@ public sealed class SettingChoicesTests
     private static bool Walks(string key)
     {
         var (_, _, choices) = NodeSettingsCommands.Describe(key);
-        return choices.Length > 0 && !NodeSettingsCommands.Many(key) && !NodeSettings.IsSecret(key);
+        // Remote connections are not allowed before this machine is signed in and known to the relay: RemoteSettingsTests walks them.
+        return choices.Length > 0 && !NodeSettingsCommands.Many(key) && !NodeSettings.IsSecret(key) && key != NodeSettings.RemoteConnectionsKey;
     }
 
     // What a press on a choice sends: a role's range is the pair as both ends.

@@ -7,9 +7,8 @@ public sealed partial class PrReviews
     /// <summary>Why an earlier review ends when a fresh one starts on the same head.</summary>
     public const string FreshReviewReason = "a fresh review started";
 
-    /// <summary>The review of <paramref name="pr"/>, the latest one, or null.</summary>
-    public PrReviewRow? Of(PrRef pr) =>
-        state.PrReviews().FirstOrDefault(r => string.Equals(r.Repo, pr.Repo, StringComparison.OrdinalIgnoreCase) && r.Number == pr.Number);
+    /// <summary>The review of <paramref name="pr"/>, the latest one, or null; one that left the live state is read from disk (#2280).</summary>
+    public PrReviewRow? Of(PrRef pr) => state.FindPrReview(pr.Repo, pr.Number);
 
     /// <summary>
     /// No session of the node's works on a PR from a fork: it would work in the files of somebody who may not push here, on this computer and

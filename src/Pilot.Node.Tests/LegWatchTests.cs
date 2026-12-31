@@ -317,7 +317,7 @@ public sealed class LegWatchTests
         await _watch.LookAsync(Ct);
 
         ResumedEarlyOnce();
-        Handled().Single(c => c.Kind == "worker-resumed").Detail.ShouldNotBeNull().ShouldContain("a@example.org");
+        Handled().Single(c => c.Kind == "worker-resumed").Detail.ShouldNotBeNull().ShouldSatisfyAllConditions(d => d.ShouldContain("another Claude account"), d => d.ShouldNotContain("@"));
     }
 
     [Fact]

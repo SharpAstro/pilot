@@ -227,6 +227,165 @@ public sealed class WatchtowerModelSwitchTests : IDisposable
     }
 
     [Fact]
+    public async Task ARestartForAnotherClaudeAccountIsNoSwitchAndOneStillToComeIsToldAsEver()
+    {
+        var login = new AccountRow { Email = "ada@example.org", Organization = "Example" };
+        _tower.Account = () => login;
+        await UpAndIdleAsync();
+        SwitchTo("opus-high").Ok.ShouldBeTrue();
+
+        login = new AccountRow { Email = "bob@example.org", Organization = "Example" };
+        _state.PutUsage(new UsageRow { Account = login, ReadAt = _time.GetUtcNow() });
+        await _tower.LookAsync(Ct);
+
+        _launcher.Started.Count.ShouldBe(2);
+        RanOn(_launcher.Started[1].Arguments, "sonnet", "medium");
+        _launcher.Process(1).Said.ShouldBeEmpty();
+        _launcher.Process(1).Emit(Init(_launcher.SessionOf(1)));
+        await Until(() => Row().State == SessionState.Idle, "it to be up again");
+
+        await _tower.LookAsync(Ct);
+
+        _launcher.Started.Count.ShouldBe(3);
+        RanOn(_launcher.Started[2].Arguments, "opus", "high");
+        _launcher.Process(2).Said.ShouldHaveSingleItem().ShouldContain("because gui switched your model");
+    }
+
+    [Fact]
+    public async Task ARestartForAnotherClaudeAccountLeavesAHeldSwitchsWaitAsItWasSaid()
+    {
+        var login = new AccountRow { Email = "ada@example.org", Organization = "Example" };
+        _tower.Account = () => login;
+        await UpAndIdleAsync();
+        var spent = new UsageWindow { UsedPercent = 99, ResetsAt = _time.GetUtcNow() + TimeSpan.FromHours(2) };
+        _state.PutUsage(new UsageRow { Account = login, FiveHour = spent, ReadAt = _time.GetUtcNow() });
+        SwitchTo("opus-high").Ok.ShouldBeTrue();
+        await _tower.LookAsync(Ct);
+        CardRow[] Waits() => [.. _state.Cards().Where(c => c.Title.StartsWith("The watchtower waits to restart", StringComparison.Ordinal))];
+        Waits().ShouldHaveSingleItem();
+
+        login = new AccountRow { Email = "bob@example.org", Organization = "Example" };
+        _state.PutUsage(new UsageRow { Account = login, FiveHour = spent, ReadAt = _time.GetUtcNow() });
+        await _tower.LookAsync(Ct);
+        _launcher.Started.Count.ShouldBe(2);
+        await Until(() => Row().State == SessionState.Idle, "the restarted one to be idle");
+        await _tower.LookAsync(Ct);
+
+        Waits().ShouldHaveSingleItem().Outcome.ShouldNotBe(StartGate.TakenOutcome);
+        _launcher.Started.Count.ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task ARestartForAnotherAccountIsNoEndInTheLedger()
+    {
+        var login = new AccountRow { Email = "ada@example.org", Organization = "Example" };
+        _tower.Account = () => login;
+        await UpAndIdleAsync();
+
+        login = new AccountRow { Email = "bob@example.org", Organization = "Example" };
+        _state.PutUsage(new UsageRow { Account = login, ReadAt = _time.GetUtcNow() });
+        await _tower.LookAsync(Ct);
+        _launcher.Started.Count.ShouldBe(2);
+
+        // Told nothing, it has no turn that would open its account again. A node that dies now is to find it as one that was running.
+        await Until(() => Row().State == SessionState.Idle, "the restarted one to be idle");
+        _ledger.Find([Row().Id]).ShouldNotBeNull().ShouldSatisfyAllConditions(e => e.EndReason.ShouldBeNull(), e => e.EndedAt.ShouldBeNull());
+    }
+
+    [Fact]
+    public async Task AFailedSwitchGoesOnWithTheConversationFirstAndIsMadeAfterThat()
+    {
+        await UpAndIdleAsync();
+        SwitchTo("opus-high").Ok.ShouldBeTrue();
+        _launcher.Fail = new IOException("claude is not there");
+
+        await _tower.LookAsync(Ct);
+
+        _launcher.Started.ShouldHaveSingleItem();
+        _state.Cards(openOnly: true).Single(c => c.Kind == Watchtower.Down).ShouldSatisfyAllConditions(
+            c => c.Title.ShouldBe("The watchtower could not restart on its new model"),
+            c => c.Detail.ShouldNotBeNull().ShouldEndWith(" minutes, in the same conversation"));
+
+        // On what it ran on before, and told nothing.
+        _launcher.Fail = null;
+        _time.Advance(_tower.RetryAfter);
+        await _tower.LookAsync(Ct);
+
+        _launcher.Started.Count.ShouldBe(2);
+        _launcher.SessionOf(1).ShouldBe(_launcher.SessionOf(0));
+        RanOn(_launcher.Started[1].Arguments, "sonnet", "medium");
+        _launcher.Process(1).Said.ShouldBeEmpty();
+        _state.Cards(openOnly: true).ShouldNotContain(c => c.Kind == Watchtower.Down);
+
+        _launcher.Process(1).Emit(Init(_launcher.SessionOf(1)));
+        await Until(() => Row().State == SessionState.Idle, "it to be up again");
+        await _tower.LookAsync(Ct);
+
+        _launcher.Started.Count.ShouldBe(3);
+        _launcher.SessionOf(2).ShouldBe(_launcher.SessionOf(0));
+        RanOn(_launcher.Started[2].Arguments, "opus", "high");
+        _launcher.Process(2).Said.ShouldHaveSingleItem().ShouldContain("because gui switched your model");
+    }
+
+    [Fact]
+    public async Task ASayBeforeTheFailedRestartIsTriedAgainMakesItAndNoSwitch()
+    {
+        var login = new AccountRow { Email = "ada@example.org", Organization = "Example" };
+        _tower.Account = () => login;
+        await UpAndIdleAsync();
+        login = new AccountRow { Email = "bob@example.org", Organization = "Example" };
+        _state.PutUsage(new UsageRow { Account = login, ReadAt = _time.GetUtcNow() });
+        _launcher.Fail = new IOException("claude is not there");
+        await _tower.LookAsync(Ct);
+        // The node goes on with the conversation by itself, and the button says that it does not.
+        var card = _state.Cards(openOnly: true).Single(c => c.Kind == Watchtower.Down);
+        card.Detail.ShouldBe($"claude is not there; the node tries again in {_tower.RetryAfter.TotalMinutes:0} minutes, in the same conversation");
+        card.Choices.ShouldHaveSingleItem().ShouldSatisfyAllConditions(
+            c => (c.Label, c.Verb).ShouldBe(("Start a fresh watchtower now", Verbs.RestartWatchtower)),
+            c => c.Consequence.ShouldNotBeNull().ShouldContain("knows nothing of the conversation"));
+        SwitchTo("opus-high").Ok.ShouldBeTrue();
+        _launcher.Fail = null;
+
+        (await Say("are you there?")).Ok.ShouldBeTrue();
+
+        _launcher.Started.Count.ShouldBe(2);
+        RanOn(_launcher.Started[1].Arguments, "sonnet", "medium");
+        _state.Cards(openOnly: true).ShouldNotContain(c => c.Kind == Watchtower.Down);
+
+        // The switch is made once that turn and the retry time are over, and it is told of it.
+        _launcher.Process(1).Emit(Init(_launcher.SessionOf(1)));
+        _launcher.Process(1).Emit(Result);
+        await Until(() => Row().State == SessionState.Idle, "its answer to leave it idle");
+        _time.Advance(_tower.RetryAfter);
+        await _tower.LookAsync(Ct);
+
+        _launcher.Started.Count.ShouldBe(3);
+        RanOn(_launcher.Started[2].Arguments, "opus", "high");
+        _launcher.Process(2).Said.ShouldHaveSingleItem().ShouldContain("on opus at effort high");
+    }
+
+    [Fact]
+    public async Task ANodeThatStartsBeforeTheFailedRestartIsTriedAgainGoesOnWithTheConversation()
+    {
+        var login = new AccountRow { Email = "ada@example.org", Organization = "Example" };
+        _tower.Account = () => login;
+        await UpAndIdleAsync();
+        var session = Row().SessionId;
+        login = new AccountRow { Email = "bob@example.org", Organization = "Example" };
+        _state.PutUsage(new UsageRow { Account = login, ReadAt = _time.GetUtcNow() });
+        _launcher.Fail = new IOException("claude is not there");
+        await _tower.LookAsync(Ct);
+        Row().ShouldSatisfyAllConditions(r => r.State.ShouldBe(SessionState.Ended), r => r.EndedBecause.ShouldNotBeNull().ShouldBe("it exited for a restart that could not be made yet"));
+
+        var launcher = new WatchtowerStreamTests.FakeLauncher();
+        await NewTower(launcher, _roles).LookAsync(Ct);
+
+        var arguments = launcher.Started.ShouldHaveSingleItem().Arguments.ToList();
+        arguments[arguments.IndexOf("--resume") + 1].ShouldBe(session);
+        launcher.Process(0).Said.ShouldBeEmpty();
+    }
+
+    [Fact]
     public async Task ACrashResumeStartsWithTheSwitchedPair()
     {
         await UpAndIdleAsync();

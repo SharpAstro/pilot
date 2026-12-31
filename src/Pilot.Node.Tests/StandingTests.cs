@@ -98,6 +98,8 @@ public sealed class StandingTests
         }
         // One whose review went on without it has no PR any more.
         Refused("du1-fix-widget-9", Verbs.EndFix, "pr/acme/widget#9", "x").ShouldNotBeNull().ShouldContain("none any more");
+        // Nor has a reviewer whose review has left the state: it stays a PR's session, not an assistant.
+        Refused("du1-review-widget-9", Verbs.Merge, "flight/TIA1").ShouldNotBeNull().ShouldContain("a flight session (the review of PR none any more)");
 
         const string designer = "du1-dsn3-designer";
         Refused(designer, Verbs.DesignPublish, "design/DSN-3").ShouldBeNull();

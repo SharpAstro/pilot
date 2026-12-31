@@ -301,6 +301,7 @@ public static partial class CardSummaries
             CardKinds.PairAsked => "Another machine asks to be paired with this one. When you started that there, open this and type the code that its screen shows. If you did not, refuse it.",
             CardKinds.PairReply => "The code of the other machine was right. Type the one in the title there, and the two are paired.",
             CardKinds.PairCode => "This machine asked another to be paired. Type the code in the title over there, then open this and type the one that the other machine shows.",
+            CardKinds.RemoteAsk => "One of your devices asks over a remote connection for something that is yours to say. When you asked for it there just now, allow it. If you did not, block the device.",
             CardKinds.PairAgain => "This machine and another one worked together by a token of an older pilot, and no node takes one any more. If you still want that, pair the two; the card says how.",
             CardKinds.PairTurnedAway => "A machine asked to be paired while another ask waited here. Refuse that one when it is not yours, or start the pairing on this machine.",
             NodeLifecycleLog.DownKind => "The node ended with nothing logged (it was killed from outside, or its console or job closed) and was down for the minutes in the title. The card names the last line it logged. Nothing to do unless it repeats.",
