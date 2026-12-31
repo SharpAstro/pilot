@@ -742,10 +742,14 @@ public sealed partial class Watchtower : IStreamRoute
             {
                 return $"the watchtower is not running a stream session now; the next start or resume runs on {wanted}";
             }
+            if (DriftOf(owing) is not { } toCome)
+            {
+                _switchedBy = null;
+                return $"the next start goes on with its conversation on {wanted}, as it ran before";
+            }
             // That start keeps the pair it ran on, and the look after it makes the switch (RetryRestartAsync).
-            _switchedBy = DriftOf(owing) is null ? null : who;
-            return _switchedBy is null ? $"the next start goes on with its conversation on {wanted}, as it ran before"
-                : $"the next start goes on with its conversation on {RanOn(row)}, and switches to {wanted} at its next idle after that";
+            _switchedBy = who;
+            return $"the next start goes on with its conversation on {RanOn(row)}{Held(toCome.Model) ?? $", and switches to {wanted} at its next idle after that"}";
         }
         if (StreamSettingDrift(row) is not { } drift)
         {
@@ -753,10 +757,9 @@ public sealed partial class Watchtower : IStreamRoute
             return $"already on {wanted}: nothing to restart";
         }
         _switchedBy = who;
-        var held = SwitchHeld(drift.Model);
-        return held is not null
-            ? $"it runs on {RanOn(row)} now; the switch to {wanted} is held by the start gate: {held.Say}"
-            : $"it runs on {RanOn(row)} now and switches to {wanted} at its next idle, on --resume of the same session; never mid-turn";
+        return $"it runs on {RanOn(row)} now{Held(drift.Model) ?? $" and switches to {wanted} at its next idle, on --resume of the same session; never mid-turn"}";
+
+        string? Held(string? model) => SwitchHeld(model) is { } held ? $"; the switch to {wanted} is held by the start gate: {held.Say}" : null;
     }
 
     private static string RanOn(SessionRow row) => $"{row.Model ?? "its model"}{(row.Effort is null ? "" : "-" + row.Effort)}";
