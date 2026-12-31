@@ -223,6 +223,7 @@ public sealed class SettingGroupsTests
     [InlineData(NodeSettings.PackageAgeDaysKey)]
     [InlineData(NodeSettings.UpdateChannelKey)]
     [InlineData(NodeSettings.ShortcutTokenKey)]
+    [InlineData(NodeSettings.SignInKeyKey)]
     public void ASettingThatStillWorksWhateverTheOthersSayHasNoCondition(string key) =>
         NodeSettingsCommands.ConditionOf(key).ShouldBeNull();
 

@@ -141,7 +141,7 @@ public sealed class SettingsTests : IDisposable
     [InlineData("machine", "DESKTOP", "machine takes two letters and a number of up to three digits, as in DE1")]
     [InlineData("update-channel", "nightly", "update-channel takes stable or beta")]
     [InlineData("max-jobs", "0", "max-jobs takes a number, 1 to 64, auto, or auto:<n> for a ceiling of n, 1 to 64")]
-    [InlineData("colour", "blue", "there is no setting colour; there are lan, machine, repo-roots, update-channel, update-policy, max-jobs, jobs-per-repo, gui-slots, job-memory, heavy-memory, job-priority, job-plane-output, job-build-cache, lan-port, lan-loopback, start-limit, five-hour-pace, priority-repos, priority-start-limit, week-limit, week-pace, spend-alert, watchtower-compact-share, watchtower-chat-messages, watchtower-compact-idle, watchtower-compact-above, merge-method, toasts, mcp-transport, maintenance, accept-fleet-flights, autopilot, review-deep-first, user-skills, shortcut-token, repo-trackers, no-auto-merge-repos, opus-cap, review-limit, doing-lines-per-hour, one-flight-per-repo, sub-task-repos, merge-batch, pr-watch-idle, adopt-after, archive-landed-after, forget-ended-after, maintenance-every, maintenance-idle, reboot-bound, package-age-days, git-prune-days, maintenance-prune-hours, delete-landed-branches, max-go-arounds, scratch-days, designer-keep, disk-alert-gb, flight-ci-red-runs, ci-flight-jobs, autopilot-ci-grants, autopilot-stall-minutes, autopilot-investigations, stale-flight-hours, stale-pr-hours, stale-recheck-hours, stale-card-hours, stale-holds, stale-unreachable-hours, bench-cloud, bench-subscription, bench-resource-group, bench-region, bench-vm-size, bench-image, bench-spot-price, bench-monthly-cap, bench-auth, bench-sp-app-id, bench-sp-tenant, bench-sp-secret, watchtower-range, worker-range, planner-range, reviewer-range, designer-range, investigator-range, summary-model, worker-ladder")]
+    [InlineData("colour", "blue", "there is no setting colour; there are lan, machine, repo-roots, update-channel, update-policy, max-jobs, jobs-per-repo, gui-slots, job-memory, heavy-memory, job-priority, job-plane-output, job-build-cache, lan-port, lan-loopback, start-limit, five-hour-pace, priority-repos, priority-start-limit, week-limit, week-pace, spend-alert, watchtower-compact-share, watchtower-chat-messages, watchtower-compact-idle, watchtower-compact-above, merge-method, toasts, mcp-transport, maintenance, accept-fleet-flights, autopilot, review-deep-first, user-skills, sign-in-key, shortcut-token, repo-trackers, no-auto-merge-repos, opus-cap, review-limit, doing-lines-per-hour, one-flight-per-repo, sub-task-repos, merge-batch, pr-watch-idle, adopt-after, archive-landed-after, forget-ended-after, maintenance-every, maintenance-idle, reboot-bound, package-age-days, git-prune-days, maintenance-prune-hours, delete-landed-branches, max-go-arounds, scratch-days, designer-keep, disk-alert-gb, flight-ci-red-runs, ci-flight-jobs, autopilot-ci-grants, autopilot-stall-minutes, autopilot-investigations, stale-flight-hours, stale-pr-hours, stale-recheck-hours, stale-card-hours, stale-holds, stale-unreachable-hours, bench-cloud, bench-subscription, bench-resource-group, bench-region, bench-vm-size, bench-image, bench-spot-price, bench-monthly-cap, bench-auth, bench-sp-app-id, bench-sp-tenant, bench-sp-secret, watchtower-range, worker-range, planner-range, reviewer-range, designer-range, investigator-range, summary-model, worker-ladder")]
     // Invariant: the "colour" case spells out every key, so a filtered check that adds a setting runs it too.
     [Trait("Category", InvariantTraitTests.Invariant)]
     public void ASettingRefusesWhatItDoesNotTake(string key, string value, string error)
@@ -474,7 +474,7 @@ public sealed class SettingsTests : IDisposable
         };
         var services = node.App.Services;
         var commands = new NodeSettingsCommands(node.Options, node.State, services.GetRequiredService<NodeRestarter>(), setup, time,
-            services.GetRequiredService<Pilot.Node.Flights.JobRunner>(), services.GetRequiredService<RoleModels>());
+            services.GetRequiredService<Pilot.Node.Flights.JobRunner>(), services.GetRequiredService<RoleModels>(), FakeSignIn.None);
         return (commands, () => Volatile.Read(ref runs), time);
     }
 
@@ -495,7 +495,7 @@ public sealed class SettingsTests : IDisposable
         };
         var services = node.App.Services;
         var commands = new NodeSettingsCommands(node.Options, node.State, services.GetRequiredService<NodeRestarter>(), setup, TimeProvider.System,
-            services.GetRequiredService<Pilot.Node.Flights.JobRunner>(), services.GetRequiredService<RoleModels>());
+            services.GetRequiredService<Pilot.Node.Flights.JobRunner>(), services.GetRequiredService<RoleModels>(), FakeSignIn.None);
         Task<CommandResult> Trust(params string[] args) => commands.SetupAsync(new CommandRequest { Verb = Verbs.Setup, Target = Verbs.NodeTarget, Args = ["trust", .. args], Who = "tests" }, Ct);
 
         (await Trust(checkout)).Error.ShouldBeNull();
@@ -526,7 +526,7 @@ public sealed class SettingsTests : IDisposable
         };
         var services = node.App.Services;
         var commands = new NodeSettingsCommands(node.Options, node.State, services.GetRequiredService<NodeRestarter>(), setup, TimeProvider.System,
-            services.GetRequiredService<Pilot.Node.Flights.JobRunner>(), services.GetRequiredService<RoleModels>());
+            services.GetRequiredService<Pilot.Node.Flights.JobRunner>(), services.GetRequiredService<RoleModels>(), FakeSignIn.None);
         SetupCheck Check() => setup.Checks().Single(c => c.Key == NodeSetup.UserSkillsKey);
         CommandResult Set(string value) => commands.Set(new CommandRequest { Verb = Verbs.Set, Target = Verbs.NodeTarget, Args = [NodeSettings.UserSkillsKey, value], Who = "tests" });
 
@@ -830,6 +830,7 @@ public sealed class SettingsTests : IDisposable
         var data = Path.Combine(_root, "http-data");
         Directory.CreateDirectory(data);
         var claudeSettings = Path.Combine(_root, ".claude", "http-settings.json");
+        new NodeSettings { ShortcutToken = "the-token" }.Write(NodeSettings.PathIn(data));
         var runs = new AutostartTests.FakeRuns();
         NodeSetup SetupFor(NodeOptions options) => new(options, Path.Combine(_root, "pilot-node.exe"), _root)
         {
@@ -851,10 +852,13 @@ public sealed class SettingsTests : IDisposable
             OpenWindow = (_, _) => true,
         };
 
+        var output = new StringWriter();
         var code = await NodeSetupCommand.RunAsync(Path.Combine(_root, "n.sock"), data, null, null, null, true, Path.Combine(_root, "pilot-node.exe"),
-            new StringWriter(), TextWriter.Null, Ct, setupFor: (options, _) => SetupFor(options), shared: false);
+            output, TextWriter.Null, Ct, setupFor: (options, _) => SetupFor(options), shared: false);
 
         code.ShouldBe(0);
+        output.ToString().ShouldContain("shortcut-token set", customMessage: "a saved secret is said to be there, never what it is");
+        output.ToString().ShouldNotContain("the-token");
         string.Join(", ", runs.Values.Keys).ShouldBe(Autostart.Name, "the start at logon went to the fake Run values, and only the node's");
         var root = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(claudeSettings)).ShouldNotBeNull()["hooks"].ShouldNotBeNull().AsObject();
         var commands = root.SelectMany(e => e.Value.ShouldNotBeNull().AsArray().SelectMany(m => m.ShouldNotBeNull()["hooks"].ShouldNotBeNull().AsArray()))

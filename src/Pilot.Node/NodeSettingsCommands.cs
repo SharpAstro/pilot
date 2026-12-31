@@ -10,7 +10,7 @@ namespace Pilot.Node;
 /// check's fix. Both verbs are this machine's alone: a grant from the LAN never reaches them, but for <c>set node maintenance
 /// on|off</c> (<see cref="NodeApp.MaintenanceSwitch"/>).
 /// </summary>
-public sealed class NodeSettingsCommands(NodeOptions options, NodeState state, NodeRestarter restarter, NodeSetup setup, TimeProvider time, Flights.JobRunner jobs, RoleModels roles, Flights.AdmissionGate? slots = null)
+public sealed class NodeSettingsCommands(NodeOptions options, NodeState state, NodeRestarter restarter, NodeSetup setup, TimeProvider time, Flights.JobRunner jobs, RoleModels roles, GitHubSignIn signIn, Flights.AdmissionGate? slots = null)
 {
     private int _checksGeneration;
 
@@ -33,11 +33,20 @@ public sealed class NodeSettingsCommands(NodeOptions options, NodeState state, N
         });
     }
 
-    /// <summary>The setup checks as last measured, run again once they are older than the cache age or when <paramref name="refresh"/> asks.</summary>
-    public async Task<SetupChecks> SetupChecksAsync(bool refresh, CancellationToken cancellationToken)
+    /// <summary>
+    /// The setup checks as last measured, run again once they are older than the cache age or when <paramref name="refresh"/> asks. With <paramref name="only"/> the one check of that key where it is known without running
+    /// anything, as the sign-in's is: a window that waits for its person looks at it every few seconds.
+    /// </summary>
+    public async Task<SetupChecks> SetupChecksAsync(bool refresh, CancellationToken cancellationToken, string? only = null)
     {
+        if (only == SignInKeys.Check)
+        {
+            return new SetupChecks { Checks = [signIn.Check()], CheckedAt = time.GetUtcNow() };
+        }
+        // The sign-in's is as it stands now, and never of an earlier measurement.
+        var signedIn = signIn.CheckAsync(cancellationToken);
         var (at, checks) = await ChecksAsync(refresh, cancellationToken);
-        return new SetupChecks { Checks = checks, CheckedAt = at };
+        return new SetupChecks { Checks = [.. checks, await signedIn], CheckedAt = at };
     }
 
     /// <summary>Runs the setup checks again now and keeps them as the page's cache, as a fix does; <c>setup-repo</c> calls it after its machine fixes.</summary>
@@ -156,6 +165,13 @@ public sealed class NodeSettingsCommands(NodeOptions options, NodeState state, N
         if (updated is null)
         {
             return state.Complete(command, error);
+        }
+        if (key == NodeSettings.SignInKeyKey)
+        {
+            var given = args[1..].Select(a => a.Trim()).FirstOrDefault(a => a.Length > 0 && a != "default");
+            return signIn.KeepKey(given) is { } why
+                ? state.Complete(command, why)
+                : state.Complete(command, null, setting: Row(key, updated), way: $"{key} {(given is null ? "removed" : "saved")}, and in force now");
         }
         try
         {
@@ -373,6 +389,11 @@ public sealed class NodeSettingsCommands(NodeOptions options, NodeState state, N
         {
             return Set(command with { Args = [NodeSettings.UserSkillsKey, "on"] });
         }
+        if (key is SignInKeys.Check or SignInKeys.End)
+        {
+            var refused = key == SignInKeys.Check ? await signIn.StartAsync(cancellationToken) : signIn.End();
+            return state.Complete(command, refused, way: refused is null ? signIn.Check().Line : null);
+        }
         var rest = (command.Args ?? []).Skip(1).Select(a => a.Trim()).ToList();
         var folder = rest.FirstOrDefault(a => a.Length > 0 && !a.StartsWith("--", StringComparison.Ordinal));
         var error = await setup.FixAsync(key, cancellationToken, processes: rest.Any(a => a.Equals("--processes", StringComparison.OrdinalIgnoreCase)), folder: folder);
@@ -411,7 +432,9 @@ public sealed class NodeSettingsCommands(NodeOptions options, NodeState state, N
     private SettingRow Row(string key, NodeSettings saved)
     {
         var running = Running(key);
-        var file = saved.Get(key) is { } values ? (NodeSettings.IsSecret(key) ? "set" : Join(key, values)) : null;
+        // The sign-in's key is saved too, though not in the file.
+        var file = key == NodeSettings.SignInKeyKey ? (signIn.HasKey ? "set" : null)
+            : saved.Get(key) is { } values ? (NodeSettings.IsSecret(key) ? "set" : Join(key, values)) : null;
         var pinned = options.CommandLineKeys?.Contains(key) == true;
         var started = options.Saved?.Get(key) is { } before ? (NodeSettings.IsSecret(key) ? "set" : Join(key, before)) : null;
         var (label, detail, choices) = Describe(key);
@@ -513,6 +536,7 @@ public sealed class NodeSettingsCommands(NodeOptions options, NodeState state, N
         NodeSettings.WorkerLadderKey => roles.WorkerLadder ? "on" : "off",
         // Never the token itself: present or absent.
         NodeSettings.ShortcutTokenKey => roles.ShortcutToken is { Length: > 0 } ? "set" : "",
+        NodeSettings.SignInKeyKey => signIn.HasKey ? "set" : "",
         NodeSettings.BenchSpSecretKey => NodeSettings.Read(options.SettingsFile).BenchSpSecret is { Length: > 0 } ? "set" : "",
         NodeSettings.BenchCloudKey => NodeSettings.Read(options.SettingsFile).BenchCloudEffective ? "on" : "off",
         _ when NodeSettings.IsBenchKey(key) => NodeSettings.Read(options.SettingsFile).Get(key) is { } benchValue ? string.Join(' ', benchValue) : Default(key),
@@ -621,6 +645,8 @@ public sealed class NodeSettingsCommands(NodeOptions options, NodeState state, N
                 () => "off", live: true),
             Row(NodeSettings.WorkerLadderKey, SettingGroups.Models, () => ("Worker ladder", "While on, a leg redone steps its fresh worker up by attempt: attempts 1 and 2 on the leg's model and effort, attempt 3 on opus, attempt 4 on opus at xhigh, never below the leg's plan nor past the worker range's max; off keeps the leg's model", ["on", "off"]),
                 () => "on"),
+            Row(NodeSettings.SignInKeyKey, SettingGroups.Machine, () => ("Sign-in key", "The Web API key of pilot's Firebase project, which signing in with GitHub needs (see the setup checklist). It is kept with your user's secrets and not in the settings file. Only whether it is set is shown", []),
+                () => "", live: true),
             Row(NodeSettings.ShortcutTokenKey, SettingGroups.Trackers, () => ("Shortcut token", "The Shortcut API token that reads a story's title when a flight is made on one (sc-N); the SHORTCUT_API_TOKEN variable wins over it. Only whether it is set is shown", []),
                 () => "", live: true),
             Row(NodeSettings.BenchCloudKey, SettingGroups.Cloud, () => ("Cloud benches", "Whether a bench may go to Azure. Off: every bench runs on this machine and none of the Azure settings below count, whatever is saved (the values are kept for next time). Unset, it is on exactly when bench-subscription and bench-resource-group are both saved, so nobody's benches change. A bench already on a VM when it is turned off still ends and is cleaned up", ["on", "off"]),

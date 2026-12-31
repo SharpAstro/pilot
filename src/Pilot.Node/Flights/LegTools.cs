@@ -566,6 +566,9 @@ public partial interface IGitHub
     /// <summary>The login gh is signed in as: the controller, in whose name a review goes on GitHub. Null when gh cannot say.</summary>
     Task<string?> LoginAsync(CancellationToken cancellationToken);
 
+    /// <summary>The account gh is signed in as, with its number. Null when gh cannot say.</summary>
+    Task<GitHubAccount?> AccountAsync(CancellationToken cancellationToken);
+
     /// <summary>
     /// Posts the review in <paramref name="payload"/> (a file, its full path) to PR <paramref name="number"/> of
     /// <paramref name="repo"/>, as one call; returns the review GitHub made.
@@ -827,12 +830,6 @@ public sealed partial class GhCli : IGitHub
         {
             await RunGitAsync(["config", "--local", "--add", "credential.https://github.com.helper", value], path, cancellationToken);
         }
-    }
-
-    public async Task<string?> LoginAsync(CancellationToken cancellationToken)
-    {
-        var (exit, output, _) = await RunAsync(["api", "user", "-q", ".login"], Path.GetTempPath(), cancellationToken);
-        return exit == 0 && output.Trim() is { Length: > 0 } login ? login : null;
     }
 
     private static string Clip(string text, int length) => text.Length <= length ? text : text[..(length - 1)] + "…";

@@ -265,6 +265,31 @@ public sealed record SetupCheck
 
     /// <summary>What the last press of the fix came to when it did not work: Windows was refused, or the script failed and why. Null once the check is measured as done or there was no press.</summary>
     public string? Said { get; init; }
+
+    /// <summary>What the fix waits for the person to enter on a web page (GitHub's code of a sign-in); null when it waits for none.</summary>
+    public SetupCode? Code { get; init; }
+}
+
+/// <summary>The setup keys of this machine's sign-in with GitHub, and the setting it needs: the node, the windows and the command line all know them.</summary>
+public static class SignInKeys
+{
+    /// <summary>Its row in the setup checklist, and the fix that starts it.</summary>
+    public const string Check = "sign-in";
+
+    /// <summary>The fix that stops one that waits for its person, or forgets the login.</summary>
+    public const string End = "no-sign-in";
+
+    /// <summary>The setting with the key it needs.</summary>
+    public const string Setting = "sign-in-key";
+}
+
+/// <summary>A code for the person to enter on a web page, on any device they like.</summary>
+public sealed record SetupCode
+{
+    public required string Code { get; init; }
+
+    /// <summary>The web page, a whole address.</summary>
+    public required string Address { get; init; }
 }
 
 /// <summary>A button of a setup row: what it says and the setup key it runs (<c>setup node &lt;key&gt;</c>).</summary>
