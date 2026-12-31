@@ -443,13 +443,13 @@ public sealed partial class Watchtower : IStreamRoute
                 }
                 break;
             case StreamChangeKind.Asked when change.Ask is { } asked:
-                if (!IsRemoteAsk(e.Live, asked))
+                if (!IsRemoteAsk(e, asked))
                 {
                     RaiseAskCard(asked);
                 }
                 break;
             case StreamChangeKind.AnsweredInClaude when change is { Ask: { } question, Answers: { } answers }:
-                _ = AnsweredInClaudeAsync(question, answers);
+                _ = AnsweredInClaudeAsync(e, question, answers);
                 break;
             case StreamChangeKind.Answered when change.Ask is { } answered:
                 NoteAnswer(e.RowId, answered, change.Outcome ?? "answered");
@@ -887,9 +887,9 @@ public sealed partial class Watchtower : IStreamRoute
             Publish(entry);
         }
         return isOld;
-
-        static bool IsSame(AccountRow one, AccountRow other) => string.Equals(one.Email, other.Email, StringComparison.OrdinalIgnoreCase) && string.Equals(one.Organization, other.Organization, StringComparison.Ordinal);
     }
+
+    private static bool IsSame(AccountRow one, AccountRow other) => string.Equals(one.Email, other.Email, StringComparison.OrdinalIgnoreCase) && string.Equals(one.Organization, other.Organization, StringComparison.Ordinal);
 
     /// <summary>
     /// Restarts an idle stream watchtower on the model and effort of the settings, on <c>--resume</c> of its own session so the conversation

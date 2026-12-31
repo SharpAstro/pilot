@@ -24,6 +24,25 @@ public sealed partial class Watchtower
         }
     }
 
+    // Whether what this process asks is shown in the person's own app: a link belongs to the Claude account that this machine was signed in to as the process started. Signed in to another one by now, or to none
+    // that is known, whoever has the one it left would read what a device asks for, and could allow it.
+    private bool IsShownToThem(StreamEntry? e) => e?.Account is { } was && Account?.Invoke() is { } now && IsSame(was, now);
+
+    // The same for the watchtower that runs already. One that is about to start has the account of now.
+    private string AsksInClaude(IEnumerable<CardRow> cards, SessionRow running)
+    {
+        if (AsksInClaude(cards) is not { Length: > 0 } asks)
+        {
+            return "";
+        }
+        StreamEntry? entry;
+        lock (_streamsLock)
+        {
+            _streams.TryGetValue(running.Id, out entry);
+        }
+        return IsShownToThem(entry) ? asks : "";
+    }
+
     // What the watchtower is told of those cards that are asked about in the Claude app too; empty when none is.
     private string AsksInClaude(IEnumerable<CardRow> cards) => string.Concat(cards.Select(card => Remotely?.QuestionOf(card.Id) is { } question
         ? $"\n\nAbout {card.Id}: put it to the person now with {PendingAsk.QuestionTool}, with exactly this input and no word of it changed:\n{question}\n"
@@ -31,16 +50,16 @@ public sealed partial class Watchtower
             + "When the tool says that it is over, leave it."
         : ""));
 
-    // Whether an ask is about such a card, which then is its card. One in other words, or about what is over, is refused at once: the person never sees it.
-    private bool IsRemoteAsk(StreamSession stream, PendingAsk ask)
+    // Whether an ask is about such a card, which then is its card. One in other words, about what is over, or in the app of another account is refused at once: the person never sees it.
+    private bool IsRemoteAsk(StreamEntry e, PendingAsk ask)
     {
         if (Remotely?.About(ask) is not { } about)
         {
             return false;
         }
-        if (about.Refused is { } why)
+        if ((about.Refused ?? (IsShownToThem(e) ? null : "this session is not in the Claude app of the account that this machine is signed in to now. The person answers it at this machine")) is { } why)
         {
-            _ = RefuseAsync(stream, ask, why);
+            _ = RefuseAsync(e.Live, ask, why);
         }
         return true;
     }
@@ -63,10 +82,15 @@ public sealed partial class Watchtower
     }
 
     // The person answered in the Claude app: as if they had pressed that button of the card.
-    private async Task AnsweredInClaudeAsync(PendingAsk ask, IReadOnlyDictionary<string, string> answers)
+    private async Task AnsweredInClaudeAsync(StreamEntry e, PendingAsk ask, IReadOnlyDictionary<string, string> answers)
     {
         if (Remotely?.About(ask) is not { } about || ask.Questions is not [var question])
         {
+            return;
+        }
+        if (!IsShownToThem(e))
+        {
+            LogStream($"the answer in the Claude app to {about.Card} does not count: that app is not of the account that this machine is signed in to now");
             return;
         }
         var answer = answers.GetValueOrDefault(question.Question) ?? "";

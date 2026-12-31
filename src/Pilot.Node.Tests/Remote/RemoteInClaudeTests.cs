@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.DependencyInjection;
@@ -18,6 +19,8 @@ public sealed class RemoteInClaudeTests
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
+    private static readonly AccountRow Ada = new() { Email = "ada@example.org", Organization = "Example" };
+
     /// <summary>A node with a device that asked for something, and the watchtower's process beside it.</summary>
     private sealed class Asking : IAsyncDisposable
     {
@@ -28,6 +31,26 @@ public sealed class RemoteInClaudeTests
         public required CardRow About { get; init; }
 
         public required RemoteTestClient Device { get; init; }
+
+        private readonly StringWriter _log = new();
+
+        /// <summary>The Claude account that the node's machine is signed in to; null for none.</summary>
+        public AccountRow? Login { get; set; } = Ada;
+
+        /// <summary>What the watchtower is told while it runs.</summary>
+        public ConcurrentQueue<string> Told { get; } = [];
+
+        public Task LoggedAsync(string words) => RemoteWorld.UntilAsync(() => _log.ToString().Contains(words, StringComparison.Ordinal), () => $"no \"{words}\" in: {_log}");
+
+        private Task<CommandResult> RunAsync(CommandRequest command, CancellationToken cancellationToken)
+        {
+            if (command.Verb != Verbs.Say)
+            {
+                return World.Get<NodeCommands>().RunAsync(command, cancellationToken);
+            }
+            Told.Enqueue(command.Args[0]);
+            return Task.FromResult(World.Node.State.Complete(command, null));
+        }
 
         private Watchtower? _tower;
 
@@ -52,9 +75,9 @@ public sealed class RemoteInClaudeTests
             {
                 Code = "TIA9", Repo = "tianwen", RepoPath = "/r", Issue = 9, Branch = "flight/TIA9", Worktree = "/r/w", Base = "main", State = FlightState.Flying, CreatedAt = DateTimeOffset.UtcNow,
             });
-            asking._tower = new Watchtower(world.Node.State, new FakeWorkers(), world.Get<NodeCommands>().RunAsync, world.Node.Options with { Watchtower = true }, TimeProvider.System)
+            asking._tower = new Watchtower(world.Node.State, new FakeWorkers(), asking.RunAsync, world.Node.Options with { Watchtower = true }, TimeProvider.System)
             {
-                Pilot = "pilot", Streams = asking._launcher, Error = new StringWriter(), Remotely = world.Get<RemoteAccess>().Approvals,
+                Pilot = "pilot", Streams = asking._launcher, Error = TextWriter.Synchronized(asking._log), Remotely = world.Get<RemoteAccess>().Approvals, Account = () => asking.Login,
             };
             (await asking.Device.SeeAsync(NodeWire.NodeRoute)).Status.ShouldBe(200);
             world.Node.State.PutRepos(new ReposRow { Repos = [new RepoStatus { Name = "widget", Path = world.Node.Options.DataFolder }], ReadAt = DateTimeOffset.UtcNow });
@@ -293,6 +316,56 @@ public sealed class RemoteInClaudeTests
         late.Error.ShouldBe("it does not wait for an answer in the Claude app any more");
         (asking.StateOf(asking.About), asking.StateOf(asking.Card)).ShouldBe((CardState.Open, CardState.Open));
         asking.World.Audit.Where(a => a.Contains("Approval in the Claude app", StringComparison.Ordinal)).ShouldBe(["-: Approval in the Claude app switched on (changed)", "-: Approval in the Claude app switched off (changed)"]);
+    }
+
+    [Theory]
+    [InlineData("bob@example.org", "Example")]
+    [InlineData("ada@example.org", "Another")]
+    [InlineData(null, null)]
+    public async Task TheAppOfAnAccountThatWasLeftIsNotAskedAndAllowsNothing(string? email, string? organization)
+    {
+        await using var asking = await Asking.StartAsync();
+        var input = asking.Given.ShouldNotBeNull();
+        asking.Asks(input);
+        await asking.ShownAsync();
+
+        // They sign in to another account, or out, while the question is in the app of the one before.
+        asking.Login = email is null ? null : new AccountRow { Email = email, Organization = organization };
+        asking.AnswersInApp(input, "Allow it");
+        await asking.LoggedAsync($"the answer in the Claude app to {asking.Card.Id} does not count");
+        asking.Asks(input, "toolu_2");
+        await asking.RefusedAsync("toolu_2");
+
+        asking.Refused("toolu_2").ShouldNotBeNull().ShouldStartWith("this session is not in the Claude app of the account");
+        (asking.StateOf(asking.About), asking.StateOf(asking.Card)).ShouldBe((CardState.Open, CardState.Open));
+        asking.World.Audit.ShouldNotContain(a => a.Contains("approved", StringComparison.Ordinal));
+
+        // Back in the first one, it is asked and allowed there.
+        asking.Login = Ada;
+        asking.Asks(input, "toolu_3");
+        await asking.ShownAsync();
+        asking.AnswersInApp(input, "Allow it", "toolu_3");
+        await asking.World.AuditSaysAsync("(allowed, approved in the Claude app)");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task WhatIsAskedWhileItRunsIsPutThereOnlyInThePersonsOwnApp(bool left)
+    {
+        await using var asking = await Asking.StartAsync();
+        asking.Claude.Emit("""{"type":"result","subtype":"success","is_error":false,"duration_ms":900,"session_id":"x"}""");
+        await RemoteWorld.UntilAsync(() => asking.Tower.Current() is { State: SessionState.Idle }, () => "its first turn is not over");
+        asking.Login = left ? new AccountRow { Email = "bob@example.org", Organization = "Example" } : Ada;
+
+        (await asking.Device.SendAsync(Verbs.Run, Verbs.NodeTarget, "widget", "0", "git status")).Status.ShouldBe(202);
+        await asking.Tower.LookAsync(Ct);
+
+        // It is told of the card either way.
+        var told = asking.Told.ShouldHaveSingleItem();
+        told.ShouldContain("LE1");
+        told.Contains("git status", StringComparison.Ordinal).ShouldBe(!left);
+        told.Contains("{\"questions\"", StringComparison.Ordinal).ShouldBe(!left);
     }
 
     [Fact]

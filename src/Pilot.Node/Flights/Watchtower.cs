@@ -1805,7 +1805,7 @@ public sealed partial class Watchtower(
             _pushing.UnionWith(marked);
         }
         // The phone table (#1861) decides which cards the watchtower pushes: it is told by the mark, never left to decide alone.
-        var composed = fresh.Count == 0 ? "" : CardNotice.Compose(fresh, c => marked.Contains(c.Id)) + AsksInClaude(fresh);
+        var composed = fresh.Count == 0 ? "" : CardNotice.Compose(fresh, c => marked.Contains(c.Id)) + AsksInClaude(fresh, row);
         var text = fresh.Count == 0 ? wakeText : wakes.Count == 0 ? composed : wakeText + "\n\n" + composed;
         _sayRuns++;
         CommandResult result;

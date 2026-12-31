@@ -78,6 +78,8 @@ question to you there, over its Remote Control session, and pilot trusts it with
 
 - pilot writes the question. When a word of it differs, pilot has it refused before you see it.
 - The answer is what Claude Code itself reports about that very question. What the watchtower says or does approves nothing.
+- It is the app of the Claude account that this computer is signed in to. Once you change that account, the app of the one
+  before is asked nothing more, and an answer from there does not count.
 - Whoever answers first decides. The question goes away in the other place, and nothing is done twice.
 
 Whoever is signed in to your Claude account can approve there. A laptop that is a paired device and has your Claude account
