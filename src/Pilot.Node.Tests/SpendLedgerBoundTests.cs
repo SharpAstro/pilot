@@ -23,7 +23,7 @@ public sealed class SpendLedgerBoundTests
     {
         public string Id => "m" + Index.ToString(CultureInfo.InvariantCulture);
 
-        public SpendEntry Entry => new(Id, Session, Name, Flight, Leg, Role, Model, Effort, Round, Final, At);
+        public SpendEntry Entry => new(Session, Name, Flight, Leg, Role, Model, Effort, Round, Final, At);
     }
 
     private static readonly string[] Roles = ["worker", "reviewer", "planner", "fixer"];
@@ -144,6 +144,7 @@ public sealed class SpendLedgerBoundTests
 
         ledger.Held.ShouldBeLessThanOrEqualTo(InWindow(all, time.GetUtcNow() - SpendLedger.Window - SpendLedger.PruneEvery, time.GetUtcNow()));
         ledger.Held.ShouldBeLessThan(Count / 4);
+        AssertSmall(ledger);
         AssertAnswersLikeAFullCount(ledger, all, marks, time.GetUtcNow());
     }
 
@@ -172,12 +173,68 @@ public sealed class SpendLedgerBoundTests
             var ledger = new SpendLedger(file, new ManualTime(now));
 
             ledger.Held.ShouldBeLessThanOrEqualTo(InWindow(all, now - SpendLedger.Window, now));
+            AssertSmall(ledger);
             AssertAnswersLikeAFullCount(ledger, all, marks, now);
         }
         finally
         {
             Directory.Delete(folder, recursive: true);
         }
+    }
+
+    // A held message costs its key, its usage and its time: what it shares with its session's others is held once, and there is no more than half as much room again.
+    private static void AssertSmall(SpendLedger ledger)
+    {
+        var (origins, room) = ledger.Footprint;
+        origins.ShouldBeLessThanOrEqualTo(Sessions);
+        room.ShouldBeLessThanOrEqualTo(ledger.Held + ledger.Held / 2);
+        System.Runtime.CompilerServices.Unsafe.SizeOf<SpendKey>().ShouldBe(16);
+        System.Runtime.CompilerServices.Unsafe.SizeOf<SpendHeld>().ShouldBe(32);
+    }
+
+    [Fact]
+    public void AMessageGivenAgainIsKnownByItsIdAndOneThatGrewReplacesIt()
+    {
+        var time = new ManualTime(Began);
+        var ledger = new SpendLedger(null, time);
+        var role = new SessionRoleInfo(SessionRole.Worker, "PIL1", "a", null);
+        bool Give(string id, long output) => ledger.Record("s1", "n", role, "worker", 0, [new SpendMessage(id, new MessageUsage(0, 0, 0, output), Began, "claude-opus-5-5", "high")], Began);
+
+        Give("msg_1", 10).ShouldBeTrue();
+        Give("msg_1", 10).ShouldBeFalse();
+        Give("msg_1", 30).ShouldBeTrue();
+        Give("msg_2", 5).ShouldBeTrue();
+
+        ledger.Held.ShouldBe(2);
+        ledger.Footprint.Origins.ShouldBe(1);
+        ledger.Find("msg_1").ShouldNotBeNull().Tokens.ShouldBe(30);
+        ledger.Find("msg_3").ShouldBeNull();
+        ledger.Sessions().ShouldHaveSingleItem().Tokens.ShouldBe(35);
+        ledger.Since(Began, "s").Count.ShouldBe(2);
+        ledger.Since(Began, "t").ShouldBeEmpty();
+
+        // More than the held count has room for: held as the most that fits, and still known when it is given again.
+        Give("msg_4", long.MaxValue / 200).ShouldBeTrue();
+        Give("msg_4", long.MaxValue / 200).ShouldBeFalse();
+        ledger.Find("msg_4").ShouldNotBeNull().Tokens.ShouldBe(uint.MaxValue);
+    }
+
+    [Fact]
+    public void AWeekOfMessagesThatLeftTheWindowGivesItsRoomBack()
+    {
+        var time = new ManualTime(Began);
+        var ledger = new SpendLedger(null, time);
+        var role = new SessionRoleInfo(SessionRole.Worker, "PIL1", "a", null);
+        void Give(string prefix, int count) => ledger.Record("s1", "n", role, "worker", 0,
+            Enumerable.Range(0, count).Select(i => new SpendMessage(prefix + i.ToString(CultureInfo.InvariantCulture), new MessageUsage(1, 0, 0, 1), time.GetUtcNow(), null, null)), time.GetUtcNow());
+        Give("busy", 20_000);
+        ledger.Footprint.Room.ShouldBeGreaterThanOrEqualTo(20_000);
+
+        time.Advance(SpendLedger.Window + SpendLedger.PruneEvery);
+        Give("quiet", 10);
+
+        ledger.Held.ShouldBe(10);
+        ledger.Footprint.Room.ShouldBeLessThan(4096);
     }
 
     private static int InWindow(Message[] all, DateTimeOffset from, DateTimeOffset to) => all.Count(m => m.At >= from && m.At <= to);

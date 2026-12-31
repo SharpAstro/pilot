@@ -66,8 +66,8 @@ public sealed partial class LegCommander
                 // The log is keyed as OutsideReviewOnlyAsync keys it: by the failed job's remembered attempt, so a stale check listed
                 // while the rerun runs keeps its attempt 1 log from the cache.
                 var attempt = _outsideReviews.Attempt(group.First().JobId, run) ?? run.Attempt;
-                var log = await _outsideReviews.AskLogAsync(flight.RepoPath, runId, attempt, cancellationToken);
-                if (log is null)
+                var network = await _outsideReviews.AskNetworkAsync(flight.RepoPath, runId, attempt, cancellationToken);
+                if (network is null)
                 {
                     // gh refuses the log of a run that is not completed (a matrix leg died in checkout while another still runs, or the
                     // rerun just started): not decided yet, nothing is sent round, and the next look reads it once the run has ended.
@@ -78,7 +78,7 @@ public sealed partial class LegCommander
                     }
                     return null;
                 }
-                verdict = NetworkSetupFailure.Read(log, [.. group.Select(c => c.Name)]);
+                verdict = network.Verdict([.. group.Select(c => c.Name)]);
             }
             catch (Exception ex) when (ex is FlightException or System.ComponentModel.Win32Exception or IOException)
             {

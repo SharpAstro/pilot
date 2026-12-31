@@ -121,6 +121,24 @@ public sealed class OutsideReviewTests
     }
 
     [Fact]
+    public async Task OneReadOfALogAnswersForItsReviewAndForTheNetworkWhicheverJobsAreAskedAbout()
+    {
+        var gh = new FakeGitHub();
+        gh.RunLogs[11] = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "Fixtures", "gh", "failed-run-log-checkout-network.log"));
+        var reviews = new OutsideReviews(gh, new FixedTime(Noon));
+
+        (await reviews.AskRunAsync("repo", 11, 1, null, CancellationToken.None)).ShouldBe(new OutsideReviewAnswer(true, null));
+        var network = (await reviews.AskNetworkAsync("repo", 11, 1, CancellationToken.None)).ShouldNotBeNull();
+
+        network.Verdict().ShouldNotBeNull().Job.ShouldBe("changes");
+        network.Verdict(["changes", "gate"]).ShouldNotBeNull().Line.ShouldContain("Could not connect to server");
+        network.Verdict(["gate"]).ShouldBeNull("the gate only reports: no job of it met the network");
+        network.Verdict(["changes", "build (linux)"]).ShouldBeNull("the log has no line for the build");
+        gh.RunLogReads.ShouldBe(1);
+        (await reviews.AskNetworkAsync("repo", 12, 1, CancellationToken.None)).ShouldBeNull("gh has no log of that run");
+    }
+
+    [Fact]
     public async Task TheJobsOfOneRunShareOneReadAndEachHasItsOwnVerdict()
     {
         var gh = new FakeGitHub();

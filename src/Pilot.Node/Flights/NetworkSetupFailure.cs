@@ -9,6 +9,37 @@ namespace Pilot.Node.Flights;
 public sealed record NetworkSetupVerdict(string Job, string Step, string Line);
 
 /// <summary>
+/// What a failed run's log says of the network, job by job, worked out once (<see cref="NetworkSetupFailure.Jobs"/>), so the log itself (megabytes of it)
+/// need not be kept to answer for another set of failed jobs. Empty for a log that names a failed test or a compiler error.
+/// </summary>
+/// <param name="jobs">Each job the log names, in its order: its network line in a setup step, or null and whether something else is why it failed.</param>
+public sealed class NetworkSetupReading(IReadOnlyList<(string Job, NetworkSetupVerdict? InSetup, bool Other)> jobs)
+{
+    /// <summary>
+    /// The verdict for <paramref name="failedJobs"/> (the jobs the log names when none is given), or null: every one is a network setup job or a
+    /// reporting job that names no failure past a step's exit code, and at least one is a network setup job. A failed job the log has no line for gives none.
+    /// </summary>
+    public NetworkSetupVerdict? Verdict(IReadOnlyCollection<string>? failedJobs = null)
+    {
+        NetworkSetupVerdict? verdict = null;
+        foreach (var name in failedJobs is { Count: > 0 } ? failedJobs : [.. jobs.Select(j => j.Job)])
+        {
+            var at = -1;
+            for (var i = 0; i < jobs.Count && at < 0; i++)
+            {
+                at = string.Equals(jobs[i].Job, name, StringComparison.Ordinal) ? i : -1;
+            }
+            if (at < 0 || jobs[at] is { InSetup: null, Other: true })
+            {
+                return null;
+            }
+            verdict ??= jobs[at].InSetup;
+        }
+        return verdict;
+    }
+}
+
+/// <summary>
 /// Reads a failed run's <c>gh run view --log-failed</c> log for a failure that is the runner's network, not the PR's code: run 50377446855
 /// (PIL1503's PR #1991) failed in <c>actions/checkout</c> on "Could not connect to server" and a broken pack, and was sent round as a code
 /// fault where one rerun settles it (pilot #1992). Pure: a log in, a verdict or null out.
@@ -55,11 +86,14 @@ public static partial class NetworkSetupFailure
     /// (<paramref name="failedJobs"/> when given, else the jobs the log names) is a network setup job or a reporting job that names no failure
     /// past a step's exit code, and at least one is a network setup job. A failed job the log has no line for gives none.
     /// </summary>
-    public static NetworkSetupVerdict? Read(string? log, IReadOnlyCollection<string>? failedJobs = null)
+    public static NetworkSetupVerdict? Read(string? log, IReadOnlyCollection<string>? failedJobs = null) => Jobs(log).Verdict(failedJobs);
+
+    /// <summary>What <paramref name="log"/> says of the network for each job it names: <see cref="Read"/>'s answer for any set of failed jobs, without the log.</summary>
+    public static NetworkSetupReading Jobs(string? log)
     {
         if (string.IsNullOrWhiteSpace(log) || FailureSignature.Tests(log).Count > 0 || FailureSignature.IsBuildError(log))
         {
-            return null;
+            return new NetworkSetupReading([]);
         }
         var jobs = new Dictionary<string, List<string>>(StringComparer.Ordinal);
         var order = new List<string>();
@@ -78,25 +112,12 @@ public static partial class NetworkSetupFailure
             }
             lines.Add(line);
         }
-        var failed = failedJobs is { Count: > 0 } ? [.. failedJobs] : order;
-        NetworkSetupVerdict? verdict = null;
-        foreach (var job in failed)
+        return new NetworkSetupReading([.. order.Select(job =>
         {
-            if (!jobs.TryGetValue(job, out var lines))
-            {
-                return null;
-            }
+            var lines = jobs[job];
             var (inSetup, anywhere) = Scan(job, lines);
-            if (inSetup is not null)
-            {
-                verdict ??= inSetup;
-            }
-            else if (anywhere || FailureSignature.NamesAFailure(string.Join('\n', lines)))
-            {
-                return null;
-            }
-        }
-        return verdict;
+            return (job, inSetup, inSetup is null && (anywhere || FailureSignature.NamesAFailure(string.Join('\n', lines))));
+        })]);
     }
 
     // The job's first network line inside a setup step opened before any repo step; and whether a network line is anywhere in it.

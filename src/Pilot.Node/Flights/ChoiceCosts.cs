@@ -9,7 +9,7 @@ namespace Pilot.Node.Flights;
 /// role's earlier runs on legs of the same size (of every run of the role, a PR's reviewer or fixer and a watchtower included, where there are too few), else no number; the model in a word; what the flight has used so far; and the week once it is
 /// past <see cref="ReviewPlan.LightSevenDayPercent"/> %. Which choices start a paid session is <see cref="ChoiceConsequences"/>'s to say.
 /// <para>
-/// The figures come from <see cref="SpendLedger.Sessions"/>, one sum per session kept as messages arrive, and are worked into an
+/// The figures come from <see cref="SpendLedger.EachSession"/>, one sum per session kept as messages arrive, and are worked into an
 /// <see cref="Index"/> by <see cref="Refresh"/>, off the node's lock and only when the ledger's <see cref="SpendLedger.Version"/> moved. A
 /// line is then a read of that index, which <c>NodeState.Available</c> does under its lock for each choice: nothing scans the ledger there or once per choice.
 /// Figures are rounded to two digits, so a card is written again only when its text changes.
@@ -21,33 +21,87 @@ public sealed class ChoiceCosts(SpendLedger ledger, RoleModels models, TimeProvi
     public readonly record struct Facts(Func<string, FlightRow?> FlightOf, Func<string, IReadOnlyList<LegRow>> Legs, UsageRow? Usage);
 
     /// <summary>One run of a role: a round of a leg's worker, or one session of another role.</summary>
-    private sealed record Run(long Tokens, long Twentieths, string? Model, int Round, DateTimeOffset At);
+    private readonly record struct Run(long Tokens, long Twentieths, string? Model, int Round, DateTimeOffset At);
 
-    private sealed record Median(long Tokens, long Twentieths, bool BySize);
+    private readonly record struct Median(long Tokens, long Twentieths, bool BySize);
 
-    private sealed record FlightTotal(long Tokens, decimal Dollars, bool Priced);
+    private readonly record struct FlightTotal(long Tokens, decimal Dollars, bool Priced);
 
-    /// <summary>The ledger worked into what a line reads; immutable, replaced whole.</summary>
+    /// <summary>Which run a session belongs to: its leg's round, or itself (<paramref name="Session"/>) for a role with no leg.</summary>
+    private readonly record struct RunKey(string Flight, string Leg, string Role, string? Session, int Round);
+
+    /// <summary>What a last run is looked up by: the flight (upper case), the leg ("" for a role with none) and the role.</summary>
+    private readonly record struct LastKey(string Flight, string Leg, string Role);
+
+    /// <summary>The ledger worked into what a line reads.</summary>
     private sealed class Index
     {
-        public long Version { get; init; }
+        public long Version { get; set; } = -1;
 
-        public Dictionary<string, Run> Last { get; init; } = [];
+        public Dictionary<LastKey, Run> Last { get; } = [];
 
-        public Dictionary<(string Role, int Bucket), Median> Medians { get; init; } = [];
+        public Dictionary<(string Role, int Bucket), Median> Medians { get; } = [];
 
-        public Dictionary<string, FlightTotal> Totals { get; init; } = new(StringComparer.OrdinalIgnoreCase);
+        public Dictionary<string, FlightTotal> Totals { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+        public void Clear()
+        {
+            Last.Clear();
+            Medians.Clear();
+            Totals.Clear();
+        }
+    }
+
+    /// <summary>The figures of the runs of one role, or of one role on legs of one size, as a median is taken from them.</summary>
+    private sealed class Figures
+    {
+        private readonly List<long> _tokens = [];
+        private readonly List<long> _twentieths = [];
+
+        public int Count => _tokens.Count;
+
+        public void Clear()
+        {
+            _tokens.Clear();
+            _twentieths.Clear();
+        }
+
+        public void Add(Run run)
+        {
+            _tokens.Add(run.Tokens);
+            _twentieths.Add(run.Twentieths);
+        }
+
+        public Median Median(bool bySize) => new(Of(_tokens), Of(_twentieths), bySize);
+
+        private static long Of(List<long> values)
+        {
+            values.Sort();
+            var middle = values.Count / 2;
+            return values.Count == 0 ? 0 : values.Count % 2 == 1 ? values[middle] : (values[middle - 1] + values[middle]) / 2;
+        }
     }
 
     /// <summary>The fewest runs in a size bucket the median is taken from; with fewer, the role's runs as a whole are used.</summary>
     public const int MinBucketRuns = 3;
 
-    private volatile Index? _index;
+    // The index lines are read from, null until the first Refresh, and the one before it, which the next Refresh fills again and puts in its place. The ledger has
+    // thousands of sessions and a busy node refreshes every few seconds, so a refresh keeps its tables and makes none. A line is read under _reading, which
+    // Refresh takes only to swap the two: whoever holds it reads nothing else that waits.
+    private Index? _index;
+    private Index _spare = new();
+    private readonly Lock _reading = new();
+
+    // What a refresh works with, kept for the next one. Under _refreshing.
+    private readonly Lock _refreshing = new();
+    private readonly Dictionary<RunKey, Run> _runs = [];
+    private readonly Dictionary<(string Flight, string Leg), int> _sizes = [];
+    private readonly Dictionary<(string Role, int Bucket), Figures> _figures = [];
 
     /// <summary>The size bucket of a leg by its checklist length: up to 3 steps, 4 to 7, 8 and more.</summary>
     public static int Bucket(int checklistLength) => checklistLength <= 3 ? 0 : checklistLength <= 7 ? 1 : 2;
 
-    private static string Key(string flight, string leg, string role) => $"{flight.ToUpperInvariant()}|{leg}|{role}";
+    private static LastKey Key(string flight, string leg, string role) => new(flight.ToUpperInvariant(), leg, role);
 
     /// <summary>
     /// Works the ledger into the index when it changed since the last time (or there is none yet). Call it off the node's lock: it asks
@@ -56,62 +110,87 @@ public sealed class ChoiceCosts(SpendLedger ledger, RoleModels models, TimeProvi
     /// <returns>Whether the index was rebuilt, so the open cards are worth reading again.</returns>
     public bool Refresh(Func<IReadOnlyList<LegRow>> allLegs)
     {
-        var version = ledger.Version;
-        if (_index is { } held && held.Version == version)
+        lock (_refreshing)
         {
-            return false;
-        }
-        var sessions = ledger.Sessions();
-        var sizes = new Dictionary<(string Flight, string Leg), int>();
-        foreach (var leg in allLegs())
-        {
-            sizes[(leg.Flight.ToUpperInvariant(), leg.Name)] = leg.Checklist.Length;
-        }
-
-        // A run is a round of a leg's worker (its validator and ticker are other roles), else one session. One of no flight (a PR's reviewer or fixer,
-        // a watchtower) has "" for its flight: it counts in its role's median, and is no flight's last run.
-        var runs = sessions.Where(s => s.Tokens > 0)
-            .GroupBy(s => (Flight: (s.Flight ?? "").ToUpperInvariant(), Leg: s.Leg ?? "", s.Role, Which: s.Leg is null ? s.Session : s.Round.ToString(CultureInfo.InvariantCulture)))
-            .Select(g =>
+            if (_index is { } held && held.Version == ledger.Version)
             {
-                var latest = g.OrderBy(s => s.LastAt).Last();
-                return (g.Key.Flight, g.Key.Leg, g.Key.Role,
-                    Run: new Run(g.Sum(s => s.Tokens), g.Sum(s => s.Twentieths), latest.Model, latest.Round, g.Max(s => s.LastAt)));
-            })
-            .ToList();
-
-        var last = new Dictionary<string, Run>(StringComparer.Ordinal);
-        foreach (var group in runs.Where(r => r.Flight.Length > 0).GroupBy(r => Key(r.Flight, r.Leg, r.Role)))
-        {
-            // The last round of a leg is the highest; for a role with no leg, the latest session.
-            last[group.Key] = group.OrderBy(r => r.Leg.Length > 0 ? r.Run.Round : 0).ThenBy(r => r.Run.At).Last().Run;
-        }
-
-        var medians = new Dictionary<(string Role, int Bucket), Median>();
-        foreach (var role in runs.GroupBy(r => r.Role))
-        {
-            medians[(role.Key, -1)] = new Median(MedianOf(role.Select(r => r.Run.Tokens)), MedianOf(role.Select(r => r.Run.Twentieths)), BySize: false);
-            var sized = role.Where(r => r.Leg.Length > 0 && sizes.ContainsKey((r.Flight, r.Leg)))
-                .GroupBy(r => Bucket(sizes[(r.Flight, r.Leg)]));
-            foreach (var bucket in sized.Where(b => b.Count() >= MinBucketRuns))
-            {
-                medians[(role.Key, bucket.Key)] = new Median(MedianOf(bucket.Select(r => r.Run.Tokens)), MedianOf(bucket.Select(r => r.Run.Twentieths)), BySize: true);
+                return false;
             }
-        }
+            var next = _spare;
+            next.Clear();
+            _runs.Clear();
+            _sizes.Clear();
+            foreach (var figures in _figures.Values)
+            {
+                figures.Clear();
+            }
+            foreach (var leg in allLegs())
+            {
+                _sizes[(leg.Flight.ToUpperInvariant(), leg.Name)] = leg.Checklist.Length;
+            }
 
-        var totals = new Dictionary<string, FlightTotal>(StringComparer.OrdinalIgnoreCase);
-        foreach (var flight in sessions.Where(s => s.Flight is not null).GroupBy(s => s.Flight ?? "", StringComparer.OrdinalIgnoreCase))
-        {
-            totals[flight.Key] = new FlightTotal(flight.Sum(s => s.Tokens), flight.Sum(s => s.Dollars), flight.Any(s => s.Priced));
+            next.Version = ledger.EachSession(s => Take(s, next.Totals));
+            foreach (var (key, run) in _runs)
+            {
+                FiguresOf(key.Role, -1).Add(run);
+                if (key.Leg.Length > 0 && _sizes.TryGetValue((key.Flight, key.Leg), out var size))
+                {
+                    FiguresOf(key.Role, Bucket(size)).Add(run);
+                }
+                if (key.Flight.Length == 0)
+                {
+                    continue;
+                }
+                // The last round of a leg is the highest; for a role with no leg, the latest session.
+                var lastKey = new LastKey(key.Flight, key.Leg, key.Role);
+                if (!next.Last.TryGetValue(lastKey, out var last) || (key.Leg.Length > 0 && run.Round != last.Round ? run.Round > last.Round : run.At >= last.At))
+                {
+                    next.Last[lastKey] = run;
+                }
+            }
+            foreach (var (key, figures) in _figures)
+            {
+                if (figures.Count >= (key.Bucket < 0 ? 1 : MinBucketRuns))
+                {
+                    next.Medians[key] = figures.Median(bySize: key.Bucket >= 0);
+                }
+            }
+            lock (_reading)
+            {
+                _spare = _index ?? new Index();
+                _index = next;
+            }
+            return true;
         }
-        _index = new Index { Version = version, Last = last, Medians = medians, Totals = totals };
-        return true;
     }
 
-    private static long MedianOf(IEnumerable<long> values)
+    // Puts one session's sum on its flight's total and on its run. A run is a round of a leg's worker (its validator and ticker are other roles), else one
+    // session. One of no flight (a PR's reviewer or fixer, a watchtower) has "" for its flight: it counts in its role's median, and is no flight's last run.
+    private void Take(SessionSpend s, Dictionary<string, FlightTotal> totals)
     {
-        var sorted = values.Order().ToArray();
-        return sorted.Length == 0 ? 0 : sorted.Length % 2 == 1 ? sorted[sorted.Length / 2] : (sorted[sorted.Length / 2 - 1] + sorted[sorted.Length / 2]) / 2;
+        if (s.Flight is { } flight)
+        {
+            var total = totals.GetValueOrDefault(flight);
+            totals[flight] = new FlightTotal(total.Tokens + s.Tokens, total.Dollars + s.Dollars, total.Priced || s.Priced);
+        }
+        if (s.Tokens <= 0)
+        {
+            return;
+        }
+        var key = new RunKey((s.Flight ?? "").ToUpperInvariant(), s.Leg ?? "", s.Role, s.Leg is null ? s.Session : null, s.Leg is null ? 0 : s.Round);
+        // The model and the round are those of the run's latest session.
+        _runs[key] = !_runs.TryGetValue(key, out var run) ? new Run(s.Tokens, s.Twentieths, s.Model, s.Round, s.LastAt)
+            : s.LastAt >= run.At ? new Run(run.Tokens + s.Tokens, run.Twentieths + s.Twentieths, s.Model, s.Round, s.LastAt)
+            : run with { Tokens = run.Tokens + s.Tokens, Twentieths = run.Twentieths + s.Twentieths };
+    }
+
+    private Figures FiguresOf(string role, int bucket)
+    {
+        if (!_figures.TryGetValue((role, bucket), out var figures))
+        {
+            _figures[(role, bucket)] = figures = new Figures();
+        }
+        return figures;
     }
 
     // Whether the choice starts the flight's last leg again rather than a session of its own: a fix or one more round on a flight's own PR.
@@ -173,7 +252,7 @@ public sealed class ChoiceCosts(SpendLedger ledger, RoleModels models, TimeProvi
     /// <summary>The cost line of <paramref name="choice"/>, or null for one that starts no paid session (or before the first <see cref="Refresh"/>).</summary>
     public string? Line(CardChoice choice, string? cardKind, Facts facts)
     {
-        if (_index is not { } index || !ChoiceConsequences.StartsPaidSession(choice) || ChoiceStatus.IsChip(choice.Status))
+        if (!ChoiceConsequences.StartsPaidSession(choice) || ChoiceStatus.IsChip(choice.Status))
         {
             return null;
         }
@@ -191,8 +270,21 @@ public sealed class ChoiceCosts(SpendLedger ledger, RoleModels models, TimeProvi
             : StartsLastLeg(choice.Verb, flight) ? legs.OrderBy(l => l.Order).LastOrDefault()
             : legName is not null ? legs.FirstOrDefault(l => l.Name == legName)
             : legs.OrderBy(l => l.Order).FirstOrDefault(l => l.State is LegState.Planned or LegState.Failed);
-        var key = code is null ? null : Key(code, role == "worker" ? leg?.Name ?? "" : "", role);
-        var last = key is not null && index.Last.TryGetValue(key, out var run) ? run : null;
+        var bucket = leg is not null ? Bucket(leg.Checklist.Length) : -1;
+        // Everything the line needs of the index at once, so a refresh may take the tables back when the lock is let go.
+        Run? last;
+        Median? median;
+        FlightTotal total;
+        lock (_reading)
+        {
+            if (_index is not { } index)
+            {
+                return null;
+            }
+            last = code is not null && index.Last.TryGetValue(Key(code, role == "worker" ? leg?.Name ?? "" : "", role), out var run) ? run : null;
+            median = index.Medians.TryGetValue((role, bucket), out var sized) || index.Medians.TryGetValue((role, -1), out sized) ? sized : null;
+            total = code is null ? default : index.Totals.GetValueOrDefault(code);
+        }
 
         var model = role switch
         {
@@ -207,23 +299,10 @@ public sealed class ChoiceCosts(SpendLedger ledger, RoleModels models, TimeProvi
         } ?? last?.Model;
 
         var words = new List<string>();
-        if (last is not null)
-        {
-            words.Add(Estimate(last.Tokens, last.Twentieths, model, Reason(last.Model, model)));
-        }
-        else
-        {
-            var bucket = leg is not null ? Bucket(leg.Checklist.Length) : -1;
-            if (index.Medians.TryGetValue((role, bucket), out var median) || index.Medians.TryGetValue((role, -1), out median))
-            {
-                words.Add(Estimate(median.Tokens, median.Twentieths, model, $"the median of earlier {Plural(role)}{(median.BySize ? " on legs this size" : "")}."));
-            }
-            else
-            {
-                words.Add("No earlier run to go by, so no cost is shown.");
-            }
-        }
-        if (code is not null && index.Totals.TryGetValue(code, out var total) && total.Tokens > 0)
+        words.Add(last is { } own ? Estimate(own.Tokens, own.Twentieths, model, Reason(own.Model, model))
+            : median is { } usual ? Estimate(usual.Tokens, usual.Twentieths, model, $"the median of earlier {Plural(role)}{(usual.BySize ? " on legs this size" : "")}.")
+            : "No earlier run to go by, so no cost is shown.");
+        if (code is not null && total.Tokens > 0)
         {
             words.Add($"{flight?.Code ?? code} has used {(total.Priced ? Money(total.Dollars) : Tokens(total.Tokens) + " tokens")} so far.");
         }

@@ -320,6 +320,51 @@ public sealed class ChoiceCostsTests
     }
 
     [Fact]
+    public void ARefreshOverThousandsOfSessionsKeepsItsTablesAndMakesNoNewOnes()
+    {
+        for (var i = 0; i < 6000; i++)
+        {
+            var flight = "PIL" + (i / 6).ToString(System.Globalization.CultureInfo.InvariantCulture);
+            Spend($"s{i}", flight, "leg" + (i % 3).ToString(System.Globalization.CultureInfo.InvariantCulture), round: i % 2, output: 1000 + i);
+        }
+        _legs.Add(Leg("PIL7", "leg1", steps: 2));
+        var costs = Costs();
+        // Twice: the index that is read and the one that is filled next each get their size once.
+        for (var i = 0; i < 2; i++)
+        {
+            Spend("s0", "PIL0", "leg0", round: 0, output: 5000 + i);
+            costs.Refresh(() => _legs).ShouldBeTrue();
+        }
+        Spend("s0", "PIL0", "leg0", round: 0, output: 6000);
+
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        costs.Refresh(() => _legs).ShouldBeTrue();
+        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+        // It was over 5 MB for these, every few seconds of a busy node.
+        allocated.ShouldBeLessThan(64 * 1024);
+        costs.Line(Redo("PIL7", "leg1"), "worker-ended", Facts()).ShouldNotBeNull().ShouldContain("like its last run.");
+    }
+
+    [Fact]
+    public void ARefreshForgetsWhatTheIndexBeforeItSaid()
+    {
+        _legs.Add(Leg("PIL1", "parser", steps: 2));
+        Spend("s0", "PIL1", "parser", round: 0, output: 100_000);
+        var costs = Costs();
+        Line(costs, Redo("PIL1", "parser")).ShouldNotBeNull().ShouldContain("PIL1 has used $2.00 so far.");
+
+        // Each refresh fills the table the one before last left, so three of them would show a figure that was added up twice.
+        foreach (var output in new[] { 200_000, 300_000, 400_000 })
+        {
+            Spend("s0", "PIL1", "parser", round: 0, output: output);
+            var line = Line(costs, Redo("PIL1", "parser")).ShouldNotBeNull();
+            line.ShouldStartWith($"About {output / 1000}k tokens");
+            line.ShouldContain($"PIL1 has used ${output / 50_000}.00 so far.");
+        }
+    }
+
+    [Fact]
     public void ThePlainAndMarkdownCardsAndTheChatBlockPrintTheCostAfterTheConsequence()
     {
         var choice = Redo("PIL1", "parser") with { Consequence = "Stops the worker and flies the leg again.", Cost = "About 100k tokens (~$2.00) on Opus, like its last run." };

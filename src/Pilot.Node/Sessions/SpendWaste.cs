@@ -94,27 +94,38 @@ public sealed partial class SpendLedger
         {
             return null;
         }
-        // Only the window's messages are copied; a session's earliest message (which may have left the memory) comes from the per-session sums.
-        SpendEntry[] inside;
+        // The window's messages are summed per origin, not copied. The rules judge a session as a whole, by its earliest message, which may have left the
+        // memory and so comes from the per-session sums.
+        var inside = new Dictionary<SpendOrigin, Tally>();
         WasteMark[] marks;
-        Dictionary<string, SessionHead> heads;
+        var heads = new Dictionary<string, SessionHead>(StringComparer.Ordinal);
+        Tally all = default;
         lock (_lock)
         {
-            inside = [.. _entries.Values.Where(e => e.At >= from && e.At < to)];
-            marks = [.. _marks];
-            heads = [];
-            foreach (var session in inside.Select(e => e.Session).Distinct(StringComparer.Ordinal))
+            foreach (var e in _entries.Values)
             {
-                if (_sessionSums.TryGetValue(session, out var sum))
+                if (!e.IsBefore(from) && e.IsBefore(to))
                 {
-                    heads[session] = new SessionHead(sum.HeadName, sum.HeadRole, sum.HeadFlight, sum.HeadLeg, sum.HeadRound, sum.FirstAt);
+                    all.Add(e);
+                    Bump(inside, e.Origin, e);
+                }
+            }
+            marks = [.. _marks];
+            foreach (var origin in inside.Keys)
+            {
+                if (_sessionSums.TryGetValue(origin.Session, out var sum))
+                {
+                    heads[origin.Session] = new SessionHead(sum.HeadName, sum.HeadRole, sum.HeadFlight, sum.HeadLeg, sum.HeadRound, sum.FirstAt);
                 }
             }
         }
-        var windowTwentieths = inside.Sum(e => e.Usage.WeightedTwentieths);
-        var rows = SpendWaste.Classify(inside, marks, session => heads.TryGetValue(session, out var head) ? head : null)
-            .GroupBy(w => (w.Kind, w.Reason, w.Entry.Flight, w.Entry.Leg, w.Entry.Role, w.Entry.Model))
-            .Select(g => (g.Key, Count: g.LongCount(), Tokens: g.Sum(w => w.Entry.Tokens), Twentieths: g.Sum(w => w.Entry.Usage.WeightedTwentieths)))
+        var windowTwentieths = all.Twentieths;
+        var verdicts = heads.ToDictionary(h => h.Key, h => SpendWaste.Of(h.Value, h.Key, marks), StringComparer.Ordinal);
+        var rows = inside
+            .Select(p => (Origin: p.Key, Spent: p.Value, Verdict: verdicts.GetValueOrDefault(p.Key.Session)))
+            .Where(w => w.Verdict is not null)
+            .GroupBy(w => (w.Verdict.GetValueOrDefault().Kind, w.Verdict.GetValueOrDefault().Reason, w.Origin.Flight, w.Origin.Leg, w.Origin.Role, w.Origin.Model))
+            .Select(g => (g.Key, Count: g.Sum(w => w.Spent.Count), Tokens: g.Sum(w => w.Spent.Tokens), Twentieths: g.Sum(w => w.Spent.Twentieths)))
             .OrderByDescending(g => g.Twentieths).ThenBy(g => g.Key.Kind, StringComparer.Ordinal).ThenBy(g => g.Key.Reason, StringComparer.Ordinal)
             .ThenBy(g => g.Key.Flight, StringComparer.Ordinal).ThenBy(g => g.Key.Leg, StringComparer.Ordinal)
             .Select(g => (Row: new SpendWasteRow
@@ -175,21 +186,14 @@ public static class SpendWaste
     private static readonly TimeSpan Lead = TimeSpan.FromMinutes(30);
     private static readonly TimeSpan Slack = TimeSpan.FromMinutes(2);
 
-    /// <summary>The rules over <paramref name="entries"/> alone: a session's head and first time are those of its earliest message in the list.</summary>
-    public static IReadOnlyList<WasteEntry> Classify(IReadOnlyList<SpendEntry> entries, IReadOnlyList<WasteMark> marks) =>
-        Classify(entries, marks, _ => null);
-
-    /// <summary>
-    /// The rules over <paramref name="entries"/>; <paramref name="headOf"/> says what a session's earliest message was when the ledger kept it past the
-    /// list (a session whose first message left the window), else null and the earliest in the list stands in.
-    /// </summary>
-    public static IReadOnlyList<WasteEntry> Classify(IReadOnlyList<SpendEntry> entries, IReadOnlyList<WasteMark> marks, Func<string, SessionHead?> headOf)
+    /// <summary>The rules over a list of messages, one by one: a session's head and first time are those of its earliest message in the list.</summary>
+    public static IReadOnlyList<WasteEntry> Classify(IReadOnlyList<SpendEntry> entries, IReadOnlyList<WasteMark> marks)
     {
         var result = new List<WasteEntry>();
         foreach (var session in entries.GroupBy(e => e.Session, StringComparer.Ordinal))
         {
             var earliest = session.OrderBy(e => e.At).First();
-            var head = headOf(session.Key) ?? new SessionHead(earliest.Name, earliest.Role, earliest.Flight, earliest.Leg, earliest.Round, earliest.At);
+            var head = new SessionHead(earliest.Name, earliest.Role, earliest.Flight, earliest.Leg, earliest.Round, earliest.At);
             if (Of(head, session.Key, marks) is not var (kind, reason))
             {
                 continue;
@@ -199,7 +203,8 @@ public static class SpendWaste
         return result;
     }
 
-    private static (string Kind, string Reason)? Of(SessionHead head, string session, IReadOnlyList<WasteMark> marks)
+    /// <summary>The kind and reason of the waste <paramref name="session"/> is, by what its earliest message said it was; null for one that is none.</summary>
+    internal static (string Kind, string Reason)? Of(SessionHead head, string session, IReadOnlyList<WasteMark> marks)
     {
         var first = head.First;
         // A start that failed again. A mark that names the session the failed start made (#533) counts that session only, and one that
