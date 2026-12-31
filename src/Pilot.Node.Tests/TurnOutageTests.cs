@@ -390,6 +390,16 @@ public sealed class TurnOutageTests
     }
 
     [Fact]
+    public void AStopUnderAnotherAccountIsEndedEarlyAndNamesNeither()
+    {
+        _state.PutUsage(new UsageRow { Account = new AccountRow { Email = "b@example.com" }, ReadAt = Start });
+        var stopped = CapStopped("op100000", Start.AddHours(-1), Start.AddMinutes(-5));
+        _state.PutSession(stopped);
+
+        _outage.EndedEarly(stopped, _time.GetUtcNow()).ShouldBe("the worker ran under another Claude account than the one signed in now");
+    }
+
+    [Fact]
     public void AStopOnAFamilysCapThatEndedAfterItsLastResponseIsEndedEarlyNamingTheCap()
     {
         var stopped = OpenOpusCap();

@@ -90,6 +90,9 @@ pilot mcp                                 # the same commands as an MCP server o
                                           # every tool takes an optional node (DE1, a host, host:port) to run that call there; --repo is then that machine's path
 ```
 
+A paired device can reach a node from another network, once you allow it there: what it may do, what waits for your
+approval and what the audit log holds is in [`docs/remote-connections.md`](docs/remote-connections.md).
+
 The GUI has the same with buttons: Home, Sessions, Flights (with a new-flight wizard from a repo's issues), Repos,
 Background tasks, Fleet and Settings. A flight's planner, workers, validator and reviewer report back through the same
 CLI, so the black box records who did what.

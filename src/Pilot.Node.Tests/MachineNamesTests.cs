@@ -54,6 +54,18 @@ public sealed class MachineNamesTests
         PlainText.Of("a\u200eb\u200fc\u061cd\u2067e\u2069").ShouldBe("a b c d e ");
     }
 
+    [Fact]
+    public void ALineThatIsApprovedByReadingItHasNothingInItThatIsNotSeen()
+    {
+        PlainText.IsAllSeen("git log --format=\"%h\" -- 'Grüße.md' 日本 😀 e\u0301 € ~").ShouldBeTrue();
+        PlainText.IsAllSeen("").ShouldBeTrue();
+        foreach (var hidden in new[] { 0x07, 0x09, 0x0A, 0xA0, 0xAD, 0x034F, 0x061C, 0x115F, 0x180E, 0x2003, 0x200B, 0x200D, 0x2028, 0x202E, 0x2060, 0x2800, 0x3000, 0x3164, 0xE000, 0xFE0F, 0xFEFF, 0xFFA0, 0xE0041, 0xE0101 })
+        {
+            PlainText.IsAllSeen($"a{char.ConvertFromUtf32(hidden)}b").ShouldBeFalse($"U+{hidden:X4}");
+        }
+        PlainText.IsAllSeen("a\ud83db").ShouldBeFalse("half of a pair");
+    }
+
     /// <summary>A node that this machine knows nothing of: it says of itself what the test has it say, refuses every ask with the test's words, and keeps what it was asked.</summary>
     private sealed class Stranger : IAsyncDisposable
     {

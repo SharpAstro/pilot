@@ -588,6 +588,10 @@ if (remote is null)
         ? checks
         : throw new InvalidOperationException("the node did not send its setup checks");
     settings.LoadHeldChecks = async ct => (await client.GetHeldSetupChecksAsync(ct)).Response;
+    settings.LoadRemote = async (lines, ct) => (await client.GetRemoteAsync(lines, ct)).Response;
+    settings.LoadRemoteAudit = async (before, search, only, ct) => await client.GetRemoteAuditAsync(ct, before, SettingsCommands.AuditPart, search, only) is { Success: true, Response: { } part }
+        ? part
+        : throw new InvalidOperationException("the node did not send its audit log");
     settings.LoadSignIn = async ct => (await client.GetSetupChecksAsync(ct, only: SignInKeys.Check)).Response?.Checks.FirstOrDefault(c => c.Key == SignInKeys.Check);
     settings.LoadRepos = async ct => (await client.GetReposAsync(ct)) is { Success: true, Response: { } repos }
         ? repos

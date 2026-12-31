@@ -49,6 +49,21 @@ public sealed record CommandRequest
     public bool OfFleet { get; init; }
 
     /// <summary>
+    /// The device it came from over a remote connection (#774), by what it is called here; null for one that did not. Set by the node's route and never read from the wire. What such a command may do is a
+    /// short list, and what it did is marked with this name.
+    /// </summary>
+    [JsonIgnore]
+    public string? Remote { get; init; }
+
+    /// <summary>Whether the person approved it for the device it came from (<see cref="Remote"/>), by itself or for that device's session (#774). Set by the node and never read from the wire.</summary>
+    [JsonIgnore]
+    public bool IsApproved { get; init; }
+
+    /// <summary>Whether it is the person's answer in the Claude app, which the node had from Claude Code itself (#774). Set by the node and never read from the wire.</summary>
+    [JsonIgnore]
+    public bool InClaude { get; init; }
+
+    /// <summary>
     /// The message the sender acted on, in its own words (<c>pilot merge … --why "…"</c>): what an assistant says it was
     /// asked to do. Kept in the black box and on the card an assistant's your-only command raises or leaves behind (#208);
     /// empty or null when none was given.

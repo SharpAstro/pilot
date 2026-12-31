@@ -119,6 +119,19 @@ public sealed class GitHubSignInTests
         _servers.Asked.ShouldBeEmpty();
     }
 
+    [Fact]
+    public async Task AStoreThatCannotBeReadIsAsOneWithoutALogin()
+    {
+        _store.Kept[GitHubSignIn.LoginEntry] = """{"token":"kept-1","number":"4711","name":"ada","since":"2026-12-31T00:00:00+00:00"}""";
+        using var signIn = New();
+        signIn.AccountNumber.ShouldBe("4711");
+
+        _store.Breaks = new Win32Exception(1312, "A specified logon session does not exist.");
+
+        signIn.AccountNumber.ShouldBeNull();
+        (await signIn.TokenAsync(Ct)).Refused.ShouldBe("This computer is not signed in with GitHub");
+    }
+
     [Theory]
     [InlineData("access_denied", "it was cancelled at GitHub")]
     [InlineData("expired_token", "nobody entered the code in time")]

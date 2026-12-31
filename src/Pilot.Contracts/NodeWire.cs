@@ -199,6 +199,15 @@ public static class NodeWire
     /// </summary>
     public const string SettingsChecksRoute = "/api/v1/settings/checks";
 
+    /// <summary>
+    /// <c>GET</c>: who may connect remotely, who is connected and what is still to do for it (<see cref="RemotePage"/>), with the last <c>?audit=</c> entries of the audit log. This machine only, as is the log;
+    /// an older node answers 404.
+    /// </summary>
+    public const string RemoteRoute = "/api/v1/remote";
+
+    /// <summary><c>GET</c>: the audit log of the remote connections (<see cref="RemoteAuditPage"/>), the newest first: <c>?before=</c> a number, <c>?take=</c>, <c>?search=</c>, <c>?only=refused|change</c>.</summary>
+    public const string RemoteAuditRoute = "/api/v1/remote/audit";
+
     /// <summary>The service name a node announces on the LAN (LAN.Lib), so a client finds nodes and nothing else.</summary>
     public const string LanService = "pilot-node";
 

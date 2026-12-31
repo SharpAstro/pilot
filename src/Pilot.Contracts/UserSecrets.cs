@@ -21,15 +21,23 @@ public sealed record UserSecrets(ICredentialStore Store, Func<string, string> Wh
     public static UserSecrets For(string folder)
     {
         folder = Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder));
-        if (string.Equals(folder, Path.TrimEndingDirectorySeparator(Path.GetFullPath(NodeSocket.DefaultDataFolder)), OperatingSystem.IsLinux() ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase))
+        if (AreTheUsersOwn(folder) && OperatingSystem.IsWindows())
         {
-            Guard?.Invoke();
-            if (OperatingSystem.IsWindows())
-            {
-                return new(OfWindows("pilot"), static name => $"Windows' Credential Manager (pilot/{name})");
-            }
+            return new(OfWindows("pilot"), static name => $"Windows' Credential Manager (pilot/{name})");
         }
         return new(new FileCredentialStore(folder), name => Path.Combine(folder, name + ".cred"));
+    }
+
+    /// <summary>Whether what goes with the data folder <paramref name="folder"/> is the user's own: it is the default one. A test that asks for that is refused (<see cref="Guard"/>).</summary>
+    public static bool AreTheUsersOwn(string folder)
+    {
+        var isDefault = string.Equals(Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder)), Path.TrimEndingDirectorySeparator(Path.GetFullPath(NodeSocket.DefaultDataFolder)),
+            OperatingSystem.IsLinux() ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase);
+        if (isDefault)
+        {
+            Guard?.Invoke();
+        }
+        return isDefault;
     }
 
     /// <summary>Windows' Credential Manager, for secrets of any length, under names that begin with <paramref name="prefix"/>.</summary>

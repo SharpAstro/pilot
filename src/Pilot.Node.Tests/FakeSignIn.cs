@@ -23,7 +23,10 @@ internal sealed class MemoryCredentialStore : ICredentialStore
     /// <summary>How many changes it takes before it refuses.</summary>
     public int StillTakes { get; set; }
 
-    public string? Get(string key) => Kept.GetValueOrDefault(key);
+    /// <summary>What it throws as long as it cannot be read; null while it can.</summary>
+    public Exception? Breaks { get; set; }
+
+    public string? Get(string key) => Breaks is { } why ? throw why : Kept.GetValueOrDefault(key);
 
     public void Set(string key, string? value)
     {

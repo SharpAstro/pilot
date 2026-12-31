@@ -3,6 +3,7 @@ using LAN.Lib;
 using Microsoft.AspNetCore.Server.Kestrel.Transport.Sockets;
 using Pilot.Contracts;
 using Pilot.Node.Flights;
+using Pilot.Node.Remote;
 using Pilot.Node.Sessions;
 using Pilot.Node.Updates;
 
@@ -566,8 +567,10 @@ public static partial class NodeApp
                 Streams = new ClaudeStreamProcessLauncher(),
                 Ledger = services.GetRequiredService<SessionLedger>(), Wakes = services.GetRequiredService<AutopilotWakes>(),
                 Schedules = services.GetRequiredService<StandingJobs>(),
+                Account = () => ClaudeAccount.Read(ClaudeAccount.FileFor(services.GetRequiredService<SessionTracker>().Profile.Root)),
                 WillStartItself = services.GetRequiredService<LegCommander>().WillStartItself,
                 Prepare = start => services.GetRequiredService<ClaudeWorkerLauncher>().WithMcp(start),
+                Remotely = services.GetRequiredService<RemoteAccess>().Approvals,
             };
         });
         builder.Services.AddHostedService(services => services.GetRequiredService<Watchtower>());
