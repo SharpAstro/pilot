@@ -232,8 +232,9 @@ public sealed class RemoteSessionTests
             away.World.Audit.Where(l => l.StartsWith("-: LE1 has to ask again", StringComparison.Ordinal) || l.StartsWith("-: LE1 disconnected", StringComparison.Ordinal) || l.StartsWith("LE1: Disconnected", StringComparison.Ordinal))
                 .First().ShouldStartWith("-: LE1 has to ask again");
         }
-        // Only a device that was blocked has its jobs ended: a long one goes on when its person closes the lid.
-        away.Jobs.ShouldHaveSingleItem().State.ShouldBe(how == "blocked" ? JobState.Cancelled : JobState.Running);
+        // Only a device that was blocked has its jobs ended: a long one goes on when its person closes the lid. One that was cancelled as it waited to begin never runs.
+        var comesTo = how == "blocked" ? JobState.Cancelled : JobState.Running;
+        await RemoteWorld.UntilAsync(() => away.Jobs.Single().State == comesTo, () => $"its job is {away.Jobs.Single().State}, not {comesTo}");
         away.World.Audit.Count(a => a.StartsWith("-: LE1 switched off, and its jobs were ended: j", StringComparison.Ordinal)).ShouldBe(how == "blocked" ? 1 : 0);
     }
 

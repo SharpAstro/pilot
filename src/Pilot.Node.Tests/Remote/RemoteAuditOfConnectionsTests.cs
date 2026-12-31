@@ -310,8 +310,9 @@ public sealed partial class RemoteAuditOfConnectionsTests
         await using var world = await RemoteWorld.StartAsync(time: time);
         var laptop = await world.PairAsync("LE1");
         await world.PairAsync("PX9");
-        // It asks for nothing, so nothing of its own fails.
+        // Once it was answered it is among those that are open. From then on it asks for nothing, so nothing of its own fails.
         using var client = await laptop.ConnectAsync();
+        (await client.SeeAsync(NodeWire.NodeRoute)).Status.ShouldBe(200);
         var inTheWay = InTheWayOf(world.Get<RemoteAudit>(), time);
 
         (await world.AtNodeAsync(Verbs.Setup, step)).Error.ShouldNotBeNull().ShouldStartWith("The audit log cannot be written: ");
@@ -324,7 +325,7 @@ public sealed partial class RemoteAuditOfConnectionsTests
         world.Get<RemoteAudit>().Read(most: 2).Entries.Reverse().Select(e => (e.What, e.Why, e.Doer)).ShouldBe(
         [
             ("The audit log can be written again", $"every remote connection was ended when it could not be; {(step[0] == RemoteKeys.Block ? "LE1" : "LE1, PX9")} may connect", RemoteAuditDoers.Pilot),
-            ("Disconnected", "after 2 min, 0 requests; the audit log cannot be written", null),
+            ("Disconnected", "after 2 min, 1 request; the audit log cannot be written", null),
         ]);
     }
 
