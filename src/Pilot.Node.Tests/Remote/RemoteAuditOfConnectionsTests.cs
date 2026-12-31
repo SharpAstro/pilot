@@ -253,7 +253,7 @@ public sealed partial class RemoteAuditOfConnectionsTests
         // The time stands still, so no more lines are let in than those at once.
         await using var world = await RemoteWorld.StartAsync(time: Still());
         var access = world.Get<RemoteAccess>();
-        access.CountedLimit = asTimePasses ? TimeSpan.FromMilliseconds(50) : TimeSpan.FromHours(1);
+        access.TellRestAfter = asTimePasses ? TimeSpan.FromMilliseconds(50) : TimeSpan.FromHours(1);
         const int Lines = 30;
 
         for (var i = 0; i < Lines + 5; i++)
@@ -298,6 +298,36 @@ public sealed partial class RemoteAuditOfConnectionsTests
         (next?.Log ?? world.Get<RemoteAudit>()).Read(most: 2).Entries.Reverse().Select(e => (e.What, e.Why)).ShouldBe(atTheNextStart
             ? [("Disconnected", "its end could not be written at the time"), ("pilot started, with remote connections on", "LE1, SE1 may connect")]
             : [("The audit log can be written again", "every remote connection was ended when it could not be; LE1, SE1 may connect"), ("Disconnected", "after 2 min, 0 requests")]);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AnEndThatWaitsIsWrittenWithRemoteConnectionsOffToo(bool asTimePasses)
+    {
+        var time = MonthsEnd();
+        await using var world = await RemoteWorld.StartAsync(time: time);
+        var laptop = await world.PairAsync("LE1");
+        var (access, log) = (world.Get<RemoteAccess>(), world.Get<RemoteAudit>());
+        access.TellRestAfter = asTimePasses ? TimeSpan.FromMilliseconds(50) : TimeSpan.FromHours(1);
+        var (device, node) = RemoteWay.Make();
+        var serving = access.ServeAsync(node, Ct);
+        (await laptop.GreetAsync(await laptop.ProveAsync(device))).Answer.Refused.ShouldBeNull();
+        var inTheWay = InTheWayOf(log, time);
+        device.Dispose();
+        await serving;
+
+        // From here on nobody looks at the log, and no other line comes.
+        (await access.SwitchAsync(on: false, by: null, Ct)).ShouldBeNull();
+        log.WithoutEnd.Length.ShouldBe(1);
+        inTheWay.Delete();
+        if (!asTimePasses)
+        {
+            await world.Node.App.StopAsync(Ct);
+        }
+
+        await RemoteWorld.UntilAsync(() => log.WithoutEnd.Length == 0, () => string.Join('\n', world.Audit));
+        world.Audit[^1].ShouldBe("LE1: Disconnected (allowed, after 2 min, 0 requests)");
     }
 
     [Theory]
@@ -364,7 +394,7 @@ public sealed partial class RemoteAuditOfConnectionsTests
         await using var world = await RemoteWorld.StartAsync(time: time);
         var laptop = await world.PairAsync("LE1");
         var access = world.Get<RemoteAccess>();
-        access.CountedLimit = TimeSpan.FromMilliseconds(50);
+        access.TellRestAfter = TimeSpan.FromMilliseconds(50);
         var lines = world.Audit.Length;
         var inTheWay = InTheWayOf(world.Get<RemoteAudit>(), time);
 

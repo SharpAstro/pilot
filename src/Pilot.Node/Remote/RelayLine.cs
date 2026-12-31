@@ -167,7 +167,7 @@ internal sealed class RelayLine(Uri relay, NodeOptions options, RemoteAccess acc
             access.Approvals.EndSession(device: null, "pilot stopped", doer: RemoteAuditDoers.Pilot);
             // Each says in the audit log that it ended.
             await Task.WhenAll(_served.Keys);
-            access.SayCounted();
+            access.TellRest();
         }
     }
 

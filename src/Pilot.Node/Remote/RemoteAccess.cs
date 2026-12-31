@@ -63,8 +63,10 @@ internal sealed class RemoteAccess : IDisposable
 
     // Tries that came to nothing have a line each up to this pace. Beyond it they are counted, and the next line has the count: whoever keeps trying does not decide how long the log gets.
     private readonly RemotePace _tries;
-    private readonly ITimer _rest;
     private int _onlyCounted;
+
+    // Tells of what had no line at once (TellRest), whoever comes in between, and whether remote connections are on or off.
+    private readonly ITimer _rest;
 
     public RemoteAccess(NodeOptions options, NodeState state, NodeLan lan, GitHubSignIn signIn, RemoteAudit audit, RemoteDevices devices, LoginCheck logins, RemoteListener listener, TimeProvider time,
         ILogger<RemoteAccess>? logger = null, IWorkOfMachines? work = null)
@@ -72,7 +74,7 @@ internal sealed class RemoteAccess : IDisposable
         (_options, _state, _lan, _signIn, _audit, _devices, _logins, _listener, _time, _logger, _work) = (options, state, lan, signIn, audit, devices, logins, listener, time, logger, work);
         _on = _wasOn = options.Saved?.RemoteConnections ?? false;
         _tries = new RemotePace(30, TimeSpan.FromSeconds(5), time);
-        _rest = time.CreateTimer(_ => SayCounted(), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+        _rest = time.CreateTimer(_ => TellRest(), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
         Approvals = new RemoteApprovals(state, options, time, TryWrite) { InClaude = options.Saved?.RemoteApproveInClaude ?? false };
         _lan.Paired += OnPaired;
         _lan.Unpaired += OnUnpaired;
@@ -81,8 +83,8 @@ internal sealed class RemoteAccess : IDisposable
     /// <summary>How long a connection has until it is decided whether it may go on.</summary>
     internal TimeSpan StartLimit { get; set; } = SealedConnection.StartLimit + RemoteStart.Limit;
 
-    /// <summary>How long after it was only counted a try is told of in a line of its own, when none came that has the count.</summary>
-    internal TimeSpan CountedLimit { get; set; } = TimeSpan.FromMinutes(1);
+    /// <summary>How long what had no line at once waits for the next try to give it one: the end of a connection that could not be written, and the tries that were only counted, when none came that has the count.</summary>
+    internal TimeSpan TellRestAfter { get; set; } = TimeSpan.FromMinutes(1);
 
     /// <summary>Whether the person allows remote connections.</summary>
     public bool On => _on;
@@ -467,7 +469,15 @@ internal sealed class RemoteAccess : IDisposable
                 No = 0, At = default, Kind = RemoteAuditKinds.Disconnect, Device = name, Key = key, What = "Disconnected", Result = RemoteAuditResults.Allowed, Why = why, Of = line,
             });
         }
-        Try(WriteEnds);
+        TellEnds();
+    }
+
+    private void TellEnds()
+    {
+        if (Try(WriteEnds) is not null)
+        {
+            _rest.Change(TellRestAfter, Timeout.InfiniteTimeSpan);
+        }
     }
 
     private void WriteEnds()
@@ -831,13 +841,14 @@ internal sealed class RemoteAccess : IDisposable
     {
         if (more > 0 && Interlocked.Add(ref _onlyCounted, more) == more)
         {
-            _rest.Change(CountedLimit, Timeout.InfiniteTimeSpan);
+            _rest.Change(TellRestAfter, Timeout.InfiniteTimeSpan);
         }
     }
 
-    /// <summary>Writes how many tries were only counted since the last line of one, where there are any.</summary>
-    public void SayCounted()
+    /// <summary>Writes the ends that wait for the log, and how many tries were only counted since the last line of one, where there are any.</summary>
+    public void TellRest()
     {
+        TellEnds();
         if (Interlocked.Exchange(ref _onlyCounted, 0) is > 0 and var more)
         {
             WriteTried(null, null, RemoteAuditResults.Refused, why: null, more);
