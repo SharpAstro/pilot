@@ -1114,6 +1114,7 @@ public sealed partial class ClaudeScriptReviewer(IShellSyntax syntax, IScriptMod
             - Every destructive operation needs evidence naming the thing and how it was shown safe (an '# evidence:' comment on the line above or at its end). 'cleanup' or 'not needed' is not evidence. A guard before it that exits when the check fails counts.
             - Refuse a destructive operation with no such evidence, naming its line, unless a rule below says it needs none. Run only a script whose other destructive operations all have evidence.
             - Refuse a line that runs something decoded or downloaded at run time that the script does not show, naming its line.
+            - A destructive operation is one that the script's own text runs, listed by the scan or not. dotnet build or dotnet test writing its own bin and obj is none. A file name or a value that could hold shell characters is no reason to suppose a command that the script does not show.
             {{OwnRules}}
             {{NewFolderRule}}{{scratchRule}}
             {{SearchReviewRule}}
