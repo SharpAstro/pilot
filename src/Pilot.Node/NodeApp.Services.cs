@@ -781,7 +781,7 @@ public static partial class NodeApp
                 .Any(path => string.Equals(Path.TrimEndingDirectorySeparator(Path.GetFullPath(path)), Path.TrimEndingDirectorySeparator(folder),
                     OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal)),
         });
-        builder.Services.AddSingleton(services => new GitHubSignIn(UserSecrets.For(options.DataFolder), services.GetRequiredService<IGitHub>().AccountAsync,
+        builder.Services.AddSingleton(services => new GitHubSignIn(UserSecrets.For(options.DataFolder), GitHubSignIn.KeyIn(typeof(GitHubSignIn).Assembly), services.GetRequiredService<IGitHub>().AccountAsync,
             new HttpClient(new CountingHandler(NodeTraffic.Shared) { InnerHandler = new HttpClientHandler() }) { Timeout = Timeout.InfiniteTimeSpan },
             services.GetRequiredService<TimeProvider>(), services.GetRequiredService<ILogger<GitHubSignIn>>()));
         builder.Services.AddSingleton<NodeSettingsCommands>();

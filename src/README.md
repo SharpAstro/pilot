@@ -3146,9 +3146,12 @@ open the page** goes to [github.com/login/device](https://github.com/login/devic
 is the way for a machine with no browser. A code is good for 15 minutes. `pilot settings setup sign-in` does the same in a terminal and
 waits for you; `pilot settings setup no-sign-in` stops it, or signs out.
 
-It needs a key first: the Web API key of pilot's Firebase project (in Firebase's console under Project settings, General), entered once on
-each machine under **Sign-in key**, or with `pilot settings set sign-in-key <key>`. Google does not count such a key as a secret. pilot
-keeps it out of this public repo, out of `settings.json` and out of every answer all the same.
+**The key.** It takes the Web API key of pilot's Firebase project, and pilot's downloads have that built in: GitHub's builds get it from the
+repo's secret `PILOT_SIGN_IN_KEY`, and `Pilot.Node.csproj` puts it into the node. A pilot that you build yourself has it when that variable is
+set at its build. Otherwise enter it once under **Sign-in key**, or with `pilot settings set sign-in-key <key>` (it is in Firebase's
+console under Project settings, General). One that was entered goes before the one built in, and `default` goes back to that. Google does not
+count such a key as a secret: it names the project and opens nothing. It is not in this public repo, where scanners report every key of this
+kind, nor in `settings.json`, nor in any answer of the node.
 
 - **It lets nobody in.** Who may see this node or command it is said by a pairing alone, as above.
 - **Only the account that this machine's `gh` uses is kept,** told by its number and not by its name. A login of another account is thrown

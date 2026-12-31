@@ -432,8 +432,8 @@ public sealed class NodeSettingsCommands(NodeOptions options, NodeState state, N
     private SettingRow Row(string key, NodeSettings saved)
     {
         var running = Running(key);
-        // The sign-in's key is saved too, though not in the file.
-        var file = key == NodeSettings.SignInKeyKey ? (signIn.HasKey ? "set" : null)
+        // The sign-in's key is saved too, though not in the file. One that is built in is the default.
+        var file = key == NodeSettings.SignInKeyKey ? (signIn.KeySaid == "set" ? "set" : null)
             : saved.Get(key) is { } values ? (NodeSettings.IsSecret(key) ? "set" : Join(key, values)) : null;
         var pinned = options.CommandLineKeys?.Contains(key) == true;
         var started = options.Saved?.Get(key) is { } before ? (NodeSettings.IsSecret(key) ? "set" : Join(key, before)) : null;
@@ -475,7 +475,7 @@ public sealed class NodeSettingsCommands(NodeOptions options, NodeState state, N
     {
         if (NodeSettings.IsSecret(key))
         {
-            return running.Length > 0;
+            return running == "set";
         }
         if (key == NodeSettings.BenchCloudKey)
         {
@@ -536,7 +536,7 @@ public sealed class NodeSettingsCommands(NodeOptions options, NodeState state, N
         NodeSettings.WorkerLadderKey => roles.WorkerLadder ? "on" : "off",
         // Never the token itself: present or absent.
         NodeSettings.ShortcutTokenKey => roles.ShortcutToken is { Length: > 0 } ? "set" : "",
-        NodeSettings.SignInKeyKey => signIn.HasKey ? "set" : "",
+        NodeSettings.SignInKeyKey => signIn.KeySaid,
         NodeSettings.BenchSpSecretKey => NodeSettings.Read(options.SettingsFile).BenchSpSecret is { Length: > 0 } ? "set" : "",
         NodeSettings.BenchCloudKey => NodeSettings.Read(options.SettingsFile).BenchCloudEffective ? "on" : "off",
         _ when NodeSettings.IsBenchKey(key) => NodeSettings.Read(options.SettingsFile).Get(key) is { } benchValue ? string.Join(' ', benchValue) : Default(key),
@@ -645,7 +645,7 @@ public sealed class NodeSettingsCommands(NodeOptions options, NodeState state, N
                 () => "off", live: true),
             Row(NodeSettings.WorkerLadderKey, SettingGroups.Models, () => ("Worker ladder", "While on, a leg redone steps its fresh worker up by attempt: attempts 1 and 2 on the leg's model and effort, attempt 3 on opus, attempt 4 on opus at xhigh, never below the leg's plan nor past the worker range's max; off keeps the leg's model", ["on", "off"]),
                 () => "on"),
-            Row(NodeSettings.SignInKeyKey, SettingGroups.Machine, () => ("Sign-in key", "The Web API key of pilot's Firebase project, which signing in with GitHub needs (see the setup checklist). It is kept with your user's secrets and not in the settings file. Only whether it is set is shown", []),
+            Row(NodeSettings.SignInKeyKey, SettingGroups.Machine, () => ("Sign-in key", "The Web API key of pilot's Firebase project, which signing in with GitHub needs (see the setup checklist). pilot's downloads have it built in, so enter one only in a pilot that you built yourself, or to use another. It is kept with your user's secrets and not in the settings file. Only whether there is one is shown", []),
                 () => "", live: true),
             Row(NodeSettings.ShortcutTokenKey, SettingGroups.Trackers, () => ("Shortcut token", "The Shortcut API token that reads a story's title when a flight is made on one (sc-N); the SHORTCUT_API_TOKEN variable wins over it. Only whether it is set is shown", []),
                 () => "", live: true),

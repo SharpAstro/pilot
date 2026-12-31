@@ -372,7 +372,11 @@ jobs:
         VERSION="$(bash .github/beta-version.sh "$MM" "${{ github.run_number }}")"
         echo "VERSION=$VERSION" >> "$GITHUB_ENV"
     - name: Publish the node, the CLI, the GUI and the TUI (Debug, framework-dependent)
+      # The key that signing in with GitHub needs, which Pilot.Node.csproj builds into the node. A fork has none, and its people enter theirs.
+      env:
+        PILOT_SIGN_IN_KEY: ${{ secrets.PILOT_SIGN_IN_KEY }}
       run: |
+        [ -n "$PILOT_SIGN_IN_KEY" ] || echo "::warning::This pilot carries no key for signing in with GitHub: the secret PILOT_SIGN_IN_KEY is not set"
         for project in Pilot.Node Pilot.Cli Pilot.Gui Pilot.Tui Pilot.Buddy; do
           dotnet publish src/$project -c Debug -r ${{ matrix.rid }} --self-contained false -p:PublishAot=false \
             -o publish -p:Version=$VERSION -p:FileVersion=${VERSION%%-*}.0 -p:ContinuousIntegrationBuild=true -p:SharpAstroCodecsVersion=$CODECS

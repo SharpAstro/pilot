@@ -14,6 +14,9 @@ public sealed class GitHubSignInTests
 {
     private const string Key = "AIza-the-key";
 
+    // Google's own words for a key that it does not know.
+    private const string NotThisKey = "API key not valid. Please pass a valid API key.";
+
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     // The morning in Greenwich, which is the same day on every computer that runs this.
@@ -105,7 +108,7 @@ public sealed class GitHubSignInTests
         _gh = null;
         using var signIn = New();
         (await signIn.StartAsync(Ct)).ShouldNotBeNull().ShouldContain("see that gh is installed and signed in");
-        using var without = new GitHubSignIn(new UserSecrets(_store, name => name), _ => throw new Win32Exception(2), new HttpClient(_servers, disposeHandler: false), _time);
+        using var without = new GitHubSignIn(new UserSecrets(_store, name => name), null, _ => throw new Win32Exception(2), new HttpClient(_servers, disposeHandler: false), _time);
         (await without.StartAsync(Ct)).ShouldNotBeNull().ShouldContain("see that gh is installed and signed in");
 
         signIn.KeepKey(null).ShouldBeNull();
@@ -119,7 +122,7 @@ public sealed class GitHubSignInTests
     [Theory]
     [InlineData("access_denied", "it was cancelled at GitHub")]
     [InlineData("expired_token", "nobody entered the code in time")]
-    [InlineData("device_flow_disabled", "it was refused (device_flow_disabled). Is the setting Sign-in key the right one?")]
+    [InlineData("device_flow_disabled", "it was refused (device_flow_disabled)")]
     public async Task OneThatCameToNothingSaysWhyAndCanBeStartedAgain(string word, string said)
     {
         using var signIn = New();
@@ -247,9 +250,9 @@ public sealed class GitHubSignInTests
 
         (await signIn.CheckAsync(Ct)).ShouldSatisfyAllConditions(c => c.Ok.ShouldBeTrue(), c => c.Line.ShouldEndWith("Google did not answer just now"));
 
-        (_servers.Google, _servers.GoogleRefuses) = (Task.CompletedTask, "API_KEY_INVALID");
+        (_servers.Google, _servers.GoogleRefuses) = (Task.CompletedTask, NotThisKey);
         _time.Advance(TimeSpan.FromMinutes(2));
-        (await signIn.CheckAsync(Ct)).ShouldSatisfyAllConditions(c => c.Ok.ShouldBeFalse(), c => c.Line.ShouldContain("Google refuses it now (API_KEY_INVALID)"));
+        (await signIn.CheckAsync(Ct)).ShouldSatisfyAllConditions(c => c.Ok.ShouldBeFalse(), c => c.Line.ShouldEndWith($"Google refuses it now ({NotThisKey}). Is the setting Sign-in key the right one?"));
         Login.ShouldBe(kept);
 
         // The right key is asked with at once.
@@ -276,6 +279,40 @@ public sealed class GitHubSignInTests
         (await looking).ShouldSatisfyAllConditions(c => c.Ok.ShouldBeTrue(), c => c.Line.ShouldBe("as ada, since 30 December 2026"));
         (await signIn.CheckAsync(Ct)).Ok.ShouldBeTrue();
         _servers.Times("renew").ShouldBe(2, "the new key is asked with at once");
+    }
+
+    [Fact]
+    public async Task ABuiltInKeyIsEnoughAndOneThatThePersonEnteredGoesBeforeIt()
+    {
+        _store.Kept.Clear();
+        using var signIn = FakeSignIn.With(_store, _servers, _time, () => _gh, _log, builtIn: "AIza-built-in");
+        (signIn.KeySaid, signIn.Check().Fix).ShouldBe(("built in", "Sign in with GitHub"));
+
+        await signIn.StartAsync(Ct);
+        _servers.Person = "yes";
+        (await AfterAsync(signIn)).Ok.ShouldBeTrue();
+        signIn.KeepKey(Key).ShouldBeNull();
+        signIn.KeySaid.ShouldBe("set");
+        await signIn.CheckAsync(Ct);
+        signIn.KeepKey(null).ShouldBeNull();
+        signIn.KeySaid.ShouldBe("built in");
+        (await signIn.CheckAsync(Ct)).Ok.ShouldBeTrue();
+
+        _servers.Keys.ShouldBe(["AIza-built-in", Key, "AIza-built-in"]);
+        _store.Kept.Keys.ShouldBe([GitHubSignIn.LoginEntry], "a key that is built in is not among the user's secrets");
+    }
+
+    [Theory]
+    [InlineData(NotThisKey, ". An update of pilot may bring a newer key")]
+    [InlineData("OPERATION_NOT_ALLOWED", "")]
+    public async Task ABuiltInKeyThatGoogleRefusesIsNotForThePersonToPutRightAndAnyOtherRefusalSaysNothingOfTheKey(string refusal, string more)
+    {
+        _store.Kept.Clear();
+        using var signIn = FakeSignIn.With(_store, _servers, _time, () => _gh, _log, builtIn: "AIza-built-in");
+        await signIn.StartAsync(Ct);
+        (_servers.Person, _servers.GoogleRefuses) = ("yes", refusal);
+
+        (await AfterAsync(signIn)).Said.ShouldBe($"it was refused ({refusal}){more}");
     }
 
     [Fact]
@@ -315,7 +352,7 @@ public sealed class GitHubSignInTests
         signIn.End().ShouldBeNull();
 
         Login.ShouldBeNull();
-        (signIn.HasKey, signIn.Check().Fix, signIn.Check().Said).ShouldBe((true, "Sign in with GitHub", null));
+        (signIn.KeySaid, signIn.Check().Fix, signIn.Check().Said).ShouldBe(("set", "Sign in with GitHub", null));
         signIn.End().ShouldBe("pilot is not signed in here");
     }
 
