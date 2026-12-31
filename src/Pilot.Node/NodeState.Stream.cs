@@ -145,6 +145,8 @@ public sealed partial class NodeState
         NodeChangedEvent node => Serialize(node with { Row = ForDevice(node.Row) }),
         SessionAddedEvent added => Serialize(added with { Session = ForDevice(added.Session) }),
         SessionChangedEvent changed => Serialize(changed with { Session = ForDevice(changed.Session) }),
+        CardAddedEvent added => Serialize(added with { Card = ForDevice(added.Card) }),
+        CardChangedEvent changed => Serialize(changed with { Card = ForDevice(changed.Card) }),
         _ => null,
     };
 
@@ -153,6 +155,9 @@ public sealed partial class NodeState
 
     /// <summary>What it is told of a session: all but the account that it runs on.</summary>
     internal static SessionRow ForDevice(SessionRow row) => row with { Account = null };
+
+    /// <summary>What it is told of a card: all but the key by which the node knows it again, which nobody reads and which can say whose account the card is about.</summary>
+    internal static CardRow ForDevice(CardRow card) => card with { Cause = null };
 
     // For the device with that key, in a form that no device's name has.
     private static string JobsOf(string? machine) => $"jobs of\n{machine}";
@@ -171,7 +176,8 @@ public sealed partial class NodeState
     // Which device a change is for that is connected remotely: every one, none, or the one whose command it is that came to something, or whose job, as those say what was asked for.
     private static string? DeviceFor(NodeEvent delta) => delta switch
     {
-        NodeChangedEvent or SessionAddedEvent { Session.Account: not null } or SessionChangedEvent { Session.Account: not null } => EveryDeviceInPart,
+        NodeChangedEvent or SessionAddedEvent { Session.Account: not null } or SessionChangedEvent { Session.Account: not null }
+            or CardAddedEvent { Card.Cause: not null } or CardChangedEvent { Card.Cause: not null } => EveryDeviceInPart,
         _ when IsSentRemotely(delta) => EveryDevice,
         CommandResultEvent { Result.Who: var who } when RemoteWho.TryRead(who, out var device) => device,
         JobAddedEvent { Job.Machine: { Length: > 0 } machine } => JobsOf(machine),
@@ -183,7 +189,7 @@ public sealed partial class NodeState
     private static SnapshotEvent Remotely(SnapshotEvent whole, string? machine) => new()
     {
         Jobs = [.. whole.Jobs.Where(job => Remote.RemoteRules.IsOf(job, machine))],
-        Seq = whole.Seq, At = whole.At, Stream = whole.Stream, Notes = [], Sessions = [.. whole.Sessions.Select(ForDevice)], Flights = whole.Flights, Legs = whole.Legs, Cards = whole.Cards, Merges = whole.Merges,
+        Seq = whole.Seq, At = whole.At, Stream = whole.Stream, Notes = [], Sessions = [.. whole.Sessions.Select(ForDevice)], Flights = whole.Flights, Legs = whole.Legs, Cards = [.. whole.Cards.Select(ForDevice)], Merges = whole.Merges,
         PrReviews = whole.PrReviews, CardHighWater = whole.CardHighWater, FlightCardHighWater = whole.FlightCardHighWater, Node = whole.Node is { } node ? ForDevice(node) : null,
     };
 

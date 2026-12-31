@@ -203,9 +203,13 @@ internal sealed partial class SettingsView<TSurface>
             _ => (Layout.IconKind.Info, Dim, "Connecting to the relay…", ""),
         };
         var since = page.State is RemoteStates.Refused or RemoteStates.NoNetwork && page.Since is { } at ? $", {Clock(at)}" : "";
-        var button = page.State != RemoteStates.Refused ? null
-            : page.Fix == SignInKeys.Check ? NodePill("Sign in with GitHub", "settings:remote:sign-in", () => Act(Verbs.Setup, [SignInKeys.Check], "Signing in with GitHub…", "settings:remote:sign-in"))
-            : AccessButton("Request access");
+        var button = page.Fix switch
+        {
+            SignInKeys.Check => NodePill("Sign in with GitHub", "settings:remote:sign-in", () => Act(Verbs.Setup, [SignInKeys.Check], "Signing in with GitHub…", "settings:remote:sign-in")),
+            RemoteKeys.Access => AccessButton("Request access"),
+            // No step here helps: the line says what does.
+            _ => null,
+        };
         return Framed(StateLine(icon, ink, title + since, sub, button), page.State is RemoteStates.Ready or RemoteStates.Connecting ? Palette.Current.CardBorder : ink);
 
         // The node says what is wrong, and after a colon what to do about it.

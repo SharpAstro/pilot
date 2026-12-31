@@ -248,6 +248,7 @@ internal sealed class RelayLine(Uri relay, NodeOptions options, RemoteAccess acc
         var (certificate, why) = pass.Read();
         if (own is null || certificate is null && relay.Scheme == Uri.UriSchemeWss)
         {
+            certificate?.Dispose();
             return (RemoteStates.Refused, $"{why ?? $"{options.Machine} is not registered with the relay"}: request access", AfterRefusal);
         }
         var socket = new ClientWebSocket();

@@ -301,7 +301,7 @@ internal sealed class RemoteAccess : IDisposable
             {
                 connection.End("pilot is stopping");
             }
-            using var over = new CancellationTokenSource(until - since, _time);
+            using var over = new CancellationTokenSource(Rest(until, since), _time);
             await using var ends = over.Token.Register(() => connection.End("its login is over"));
             await using var stops = cancellationToken.Register(() => connection.End("remote connections stopped"));
             await connection.Ended;
@@ -318,6 +318,9 @@ internal sealed class RemoteAccess : IDisposable
             }
         }
     }
+
+    /// <summary>How long a login is still good for: nothing when it ended while the device was let in, and never less, which no timer takes.</summary>
+    internal static TimeSpan Rest(DateTimeOffset until, DateTimeOffset now) => until > now ? until - now : TimeSpan.Zero;
 
     private void Ended(RemoteConnection connection)
     {

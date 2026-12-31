@@ -234,6 +234,20 @@ public sealed class RemoteGroupTests : IDisposable
     }
 
     [Fact]
+    public async Task ARefusalOffersTheStepThatHelpsAndNoneWhereNoneDoes()
+    {
+        const string Access = "settings:remote:access";
+        const string SignIn = "settings:remote:sign-in";
+        foreach (var (fix, button) in new (string?, string?)[] { (RemoteKeys.Access, Access), (SignInKeys.Check, SignIn), (null, null) })
+        {
+            var shown = await ShowAsync(On with { State = RemoteStates.Refused, Fix = fix, Line = "This machine's key cannot be read: pair each device again" });
+
+            shown.Words().ShouldContain("Pair each device again.");
+            shown.Buttons().Where(b => b is Access or SignIn).ShouldBe(button is null ? [] : [button]);
+        }
+    }
+
+    [Fact]
     public async Task EachButtonAsksForItsOwnThing()
     {
         var off = await ShowAsync(Off with { Steps = On.Steps, Devices = Devices });

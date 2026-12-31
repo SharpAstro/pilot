@@ -29,6 +29,8 @@ A device is never paired over a remote connection. That takes both screens in on
 | It asks, and you approve | a job, a merge, a landing, failed checks run again, a card that rings, an update, a restart |
 | It never does | change a setting, pair or remove a device, change who may connect, read a transcript, a file or another job, see the audit log, your Claude account or your SSH connections |
 
+What you or a session wrote into these is shown as it is written.
+
 **A job is a command, and can do on this computer whatever you can.** So it can also read a file or change a setting for a
 device that may not do that itself. The approval is what stands between the two: read the command before you allow it.
 

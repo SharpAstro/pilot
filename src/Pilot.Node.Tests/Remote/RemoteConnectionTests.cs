@@ -167,6 +167,19 @@ public sealed class RemoteConnectionTests
         (await client.IsOverAsync()).ShouldBeTrue();
     }
 
+    // A millisecond less than nothing would be no end at all to a timer.
+    [Theory]
+    [InlineData(90, 90)]
+    [InlineData(0, 0)]
+    [InlineData(-1, 0)]
+    [InlineData(-2, 0)]
+    public void ALoginThatEndedWhileTheDeviceWasLetInIsGoodForNothingMore(int left, int rest)
+    {
+        var now = new DateTimeOffset(2026, 12, 31, 12, 0, 0, TimeSpan.Zero);
+
+        RemoteAccess.Rest(now.AddMilliseconds(left), now).ShouldBe(TimeSpan.FromMilliseconds(rest));
+    }
+
     [Fact]
     public async Task ALoginThatIsGoodForLongerLetsNobodyStayForMoreThanAnHour()
     {

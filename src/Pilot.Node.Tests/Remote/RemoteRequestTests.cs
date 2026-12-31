@@ -4,6 +4,7 @@ using System.Text.Json;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Pilot.Contracts;
+using Pilot.Node.Flights;
 using Pilot.Node.Remote;
 using Shouldly;
 using Xunit;
@@ -205,6 +206,16 @@ public sealed class RemoteRequestTests
                 ContextTokens = 1, ContextWindow = 200_000, SpendWeighted = 0, StartedAt = DateTimeOffset.UtcNow, Account = Login,
             });
         }
+        // The card about a week that is nearly spent comes once for each account and window, which is what the node knows it by.
+        void WeekIs(double spent, int endsInDays)
+        {
+            state.PutUsage(new UsageRow
+            {
+                Account = new AccountRow { Email = Login }, ReadAt = DateTimeOffset.UtcNow, SevenDay = new UsageWindow { UsedPercent = spent, ResetsAt = UsageWindow.ToMinute(DateTimeOffset.UtcNow.AddDays(endsInDays)) },
+            });
+            world.Get<StartGate>().RingWeek(80);
+        }
+        string? WhatItIsKnownBy() => state.Cards(openOnly: true).Single(c => c.Kind == StartGate.WeekKind).Cause;
         async Task<string> UntilAsync(WebSocket view, string last)
         {
             var said = new StringBuilder();
@@ -215,6 +226,8 @@ public sealed class RemoteRequestTests
             return said.ToString();
         }
         Put(autopilot: false, "a1b2c3d4", "the first");
+        WeekIs(spent: 93, endsInDays: 1);
+        WhatItIsKnownBy().ShouldNotBeNull().ShouldStartWith(Login);
         var device = await world.PairAsync();
         using var client = await device.ConnectAsync();
         using var view = await client.WatchAsync();
@@ -222,6 +235,9 @@ public sealed class RemoteRequestTests
         // What is there, what changes, and what it missed: each says the rest of the row.
         var snapshot = await RemoteTestClient.NextAsync(view);
         Put(autopilot: true, "a1b2c3d4", "its new name");
+        WeekIs(spent: 10, endsInDays: 6);
+        WeekIs(spent: 94, endsInDays: 6);
+        WhatItIsKnownBy().ShouldNotBeNull().ShouldStartWith(Login);
         Put(autopilot: false, "b2c3d4e5", "the second");
         var changes = await UntilAsync(view, "the second");
         view.Abort();
@@ -233,11 +249,13 @@ public sealed class RemoteRequestTests
         using var asks = await device.ConnectAsync();
         var sessions = (await asks.SeeAsync(NodeWire.SessionsRoute)).Body;
 
-        snapshot.ShouldContain("the first");
+        snapshot.ShouldSatisfyAllConditions(s => s.ShouldContain("the first"), s => s.ShouldContain("The 7-day window is 93 % spent"));
         root.GetProperty("node").GetProperty("autopilot").GetBoolean().ShouldBeFalse();
         foreach (var said in new[] { changes, missed })
         {
-            said.ShouldSatisfyAllConditions(s => s.ShouldContain("its new name"), s => s.ShouldContain("\"autopilot\":true"), s => s.ShouldContain("nodeChanged"));
+            said.ShouldSatisfyAllConditions(s => s.ShouldContain("its new name"), s => s.ShouldContain("\"autopilot\":true"), s => s.ShouldContain("nodeChanged"),
+                // The first week's card closed, and the second's came.
+                s => s.ShouldContain("cardChanged"), s => s.ShouldContain("The 7-day window is 94 % spent"));
         }
         sessions.ShouldContain("the second");
         new[] { snapshot, changes, missed, sessions, (await asks.SeeAsync(NodeWire.NodeRoute)).Body }.ShouldAllBe(said => !said.Contains("secret", StringComparison.Ordinal));
