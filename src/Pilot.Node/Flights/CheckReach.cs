@@ -111,7 +111,7 @@ public static partial class CheckReach
             var byName = project.Types.ToLookup(t => t.Simple, StringComparer.Ordinal);
             var (slow, slowLeft) = SlowClassesOf(project, byName, hits);
             var (classes, classesLeft) = types.Count > 0 ? ReadersOf(project, byName, types, slow) : ([], 0);
-            var invariants = project.Files.Any(f => InvariantTrait().IsMatch(f.Text));
+            var invariants = project.Files.Any(f => f.Invariant);
             if (classes.Count > 0 || invariants || slow.Count > 0)
             {
                 reached.Add(new Reached(folder, classes, invariants, slow, slowLeft, classesLeft));
@@ -128,7 +128,7 @@ public static partial class CheckReach
         var words = types.ToDictionary(t => t, t => new Regex(@"\b" + Regex.Escape(t) + @"\b", RegexOptions.CultureInvariant), StringComparer.Ordinal);
         var reads = project.Types
             .Where(t => !t.Abstract && FilterTerms.Inherited(t, byName, []).Count > 0)
-            .Select(t => (Name: ClassName(t), Text: project.Files.FirstOrDefault(f => f.Path == t.File).Text ?? ""))
+            .Select(t => (Name: ClassName(t), Text: project.TextOf(t.File)))
             .Where(c => !slow.Contains(c.Name))
             .GroupBy(c => c.Name, StringComparer.Ordinal).Select(g => g.First())
             .Select(c => (c.Name, Types: types.Where(t => words[t].IsMatch(c.Text)).ToList()))
@@ -141,9 +141,6 @@ public static partial class CheckReach
             .ToList();
         return ([.. ranked.Take(MaxClassesPerProject).Select(r => r.Name).Order(StringComparer.Ordinal)], Math.Max(0, ranked.Count - MaxClassesPerProject));
     }
-
-    [GeneratedRegex(@"Trait\s*\([^)]*Invariant")]
-    private static partial Regex InvariantTrait();
 
     // csproj path -> the csproj paths it references, every *.csproj under the plane (bin, obj, .git, .claude, node_modules skipped).
     private static Dictionary<string, List<string>> Graph(string plane)

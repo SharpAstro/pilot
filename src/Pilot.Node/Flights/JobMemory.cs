@@ -361,7 +361,9 @@ public static class JobMemory
     /// <summary>The estimate for a job whose key is <paramref name="key"/>, from the finished <paramref name="jobs"/>: the key, else the same target, else the same verb in the repo, else <see cref="Guess"/>.</summary>
     public static MemoryEstimate Estimate(IEnumerable<JobRow> jobs, JobKey key)
     {
-        var runs = jobs.Where(Counts)
+        // A key is parsed only when it starts as this one does: most runs are of another repo or verb, and each parse makes six objects.
+        var start = $"{key.Repo}|{key.ToolVerb}|";
+        var runs = jobs.Where(j => Counts(j) && j.MemoryKey?.StartsWith(start, StringComparison.Ordinal) == true)
             .SelectMany(j => JobKey.Parse(j.MemoryKey) is { } parsed && j.EndedAt is not null && parsed.Repo == key.Repo && parsed.ToolVerb == key.ToolVerb ? new[] { (Job: j, Key: parsed) } : [])
             .OrderByDescending(r => r.Job.EndedAt)
             .ToList();

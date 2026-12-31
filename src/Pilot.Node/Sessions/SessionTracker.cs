@@ -76,6 +76,12 @@ public sealed class SessionTracker : BackgroundService
         }
     }
 
+    /// <summary>
+    /// How many ended rows one poll forgets at most. Each goes as an event of its own and has the open cards' choices read again, so a node that
+    /// starts with thousands of old rows lets them go over its next polls rather than in one that holds the state.
+    /// </summary>
+    public const int MostForgottenPerPoll = 200;
+
     /// <summary>The pid the last listing gave row <paramref name="id"/>, or null when it has no process.</summary>
     public int? PidOf(string id) => _pids.TryGetValue(id, out var held) ? held.Pid : null;
 
@@ -473,7 +479,7 @@ public sealed class SessionTracker : BackgroundService
             Changed();
         }
         // Listed when it was last listed: a look sees only that some process has the id.
-        Track(fresh, id, _time.GetUtcNow(), held.At);
+        Track(fresh, id, _time.GetUtcNow(), held.At, WaitedOn());
         RefreshSpentCosts();
         return true;
     }
@@ -605,10 +611,13 @@ public sealed class SessionTracker : BackgroundService
         var present = new HashSet<string>(StringComparer.Ordinal);
         // A row stored before its folder was hidden (the summary's or the doing line's one-shots were rows for a day) is forgotten now,
         // not left for EndedRetention (pilot #2038).
-        foreach (var hidden in _rows.Values.Where(r => _options.IsHidden(r.Cwd) && IsStreamSession?.Invoke(r.SessionId) != true).ToList())
+        var forgotten = 0;
+        foreach (var hidden in _rows.Values.Where(r => _options.IsHidden(r.Cwd) && IsStreamSession?.Invoke(r.SessionId) != true).Take(MostForgottenPerPoll).ToList())
         {
             Forget(hidden.Id, hidden.SessionId);
+            forgotten++;
         }
+        var waitedOn = WaitedOn();
         foreach (var agent in listed)
         {
             TakeBack(agent, listed);
@@ -623,7 +632,7 @@ public sealed class SessionTracker : BackgroundService
             if ((present.Add(id) || folded) && !_resuming.ContainsKey(id))
             {
                 var isNew = !_rows.ContainsKey(id);
-                Track(agent, id, now, listedAt);
+                Track(agent, id, now, listedAt, waitedOn);
                 if (isNew && agent.Kind == "background" && _rows.TryGetValue(id, out var added))
                 {
                     // A background session listed under a new session id, though nobody here resumed it: it continues an
@@ -684,9 +693,10 @@ public sealed class SessionTracker : BackgroundService
                         : "its process went (no longer listed)";
                 Put(previous with { State = SessionState.Ended, WaitingFor = null, EndedBecause = why });
             }
-            else if (now - _endedAt.GetValueOrDefault(id, now) > _options.EndedRetention)
+            else if (forgotten < MostForgottenPerPoll && now - _endedAt.GetValueOrDefault(id, now) > _options.EndedRetention && !waitedOn(previous))
             {
                 Forget(id, previous.SessionId);
+                forgotten++;
             }
         }
 
@@ -917,7 +927,63 @@ public sealed class SessionTracker : BackgroundService
         }
     }
 
-    private void Track(ClaudeAgentRow agent, string id, DateTimeOffset now, DateTimeOffset listedAt)
+    /// <summary>
+    /// Whether something still waits on an ended row, which then outlives <see cref="SessionTrackerOptions.EndedRetention"/>: a flight in the air
+    /// (a worker woken by a review's notes days later), a PR review that names it as its fixer (the round is settled from the row, pilot #2279), a
+    /// job it owns that is open or untold (its end resumes it) or a design it is the designer of (the next brief piece resumes it). One per poll:
+    /// the state is read once, and only when a row is past the retention.
+    /// </summary>
+    private Func<SessionRow, bool> WaitedOn()
+    {
+        HashSet<string>? flights = null;
+        var ids = new HashSet<string>(StringComparer.Ordinal);
+        var fixers = new HashSet<string>(StringComparer.Ordinal);
+        var designsUnread = false;
+        return row =>
+        {
+            if (flights is null)
+            {
+                flights = _state.Flights().Where(Staleness.InAir).Select(f => f.Code).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                foreach (var review in _state.PrReviews())
+                {
+                    // By the job, else (a row stored before FixerJob) by the name, as the sweep finds the fixer's session.
+                    if (review.FixerJob is { } fixing)
+                    {
+                        ids.Add(fixing);
+                    }
+                    else if (review.Fixer is { } name)
+                    {
+                        fixers.Add(name);
+                    }
+                }
+                foreach (var job in _state.Jobs())
+                {
+                    if (job.Owner is { } owner && (job.State is JobState.Queued or JobState.Running || !job.Told))
+                    {
+                        ids.Add(owner);
+                    }
+                }
+                try
+                {
+                    foreach (var design in _state.Designs?.Invoke() ?? [])
+                    {
+                        if (design.DesignerJob is { } designer)
+                        {
+                            ids.Add(designer);
+                        }
+                    }
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    designsUnread = true;
+                }
+            }
+            return row.Flight is { } code && flights.Contains(code) || fixers.Contains(row.Name) || designsUnread && row.Role == SessionRole.Designer
+                || ids.Contains(row.Id) || ids.Contains(row.SessionId) || row.EarlierSessionIds?.Any(ids.Contains) == true;
+        };
+    }
+
+    private void Track(ClaudeAgentRow agent, string id, DateTimeOffset now, DateTimeOffset listedAt, Func<SessionRow, bool> waitedOn)
     {
         if (agent.Pid is not null && agent.Status is { Length: > 0 } status && !SessionStates.IsKnown(status) && _unknownStatuses.Add(status))
         {
@@ -955,7 +1021,7 @@ public sealed class SessionTracker : BackgroundService
             // An ended session is listed while it is recent: by its transcript's last write, else by when it started.
             transcripts.Locate();
             var since = transcripts.LastWrite ?? agent.StartedAt ?? DateTimeOffset.MinValue;
-            if (!stopped && now - since > _options.EndedRetention)
+            if (!stopped && now - since > _options.EndedRetention && !(_rows.TryGetValue(id, out var waited) && waitedOn(waited)))
             {
                 _stale[agent.SessionId] = now;
                 Forget(id, agent.SessionId, keepStale: true);
@@ -1144,6 +1210,19 @@ public sealed class SessionTracker : BackgroundService
         {
             // The ledger's account of a session the node launched: what started it, and once it ended, why, when and at what wall time.
             row = Launched.Stamp(row, _endedAt.TryGetValue(row.Id, out var endedAt) ? endedAt : null);
+        }
+        // Every ended row keeps when it ended, launched or not: its age after a restart is counted from there (Seed).
+        if (row.State is SessionState.Ended or SessionState.Failed)
+        {
+            if (row.EndedAt is null && _endedAt.TryGetValue(row.Id, out var seenEnded))
+            {
+                row = row with { EndedAt = seenEnded };
+            }
+        }
+        else if (row.EndReason is null && row.EndedAt is not null)
+        {
+            // Running again under a row that had ended.
+            row = row with { EndedAt = null };
         }
         if (row.Role == SessionRole.Fixer && row.FixRound is null)
         {
@@ -1349,7 +1428,9 @@ public sealed class SessionTracker : BackgroundService
         foreach (var row in _state.Snapshot().Sessions)
         {
             _rows[row.Id] = row;
-            _endedAt[row.Id] = now;
+            // An ended row's age counts from when it ended, not from this start: a node that updates itself several times a day never let one
+            // reach the retention (DE1, 2026-12-31: 8,834 ended rows of 8,845, back to 22 days, with a retention of one).
+            _endedAt[row.Id] = row.State is SessionState.Ended or SessionState.Failed ? row.EndedAt ?? row.LastResponseAt ?? row.StartedAt : now;
             if (row.Role != SessionRole.AdHoc && SessionRoles.MachinePrefixOf(row.Name) is { } kept)
             {
                 _given[row.Id] = (new SessionRoleInfo(row.Role, row.Flight, row.Leg, null), kept);

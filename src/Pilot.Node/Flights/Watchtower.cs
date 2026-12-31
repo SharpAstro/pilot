@@ -164,7 +164,7 @@ public sealed partial class Watchtower(
     public Func<Task> Ready { get; init; } = () => Task.CompletedTask;
 
     /// <summary>Its session name, <c>du1-watchtower</c>.</summary>
-    public string Name => $"{options.Machine.ToLowerInvariant()}-watchtower";
+    public string Name { get; } = $"{options.Machine.ToLowerInvariant()}-watchtower";
 
     /// <summary>Where the fingerprint of the brief the running watchtower was started with is kept, in the node's data folder.</summary>
     public string BriefFile => Path.Combine(options.DataFolder, "watchtower-brief");
@@ -344,8 +344,15 @@ public sealed partial class Watchtower(
         lock (_generationsLock)
         {
             _generations ??= LoadGenerations();
-            return _generations.Any(g => g.Job == row.Id
-                || g.SessionId is { } session && (row.SessionId == session || row.EarlierSessionIds?.Contains(session) == true));
+            // A plain loop: it is asked of every session row many times a poll, and a lambda here made one closure per row.
+            foreach (var g in _generations)
+            {
+                if (g.Job == row.Id || g.SessionId is { } session && (row.SessionId == session || row.EarlierSessionIds?.Contains(session) == true))
+                {
+                    return true;
+                }
+            }
+            return false;
         }
     }
 
