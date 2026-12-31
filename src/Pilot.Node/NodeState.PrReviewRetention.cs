@@ -96,7 +96,10 @@ public sealed partial class NodeState
         }
     }
 
-    // A PR that is open again goes on from its old review: what walks the live reviews (the queue, the closed issues, a peer asking who holds the PR) meets it again.
+    // A PR that is open again goes on from its old review: what walks the live reviews (the queue, the closed issues, a peer asking who holds the PR) meets it again,
+    // but only from this node's next read of the repo. Until then a peer asking who holds the PR hears nothing of it (its load mirrors the live reviews only), and one
+    // that reads the repo first may start a review without the old rounds. That window is accepted: it needs a PR reopened after its review left the state, and
+    // answering peers from the kept records would take a new route on the wire.
     private void BringBackReviewsOf(PullRequestRow[] open)
     {
         foreach (var pr in open)

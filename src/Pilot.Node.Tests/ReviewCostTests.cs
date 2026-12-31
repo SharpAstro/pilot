@@ -153,6 +153,30 @@ public sealed class ReviewCostTests : IDisposable
     }
 
     [Fact]
+    public void AnArchivedFlightInTheWindowIsReportedAndOneOutsideItIsNotRead()
+    {
+        var data = Path.Combine(_folder, "data");
+        var archive = new FlightArchive(data);
+        foreach (var flight in new[] { Flight("PIL1", "pilot", Landed), Flight("PIL2", "pilot", Landed.AddDays(-30)) })
+        {
+            archive.Save(new ArchivedFlight { Row = FlightArchive.RowOf(flight, Landed.AddDays(3)), Flight = flight });
+        }
+        // Outside the window: a file that cannot be read would be said, were it opened.
+        File.WriteAllText(Path.Combine(FlightArchive.FolderIn(data), "PIL2.json"), "{");
+        var error = new StringWriter();
+        archive.Error = error;
+        var state = new NodeState(new InMemoryJournal(), TimeProvider.System) { Archive = archive };
+
+        var (report, problem) = ReviewCost.Run(["--since", "2026-10-22"], state, Profile);
+
+        problem.ShouldBeNull();
+        report.ShouldNotBeNull().ShouldContain("1 flight, 0 reviewer sessions");
+        report.ShouldContain("PIL1  pilot");
+        error.ToString().ShouldBeEmpty();
+        ReviewCost.WithArchived([Flight("PIL1", "pilot", Landed)], archive.Rows(), archive, null, null, "tianwen").Count().ShouldBe(1, "a live flight counts once");
+    }
+
+    [Fact]
     public void TheCliAndTheMcpServerCarryTheCommand()
     {
         var root = PilotCommand.Build(_folder, TextWriter.Null, TextWriter.Null, "tests", agent: true);

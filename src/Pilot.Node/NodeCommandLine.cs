@@ -241,8 +241,11 @@ public static class NodeCommandLine
                 await error.WriteLineAsync($"pilot-node: {problem}");
                 return NodeExitCodes.InvalidArguments;
             }
-            var mirror = ReviewCost.ReadStore(Path.GetFullPath(parseResult.GetValue(data) ?? NodeSocket.DefaultDataFolder));
-            await output.WriteAsync(ReviewCost.Compute(mirror.Flights.Values, mirror.Sessions.Values, ClaudeProfile.Default(), since, until, repo).Text());
+            var folder = Path.GetFullPath(parseResult.GetValue(data) ?? NodeSocket.DefaultDataFolder);
+            var mirror = ReviewCost.ReadStore(folder);
+            var archive = ReviewCost.ReadArchive(folder, error);
+            var flights = ReviewCost.WithArchived(mirror.Flights.Values, archive.Rows(), archive, since, until, repo);
+            await output.WriteAsync(ReviewCost.Compute(flights, mirror.Sessions.Values, ClaudeProfile.Default(), since, until, repo).Text());
             return 0;
         });
 
