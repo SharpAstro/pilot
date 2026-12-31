@@ -1756,7 +1756,7 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
                 continue;
             }
             var what = session.WaitingFor is { Length: > 0 } w ? w : "a question or a permission";
-            state.RaiseCard(rings ? CardBin.Ring : CardBin.ForYou, CardKinds.SessionWaiting, subject, $"{session.Name} waits on {what}{age}", answer.Length > 0 ? session.WaitingFor : session.Asking, answer, link: link, summary: summary, cause: cause);
+            state.RaiseCard(rings ? CardBin.Ring : CardBin.ForYou, CardKinds.SessionWaiting, subject, $"{session.Name} {(answer.Length > 0 ? "asks you:" : "waits on")} {what}{age}", answer.Length > 0 ? session.WaitingFor : session.Asking, answer, link: link, summary: summary, cause: cause);
         }
     }
 

@@ -111,6 +111,12 @@ internal sealed class TranscriptPane
     /// <summary>Called as a transcript is about to open, before what the window shows changes: the chrome records the place being left.</summary>
     public Action? Opening { get; set; }
 
+    /// <summary>
+    /// The press that shows the card a waiting session is answered on, or null while it has none. Only asked for a session the node started
+    /// (#2243), whose banner points there and nowhere into the session.
+    /// </summary>
+    public Func<SessionLine, Action?>? CardOf { get; set; }
+
     /// <summary>What the "← Sessions" pill and Escape do: go up one level to the Sessions page, recorded as a move (not through history). Null closes the transcript.</summary>
     public Action? OnUp { get; set; }
 
@@ -355,7 +361,18 @@ internal sealed class TranscriptPane
                 : line.WaitingFor is { } what ? $"Waiting on you{since}: {what}"
                 : $"Waiting on you{since}";
             body.Add(WrappedProse.Of(headline, 13f, Bright, 4));
-            if (line.AnswerUrl is { } url)
+            if (line.Row.NodeStarted == true)
+            {
+                var show = CardOf?.Invoke(line);
+                body.Add(WrappedProse.Of(show is null ? "The node started this session: it is answered on its card, under For you once it has one." : "It is answered on its card.", 12f, Bright));
+                if (show is not null)
+                {
+                    body.Add(Layout.Builder.HStack(
+                        Layout.Builder.Button("Show the card", Layout.ButtonKind.Standard, show, UiThemes.Current, hit: new HitResult.ButtonHit("transcript:card")).WAuto(),
+                        Layout.Builder.Spacer().WStar()));
+                }
+            }
+            else if (line.AnswerUrl is { } url)
             {
                 body.Add(Layout.Builder.HStack(
                     _links.OnLink(Layout.Builder.Button("Answer in the browser" + Followable.Away, Layout.ButtonKind.Standard, () => _entries.Follow(url), UiThemes.Current, hit: new HitResult.ButtonHit("transcript:answer")).WAuto(), url),

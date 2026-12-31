@@ -1149,7 +1149,7 @@ The node watches every flying leg's worker (`LegWatch`, every 30 s) and never le
 | stopped by the usage limit, with a reset time | A For-you card saying when it resumes; 2 min after the reset, says "carry on" to it (resumed as a real turn) and closes the card. Stopped again on the same reset, it rings. |
 | stopped by the API with no reset time | Rings, with **Resume** and **Redo leg**. |
 | idle (or ended) with its leg unfinished, 3 min past its last answer | Nudges it, twice at most, with what is left and how to finish or give up; then rings, with **Nudge** and **Redo leg**. |
-| waiting on a person | A session the node holds the hook of has its `session-ask` card (**Held prompts**). Any other rings with what it waits on; it is answered in its own session, or gone around. A permission prompt rings only once it is 2 min 30 s old. |
+| waiting on a person | It is answered on its card, or gone around (**How a waiting session is answered**). A permission prompt rings only once it is 2 min 30 s old. |
 | failed, or never showed up 3 min after its start | Rings, with **Redo leg**. |
 
 A permission prompt may end with nobody there: Claude Code's built-in safety check denies its own prompt after 2 minutes
@@ -3982,6 +3982,24 @@ A permission prompt's Notification comes about 6 s after its PermissionRequest a
 of the wait the request gave. An `AskUserQuestion` call waits on its first question's own words. Claude Code runs no hook
 when it ends a prompt by itself, so a PermissionRequest wait more than 10 s old gives way to a listing that says the
 session is busy or in a shell, and the row reads as working before the session's next hook.
+
+### How a waiting session is answered
+
+A session the node started (its row's `nodeStarted`, from the session ledger; one the node only adopted is not) has nobody
+at it, so it is answered on its card, in the watchtower's chat or from the phone through the watchtower, and no card or
+page leads into it: its card has no link, the Sessions page and the transcript's banner have no **Answer in the browser**,
+and the banner has **Show the card** instead. A person's own session keeps its link and its **Open** button.
+
+| It waits | Its card | An answer |
+| --- | --- | --- |
+| on a permission prompt or an `AskUserQuestion` call the node holds | `session-ask` (**Held prompts**) | the card's buttons |
+| on a question in words: it ended its turn with `pilot session report blocked` (a worker, a planner or any other) | `worker-waiting` or `session-waiting`, with **Answer** | a say to it |
+| on a prompt the node holds no answer to | `worker-waiting` or `session-waiting`, with no answer | none: it ends by itself or the session is ended |
+
+**Answer** takes words and sends them as a `say`. A session that waits by its own blocked report has ended its turn and is
+idle in the agents listing, so it is resumed with the words as an idle one is, and they are its next turn (a say relayed to
+one at a standing prompt changes nothing). The blocked report is dropped with the answer, also when the watchtower pressed
+it with the person's words, so the card does not come back.
 
 **Held prompts** (pilot #2243). The node holds the PermissionRequest hook of a session it started and answers it with
 what the person decides, so nobody opens the session:

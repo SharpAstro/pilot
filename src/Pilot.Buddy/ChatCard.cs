@@ -412,7 +412,18 @@ public sealed class ChatCard : BuddyCard
             Unit(after - y);
         }
 
-        Wrapped(SummaryOf(card), CardTone.Body, card.Pairing is null ? MaxSummaryLines : MaxPairingLines, RevealSummaryId);
+        if (card.Kind == CardKinds.SessionAsk && card.Detail is { Length: > 0 } call)
+        {
+            // A session's ask (#2243): its Allow once is pressed here, so the whole call it runs is here, every line of it; the reveal scrolls.
+            foreach (var line in call.Split('\n').Where(l => !string.IsNullOrWhiteSpace(l)))
+            {
+                Wrapped(line.Trim(), CardTone.Body, int.MaxValue, RevealSummaryId);
+            }
+        }
+        else
+        {
+            Wrapped(SummaryOf(card), CardTone.Body, card.Pairing is null ? MaxSummaryLines : MaxPairingLines, RevealSummaryId);
+        }
         if (card.State == CardState.Open)
         {
             var asks = false;

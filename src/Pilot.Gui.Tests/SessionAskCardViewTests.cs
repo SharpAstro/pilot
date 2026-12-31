@@ -1,5 +1,6 @@
 using System.Collections.Immutable;
 using DIR.Lib;
+using Pilot.Buddy;
 using Layout = DIR.Lib.Layout;
 using Pilot.Contracts;
 using Pilot.Ui;
@@ -10,8 +11,9 @@ using Xunit;
 namespace Pilot.Gui.Tests;
 
 /// <summary>
-/// The <c>session-ask</c> card (pilot #2243) in the panel: the whole call that its Allow runs, a question's lists, nothing over text,
-/// and a Dismiss that says it denies. With PILOT_TEST_CAPTURE set, both are written as PNGs for the PR.
+/// The <c>session-ask</c> card (pilot #2243) in the panel and in the cat's card feed: the whole call that its Allow runs, unfolded from the
+/// start, its buttons, a question's options and own words, nothing over text at either width, dark or light, and a Dismiss that says it
+/// denies. With PILOT_TEST_CAPTURE set, both are written as PNGs for the PR.
 /// </summary>
 public sealed class SessionAskCardViewTests
 {
@@ -45,11 +47,13 @@ public sealed class SessionAskCardViewTests
         ],
     };
 
-    private static ImmutableArray<Layout.ArrangedNode<float>> Arrange(CardRow card, float width)
+    public static TheoryData<float, bool> Widths => new() { { 420f, true }, { 420f, false }, { 1280f, true }, { 1280f, false } };
+
+    private static ImmutableArray<Layout.ArrangedNode<float>> Arrange(CardRow card, float width, bool dark)
     {
+        using var palette = Palette.StandardForCapture(null, dark);
         using var renderer = new RgbaImageRenderer(1, 1);
         var view = new CardsView<RgbaImage>(renderer) { FontPath = SessionsCapture.FontPath, OnDismiss = _ => { } };
-        view.ToggleDetail(card.Id);
         return Layout.Engine.Arrange(view.Tree(CardsScreen.From([card])), new Rect<float>(0, 0, width, 4000), new PixelMeasureContext<RgbaImage>(renderer, SessionsCapture.FontPath, 1f));
     }
 
@@ -58,26 +62,55 @@ public sealed class SessionAskCardViewTests
         string.Concat(arranged.Select(a => (a.Node as Layout.Node.Leaf)?.Content is Layout.Content.Text t ? t.Value : "")).Replace(" ", "", StringComparison.Ordinal);
 
     [Theory]
-    [InlineData(420f)]
-    [InlineData(1300f)]
-    public void ThePermissionCardDrawsTheWholeCallAndSaysWhatDismissDoes(float width)
+    [MemberData(nameof(Widths))]
+    public void ThePermissionCardDrawsTheWholeCallAndItsButtonsAndSaysWhatDismissDoes(float width, bool dark)
     {
-        var arranged = Arrange(Permission, width);
+        var arranged = Arrange(Permission, width, dark);
 
+        // Drawn with no press on its fold, the call to its last word.
         Drawn(arranged).ShouldContain("TAILMARKER");
+        Drawn(arranged).ShouldContain("Allowonce");
+        Drawn(arranged).ShouldContain("Denyit");
         TextOverlap.Faults(arranged).Select(f => f.Line).ShouldBeEmpty();
         arranged.Select(a => a.Node.Tooltip).ShouldContain(CardKinds.SessionAskDismissConsequence);
     }
 
     [Theory]
-    [InlineData(420f)]
-    [InlineData(1300f)]
-    public void TheQuestionCardOffersAButtonPerOptionWithNothingOverText(float width)
+    [MemberData(nameof(Widths))]
+    public void TheQuestionCardOffersItsOptionsAndOwnWordsWithNothingOverText(float width, bool dark)
     {
-        var arranged = Arrange(Question, width);
+        var arranged = Arrange(Question, width, dark);
 
-        Drawn(arranged).ShouldContain("Declinetoanswer");
+        foreach (var offered in new[] { "Readitasbefore", "Refuseit", "Answerinyourownwords", "Declinetoanswer", "everyfilethatparsestoday" })
+        {
+            Drawn(arranged).ShouldContain(offered);
+        }
         TextOverlap.Faults(arranged).Select(f => f.Line).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task TheCatsRevealedCardHoldsTheWholeCallAndItsButtons()
+    {
+        var chat = new BuddyChat(new BuddyChatCardIdTests.PageNode(BuddyChatCardIdTests.PageOf("What waits?", "c41 does.")), new BuddyChatCardIdTests.FakeGui(), () => null);
+        await chat.RefreshAsync(TestContext.Current.CancellationToken);
+        using var renderer = new RgbaImageRenderer(480, 900);
+
+        // The reveal scrolls and lays out only the lines in its window: read it through, a row at a time, to its end.
+        var pen = new Pen<RgbaImage>(renderer, SessionsCapture.FontPath, 0, 0, 1f);
+        var read = new System.Text.StringBuilder();
+        var buttons = new HashSet<string>();
+        for (var top = 0; top < 60; top++)
+        {
+            var card = ChatCard.Build(pen, chat, top, null, null, Permission, false);
+            foreach (var line in card.Lines)
+            {
+                read.Append(line.Text);
+            }
+            buttons.UnionWith(card.Hits.Where(h => h.Id.StartsWith(ChatCard.ChoicePrefix, StringComparison.Ordinal)).Select(h => h.Id));
+        }
+
+        read.ToString().Replace(" ", "", StringComparison.Ordinal).ShouldContain("TAILMARKER");
+        buttons.Count.ShouldBe(2);
     }
 
     [Fact]
@@ -88,14 +121,15 @@ public sealed class SessionAskCardViewTests
             return;
         }
         var dir = Path.GetDirectoryName(capture) ?? ".";
-        foreach (var width in new[] { 420, 1300 })
+        foreach (var (width, dark) in new[] { (420, true), (420, false), (1280, true), (1280, false) })
         {
-            const int height = 900;
+            const int height = 1080;
+            using var palette = Palette.StandardForCapture(null, dark);
             using var renderer = new RgbaImageRenderer((uint)width, height);
             var view = new CardsView<RgbaImage>(renderer) { FontPath = SessionsCapture.FontPath, OnDismiss = _ => { } };
-            view.ToggleDetail(Permission.Id);
+            renderer.Surface.Clear(Palette.Current.PanelBg);
             view.Render(CardsScreen.From([Permission, Question]), new RectF32(0, 0, width, height));
-            File.WriteAllBytes(Path.Combine(dir, $"card-session-ask-{width}.png"), PngWriter.Encode(renderer.Surface.Pixels, width, height));
+            File.WriteAllBytes(Path.Combine(dir, $"card-session-ask-{width}-{(dark ? "dark" : "light")}.png"), PngWriter.Encode(renderer.Surface.Pixels, width, height));
         }
     }
 }

@@ -73,8 +73,11 @@ internal sealed partial record SessionLine
     /// </summary>
     public bool IsWaiting => Row.State == SessionState.Waiting && !Gone && !IsStopped(Row);
 
-    /// <summary>Its Remote Control link, only while it waits on you and can be answered there: what the Answer in the browser links lead to.</summary>
-    public string? AnswerUrl => IsWaiting ? RemoteControlUrl : null;
+    /// <summary>
+    /// Its Remote Control link, only while it waits on you and can be answered there: what the Answer in the browser links lead to. Null for
+    /// a session the node started (#2243), which nobody is at: it is answered on its card.
+    /// </summary>
+    public string? AnswerUrl => IsWaiting && Row.NodeStarted != true ? RemoteControlUrl : null;
 
     /// <summary>Since its <see cref="SessionRow.StartedAt"/>, <c>9 h</c>; <c>unknown</c> when the start is not known.</summary>
     public required string Age { get; init; }

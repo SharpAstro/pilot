@@ -1219,6 +1219,9 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
         return true;
     }
 
+    // A session's ask starts with its detail unfolded (#2243): it holds the whole call that Allow once runs, so the fold is the person's to shut.
+    private bool DetailIsOpen(CardRow card) => Volatile.Read(ref _detailOpen).Contains(card.Id) != (card.Kind == CardKinds.SessionAsk);
+
     internal void ToggleDetail(string cardId)
     {
         System.Collections.Immutable.ImmutableInterlocked.Update(ref _detailOpen, open => open.Contains(cardId) ? open.Remove(cardId) : open.Add(cardId));
@@ -1831,7 +1834,7 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
         if (card.Pairing is null && shownDetail is { Length: > 0 } detail && detail != summary)
         {
             // A toast never shows the detail: its fold is shut and opens the page, which lists the card.
-            var unfolded = !toast && (summary is null || Volatile.Read(ref _detailOpen).Contains(card.Id));
+            var unfolded = !toast && (summary is null || DetailIsOpen(card));
             if (summary is not null)
             {
                 var fold = Layout.Builder.Text($"{(unfolded ? "▾" : "▸")} Detail", full ? NotificationToast.MetaSize : 11f, grid ? Contrast.Readable(Link, fill, Bright) : Dim).BgHover(CardHover);
@@ -2094,13 +2097,14 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
                     : Presses.Button(pressKey, action, () => ChoiceControl(choice, card.Detail, action, () => OnAnswer?.Invoke(card, number), wrap: true), pressed => DeadChoice(label, pressed));
             Put(Under(plainButton, choice), label, full: Explained(choice));
         }
-        // A waiting session is answered where its Remote Control has it: the card's link, one click away.
-        if (card.Kind == CardKinds.SessionWaiting && card.Link is { } answerUrl)
+        // A card about a leg's worker reads best beside what the worker was doing when it was raised.
+        var session = merged ? null : TranscriptOf?.Invoke(card);
+        // A person's own waiting session is answered where its Remote Control has it: the card's link, one click away. One the node started is
+        // answered here (#2243), also on a card from a node that still gives it a link.
+        if (card.Kind == CardKinds.SessionWaiting && card.Link is { } answerUrl && session?.Row.NodeStarted != true)
         {
             Put(_links.OnLink(Button("Answer in the browser" + Followable.Away, $"card:{card.Id}:answer", () => OnOpen?.Invoke(answerUrl)), answerUrl));
         }
-        // A card about a leg's worker reads best beside what the worker was doing when it was raised.
-        var session = merged ? null : TranscriptOf?.Invoke(card);
         if (OnTranscript is { } open && session is not null)
         {
             Put(Button("Its transcript", $"card:{card.Id}:transcript", () => open(card, session)));

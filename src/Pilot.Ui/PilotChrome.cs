@@ -381,6 +381,7 @@ internal sealed class PilotChrome<TSurface>
         Notifications.OpenChanged += _ => SayCardsIfChanged();
         // A transcript or a flight's page opened from inside a page (Enter, a click on a row) is a move too.
         sessions.Transcript.Opening = RecordOpening;
+        sessions.Transcript.CardOf = CardOfWaiting;
         Flights.Opening = RecordOpening;
         // A transcript goes up, not back: to the Sessions page as it was left, with its session selected. A move, so the rail's back returns here.
         sessions.Transcript.OnUp = () => Navigate(() =>
@@ -1191,8 +1192,7 @@ internal sealed class PilotChrome<TSurface>
             if (!OpenCard(card))
             {
                 // The one card is lit, not its flight (#1484): the flight's focus is what a page sets. A collapsed bar opens as the overlay.
-                Notifications.OpenForLink();
-                Cards.Highlight(id, Clock?.Invoke() ?? DateTimeOffset.UtcNow);
+                ShowCard(card);
             }
             return null;
         }
@@ -1885,6 +1885,27 @@ internal sealed class PilotChrome<TSurface>
             }
         });
     }
+
+    // The one card is lit, not its flight (#1484): the flight's focus is what a page sets. A collapsed bar opens as the overlay.
+    private void ShowCard(CardRow card)
+    {
+        Cards.Linked = _cardsNow.KeyOf(card);
+        Notifications.OpenForLink();
+        Cards.Highlight(card.Id, Clock?.Invoke() ?? DateTimeOffset.UtcNow);
+    }
+
+    // The press to the card a waiting session is answered on (#2243): its ask's, else its waiting card or its leg's; null while it has none.
+    private Action? CardOfWaiting(SessionLine line)
+    {
+        var asks = $"{Verbs.SessionTargetPrefix}{line.Row.Id}/ask/";
+        var card = _cardsNow.Open.FirstOrDefault(c => c.Kind == CardKinds.SessionAsk && c.Subject.StartsWith(asks, StringComparison.Ordinal) && Equals(Cards.NodeOf(c), line.Node))
+            ?? _cardsNow.Open.FirstOrDefault(c => c.Kind is CardKinds.SessionWaiting or WorkerWaitingKind
+                && Cards.TranscriptOf?.Invoke(c) is { } about && about.Row.Id == line.Row.Id && Equals(about.Node, line.Node));
+        return card is null ? null : () => ShowCard(card);
+    }
+
+    // The node's kind for a leg's worker that waits (LegWatch.Waiting).
+    private const string WorkerWaitingKind = "worker-waiting";
 
     // A jump to a session shows its row whatever In play says, the page naming it as outside In play, until the user moves off it.
     private void OpenTranscript(SessionLine line, DateTimeOffset? at)
