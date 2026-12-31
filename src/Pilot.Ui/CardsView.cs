@@ -1888,13 +1888,13 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
                         lines.Add(unpacked);
                     }
                 }
-                else if (card.Kind != CardKinds.WatchtowerAsk && (full || summary is not null) && CardMarkdown.Has(detail))
+                else if (card.Kind is not (CardKinds.WatchtowerAsk or CardKinds.SessionAsk) && (full || summary is not null) && CardMarkdown.Has(detail))
                 {
                     // Written as markdown (a review's headings, tables and code), drawn as markdown, not flattened (#1441). Only behind a fold the
                     // person opened, or on the full card: a card with no summary shows its detail at once, and that stays capped prose.
                     lines.Add(_markdown.Of(detail, legs));
                 }
-                else if (card.Kind == CardKinds.WatchtowerAsk || full)
+                else if (card.Kind is CardKinds.WatchtowerAsk or CardKinds.SessionAsk || full)
                 {
                     // An ask's detail is the whole call its Allow runs: drawn whole, uncapped, so the tail of a long command is seen (PIL855).
                     // The full card draws any detail so, each of its lines a paragraph, as the panel's fold would cut it.
@@ -2126,6 +2126,9 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
                 dismiss(card);
             }
         }
+        // Dismissing a session's ask denies it, which the button says on hover (#2243).
+        Layout.Node SaysWhatItDoes(Layout.Node button) =>
+            card.Kind == CardKinds.SessionAsk ? button.WithTooltip(CardKinds.SessionAskDismissConsequence) : button;
         Layout.Node? closeCross = null;
         if (watched is null && !merged && full)
         {
@@ -2133,12 +2136,12 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
             var crossInk = Contrast.Readable(Dim, fill, Bright);
             closeCross = answering is not null
                 ? NotificationToast.Close(crossInk, null, null)
-                : Presses.Button(pressKey, DismissHit(card), () => NotificationToast.Close(crossInk, DismissHit(card), DismissCard), _ => NotificationToast.Close(crossInk, null, null));
+                : SaysWhatItDoes(Presses.Button(pressKey, DismissHit(card), () => NotificationToast.Close(crossInk, DismissHit(card), DismissCard), _ => NotificationToast.Close(crossInk, null, null)));
         }
         else if (watched is null && !merged)
         {
             // Dismiss (a close x) stays a word for want of a glyph: SharpAstro/DIR.Lib#151.
-            Put(NodeButton("Dismiss", DismissHit(card), DismissCard));
+            Put(SaysWhatItDoes(NodeButton("Dismiss", DismissHit(card), DismissCard)));
         }
         if (asList)
         {

@@ -185,6 +185,9 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
     /// </summary>
     public TimeSpan PromptPatience { get; init; } = TimeSpan.FromSeconds(150);
 
+    /// <summary>The cards of held asks, which this watch rings once they have outlasted <see cref="PromptPatience"/>; null in a test with none.</summary>
+    public SessionAskCards? AskCards { get; set; }
+
     /// <summary>How many times one worker is nudged before the watch rings instead.</summary>
     public int MaxNudges { get; init; } = 2;
 
@@ -266,6 +269,7 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
         }
         // A leg left flying on a landed flight (by a landing of an earlier version, or any path that lands without ending its legs) ends here.
         state.EndFlyingLegsOfLanded();
+        AskCards?.Look(now, PromptPatience);
         // A reboot request that stands (#916): every ladder below nudges, restarts or rings a session the request just ended, so none runs.
         if (Gate?.Reboot?.Stands == true)
         {
@@ -284,6 +288,7 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
         LookAtHeldFinishes(now, cancellationToken);
         await LookAtStaleLegsAsync(now, cancellationToken);
         await LookAtPlannersAsync(sessions, now, cancellationToken);
+        var asking = SessionAskCards.Asking(state.Cards(openOnly: true));
         foreach (var leg in LegsInPlay().Where(l => l.State == LegState.Flying && l.WorkerJob is not null))
         {
             if (OnHold(leg.Flight))
@@ -302,6 +307,12 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
             if (leg.TickerJob is not null)
             {
                 await LookAtTickerAsync(leg, sessions, now, cancellationToken);
+                continue;
+            }
+            // A worker whose ask has a card of its own (#2243) is at that card: no other card says it waits or has stopped.
+            if (asking.Contains(workerJob))
+            {
+                state.CloseCardsAbout(subject, "it is answered on its card", Kinds);
                 continue;
             }
             // A session that owns a job queued or running by its own row id has plainly started (it ran the command that made the job), whatever
@@ -1696,13 +1707,14 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
     private void LookAtWaiting(SessionRow[] sessions, DateTimeOffset now)
     {
         var workers = state.Legs().Where(l => l.State == LegState.Flying && l.WorkerJob is not null).Select(l => l.WorkerJob).ToHashSet(StringComparer.Ordinal);
-        var waiting = sessions.Where(s => s is { State: SessionState.Waiting, Gone: false, ApiError: null, Archived: false } && !workers.Contains(s.Id))
-            .ToDictionary(s => Verbs.SessionTarget(s.Id), StringComparer.Ordinal);
         var cards = state.Cards();
+        var asking = SessionAskCards.Asking(cards);
+        var waiting = sessions.Where(s => s is { State: SessionState.Waiting, Gone: false, ApiError: null, Archived: false } && !workers.Contains(s.Id) && !asking.Contains(s.Id))
+            .ToDictionary(s => Verbs.SessionTarget(s.Id), StringComparer.Ordinal);
         foreach (var card in cards.Where(c => c.State == CardState.Open && c.Kind == CardKinds.SessionWaiting && !waiting.ContainsKey(c.Subject)))
         {
             var row = sessions.FirstOrDefault(s => Verbs.SessionTarget(s.Id) == card.Subject);
-            state.CloseCardsAbout(card.Subject, row is null ? "the session is gone" : row.Gone ? "its process is gone" : "it stopped waiting", CardKinds.SessionWaiting);
+            state.CloseCardsAbout(card.Subject, row is null ? "the session is gone" : row.Gone ? "its process is gone" : asking.Contains(row.Id) ? "it is answered on its card" : "it stopped waiting", CardKinds.SessionWaiting);
         }
         foreach (var (subject, session) in waiting)
         {

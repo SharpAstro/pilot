@@ -456,7 +456,7 @@ public sealed partial class Investigator(NodeState state, IWorkerLauncher worker
     /// </summary>
     public bool Holds(string kind, IReadOnlyList<CardChoice>? choices) =>
         On() && models.AutopilotInvestigations > 0
-        && kind is not (RingKind or BoundKind or Watchtower.AskKind or CardKinds.AssistantAsk or CardKinds.PairAsked or CardKinds.PairReply or CardKinds.PairCode);
+        && kind is not (RingKind or BoundKind or Watchtower.AskKind or CardKinds.SessionAsk or CardKinds.AssistantAsk or CardKinds.PairAsked or CardKinds.PairReply or CardKinds.PairCode);
 
     /// <summary>A card just filed in Handled on its way to the ring: one run decides whether it rings; past the bound or held by the gate it rings now, saying why.</summary>
     public void Hold(CardRow card)
@@ -820,6 +820,24 @@ public sealed partial class Investigator(NodeState state, IWorkerLauncher worker
         }
     }
 
+    // How long run has waited at asks of its session since it started, overlapping asks counted once.
+    private static TimeSpan WaitedAtAsks(InvestigationRun run, CardRow[] asked, DateTimeOffset now)
+    {
+        var waited = TimeSpan.Zero;
+        var counted = run.StartedAt;
+        foreach (var card in asked.Where(c => SessionAskCards.Parse(c.Subject)?.RowId == run.Job).OrderBy(c => c.At))
+        {
+            var from = card.At > counted ? card.At : counted;
+            var to = card.ClosedAt ?? now;
+            if (to > from)
+            {
+                waited += to - from;
+                counted = to;
+            }
+        }
+        return waited;
+    }
+
     /// <summary>
     /// One look: runs past <see cref="RunFor"/> ended with their held cards rung, and the triggers taken: new find-the-cause tasks, flights past
     /// the stale bound, the open digest. Off, a live run's held cards ring as they would have and the run is ended.
@@ -843,7 +861,9 @@ public sealed partial class Investigator(NodeState state, IWorkerLauncher worker
             SyncStatus();
             return;
         }
-        foreach (var run in Runs.Where(r => now - r.StartedAt >= RunFor))
+        // Time a run waited at an ask of its own is the person's, not the run's (#2243).
+        var asked = state.Cards().Where(c => c.Kind == CardKinds.SessionAsk).ToArray();
+        foreach (var run in Runs.Where(r => now - r.StartedAt - WaitedAtAsks(r, asked, now) >= RunFor))
         {
             Release(run, $"the investigator gave no outcome in {Waited.Coarse(RunFor)}", SessionEndReasons.InvestigatorTimedOut);
         }

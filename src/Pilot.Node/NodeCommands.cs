@@ -1250,6 +1250,11 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
             var closedAs = Standing.TakesBack(command, state) ? "taken back" : "dismissed";
             state.CloseCard(card.Id, why.Length > 0 ? $"{closedAs}: {why}" : closedAs, command.Who);
             RecordCardDecision(command, card, DecisionKinds.Dismiss, closedAs, why);
+            // A session's ask dismissed is denied, so no session is left standing at it (#2243).
+            if (card.Kind == CardKinds.SessionAsk)
+            {
+                Get<SessionAskCards>().Dismissed(card);
+            }
             // A PR review's card closed: its worktree goes now, not at the next sweep.
             if (card.Kind == PrReviews.ReadyKind)
             {
@@ -1795,7 +1800,21 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
         {
             return $"{Verbs.AnswerAsk} {command.Target} takes no always: the rules it keeps are the watchtower's, and a session asks by its own permission settings. Allow it once, or deny it";
         }
-        return Get<SessionAsks>().Answer([row.SessionId, .. row.EarlierSessionIds ?? []], read.Id, read.Answer);
+        var answer = read.Answer;
+        if (read.Words is { } words)
+        {
+            var asked = Get<SessionAsks>().Pending().FirstOrDefault(a => a.Id == read.Id);
+            if (asked is { Questions: null })
+            {
+                return $"ask {read.Id} is leave for {asked.Tool}, not a question: allow or deny it";
+            }
+            // An ask that is not waiting any more is said by Answer, as for every other word.
+            if (asked?.Questions is { } questions)
+            {
+                answer = new AskAnswer(true, Answers: SessionAskCards.AnswersFrom(questions, words));
+            }
+        }
+        return Get<SessionAsks>().Answer([row.SessionId, .. row.EarlierSessionIds ?? []], read.Id, answer);
     }
 
     private T Get<T>() where T : notnull => services.GetRequiredService<T>();

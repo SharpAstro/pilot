@@ -40,6 +40,8 @@ public static class PhonePush
             Questions),
         new(PhoneVerdict.BeforeAsking, "the watchtower's own ask: it pushes a line before it asks a question, and can push nothing while it waits, so a permission prompt is not pushed",
             ["watchtower-ask"]),
+        new(PhoneVerdict.AtOpen, "a session held at its prompt or question: only the person can answer it, and it is pushed at the ring, never from For you",
+            ["session-ask"]),
         new(PhoneVerdict.AtOpen, "the watchtower's own ring: it raised it because only the person can settle it",
             ["watchtower"]),
         new(PhoneVerdict.AtOpen, "a failure or a stop that only the person can decide: a cap, a conflict, a loop, an override, a refusal, work that would be lost",

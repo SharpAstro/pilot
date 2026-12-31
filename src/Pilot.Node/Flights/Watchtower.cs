@@ -1648,7 +1648,9 @@ public sealed partial class Watchtower(
     // Not a Handled line, not about itself, not its own ask, its unsent push nor its refused Remote Control. Nor a card that is shown on this machine only: that one asks what only the person at its screen can see, and other machines
     // show the watchtower's chat.
     private static bool Tellable(CardRow card) =>
-        card.Bin != CardBin.Handled && card.Kind is not (AskKind or PushUnsentKind or RemoteRefusedKind) && card.Subject != Verbs.WatchtowerTarget && !card.ThisMachineOnly;
+        card.Bin != CardBin.Handled && card.Kind is not (AskKind or PushUnsentKind or RemoteRefusedKind) && card.Subject != Verbs.WatchtowerTarget && !card.ThisMachineOnly
+        // A session's prompt that may end by itself is told once it rings (#2086): until then it bothers nobody.
+        && !(card.Kind == CardKinds.SessionAsk && card.Bin == CardBin.ForYou);
 
     /// <summary>
     /// Whether the watchtower is to be told now to push <paramref name="card"/> to the person's phone (#1861): the phone table says so of the card

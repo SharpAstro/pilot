@@ -144,6 +144,12 @@ public static class ChoiceConsequences
     /// <summary>What <c>fix-pr</c> and <c>allow-round</c> do on a flight's own pull request: no fixer, the flight's last leg flies again.</summary>
     private const string LastLegLine = "Starts the flight's last leg again with the findings and your answer; no fixer starts. You see its worker, then a new review.";
 
+    private const string SessionAllowLine = "Lets this one call run, and nothing else. You see the session carry on with it.";
+
+    private const string SessionDenyLine = "Refuses the call or the question; nothing runs. The session is told and works another way.";
+
+    private const string SessionAnswerLine = "Sends this answer to the session's question. You see it go on with the work.";
+
     private const string CorrectLine = "Starts a planner that corrects this one leg; the others stay. You see the leg changed when it is done.";
 
     private const string MergeAsIsLine = "Ends the flight's hold with its notes not made and queues the merge. You see it merged on the flight, which then lands.";
@@ -275,6 +281,16 @@ public static class ChoiceConsequences
         {
             return byKind;
         }
+        // A session's ask is answered to that session, not to the watchtower.
+        if (choice.Verb == Verbs.AnswerAsk && choice.Target.StartsWith(Verbs.SessionTargetPrefix, StringComparison.Ordinal))
+        {
+            return ArgOf(choice) switch
+            {
+                "allow" => SessionAllowLine,
+                "deny" => SessionDenyLine,
+                _ => SessionAnswerLine,
+            };
+        }
         if (ArgOf(choice) is { } arg && ByVerbAndArg.TryGetValue($"{choice.Verb}|{arg}", out var byArg))
         {
             return byArg;
@@ -310,7 +326,7 @@ public static class ChoiceConsequences
     /// <summary>Every line in the table, for the lint over the words.</summary>
     public static IEnumerable<string> AllLines() =>
         ByVerb.Values.Concat(ByKindAndVerb.Values).Concat(ByVerbAndArg.Values)
-            .Concat([GoAroundLine, DismissWithReason, DismissPlain, RevertLine, DeleteLine, LastLegLine, CorrectLine, MergeAsIsLine]);
+            .Concat([GoAroundLine, DismissWithReason, DismissPlain, RevertLine, DeleteLine, LastLegLine, CorrectLine, MergeAsIsLine, SessionAllowLine, SessionDenyLine, SessionAnswerLine]);
 
     /// <summary>
     /// <paramref name="choices"/> with each one's <see cref="CardChoice.Consequence"/> filled from the table where the raiser wrote none. The

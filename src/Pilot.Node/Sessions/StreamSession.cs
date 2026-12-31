@@ -131,24 +131,24 @@ public sealed record PendingAsk(string Id, string Tool, JsonElement Input, strin
     /// <summary>Whether this is a question to the person rather than leave for a tool.</summary>
     public bool IsQuestion => Tool == QuestionTool;
 
-    /// <summary>The one line of the input that says what the tool would act on (its command, file, url, query or pattern); null when it has none.</summary>
-    public string? Summary
+    /// <summary>The one line of the input that says what the tool would act on (<see cref="SummaryOf"/>).</summary>
+    public string? Summary => SummaryOf(Input);
+
+    /// <summary>The one line of a tool's input that says what it would act on (its command, file, url, query or pattern); null when it has none.</summary>
+    public static string? SummaryOf(JsonElement input)
     {
-        get
+        if (input.ValueKind != JsonValueKind.Object)
         {
-            if (Input.ValueKind != JsonValueKind.Object)
-            {
-                return null;
-            }
-            foreach (var name in new[] { "command", "file_path", "notebook_path", "path", "url", "query", "pattern" })
-            {
-                if (Input.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String && value.GetString() is { Length: > 0 } text)
-                {
-                    return text;
-                }
-            }
             return null;
         }
+        foreach (var name in new[] { "command", "file_path", "notebook_path", "path", "url", "query", "pattern" })
+        {
+            if (input.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String && value.GetString() is { Length: > 0 } text)
+            {
+                return text;
+            }
+        }
+        return null;
     }
 }
 

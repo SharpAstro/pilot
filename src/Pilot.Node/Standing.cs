@@ -356,6 +356,13 @@ public sealed record Standing(StandingKind Kind, string? Flight = null, string? 
         command.Verb == Verbs.AnswerAsk || command.Verb == Verbs.Answer && CardOf(command, state) is { State: CardState.Open, Kind: CardKinds.WatchtowerAsk };
 
     /// <summary>
+    /// Whether <paramref name="command"/> answers or dismisses the open card of a session's ask (#2243): a dismissal denies the
+    /// ask, so it is as much an answer as a button.
+    /// </summary>
+    private static bool AnswersSessionAsk(CommandRequest command, NodeState state) =>
+        command.Verb is Verbs.Answer or Verbs.Dismiss && CardOf(command, state) is { State: CardState.Open, Kind: CardKinds.SessionAsk };
+
+    /// <summary>
     /// Whether <paramref name="command"/> dismisses an open card that its own sender raised with <see cref="Verbs.Raise"/> (pilot #2220): never an assistant's
     /// ask or a card the node raised, and never one that only came in the sender's name, or with the person's word. A name is used again by a later
     /// session, so the session id decides where both are known.
@@ -406,6 +413,8 @@ public sealed record Standing(StandingKind Kind, string? Flight = null, string? 
             // What the watchtower asks leave for is the person's to give: a session that could answer its own prompt would have none.
             // The person at another node's GUI is still the person: their click comes in under that node's grant, and was refused as
             // if a session had sent it (DE1's question answered from SE1's chat, 2026-11-12). A session there says that it is one.
+            case not (StandingKind.Person or StandingKind.Grant) when AnswersSessionAsk(command, state):
+                return SessionAskIsThePersons;
             case not (StandingKind.Person or StandingKind.Grant) when AnswersWatchtowerAsk(command, state):
                 return command.Target.StartsWith(Verbs.SessionTargetPrefix, StringComparison.Ordinal) ? SessionAskIsThePersons : AskIsThePersons;
             case not (StandingKind.Person or StandingKind.Grant) when command.Verb == Verbs.RevokeAllow:

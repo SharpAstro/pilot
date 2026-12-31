@@ -6,13 +6,16 @@ namespace Pilot.Node.Sessions;
 
 /// <summary>
 /// The words of <see cref="Verbs.AnswerAsk"/> after its target, read one way for the watchtower and for a session: the ask's id,
-/// then <c>allow</c>, <c>always</c>, <c>deny [why…]</c> or <c>answer &lt;json&gt;</c>.
+/// then <c>allow</c>, <c>always</c>, <c>deny [why…]</c>, <c>answer &lt;json&gt;</c> or <c>words &lt;text&gt;</c>.
 /// </summary>
 /// <param name="Id">The ask they name.</param>
 /// <param name="Answer">What they say; an allow for <paramref name="Always"/>.</param>
 /// <param name="Always">Whether the allow is to be kept as a rule.</param>
 public sealed record AskWords(string Id, AskAnswer Answer, bool Always)
 {
+    /// <summary>A question answered in the person's own words (<c>words &lt;text&gt;</c>), read against the ask's questions; null otherwise.</summary>
+    public string? Words { get; init; }
+
     /// <summary>The words, or why they are none; <paramref name="takes"/> names what the target takes, for that reason.</summary>
     public static (AskWords? Words, string? Error) Read(IReadOnlyList<string> args, string takes)
     {
@@ -29,6 +32,10 @@ public sealed record AskWords(string Id, AskAnswer Answer, bool Always)
                 return (new AskWords(id, AskAnswer.Allowed, true), null);
             case "deny":
                 return (new AskWords(id, AskAnswer.Denied(string.Join(' ', args.Skip(2)).Trim()), false), null);
+            case "words":
+                return string.Join(' ', args.Skip(2)).Trim() is { Length: > 0 } said
+                    ? (new AskWords(id, AskAnswer.Allowed, false) { Words = said }, null)
+                    : (null, $"{Verbs.AnswerAsk} {id} words takes the answer in your own words");
             case "answer":
                 return args.Count < 3 || AnswersOf(string.Join(' ', args.Skip(2))) is not { } answers
                     ? (null, $"{Verbs.AnswerAsk} {id} answer takes a JSON object of each question's text to its answer")
