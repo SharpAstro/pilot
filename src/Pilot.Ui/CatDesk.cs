@@ -1,7 +1,7 @@
 namespace Pilot.Ui;
 
 /// <summary>
-/// The desktop cat as the Settings page sees it: whether it runs on this desktop now, and a way to start it. Behind an
+/// The desktop cat as the Settings page sees it: whether it runs on this desktop now, a way to start it and one to see it off. Behind an
 /// interface so the page's tests use a fake (no process, no pipe); pilot-gui gives the real one, which asks the cat's InstanceGate.
 /// </summary>
 public interface ICatDesk
@@ -11,4 +11,7 @@ public interface ICatDesk
 
     /// <summary>Starts the cat beside pilot-gui; null when it was started, else why not. The page shows the next probe's answer, not this one's.</summary>
     Task<string?> StartAsync(CancellationToken cancellationToken);
+
+    /// <summary>Waits for a running cat to leave, which its settings file has told it by then, and closes its window when it stays; null when none is left (or this host cannot tell), else why one is.</summary>
+    Task<string?> StopAsync(CancellationToken cancellationToken);
 }

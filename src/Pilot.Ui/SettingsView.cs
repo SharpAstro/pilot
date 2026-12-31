@@ -718,6 +718,27 @@ internal sealed partial class SettingsView<TSurface>(Renderer<TSurface> renderer
         });
     }
 
+    private const string CatOnAction = "settings:buddy-on";
+
+    private const string CatOnHint = "Grump on this desktop, who sleeps until something needs you; off, it leaves, stays away at logon too, and its other settings are hidden";
+
+    // The desktop shows what the switch says: on starts the cat, off sees it off. The file comes first, as a cat that starts reads it and one that runs leaves by it.
+    private void ShowCat(bool on) => _ = Presses.PressAsync(CatOnAction, CatOnAction, async ct =>
+    {
+        // Not saved: the section's own line says why, and the switch stands as the file does. Where the host cannot tell whether a cat runs, there is none to start or to wait for.
+        if (!await CatSave("switch", s => s with { On = on }).ConfigureAwait(false) || CatDesk is not { } desk || await desk.IsRunningAsync(ct).ConfigureAwait(false) is null)
+        {
+            return null;
+        }
+        var why = await Task.Run(() => on ? desk.StartAsync(ct) : desk.StopAsync(ct), ct).ConfigureAwait(false);
+        if (why is not null)
+        {
+            Volatile.Write(ref _catFault, new CatFault(on ? "The cat did not start" : "The cat is still there", why));
+        }
+        await ReadCatAsync(desk, ct).ConfigureAwait(false);
+        return why;
+    });
+
     private const string CatStartAction = "settings:buddy-start";
 
     private const string CatRunningHint = "whether the cat runs on this desktop now; one per desktop, a second start is refused";
@@ -725,7 +746,8 @@ internal sealed partial class SettingsView<TSurface>(Renderer<TSurface> renderer
     // The Running row: what the probe last said, and Start while it says the cat is not there. Before the first answer it says so.
     private Layout.Node CatRunningRow()
     {
-        var running = Volatile.Read(ref _catRunning);
+        // While the switch is at work, what the last probe said is of the cat before it.
+        var running = Busy(CatOnAction) ? -1 : Volatile.Read(ref _catRunning);
         const string hint = CatRunningHint;
         var word = running switch { 1 => "Running", 0 => "Not running", 2 => "Cannot tell here", _ => "checking…" };
         var color = running switch { 1 => Ok, 0 => Todo, _ => Dim };
@@ -797,13 +819,13 @@ internal sealed partial class SettingsView<TSurface>(Renderer<TSurface> renderer
 
     private const float CatTitleWidth = 130f;
 
-    // The last refused save of a cat setting (its name and why), kept as page state until the next save that works (#1788).
+    // The last refused save of a cat setting, or a cat that did not do as its switch says, and why: kept as page state until the next save that works (#1788).
     private CatFault? _catFault;
 
-    private sealed record CatFault(string Setting, string Why);
+    private sealed record CatFault(string What, string Why);
 
-    /// <summary>The words of the line in the Desktop cat section: what could not be saved and why; null when the last save worked.</summary>
-    internal string? CatFaultLine => Volatile.Read(ref _catFault) is { } fault ? $"Could not save the cat's {fault.Setting}: {fault.Why}" : null;
+    /// <summary>The words of the line in the Desktop cat section: what did not work and why; null when the last save worked.</summary>
+    internal string? CatFaultLine => Volatile.Read(ref _catFault) is { } fault ? $"{fault.What}: {fault.Why}" : null;
 
     // The tail of the saves in flight: each save waits for the one pressed before it, so they land in the order pressed (a lock-free queue: one atomic swap).
     private Task _catSaves = Task.CompletedTask;
@@ -811,33 +833,38 @@ internal sealed partial class SettingsView<TSurface>(Renderer<TSurface> renderer
     /// <summary>Completes when every cat save pressed so far has ended, for a test to wait on.</summary>
     internal Task CatSaved => Volatile.Read(ref _catSaves);
 
-    // A save of the cat's file off the render thread: a held file makes it wait up to AtomicFile.Deadline. The answer is kept with the setting's name.
-    private void CatSave(string name, Func<BuddySettings, BuddySettings> change)
+    // A save of the cat's file off the render thread: a held file makes it wait up to AtomicFile.Deadline. The answer is kept with the setting's name, and whether it was saved is told to who waits.
+    private Task<bool> CatSave(string name, Func<BuddySettings, BuddySettings> change)
     {
         if (Buddy is not { } source)
         {
-            return;
+            return Task.FromResult(false);
         }
-        var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var done = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         var before = Interlocked.Exchange(ref _catSaves, done.Task);
         _ = Task.Run(async () =>
         {
+            var saved = false;
             try
             {
                 await before.ConfigureAwait(false);
                 var result = source.TryUpdate(change);
-                Volatile.Write(ref _catFault, result.Saved ? null : new CatFault(name, result.Why ?? "the file could not be written."));
+                saved = result.Saved;
+                Volatile.Write(ref _catFault, result.Saved ? null : NotSaved(result.Why ?? "the file could not be written."));
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
             {
-                Volatile.Write(ref _catFault, new CatFault(name, ex.Message.ReplaceLineEndings(" ").Trim()));
+                Volatile.Write(ref _catFault, NotSaved(ex.Message.ReplaceLineEndings(" ").Trim()));
             }
             finally
             {
-                done.SetResult();
+                done.SetResult(saved);
                 Changed?.Invoke();
             }
         });
+        return done.Task;
+
+        CatFault NotSaved(string why) => new($"Could not save the cat's {name}", why);
     }
 
     // A switch: the library's, turning the other way; what it shows is the file's state after the save.
@@ -851,6 +878,12 @@ internal sealed partial class SettingsView<TSurface>(Renderer<TSurface> renderer
     {
         var cat = source.Current;
         add(Part.Section, Anchor("section:cat", "Desktop cat", CatSection()), []);
+        add(Part.Row, CatRow("Show the cat", CatOnHint, [NodeSwitch(cat.IsOn, CatOnAction, () => ShowCat(!cat.IsOn))]), ["Show the cat", CatOnHint, "buddy-on", "on", "off"]);
+        if (!cat.IsOn)
+        {
+            // There is no cat for the others to be about.
+            return;
+        }
         if (CatDesk is not null)
         {
             add(Part.Row, CatRunningRow(), ["Running", CatRunningHint, "buddy-running", "Start", "Not running"]);
