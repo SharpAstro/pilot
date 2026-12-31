@@ -131,7 +131,8 @@ public sealed class SignInCommandsTests : IAsyncLifetime
         (await RowAsync()).Code.ShouldNotBeNull().Address.ShouldBe("https://github.com/login/device");
         var whole = (await Node.Client.GetSetupChecksAsync(Ct)).Response.ShouldNotBeNull().Checks;
         whole.ShouldContain(c => c.Key == NodeSetup.AutostartKey);
-        whole.Single(c => c.Key == SignInKeys.Check).ShouldBe(await RowAsync());
+        whole[0].ShouldBe(await RowAsync(), "its button is the one that a person looks for");
+        (await Node.Client.GetHeldSetupChecksAsync(Ct)).Response.ShouldNotBeNull().Checks[0].ShouldBe(await RowAsync(), "as it stands now there too");
 
         _servers.Person = "yes";
         await PassUntilAsync(async () => (await RowAsync()).Code is null);

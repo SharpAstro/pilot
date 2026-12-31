@@ -591,6 +591,32 @@ public sealed class SettingsTests : IDisposable
     }
 
     [Fact]
+    public async Task TheHeldChecksAreThoseOfTheLastMeasurementWithNothingRunAndAfterARestartToo()
+    {
+        await using var node = await NodeHarness.StartAsync(Ct);
+        var (commands, runs, time) = CountingSettings(node);
+        commands.HeldChecks().Checks.ShouldBeEmpty("this node never measured them");
+        runs().ShouldBe(0);
+
+        var measured = await commands.SetupChecksAsync(refresh: false, Ct);
+        var after = runs();
+        time.Advance(TimeSpan.FromHours(3));
+        var held = commands.HeldChecks();
+        held.CheckedAt.ShouldBe(measured.CheckedAt);
+        held.Checks.Select(c => (c.Key, c.Line)).ShouldBe(measured.Checks.Select(c => (c.Key, c.Line)));
+        runs().ShouldBe(after);
+
+        // Another start on the same data folder.
+        var (restarted, runsThen, _) = CountingSettings(node);
+        restarted.HeldChecks().ShouldSatisfyAllConditions(h => h.CheckedAt.ShouldBe(measured.CheckedAt), h => h.Checks.Select(c => c.Key).ShouldBe(measured.Checks.Select(c => c.Key)));
+        runsThen().ShouldBe(0);
+
+        // A file that is cut short is none.
+        await File.WriteAllTextAsync(Path.Combine(node.Options.DataFolder, "setup-checks.json"), "{ \"checks\": [", Ct);
+        CountingSettings(node).Commands.HeldChecks().Checks.ShouldBeEmpty();
+    }
+
+    [Fact]
     [Trait("Category", "Slow")]
     public async Task TheChecksRouteAnswersOverTheWire()
     {
@@ -600,6 +626,7 @@ public sealed class SettingsTests : IDisposable
         var checks = (await node.Client.GetSetupChecksAsync(Ct)).Response.ShouldNotBeNull();
         checks.CheckedAt.ShouldBeGreaterThanOrEqualTo(before.AddSeconds(-1));
         checks.Checks.Select(c => c.Key).ShouldContain(NodeSetup.UsageKey);
+        (await node.Client.GetHeldSetupChecksAsync(Ct)).Response.ShouldNotBeNull().ShouldSatisfyAllConditions(h => h.CheckedAt.ShouldBe(checks.CheckedAt), h => h.Checks.Length.ShouldBe(checks.Checks.Length));
 
         // The CLI and the pages that show both read the page with the checks filled in from their route.
         var both = (await node.Client.GetSettingsWithChecksAsync(Ct)).Response.ShouldNotBeNull();
