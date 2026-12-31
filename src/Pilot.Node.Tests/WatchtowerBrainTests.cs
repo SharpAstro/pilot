@@ -63,10 +63,7 @@ public sealed class WatchtowerBrainTests : IDisposable
     public void Dispose()
     {
         _profile.Dispose();
-        if (Directory.Exists(_data))
-        {
-            Directory.Delete(_data, recursive: true);
-        }
+        TestDirs.DeleteTree(_data);
     }
 
     private static RoleModels ModelsOf(string watchtowerRange, params (string Key, string Value)[] more)
