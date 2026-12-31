@@ -182,12 +182,20 @@ public sealed class HookHttp(NodeOptions options, HookBook hooks, StopGate stopG
                 asks.Heard(speaking, name);
             }
             string? allow = null;
+            var lateAllow = false;
             string? designerDeny = null;
             if (name == "PermissionRequest")
             {
                 // A permission prompt for a call that only acts inside the session's own plane is allowed here, so no one is asked for it.
                 // Decided before the hook is taken in, so a session the node lets go on is told working, never waiting on a prompt it does not show.
                 allow = await permissions.DecideAsync(root, cancellationToken);
+                // A late Allow once (SessionAsks.Grant) lets the very same call through without asking again.
+                if (allow is null && Held(context, root) && asks.TakeGrant(root) is { } granted)
+                {
+                    logger.LogInformation("permission allowed for {Session}: {Tool}, by a late Allow once", ClaudeAgentsJson.Text(root, "session_id"), ClaudeAgentsJson.Text(root, "tool_name"));
+                    allow = granted;
+                    lateAllow = true;
+                }
             }
             else if (name == "PreToolUse")
             {
@@ -219,7 +227,10 @@ public sealed class HookHttp(NodeOptions options, HookBook hooks, StopGate stopG
             }
             if (allow is not null)
             {
-                logger.LogInformation("permission allowed for {Session}: {Tool} in its plane", ClaudeAgentsJson.Text(root, "session_id"), ClaudeAgentsJson.Text(root, "tool_name"));
+                if (!lateAllow)
+                {
+                    logger.LogInformation("permission allowed for {Session}: {Tool} in its plane", ClaudeAgentsJson.Text(root, "session_id"), ClaudeAgentsJson.Text(root, "tool_name"));
+                }
                 return Results.Text(allow, "application/json");
             }
             if (name == "PermissionRequest" && Held(context, root) && await asks.HoldAsync(root, cancellationToken) is { } answer)

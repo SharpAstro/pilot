@@ -356,11 +356,11 @@ public sealed record Standing(StandingKind Kind, string? Flight = null, string? 
         command.Verb == Verbs.AnswerAsk || command.Verb == Verbs.Answer && CardOf(command, state) is { State: CardState.Open, Kind: CardKinds.WatchtowerAsk };
 
     /// <summary>
-    /// Whether <paramref name="command"/> answers or dismisses the open card of a session's ask (#2243): a dismissal denies the
-    /// ask, so it is as much an answer as a button.
+    /// Whether <paramref name="command"/> answers or dismisses the card of a session's ask (#2243): a dismissal denies the
+    /// ask, so it is as much an answer as a button. A closed card too, as one that ended by itself still takes a late answer.
     /// </summary>
     private static bool AnswersSessionAsk(CommandRequest command, NodeState state) =>
-        command.Verb is Verbs.Answer or Verbs.Dismiss && CardOf(command, state) is { State: CardState.Open, Kind: CardKinds.SessionAsk };
+        command.Verb is Verbs.Answer or Verbs.Dismiss && CardOf(command, state) is { Kind: CardKinds.SessionAsk };
 
     /// <summary>
     /// Whether <paramref name="command"/> dismisses an open card that its own sender raised with <see cref="Verbs.Raise"/> (pilot #2220): never an assistant's

@@ -10,6 +10,11 @@ namespace Pilot.Node.Flights;
 /// watchtower's chat or from the phone, so nobody opens the session. A question rings at once. A permission prompt stands in For you,
 /// silent, and rings only once it has outlasted Claude Code's own limit (#2086, <see cref="Look"/>): one that ends by itself bothers
 /// nobody. The card closes with the ask's end. No investigator is started for it: only the person can answer.
+/// <para>
+/// An ask that ended without an answer still takes one (<see cref="SessionAsks.Late"/>). One whose session went on has its card closed,
+/// and a late answer is taken all the same. One the node merely stopped holding (a restart, the bound) keeps its card, which rings once
+/// the session is seen to still stand at the prompt.
+/// </para>
 /// </summary>
 public sealed partial class SessionAskCards(NodeState state, SessionAsks asks, TimeProvider time)
 {
@@ -20,6 +25,9 @@ public sealed partial class SessionAskCards(NodeState state, SessionAsks asks, T
     public const string OwnWordsLabel = "Answer in your words";
 
     private const string AskPart = "/ask/";
+
+    // The paragraph a failed late answer adds to the card, replaced by the next one.
+    private const string NotDelivered = "The answer could not be delivered: ";
 
     /// <summary>The subject of the card of ask <paramref name="askId"/> of the session of row <paramref name="rowId"/>.</summary>
     public static string Subject(string rowId, string askId) => Verbs.SessionTarget(rowId) + AskPart + askId;
@@ -40,31 +48,95 @@ public sealed partial class SessionAskCards(NodeState state, SessionAsks asks, T
             .OfType<string>()
             .ToHashSet(StringComparer.Ordinal);
 
-    /// <summary>Raises the card of an ask that opened, closes the card of one that ended.</summary>
+    /// <summary>
+    /// Raises the card of an ask that opened, rings that of one cut off whose session still stands at it, closes that of one that was
+    /// answered or whose session went on. An ask cut off otherwise (closed, the bound, the node stopping) keeps its card as it is.
+    /// </summary>
     public void Changed(SessionAskChange change)
     {
-        if (change.End is null)
+        if (change.Standing)
+        {
+            if (CardOf(change.Ask.Id) is { } standing)
+            {
+                state.UpdateCard(standing.Id, standing.Title, CutDetail(change.Ask, RowOf(change.Ask)), standing.Choices, standing.Link, bin: CardBin.Ring);
+            }
+        }
+        else if (change.End is null)
         {
             Raise(change.Ask);
         }
-        else if (CardOf(change.Ask.Id) is { } card)
+        else if (change.End is SessionAskEnd.Answered or SessionAskEnd.Hook or SessionAskEnd.GoneOn && CardOf(change.Ask.Id) is { } card)
         {
-            state.CloseCard(card.Id, change.Outcome ?? "the ask ended", "node");
+            state.CloseCard(card.Id, change.End == SessionAskEnd.Answered ? change.Outcome ?? "answered" : $"ended by itself at {Clock(time.GetUtcNow())}, the session went on", "node");
+        }
+    }
+
+    /// <summary>Whether an answer to <paramref name="card"/> is taken: it is open, or it is a session's ask that still takes a late one.</summary>
+    public bool TakesAnswer(CardRow card) => card.State == CardState.Open || LateOf(card) is not null;
+
+    /// <summary>The late ask of a <see cref="CardKinds.SessionAsk"/> card, or null.</summary>
+    public LateAsk? LateOf(CardRow card) =>
+        card.Kind == CardKinds.SessionAsk && Parse(card.Subject) is var (_, askId) ? asks.Late(askId) : null;
+
+    /// <summary>A late answer did not reach the session: its card is open, with the reason on it.</summary>
+    public void Failed(string askId, string reason)
+    {
+        if (AnyCardOf(askId) is not { } card)
+        {
+            return;
+        }
+        state.ReopenCard(card.Id, refusedAnswer: false);
+        var detail = card.Detail ?? "";
+        if (detail.IndexOf("\n\n" + NotDelivered, StringComparison.Ordinal) is var at and >= 0)
+        {
+            detail = detail[..at];
+        }
+        state.UpdateCard(card.Id, card.Title, $"{detail}\n\n{NotDelivered}{reason}", card.Choices, card.Link);
+    }
+
+    /// <summary>A late answer is with the session: its card, if open, closes with how it was answered.</summary>
+    public void SentLate(string askId, string outcome)
+    {
+        if (CardOf(askId) is { } card)
+        {
+            state.CloseCard(card.Id, outcome, "node");
         }
     }
 
     /// <summary>
-    /// Rings the card of every permission prompt that has stood for <paramref name="patience"/>, and closes a card whose ask is gone
-    /// (the node was restarted, or an answer refused because the ask ended left the card open).
+    /// What the session is said for a late <paramref name="answer"/>. The call's input is not repeated: the session has it, and it can
+    /// hold a secret, while what is said is kept in the node's ledger.
+    /// </summary>
+    public string LateWords(LateAsk late, AskAnswer answer)
+    {
+        var lead = late is { MayStand: false, EndedAt: { } ended }
+            ? $"This answer comes late: your request ({late.Ask.Tool}) ended without it at {Clock(ended)} and you went on."
+            : $"The request for this answer ({late.Ask.Tool}) ended without a decision, so your turn is restarted with it.";
+        var said = !answer.Allow ? $"The person refuses it: {(answer.Message is { Length: > 0 } why ? why : "no reason given")}"
+            : answer.Answers is { } answers ? "The person answers: " + string.Join("; ", answers.Select(a => $"{a.Key} {a.Value}"))
+            : "The person allows it. If that call is still needed, send exactly the same one again: it is let through once.";
+        return $"{lead} {said}";
+    }
+
+    /// <summary>
+    /// Rings the card of every held permission prompt that has stood for <paramref name="patience"/>, and closes a card whose ask is
+    /// gone: neither held nor taking a late answer any more.
     /// </summary>
     public void Look(DateTimeOffset now, TimeSpan patience)
     {
         var pending = asks.Pending();
         foreach (var card in OpenAskCards())
         {
-            if (Parse(card.Subject) is not var (rowId, askId) || pending.FirstOrDefault(a => a.Id == askId) is not { } ask)
+            if (Parse(card.Subject) is var (_, askId) && pending.FirstOrDefault(a => a.Id == askId) is { } ask)
             {
-                state.CloseCard(card.Id, "the ask is gone: it ended, or the node was restarted since", "node");
+                // Held: rung below.
+            }
+            else
+            {
+                if (card.Answering is null && LateOf(card) is null)
+                {
+                    state.CloseCard(card.Id, "the ask is gone: it ended, or the node was restarted since", "node");
+                }
                 continue;
             }
             if (card.Bin == CardBin.ForYou && !ask.IsQuestion && now - ask.At >= patience)
@@ -163,6 +235,10 @@ public sealed partial class SessionAskCards(NodeState state, SessionAsks asks, T
 
     private CardRow? CardOf(string askId) => OpenAskCards().FirstOrDefault(c => Parse(c.Subject)?.AskId == askId);
 
+    private CardRow? AnyCardOf(string askId) => state.Cards().FirstOrDefault(c => c.Kind == CardKinds.SessionAsk && Parse(c.Subject)?.AskId == askId);
+
+    private string Clock(DateTimeOffset at) => TimeZoneInfo.ConvertTime(at, time.LocalTimeZone).ToString("HH:mm", CultureInfo.InvariantCulture);
+
     private SessionRow? RowOf(SessionAsk ask) => state.Sessions().FirstOrDefault(s =>
         s.SessionId == ask.SessionId || s.EarlierSessionIds?.Contains(ask.SessionId) == true);
 
@@ -203,13 +279,30 @@ public sealed partial class SessionAskCards(NodeState state, SessionAsks asks, T
             questions: questions, questionsAction: "Send the answers");
     }
 
+    private string CutDetail(SessionAsk ask, SessionRow? row)
+    {
+        var parts = new List<string>
+        {
+            $"{Who(ask, row)}: the request for your answer ended without a decision, and the session still stands at it.",
+            "An answer stops its process and restarts its turn with your answer; its name, model and jobs stay.",
+        };
+        if ((ask.IsQuestion ? AskCardParts.QuestionsDetail(ask.Questions) : AskCardParts.Call(ask.Input)) is { Length: > 0 } call)
+        {
+            parts.Add(call);
+        }
+        return string.Join("\n\n", parts);
+    }
+
+    private static string Who(SessionAsk ask, SessionRow? row)
+    {
+        var place = row?.Flight is { } flight ? $", flight {flight}{(row.Leg is { } leg ? $", leg {leg}" : "")}" : "";
+        return $"Session {row?.Name ?? ask.SessionId}{place}{(ask.AgentId is null ? "" : ", a subagent of it")}";
+    }
+
     // Who asks, how long an answer surely counts, and the whole call or every question.
     private string Detail(SessionAsk ask, SessionRow? row, bool rung)
     {
-        var parts = new List<string>();
-        var session = row?.Name ?? ask.SessionId;
-        var place = row?.Flight is { } flight ? $", flight {flight}{(row.Leg is { } leg ? $", leg {leg}" : "")}" : "";
-        parts.Add($"Session {session}{place}{(ask.AgentId is null ? "" : ", a subagent of it")} is held until this is answered.");
+        var parts = new List<string> { $"{Who(ask, row)} is held until this is answered." };
         if (ask.IsQuestion)
         {
             if (AskCardParts.QuestionsDetail(ask.Questions) is { } listed)
@@ -219,7 +312,7 @@ public sealed partial class SessionAskCards(NodeState state, SessionAsks asks, T
         }
         else
         {
-            var ends = TimeZoneInfo.ConvertTime(ask.At + SafetyCheckEnds, time.LocalTimeZone).ToString("HH:mm", CultureInfo.InvariantCulture);
+            var ends = Clock(ask.At + SafetyCheckEnds);
             parts.Add(rung
                 ? "It has outlasted the limit of Claude Code's own safety check, so it stands until it is answered."
                 : $"If it is Claude Code's own safety check, it ends by itself at {ends} and the session works another way: an answer is sure to count until then.");

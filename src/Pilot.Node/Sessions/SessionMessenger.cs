@@ -31,6 +31,13 @@ public sealed class SessionMessenger(NodeState state, SessionTracker tracker, IS
     /// <summary>Does <paramref name="command"/>, a <c>say</c>, and puts its result on the stream.</summary>
     public Task<CommandResult> SayAsync(CommandRequest command, CancellationToken cancellationToken) => DoAsync(command, compact: false, cancellationToken);
 
+    /// <summary>
+    /// A say that answers a prompt nobody holds any more (pilot #2243). A background session still at the prompt takes no word of a plain
+    /// say (it is relayed and it stays blocked), so its process is stopped and it is resumed with the words, the way an idle one is: its
+    /// name, model, options and jobs stay. A session that is not waiting is said to as ever.
+    /// </summary>
+    public Task<CommandResult> AnswerPromptAsync(CommandRequest command, CancellationToken cancellationToken) => DoAsync(command, compact: false, cancellationToken, answersPrompt: true);
+
     /// <summary>Does <paramref name="command"/>, a <c>compact</c>, and puts its result on the stream.</summary>
     public Task<CommandResult> CompactAsync(CommandRequest command, CancellationToken cancellationToken) => DoAsync(command, compact: true, cancellationToken);
 
@@ -305,7 +312,7 @@ public sealed class SessionMessenger(NodeState state, SessionTracker tracker, IS
         state.Jobs().Any(j => j.Owner is { } owner && (owner == row.Id || owner == row.SessionId || ids.Contains(owner))
             && j.Kind != JobKind.Check && (j.EndedAt is null || !j.Told));
 
-    private async Task<CommandResult> DoAsync(CommandRequest command, bool compact, CancellationToken cancellationToken)
+    private async Task<CommandResult> DoAsync(CommandRequest command, bool compact, CancellationToken cancellationToken, bool answersPrompt = false)
     {
         if (TryHold(command, compact, out var heldResult))
         {
@@ -320,7 +327,7 @@ public sealed class SessionMessenger(NodeState state, SessionTracker tracker, IS
         string? error;
         try
         {
-            (way, sessionId, route, duplicate) = await DeliverAsync(command, compact, parts, cancellationToken);
+            (way, sessionId, route, duplicate) = await DeliverAsync(command, compact, answersPrompt, parts, cancellationToken);
             error = null;
         }
         catch (SessionDeliveryException ex)
@@ -555,7 +562,7 @@ public sealed class SessionMessenger(NodeState state, SessionTracker tracker, IS
         }
     }
 
-    private async Task<(string? Way, string? SessionId, string? Route, bool Duplicate)> DeliverAsync(CommandRequest command, bool compact, SayParts parts, CancellationToken cancellationToken)
+    private async Task<(string? Way, string? SessionId, string? Route, bool Duplicate)> DeliverAsync(CommandRequest command, bool compact, bool answersPrompt, SayParts parts, CancellationToken cancellationToken)
     {
         if (!command.Target.StartsWith(Verbs.SessionTargetPrefix, StringComparison.Ordinal) || command.Target.Length == Verbs.SessionTargetPrefix.Length)
         {
@@ -674,7 +681,7 @@ public sealed class SessionMessenger(NodeState state, SessionTracker tracker, IS
             // A watchtower kept live is idle between turns with its process running: a message goes into that process over the intercom,
             // with no stop and no resume (PIL584). A compaction stays a resume, since /compact has to be the session's own next turn; a
             // failed direct relay (no live endpoint) falls back to the resume.
-            var way = Choose(row);
+            var way = answersPrompt && row is { Kind: SessionKind.Background, State: SessionState.Waiting } ? SayWays.Resumed : Choose(row);
             parts.Choose = step.Elapsed;
             step.Restart();
             // The owner's say (from a pilot UI) to a background session that is not mid-turn is not relayed: Claude Code tags every
@@ -1052,7 +1059,8 @@ public sealed class SessionMessenger(NodeState state, SessionTracker tracker, IS
             {
                 rememberedPid = earlier.Pid;
             }
-            if (row.State != SessionState.Idle)
+            // A waiting row reaches here only to answer its prompt (AnswerPromptAsync): its process is stopped first, as an idle one's is.
+            if (row.State is not (SessionState.Idle or SessionState.Waiting))
             {
                 stoppedPid = rememberedPid;
             }
