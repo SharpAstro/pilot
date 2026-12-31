@@ -139,7 +139,7 @@ public sealed class RemoteInClaudeTests
         if (blocks)
         {
             await asking.World.AuditSaysAsync("LE1 switched off (changed)");
-            asking.World.Get<RemoteAudit>().Read(most: 1).Entries.ShouldHaveSingleItem().By.ShouldBe("the Claude app");
+            asking.World.Get<RemoteAudit>().Read(most: 20).Entries.Single(e => e.What == "LE1 switched off").By.ShouldBe("the Claude app");
         }
         asking.World.Audit.Any(a => a.Contains("LE1 switched off", StringComparison.Ordinal)).ShouldBe(blocks);
     }
