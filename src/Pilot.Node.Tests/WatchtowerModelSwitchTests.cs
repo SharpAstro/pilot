@@ -293,6 +293,38 @@ public sealed class WatchtowerModelSwitchTests : IDisposable
     }
 
     [Fact]
+    public async Task ASayBeforeTheFailedRestartIsTriedAgainMakesItAndNoSwitch()
+    {
+        var login = new AccountRow { Email = "ada@example.org", Organization = "Example" };
+        _tower.Account = () => login;
+        await UpAndIdleAsync();
+        login = new AccountRow { Email = "bob@example.org", Organization = "Example" };
+        _state.PutUsage(new UsageRow { Account = login, ReadAt = _time.GetUtcNow() });
+        _launcher.Fail = new IOException("claude is not there");
+        await _tower.LookAsync(Ct);
+        _state.Cards(openOnly: true).ShouldContain(c => c.Kind == Watchtower.Down);
+        SwitchTo("opus-high").Ok.ShouldBeTrue();
+        _launcher.Fail = null;
+
+        (await Say("are you there?")).Ok.ShouldBeTrue();
+
+        _launcher.Started.Count.ShouldBe(2);
+        RanOn(_launcher.Started[1].Arguments, "sonnet", "medium");
+        _state.Cards(openOnly: true).ShouldNotContain(c => c.Kind == Watchtower.Down);
+
+        // The switch is made once that turn and the retry time are over, and it is told of it.
+        _launcher.Process(1).Emit(Init(_launcher.SessionOf(1)));
+        _launcher.Process(1).Emit(Result);
+        await Until(() => Row().State == SessionState.Idle, "its answer to leave it idle");
+        _time.Advance(_tower.RetryAfter);
+        await _tower.LookAsync(Ct);
+
+        _launcher.Started.Count.ShouldBe(3);
+        RanOn(_launcher.Started[2].Arguments, "opus", "high");
+        _launcher.Process(2).Said.ShouldHaveSingleItem().ShouldContain("on opus at effort high");
+    }
+
+    [Fact]
     public async Task ANodeThatStartsBeforeTheFailedRestartIsTriedAgainGoesOnWithTheConversation()
     {
         var login = new AccountRow { Email = "ada@example.org", Organization = "Example" };

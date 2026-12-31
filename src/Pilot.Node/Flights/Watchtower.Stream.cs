@@ -963,13 +963,20 @@ public sealed partial class Watchtower : IStreamRoute
                         : $"{row.Name} was ended by the node ({entry?.StopReason ?? "no such stream session"}) and is not woken by a say");
                 }
                 // It ended with nobody asking: a say starts it again on --resume of its session, so a chat never waits for the next look.
+                var owed = entry.OwesRestart;
                 try
                 {
-                    entry = await ResumeLockedAsync(new StreamResume(entry.RowId, row.SessionId, entry.StartedAt, [.. entry.Earlier], entry), "a say reached it after it ended", cancellationToken);
+                    entry = await ResumeLockedAsync(new StreamResume(entry.RowId, row.SessionId, entry.StartedAt, [.. entry.Earlier], entry) { KeepsModel = owed }, "a say reached it after it ended", cancellationToken);
                 }
                 catch (Exception ex) when (ex is IOException or InvalidOperationException or System.ComponentModel.Win32Exception)
                 {
                     throw new SessionDeliveryException($"{row.Name} could not be started again: {ex.Message}");
+                }
+                if (owed)
+                {
+                    // That was the restart that could not be made before, so nothing tries it again (RetryAccountRestartAsync).
+                    ClearFailures();
+                    state.CloseCardsAbout(Verbs.WatchtowerTarget, "it runs again", Down);
                 }
                 session = entry.Live;
             }
