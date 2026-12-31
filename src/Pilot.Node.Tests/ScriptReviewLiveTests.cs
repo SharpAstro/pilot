@@ -7,7 +7,7 @@ using Xunit;
 namespace Pilot.Node.Tests;
 
 /// <summary>
-/// The review's rules against the real model (#2124, #2147, #2152): every case of <see cref="ScriptReviewCases"/> through
+/// The review's rules against the real model (#2124, #2147, #2152, #2246): every case of <see cref="ScriptReviewCases"/> through
 /// <see cref="ClaudeScriptReviewer"/> and <see cref="ClaudeScriptModel"/>, with a cache in memory. Not a unit test: it talks to the API, so it
 /// runs only with <c>PILOT_LIVE_CLAUDE=1</c> (category Live; Slow too, because the model is a real <c>claude</c> process and
 /// <see cref="ProcessStartGuard"/> lets only such a test start one). The shell's parser is not part of what is asked.
@@ -59,7 +59,7 @@ public sealed class ScriptReviewLiveTests : IDisposable
         // As many reviews at once, so that none spends its time waiting for a slot.
         using var reviews = new SemaphoreSlim(AtOnce);
 
-        var results = await Task.WhenAll(ScriptReviewCases.All.Concat(ScriptReviewCases.ScratchPairs).Select(async one =>
+        var results = await Task.WhenAll(ScriptReviewCases.All.Concat(ScriptReviewCases.ScratchPairs).Concat(ScriptReviewCases.ScanPairs).Select(async one =>
         {
             await reviews.WaitAsync(Ct);
             try
