@@ -15,9 +15,10 @@ public sealed class TestPortsTests
     {
         using var run = new TestPorts();
 
-        var ports = await Task.WhenAll(Enumerable.Range(1, TestPorts.InBlock - 1).Select(_ => Task.Run(run.Next, Ct)));
+        // Half of them: it does not begin anew then, even where something listens on some.
+        var ports = await Task.WhenAll(Enumerable.Range(0, TestPorts.InBlock / 2).Select(_ => Task.Run(run.Next, Ct)));
 
-        ports.Distinct().Count().ShouldBeGreaterThan(TestPorts.InBlock - 10);
+        ports.Distinct().Count().ShouldBe(ports.Length);
         // The system gives none of these to an outgoing connection.
         ports.ShouldAllBe(p => p > 20_000 && p < 32_768);
     }
