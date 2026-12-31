@@ -1009,7 +1009,7 @@ public sealed partial class Watchtower(
                     catch (Exception ex) when (ex is IOException or InvalidOperationException or System.ComponentModel.Win32Exception)
                     {
                         _nextTry = now + RetryAfter;
-                        RaiseDown("The watchtower could not restart on its new model",$"{ex.Message}; the node tries again in {RetryAfter.TotalMinutes:0} minutes");
+                        RaiseDown("The watchtower could not restart on its new model", ex.Message);
                     }
                 }
                 return;

@@ -621,7 +621,7 @@ public sealed partial class Watchtower : IStreamRoute
             var reason = $"the stream session exited at once ({entry.ExitCode})";
             if (!NoteFailure(reason))
             {
-                RaiseDown("The watchtower keeps ending as it starts", $"{reason}: {LegCommander.OneLine(entry.ExitError ?? "no word on stderr")}; the node tries again in {RetryAfter.TotalMinutes:0} minutes");
+                RaiseDown("The watchtower keeps ending as it starts", $"{reason}: {LegCommander.OneLine(entry.ExitError ?? "no word on stderr")}");
             }
             return;
         }
@@ -651,14 +651,19 @@ public sealed partial class Watchtower : IStreamRoute
             _nextTry = now + RetryAfter;
             if (!NoteFailure(ex.Message))
             {
-                RaiseDown("The watchtower could not be resumed", $"{ex.Message}; the node tries again in {RetryAfter.TotalMinutes:0} minutes");
+                RaiseDown("The watchtower could not be resumed", ex.Message);
             }
         }
     }
 
-    private void RaiseDown(string title, string detail) =>
-        state.RaiseCard(CardBin.Ring, Down, Verbs.WatchtowerTarget, title, detail,
-            [new CardChoice { Label = "Try now", Verb = Verbs.RestartWatchtower, Target = Verbs.WatchtowerTarget, Args = ["tried again from its card"] }]);
+    // What the node tries again by itself is this conversation. The button is for a person who would not wait for that: it starts a fresh one, which knows nothing of it.
+    private void RaiseDown(string title, string why) =>
+        state.RaiseCard(CardBin.Ring, Down, Verbs.WatchtowerTarget, title, $"{why}; the node tries again in {RetryAfter.TotalMinutes:0} minutes, in the same conversation",
+            [new CardChoice
+            {
+                Label = "Start a fresh watchtower now", Verb = Verbs.RestartWatchtower, Target = Verbs.WatchtowerTarget, Args = ["asked for on its card"],
+                Consequence = "Starts a fresh watchtower, which knows nothing of the conversation so far. You see it up on the status line.",
+            }]);
 
     /// <summary>Starts the process again on <c>--resume</c> of the same session, in the same row; with <see cref="_streamGate"/> held. The one already running is returned as it is.</summary>
     private async Task<StreamEntry> ResumeLockedAsync(StreamResume plan, string why, CancellationToken cancellationToken)
@@ -809,7 +814,7 @@ public sealed partial class Watchtower : IStreamRoute
         _nextTry = now + RetryAfter;
         if (!NoteFailure(ex.Message))
         {
-            RaiseDown("The watchtower could not restart under the new Claude account", $"{ex.Message}; the node tries again in {RetryAfter.TotalMinutes:0} minutes");
+            RaiseDown("The watchtower could not restart under the new Claude account", ex.Message);
         }
     }
 

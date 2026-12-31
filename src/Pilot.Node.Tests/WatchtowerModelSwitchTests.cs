@@ -302,7 +302,12 @@ public sealed class WatchtowerModelSwitchTests : IDisposable
         _state.PutUsage(new UsageRow { Account = login, ReadAt = _time.GetUtcNow() });
         _launcher.Fail = new IOException("claude is not there");
         await _tower.LookAsync(Ct);
-        _state.Cards(openOnly: true).ShouldContain(c => c.Kind == Watchtower.Down);
+        // The node goes on with the conversation by itself, and the button says that it does not.
+        var card = _state.Cards(openOnly: true).Single(c => c.Kind == Watchtower.Down);
+        card.Detail.ShouldBe($"claude is not there; the node tries again in {_tower.RetryAfter.TotalMinutes:0} minutes, in the same conversation");
+        card.Choices.ShouldHaveSingleItem().ShouldSatisfyAllConditions(
+            c => (c.Label, c.Verb).ShouldBe(("Start a fresh watchtower now", Verbs.RestartWatchtower)),
+            c => c.Consequence.ShouldNotBeNull().ShouldContain("knows nothing of the conversation"));
         SwitchTo("opus-high").Ok.ShouldBeTrue();
         _launcher.Fail = null;
 
