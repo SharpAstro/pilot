@@ -98,7 +98,8 @@ internal sealed partial class SettingsView<TSurface>
         _ => ("on", Body),
     };
 
-    private void RemotePieces(SettingRow allow, RemotePage page, Action<Part, Layout.Node, string?[]> add, DateTimeOffset now)
+    /// <param name="inClaude">The setting that has approvals asked in the Claude app too; null from a node without it.</param>
+    private void RemotePieces(SettingRow allow, SettingRow? inClaude, RemotePage page, Action<Part, Layout.Node, string?[]> add, DateTimeOffset now)
     {
         var left = page.Steps.Count(s => !s.Ok);
         add(Part.Row, RemoteSwitchRow(allow, page, left), [allow.Label, allow.Detail, allow.Key]);
@@ -131,6 +132,10 @@ internal sealed partial class SettingsView<TSurface>
             add(Part.Row, DeviceRow(device, now), [device.Name, device.Key, "device"]);
         }
         add(Part.Row, CanDo(), ["What remote devices can do", .. Can.SelectMany(c => c.What)]);
+        if (inClaude is not null)
+        {
+            add(Part.Row, SwitchRow(inClaude, inClaude.Value == "on", locked: null, Faint), [inClaude.Label, inClaude.Detail, inClaude.Key]);
+        }
         add(Part.Row, AuditHead(page), ["Audit log", "every connection and request"]);
         if (page.Audit.Length > 0)
         {
@@ -143,22 +148,27 @@ internal sealed partial class SettingsView<TSurface>
     }
 
     // The switch: locked while something is still to do before it can be turned on, and never when it is on.
-    private Layout.Node RemoteSwitchRow(SettingRow allow, RemotePage page, int left)
+    private Layout.Node RemoteSwitchRow(SettingRow allow, RemotePage page, int left) =>
+        SwitchRow(allow, page.On, !page.On && left > 0 ? $"Finish the {(left == 1 ? "step" : $"{left} steps")} below first" : null,
+            page.On && page.State is RemoteStates.Refused or RemoteStates.NoLog ? Bad : page.On && page.State == RemoteStates.NoNetwork ? Todo : Faint);
+
+    // A switch of the group, its name and its control on one middle. <paramref name="locked"/> says why it takes no press.
+    private Layout.Node SwitchRow(SettingRow setting, bool on, string? locked, RGBAColor32 edge)
     {
-        const string action = "settings:set:remote-connections";
-        var locked = !page.On && left > 0;
-        var turn = page.On ? "off" : "on";
-        var pill = locked || Send is null ? SwitchOf(page.On, null, action)
-            : NodeSwitch(page.On, action, () => Act(Verbs.Set, [allow.Key, turn], $"{allow.Label}: turning {turn}…", action));
-        var controls = new List<Layout.Node> { pill };
-        if (locked)
+        var action = $"settings:set:{setting.Key}";
+        var turn = on ? "off" : "on";
+        var controls = new List<Layout.Node>
         {
-            controls.Add(Layout.Builder.Text($"Finish the {(left == 1 ? "step" : $"{left} steps")} below first", 12f, Todo).Selectable().WAuto());
+            locked is not null || Send is null ? SwitchOf(on, null, action) : NodeSwitch(on, action, () => Act(Verbs.Set, [setting.Key, turn], $"{setting.Label}: turning {turn}…", action)),
+        };
+        if (locked is not null)
+        {
+            controls.Add(Layout.Builder.Text(locked, 12f, Todo).Selectable().WAuto());
         }
-        var title = Layout.Builder.Text(allow.Label, 14f, Bright).Selectable();
-        var state = Layout.Builder.Text(allow.Source == SettingSources.CommandLine ? "from the node's command line, which wins" : allow.Source == SettingSources.File ? "saved" : "default", 11f, Dim).Selectable().RowH(18f);
-        var stripe = Layout.Builder.Spacer().Bg(page.On && page.State is RemoteStates.Refused or RemoteStates.NoLog ? Bad : page.On && page.State == RemoteStates.NoNetwork ? Todo : Faint).WFixed(StripeWidth).HStar();
-        var hint = WrappedProse.Of(allow.Detail, 12f, Dim).HAuto();
+        var title = Layout.Builder.Text(setting.Label, 14f, Bright).Selectable();
+        var state = Layout.Builder.Text(setting.Source == SettingSources.CommandLine ? "from the node's command line, which wins" : setting.Source == SettingSources.File ? "saved" : "default", 11f, Dim).Selectable().RowH(18f);
+        var stripe = Layout.Builder.Spacer().Bg(edge).WFixed(StripeWidth).HStar();
+        var hint = WrappedProse.Of(setting.Detail, 12f, Dim).HAuto();
         if (IsNarrow)
         {
             return Layout.Builder.HStack(stripe, Layout.Builder.VStack(Layout.Builder.HStack([title.WAuto(), .. controls]).WithGap(10f).CrossCenter().RowH(ControlH), hint).WithGap(4f).WStar().HAuto())
@@ -343,7 +353,7 @@ internal sealed partial class SettingsView<TSurface>
     internal static readonly (string Title, string[] What)[] Can =
     [
         ("Allowed", ["View flights, cards, sessions and decisions", "Message the watchtower", "Answer the cards that are for you"]),
-        ("Needs your approval here", ["Merge or land a flight", "Answer a card that rings", "Update or restart pilot"]),
+        ("Needs your approval", ["Merge or land a flight", "Answer a card that rings", "Update or restart pilot"]),
         ("Not allowed", ["Run jobs or commands", "Change settings or pair devices", "Read files, transcripts or this log"]),
     ];
 

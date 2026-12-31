@@ -436,7 +436,13 @@ public sealed partial class Watchtower : IStreamRoute
                 }
                 break;
             case StreamChangeKind.Asked when change.Ask is { } asked:
-                RaiseAskCard(asked);
+                if (!IsRemoteAsk(e.Live, asked))
+                {
+                    RaiseAskCard(asked);
+                }
+                break;
+            case StreamChangeKind.AnsweredInClaude when change is { Ask: { } question, Answers: { } answers }:
+                _ = AnsweredInClaudeAsync(question, answers);
                 break;
             case StreamChangeKind.Answered when change.Ask is { } answered:
                 NoteAnswer(e.RowId, answered, change.Outcome ?? "answered");

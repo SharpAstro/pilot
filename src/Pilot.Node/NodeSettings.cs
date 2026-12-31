@@ -63,6 +63,9 @@ public sealed record NodeSettings
     public const string AcceptFleetFlightsKey = "accept-fleet-flights";
     /// <summary>Whether the paired devices may connect from another network (#774); off unless the person set it on. What it takes and does is <see cref="Remote.RemoteSettings"/>'s.</summary>
     public const string RemoteConnectionsKey = RemoteKeys.Setting;
+
+    /// <summary>Whether what a remote device asks for is put to the person in the Claude app too: <c>on</c> or <c>off</c>.</summary>
+    public const string RemoteInClaudeKey = RemoteKeys.InClaude;
     /// <summary>The autopilot switch (PIL1285): the watchtower runs with a standing goal. The CLI key; the file holds it as <see cref="AutopilotFileMember"/>.</summary>
     public const string AutopilotKey = "autopilot";
     /// <summary>
@@ -277,7 +280,7 @@ public sealed record NodeSettings
 
     /// <summary>Every key, in the order the Settings page shows them: the node's own, then a range per role.</summary>
     public static IReadOnlyList<string> Keys { get; } =
-        [LanKey, MachineKey, RepoRootsKey, UpdateChannelKey, UpdatePolicyKey, MaxJobsKey, JobsPerRepoKey, GuiSlotsKey, JobMemoryKey, HeavyMemoryKey, JobPriorityKey, JobPlaneOutputKey, JobBuildCacheKey, LanPortKey, LanLoopbackKey, RemoteConnectionsKey, StartLimitKey, FiveHourPaceKey, PriorityReposKey, PriorityStartLimitKey, WeekLimitKey, WeekPaceKey, SpendAlertKey, WatchtowerCompactShareKey, WatchtowerChatMessagesKey, WatchtowerCompactIdleKey, WatchtowerCompactAboveKey, MergeMethodKey, ToastsKey, McpTransportKey, MaintenanceKey, AcceptFleetFlightsKey, AutopilotKey, ReviewDeepFirstKey, UserSkillsKey, SignInKeyKey, ShortcutTokenKey, RepoTrackersKey, NoAutoMergeReposKey, OpusCapKey, ReviewLimitKey, DoingLinesPerHourKey, OneFlightPerRepoKey, SubTaskReposKey, MergeBatchKey, PrWatchIdleKey, AdoptAfterKey, ArchiveLandedAfterKey, ForgetEndedAfterKey, MaintenanceEveryKey, MaintenanceIdleKey, RebootBoundKey, PackageAgeDaysKey, GitPruneDaysKey, MaintenancePruneHoursKey, DeleteLandedBranchesKey, MaxGoAroundsKey, ScratchDaysKey, DesignerKeepKey, DiskAlertGbKey, FlightCiRedRunsKey, FlightCiJobsKey, AutopilotCiGrantsKey, AutopilotStallMinutesKey, AutopilotInvestigationsKey, StaleFlightHoursKey, StalePrHoursKey, StaleRecheckHoursKey, StaleCardHoursKey, StaleHoldsKey, StaleUnreachableHoursKey,
+        [LanKey, MachineKey, RepoRootsKey, UpdateChannelKey, UpdatePolicyKey, MaxJobsKey, JobsPerRepoKey, GuiSlotsKey, JobMemoryKey, HeavyMemoryKey, JobPriorityKey, JobPlaneOutputKey, JobBuildCacheKey, LanPortKey, LanLoopbackKey, RemoteConnectionsKey, RemoteInClaudeKey, StartLimitKey, FiveHourPaceKey, PriorityReposKey, PriorityStartLimitKey, WeekLimitKey, WeekPaceKey, SpendAlertKey, WatchtowerCompactShareKey, WatchtowerChatMessagesKey, WatchtowerCompactIdleKey, WatchtowerCompactAboveKey, MergeMethodKey, ToastsKey, McpTransportKey, MaintenanceKey, AcceptFleetFlightsKey, AutopilotKey, ReviewDeepFirstKey, UserSkillsKey, SignInKeyKey, ShortcutTokenKey, RepoTrackersKey, NoAutoMergeReposKey, OpusCapKey, ReviewLimitKey, DoingLinesPerHourKey, OneFlightPerRepoKey, SubTaskReposKey, MergeBatchKey, PrWatchIdleKey, AdoptAfterKey, ArchiveLandedAfterKey, ForgetEndedAfterKey, MaintenanceEveryKey, MaintenanceIdleKey, RebootBoundKey, PackageAgeDaysKey, GitPruneDaysKey, MaintenancePruneHoursKey, DeleteLandedBranchesKey, MaxGoAroundsKey, ScratchDaysKey, DesignerKeepKey, DiskAlertGbKey, FlightCiRedRunsKey, FlightCiJobsKey, AutopilotCiGrantsKey, AutopilotStallMinutesKey, AutopilotInvestigationsKey, StaleFlightHoursKey, StalePrHoursKey, StaleRecheckHoursKey, StaleCardHoursKey, StaleHoldsKey, StaleUnreachableHoursKey,
          .. BenchKeys, .. RoleModels.Roles.Select(RoleModels.RangeKey), SummaryModelKey, WorkerLadderKey];
 
     /// <summary>Whether <paramref name="key"/> is a role's range (<see cref="RoleModels"/>).</summary>
@@ -333,6 +336,9 @@ public sealed record NodeSettings
 
     /// <summary>Whether the paired devices may connect from another network (<see cref="RemoteConnectionsKey"/>); off unless set.</summary>
     public bool? RemoteConnections { get; init; }
+
+    /// <summary>Whether what needs the person's approval is asked in the Claude app too (<see cref="RemoteInClaudeKey"/>); off unless set.</summary>
+    public bool? RemoteApproveInClaude { get; init; }
 
     /// <summary>Whether a repo's ready merge queue entries are merged as one batch (<see cref="MergeBatchKey"/>), its CI run once; off unless set.</summary>
     public bool? MergeBatch { get; init; }
@@ -689,6 +695,7 @@ public sealed record NodeSettings
                     GuiSlotsKey => JsonValue.Create(GuiSlots),
                     AcceptFleetFlightsKey => JsonValue.Create(AcceptFleetFlights),
                     RemoteConnectionsKey => JsonValue.Create(RemoteConnections),
+                    RemoteInClaudeKey => JsonValue.Create(RemoteApproveInClaude),
                     AutopilotKey => JsonValue.Create(Autopilot),
                     ReviewDeepFirstKey => JsonValue.Create(ReviewDeepFirst),
                     DeleteLandedBranchesKey => JsonValue.Create(DeleteLandedBranches),
@@ -765,6 +772,7 @@ public sealed record NodeSettings
         GuiSlotsKey => GuiSlots is { } guiSlotsSet ? [guiSlotsSet.ToString(CultureInfo.InvariantCulture)] : null,
         AcceptFleetFlightsKey => AcceptFleetFlights is { } accept ? [accept ? "on" : "off"] : null,
         RemoteConnectionsKey => RemoteConnections is { } remotely ? [remotely ? "on" : "off"] : null,
+        RemoteInClaudeKey => RemoteApproveInClaude is { } inClaude ? [inClaude ? "on" : "off"] : null,
         AutopilotKey => Autopilot is { } autopilot ? [autopilot ? "on" : "off"] : null,
         ReviewDeepFirstKey => ReviewDeepFirst is { } deepFirst ? [deepFirst ? "on" : "off"] : null,
         DeleteLandedBranchesKey => DeleteLandedBranches is { } deleteBranches ? [deleteBranches ? "on" : "off"] : null,
@@ -939,6 +947,14 @@ public sealed record NodeSettings
                 return OnOff(One()) is { } remotely
                     ? (settings with { RemoteConnections = remotely }, null)
                     : (null, $"{RemoteConnectionsKey} takes on or off");
+            case RemoteInClaudeKey:
+                if (clear)
+                {
+                    return (settings with { RemoteApproveInClaude = null }, null);
+                }
+                return OnOff(One()) is { } inClaude
+                    ? (settings with { RemoteApproveInClaude = inClaude }, null)
+                    : (null, $"{RemoteInClaudeKey} takes on or off");
             case AutopilotKey:
                 if (clear)
                 {

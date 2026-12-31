@@ -34,7 +34,9 @@ internal sealed class RemoteWorld : IAsyncDisposable
 
     public TimeProvider Time { get; }
 
-    public NodeHarness Node { get; private set; } = null!;
+    private NodeHarness? _node;
+
+    public NodeHarness Node => _node ?? throw new InvalidOperationException("the node is not started yet");
 
     public T Get<T>() where T : notnull => Node.App.Services.GetRequiredService<T>();
 
@@ -55,7 +57,7 @@ internal sealed class RemoteWorld : IAsyncDisposable
         // It has a key, as every node that was made known to the relay: it waits there under a name made of that.
         folder ??= Path.Combine(Path.GetTempPath(), "p2t", Guid.NewGuid().ToString("N")[..8]);
         await DeviceKeys.For(Path.Combine(folder, "data")).ReadOrMakeAsync(Ct);
-        world.Node = await NodeHarness.StartAsync(Ct, lanPort: PairedTestMachine.FreePort(), machine: "DU1", folder: folder, time: time == TimeProvider.System ? null : time, saved: new NodeSettings { RemoteConnections = on },
+        world._node = await NodeHarness.StartAsync(Ct, lanPort: PairedTestMachine.FreePort(), machine: "DU1", folder: folder, time: time == TimeProvider.System ? null : time, saved: new NodeSettings { RemoteConnections = on },
             services: services =>
             {
                 // The harness reads each command before the node does, and then the node sets no limit any more to how long one may be.
@@ -103,7 +105,7 @@ internal sealed class RemoteWorld : IAsyncDisposable
     public static async Task UntilAsync(Func<bool> so, Func<string> else_)
     {
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(Ct);
-        limit.CancelAfter(TimeSpan.FromSeconds(30));
+        limit.CancelAfter(TimeSpan.FromSeconds(20));
         while (!so())
         {
             try
@@ -283,7 +285,7 @@ internal sealed class RemoteTestClient : IDisposable
         var (buffer, message) = (new byte[64 * 1024], new MemoryStream());
         while (true)
         {
-            var part = await socket.ReceiveAsync(buffer, Ct).WaitAsync(TimeSpan.FromSeconds(30), Ct);
+            var part = await socket.ReceiveAsync(buffer, Ct).WaitAsync(TimeSpan.FromSeconds(20), Ct);
             message.Write(buffer, 0, part.Count);
             if (part.EndOfMessage)
             {

@@ -65,7 +65,7 @@ internal sealed class RemoteAccess : IDisposable
         (_options, _state, _lan, _signIn, _audit, _devices, _logins, _listener, _time, _logger) = (options, state, lan, signIn, audit, devices, logins, listener, time, logger);
         _on = options.Saved?.RemoteConnections ?? false;
         _tries = new RemotePace(30, TimeSpan.FromSeconds(5), time);
-        Approvals = new RemoteApprovals(state, options, time, TryWrite);
+        Approvals = new RemoteApprovals(state, options, time, TryWrite) { InClaude = options.Saved?.RemoteApproveInClaude ?? false };
         _lan.Unpaired += OnUnpaired;
     }
 
@@ -123,6 +123,26 @@ internal sealed class RemoteAccess : IDisposable
         }
         Changed?.Invoke();
         return why;
+    }
+
+    /// <summary>Has what needs the person's approval asked in the Claude app too, or not any more. Off holds whatever comes of the log. On needs its line in it: null once it is on; else why it is not.</summary>
+    /// <param name="by">The session that does it for the person; null for the person.</param>
+    public string? AskInClaude(bool on, string? by)
+    {
+        if (Approvals.InClaude == on)
+        {
+            return null;
+        }
+        if (!on)
+        {
+            Approvals.InClaude = false;
+        }
+        var why = TryWrite(Change($"Approval in the Claude app switched {(on ? "on" : "off")}", by));
+        if (on && why is null)
+        {
+            Approvals.InClaude = true;
+        }
+        return on ? why : null;
     }
 
     /// <summary>

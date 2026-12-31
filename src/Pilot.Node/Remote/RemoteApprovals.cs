@@ -1,7 +1,11 @@
 using System.Collections.Concurrent;
 using System.Globalization;
+using System.Text.Encodings.Web;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using LAN.Lib;
 using Pilot.Contracts;
+using Pilot.Node.Sessions;
 
 namespace Pilot.Node.Remote;
 
@@ -9,7 +13,7 @@ namespace Pilot.Node.Remote;
 /// <param name="No">Its line in the audit log.</param>
 internal sealed record RemoteApproval(long No, LanPeerKey Device, string Name, CommandRequest Command, RemoteQuestion Question, DateTimeOffset Until)
 {
-    /// <summary>Who approved it, once somebody did: what is still to come then is what came of it.</summary>
+    /// <summary>That it was approved, where and by whom, once somebody did: what is still to come then is what came of it.</summary>
     public string? By { get; init; }
 }
 
@@ -35,6 +39,12 @@ internal sealed class RemoteApprovals(NodeState state, NodeOptions options, Time
     public const string DenyLabel = "Deny it";
     public const string BlockLabel = "Block this device";
 
+    /// <summary>Who answered, as it is written down, when it was in the Claude app: whoever is signed in there to the account of this machine's person.</summary>
+    public const string ClaudeApp = "the Claude app";
+
+    // What a question in the Claude app ends with: it says which card it is about.
+    private const string Mark = "Approval ";
+
     private const string WaitsNoMore = "it does not wait any more: ask for it again on the device";
 
     // How many a device may ask for: three, and from then on one more each ten minutes.
@@ -47,6 +57,65 @@ internal sealed class RemoteApprovals(NodeState state, NodeOptions options, Time
     private readonly ConcurrentDictionary<LanPeerKey, RemotePace> _paces = new();
     private readonly ConcurrentDictionary<LanPeerKey, DateTimeOffset> _denied = new();
     private readonly Lock _asking = new();
+    private volatile bool _inClaude;
+
+    /// <summary>Called when one does not wait any more, with its card and why: a question about it in the Claude app is taken back.</summary>
+    public event Action<string, string>? Over;
+
+    /// <summary>Whether the person has them asked in the Claude app too. Switched off, no question is left there, and no answer from there counts.</summary>
+    public bool InClaude
+    {
+        get => _inClaude;
+        set
+        {
+            _inClaude = value;
+            if (!value)
+            {
+                foreach (var card in _waiting.Keys)
+                {
+                    Over?.Invoke(card, "approval in the Claude app was switched off");
+                }
+            }
+        }
+    }
+
+    /// <summary>The question about the request of <paramref name="card"/>, as the input of the tool <c>AskUserQuestion</c>; null when it does not wait, or is not asked in the Claude app.</summary>
+    public string? QuestionOf(string card) => !_inClaude || !_waiting.TryGetValue(card, out var asked) || asked.By is not null ? null
+        : new JsonObject
+        {
+            ["questions"] = new JsonArray(new JsonObject
+            {
+                ["question"] = PlainText.Line($"{asked.Name} asks remotely to {asked.Question.Does}{(asked.Question.Card is { } about ? $", on the card \"{about.Title}\"" : "")}. Allow it only if you asked for it on {asked.Name} just now. It waits until {Clock(asked.Until)}. ({Mark}{card})"),
+                ["header"] = "Approval",
+                ["multiSelect"] = false,
+                ["options"] = new JsonArray(
+                    Option(AllowLabel, $"{options.Machine} does it now."),
+                    Option(DenyLabel, $"It is not done, and {asked.Name} cannot ask again for {QuietAfterDeny.TotalMinutes:0} minutes."),
+                    Option(BlockLabel, $"It is not done, and {asked.Name} cannot connect remotely any more.")),
+            }),
+        }.ToJsonString(Readable);
+
+    private static JsonObject Option(string label, string says) => new() { ["label"] = label, ["description"] = says };
+
+    // As it is read, with no letter written as its number: the watchtower repeats it.
+    private static readonly JsonSerializerOptions Readable = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+
+    /// <summary>
+    /// Which card a question of the watchtower's is about, by what it ends with; null when it names none. <c>Refused</c> says why it is not to be put to the person: it is over, or not in the very words of
+    /// <see cref="QuestionOf"/>. Then no answer to it counts.
+    /// </summary>
+    public (string Card, string? Refused)? About(PendingAsk ask)
+    {
+        var named = (ask.Questions ?? []).Select(q => q.Question).FirstOrDefault(q => q.Contains($"({Mark}", StringComparison.Ordinal));
+        if (named is null)
+        {
+            return null;
+        }
+        var card = named[(named.LastIndexOf($"({Mark}", StringComparison.Ordinal) + Mark.Length + 1)..].TrimEnd(')', ' ');
+        return (card, QuestionOf(card) is not { } question ? "it is over, or was never asked for. Nothing more is to do about it"
+            : ask.Input.TryGetProperty("questions", out var asked) && JsonNode.DeepEquals(JsonNode.Parse(question)?["questions"], JsonNode.Parse(asked.GetRawText())) ? null
+            : "it is not in the words that the node gave. Put it to the person with exactly those");
+    }
 
     /// <summary>Asks the person whether <paramref name="command"/> of <paramref name="peer"/> may be done. The answer to the device: that it waits, or why nobody is asked.</summary>
     /// <param name="no">Its line in the audit log.</param>
@@ -112,9 +181,9 @@ internal sealed class RemoteApprovals(NodeState state, NodeOptions options, Time
     }
 
     private CardChoice Allows(RemoteApproval asked) =>
-        new() { Label = AllowLabel, Verb = asked.Command.Verb, Target = asked.Command.Target, Args = asked.Command.Args, Why = $"asked for on {asked.Name} over a remote connection, and approved at {options.Machine}" };
+        new() { Label = AllowLabel, Verb = asked.Command.Verb, Target = asked.Command.Target, Args = asked.Command.Args, Why = $"asked for on {asked.Name} over a remote connection, and approved by the person" };
 
-    private string Waits(RemoteApproval asked) => $"it waits for your approval at {options.Machine} until {Clock(asked.Until)}";
+    private string Waits(RemoteApproval asked) => $"it waits for your approval at {options.Machine}{(_inClaude ? " or in the Claude app" : "")} until {Clock(asked.Until)}";
 
     private static string Clock(DateTimeOffset at) => at.ToLocalTime().ToString("HH:mm", CultureInfo.InvariantCulture);
 
@@ -136,25 +205,26 @@ internal sealed class RemoteApprovals(NodeState state, NodeOptions options, Time
             Withdraw(card, asked, "the card it is about has changed meanwhile");
             return "the card it is about has changed meanwhile: ask for it again on the device";
         }
-        var approved = asked with { By = by };
+        var approved = asked with { By = $"approved {Where(by)}" };
         if (!_waiting.TryUpdate(card, approved, asked))
         {
             return WaitsNoMore;
         }
-        if (log(Outcome(approved, RemoteAuditResults.Waiting, Approved(approved))) is { } notWritten)
+        var notWritten = log(Outcome(approved, RemoteAuditResults.Waiting, approved.By));
+        if (notWritten is not null)
         {
             _waiting.TryRemove(card, out _);
             state.CloseCard(card, notWritten, "node");
             state.Complete(asked.Command, notWritten);
-            return notWritten;
         }
-        return null;
+        Over?.Invoke(card, notWritten ?? approved.By);
+        return notWritten;
     }
 
     private static bool IsStill(CardChoice shown, CardChoice? now) =>
         now is not null && now.Verb == shown.Verb && now.Target == shown.Target && now.Args.SequenceEqual(shown.Args, StringComparer.Ordinal);
 
-    private string Approved(RemoteApproval asked) => $"approved at {options.Machine} by {asked.By}";
+    private string Where(string by) => by == ClaudeApp ? $"in {ClaudeApp}" : $"at {options.Machine} by {by}";
 
     /// <summary>What came of the request of <paramref name="card"/> once it was allowed: <paramref name="why"/> it was not done, or null when it was.</summary>
     /// <param name="failed">Whether it broke off, and was not refused.</param>
@@ -162,7 +232,7 @@ internal sealed class RemoteApprovals(NodeState state, NodeOptions options, Time
     {
         if (_waiting.TryRemove(card, out var asked))
         {
-            log(Outcome(asked, why is null ? RemoteAuditResults.Allowed : failed ? RemoteAuditResults.Failed : RemoteAuditResults.Refused, why is null ? Approved(asked) : $"{Approved(asked)}, and then: {why}"));
+            log(Outcome(asked, why is null ? RemoteAuditResults.Allowed : failed ? RemoteAuditResults.Failed : RemoteAuditResults.Refused, why is null ? asked.By ?? "" : $"{asked.By}, and then: {why}"));
             state.Complete(asked.Command, why);
         }
     }
@@ -173,8 +243,9 @@ internal sealed class RemoteApprovals(NodeState state, NodeOptions options, Time
         if (_waiting.TryRemove(card, out var asked))
         {
             _denied[asked.Device] = time.GetUtcNow();
-            log(Outcome(asked, RemoteAuditResults.Refused, $"denied at {options.Machine} by {by}"));
-            state.Complete(asked.Command, $"denied at {options.Machine}");
+            log(Outcome(asked, RemoteAuditResults.Refused, $"denied {Where(by)}"));
+            state.Complete(asked.Command, by == ClaudeApp ? $"denied in {ClaudeApp}" : $"denied at {options.Machine}");
+            Over?.Invoke(card, $"denied {Where(by)}");
         }
     }
 
@@ -198,6 +269,7 @@ internal sealed class RemoteApprovals(NodeState state, NodeOptions options, Time
             state.CloseCard(card, why, "node");
             log(Outcome(asked, RemoteAuditResults.Refused, why));
             state.Complete(asked.Command, why);
+            Over?.Invoke(card, why);
         }
     }
 

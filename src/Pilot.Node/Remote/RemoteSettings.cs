@@ -13,7 +13,7 @@ internal sealed class RemoteSettings(NodeOptions options, NodeState state, Remot
     /// <summary>Whether <paramref name="command"/> is one of them.</summary>
     public static bool Takes(CommandRequest command) => command.Verb switch
     {
-        Verbs.Set => KeyOf(command) == NodeSettings.RemoteConnectionsKey,
+        Verbs.Set => KeyOf(command) is NodeSettings.RemoteConnectionsKey or NodeSettings.RemoteInClaudeKey,
         Verbs.Setup => KeyOf(command) is RemoteKeys.Access or RemoteKeys.Allow or RemoteKeys.Block or RemoteKeys.Disconnect,
         _ => false,
     };
@@ -26,16 +26,17 @@ internal sealed class RemoteSettings(NodeOptions options, NodeState state, Remot
     {
         RemoteKeys.Block or RemoteKeys.Disconnect => false,
         NodeSettings.RemoteConnectionsKey => NodeSettings.With(new NodeSettings(), NodeSettings.RemoteConnectionsKey, command.Args[1..]).Settings is not { RemoteConnections: null or false },
+        NodeSettings.RemoteInClaudeKey => NodeSettings.With(new NodeSettings(), NodeSettings.RemoteInClaudeKey, command.Args[1..]).Settings is not { RemoteApproveInClaude: null or false },
         _ => true,
     };
 
     public async Task<CommandResult> RunAsync(CommandRequest command, CancellationToken cancellationToken)
     {
         // Who it was, for the audit log; nobody for the person.
-        var by = Standing.IsThePersons(command) ? null : command.Who;
+        var by = Standing.IsThePersons(command) && !command.InClaude ? null : command.Who;
         if (command.Verb == Verbs.Set)
         {
-            return Set(command, by);
+            return KeyOf(command) == NodeSettings.RemoteInClaudeKey ? SetInClaude(command, by) : Set(command, by);
         }
         var name = string.Join(' ', command.Args.Skip(1)).Trim();
         var (why, done) = KeyOf(command) switch
@@ -46,6 +47,34 @@ internal sealed class RemoteSettings(NodeOptions options, NodeState state, Remot
             _ => (await access.DisconnectAsync(name, by, cancellationToken), $"{name} is disconnected; it may connect again"),
         };
         return state.Complete(command, why, way: why is null ? done : null);
+    }
+
+    private CommandResult SetInClaude(CommandRequest command, string? by)
+    {
+        var (updated, error) = NodeSettings.With(NodeSettings.Read(options.SettingsFile), NodeSettings.RemoteInClaudeKey, command.Args[1..]);
+        if (updated is null)
+        {
+            return state.Complete(command, error);
+        }
+        var on = updated.RemoteApproveInClaude ?? false;
+        if (access.AskInClaude(on, by) is { } why)
+        {
+            return state.Complete(command, $"{why}, so approval in the Claude app stays off");
+        }
+        try
+        {
+            updated.Write(options.SettingsFile);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            if (on)
+            {
+                access.AskInClaude(false, by);
+            }
+            return state.Complete(command, on ? $"{options.SettingsFile} could not be written, so approval in the Claude app stays off: {ex.Message}"
+                : $"approval in the Claude app is off now, but {options.SettingsFile} could not be written, so it is on again when pilot starts anew: {ex.Message}");
+        }
+        return state.Complete(command, null, setting: settings.RowOf(NodeSettings.RemoteInClaudeKey), way: on ? "what needs your approval is asked in the Claude app too" : "what needs your approval is asked at this computer only");
     }
 
     private CommandResult Set(CommandRequest command, string? by)

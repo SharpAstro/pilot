@@ -65,18 +65,11 @@ is neither built nor tested by CI.
 - With `pilot settings set autopilot on` (the person's, per node, off by default) the watchtower (Sonnet) runs with the standing goal of
   #1285 and an `investigator` session (Opus, `investigator-range`) decides what would ring the person; `src/README.md` has the rest.
 - A watch script has a deadline or an until-condition, never `while true`; check for the old one before re-arming (#870).
-- One live watchtower per node. A change to how the node finds, messages, resumes or stops a session keeps
-  `OneWatchtowerTests`, `WatchtowerTests` and `ResumeOptionsTests` passing.
+- One live watchtower per node. A change to how the node finds, messages, resumes or stops a session keeps `OneWatchtowerTests`, `WatchtowerTests` and `ResumeOptionsTests` passing.
+- What a device may see and do over a remote connection is a list of what is allowed (`docs/remote-connections.md`). A new route, change, command or card button is refused remotely until it is put on its list (`RemoteGate.OpenRemotely`, `NodeState.IsSentRemotely`, `RemoteRules`), and an invariant test fails when it is on none. Nothing that came remotely counts as the person's word (`Standing.IsThePersons`), and nothing is carried out before its line is in the audit log.
 - The fleet summary is made by the one-off no-tools call of the summary model, never asked of the watchtower (#1412): the node
   has it remade after changes while a client is attached, asks nothing with none or during a usage hold, and `pilot summarise`
   and the panel's Refresh ask at once. A failed call is said on the kept row (`SummaryRow.NotFollowing`).
-
-## Remote connections
-
-What a device may see and do from another network is a list of what is allowed, and `docs/remote-connections.md` says why.
-A new route, change, command or card button is refused remotely until it is put on its list (`RemoteGate.OpenRemotely`,
-`NodeState.IsSentRemotely`, `RemoteRules`), and an invariant test fails when it is on none. Nothing that came remotely
-counts as the person's word (`Standing.IsThePersons`), and nothing is carried out before its line is in the audit log.
 
 ## Stored records
 

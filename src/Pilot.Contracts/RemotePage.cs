@@ -8,6 +8,9 @@ public static class RemoteKeys
     /// <summary>The setting that allows them, <c>on</c> or <c>off</c>. Off ends every one that is open.</summary>
     public const string Setting = "remote-connections";
 
+    /// <summary>The setting that has what needs the person's approval asked in the Claude app too, <c>on</c> or <c>off</c>.</summary>
+    public const string InClaude = "remote-approve-in-claude";
+
     /// <summary>The step of the relay (<see cref="SetupCheck.Key"/>), and what asks it for access: <c>settings setup remote-access</c>.</summary>
     public const string Access = "remote-access";
 

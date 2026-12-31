@@ -252,6 +252,11 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
         {
             return state.Complete(command, notRemotely);
         }
+        // The watchtower's question about such a request, answered in pilot's own chat, is that request's card.
+        if (command is { Verb: Verbs.AnswerAsk, Target: Verbs.WatchtowerTarget } && Get<Watchtower>().RemoteAnswerOf(command.Args) is var (request, button))
+        {
+            command = command with { Verb = Verbs.Answer, Target = Verbs.CardTarget(request), Args = [button] };
+        }
         // Whether a remote device's request is done is said by the person at this machine themselves (#774): not from another machine, by no assistant, and by the watchtower not even at their word in its chat.
         if (Standing.IsRemoteAsk(command, state) && !(Standing.IsThePersons(command) && command.PersonsWord is null && Standing.Of(command, state, Get<Watchtower>().Name).Kind == StandingKind.Person))
         {
@@ -1396,6 +1401,11 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
     private async Task<CommandResult> AnswerRemoteAskAsync(CommandRequest command, CardRow card, string[] args, CancellationToken cancellationToken)
     {
         var approvals = Get<RemoteAccess>().Approvals;
+        // Asked in the Claude app, and switched off since: an answer from there counts no more.
+        if (command.InClaude && !approvals.InClaude)
+        {
+            return state.Complete(command, "it does not wait for an answer in the Claude app any more");
+        }
         var choice = command.Verb == Verbs.Answer ? ChoiceOf(card, args) : null;
         if (command.Verb == Verbs.Answer && choice is null)
         {

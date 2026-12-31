@@ -55,6 +55,10 @@ public sealed record CommandRequest
     [JsonIgnore]
     public string? Remote { get; init; }
 
+    /// <summary>Whether it is the person's answer in the Claude app, which the node had from Claude Code itself (#774). Set by the node and never read from the wire.</summary>
+    [JsonIgnore]
+    public bool InClaude { get; init; }
+
     /// <summary>
     /// The message the sender acted on, in its own words (<c>pilot merge … --why "…"</c>): what an assistant says it was
     /// asked to do. Kept in the black box and on the card an assistant's your-only command raises or leaves behind (#208);

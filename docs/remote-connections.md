@@ -26,7 +26,7 @@ A device is never paired over a remote connection. That takes both screens in on
 | --- | --- |
 | It sees | the flights, cards, sessions and merges in play, the last decisions, and the chat with the watchtower |
 | It may | write to the watchtower, read cards, and answer or dismiss the cards that are for you |
-| It asks, and you approve at this computer | a merge, a landing, failed checks run again, a card that rings, an update, a restart |
+| It asks, and you approve | a merge, a landing, failed checks run again, a card that rings, an update, a restart |
 | It never does | run a command, change a setting, pair or remove a device, change who may connect, read a transcript, a job or a file, see the audit log |
 
 These are lists of what is allowed. A new command, page or kind of change is not possible remotely until somebody puts it
@@ -47,13 +47,26 @@ in it, and what is done is what the card showed: when that changed meanwhile, th
 A device gets three such cards and then one more every ten minutes. Once you have denied one, it is not asked for again
 for ten minutes.
 
+### In the Claude app too
+
+"Approve in the Claude app" (`pilot settings set remote-approve-in-claude on`) has the same question asked in the Claude
+app, for when you are away from this computer. It is off until you switch it on, at this computer. The watchtower puts the
+question to you there, over its Remote Control session, and pilot trusts it with nothing:
+
+- pilot writes the question. When a word of it differs, pilot has it refused before you see it.
+- The answer is what Claude Code itself reports about that very question. What the watchtower says or does approves nothing.
+- Whoever answers first decides. The question goes away in the other place, and nothing is done twice.
+
+Whoever is signed in to your Claude account can approve there. A laptop that is a paired device and has your Claude account
+on it can then ask and approve, so think twice before you switch this on for one that you carry around unlocked.
+
 ## The audit log
 
 `%LOCALAPPDATA%\pilot2\audit\remote-<year>-<month>.jsonl` (`~/.local/share/pilot2/audit` on Linux) has a line for:
 
 - every connection, with its end, how long it lasted and how much was asked for, and every try that was turned away
 - every request, those that only read too, with its result and the reason
-- every approval that was asked for, and who gave or denied it
+- every approval that was asked for, and who gave or denied it, here or in the Claude app
 - every change of the switches, and which session made it when it was not you
 
 A line is written before its request is carried out. When it cannot be written, the request is refused and every remote
@@ -72,7 +85,8 @@ An assistant may do the first two for you. It may never let anybody in.
 ## What this does not protect from
 
 - **Somebody with your unlocked device in their hands.** Until you block it, they see what the device sees and may do
-  what it may do. They cannot approve anything, and each thing they do is in the log.
+  what it may do. They cannot approve anything, unless you approve in the Claude app and your Claude account is on that
+  device too. Each thing they do is in the log.
 - **Whoever controls this computer.** They need no remote connection, and could change the log's files.
 - **What the relay sees.** It knows which device is connected to which computer, when, and how many bytes went through.
 - **An outage.** Without Cloudflare, Google or GitHub there is no remote connection. At home everything goes on.

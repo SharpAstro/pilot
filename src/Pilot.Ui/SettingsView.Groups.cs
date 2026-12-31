@@ -369,7 +369,7 @@ internal sealed partial class SettingsView<TSurface>
                 if (open || searching)
                 {
                     index++;
-                    RemotePieces(allow, remote, add, now);
+                    RemotePieces(allow, rows.FirstOrDefault(r => r.Key == RemoteKeys.InClaude), remote, add, now);
                 }
                 continue;
             }

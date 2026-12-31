@@ -123,6 +123,8 @@ public sealed class RemoteGroupTests : IDisposable
             [
                 new SettingRow { Key = RemoteKeys.Setting, Label = "Allow remote connections", Group = "remote", Value = page.On ? "on" : "off", Choices = ["on", "off"], Source = page.On ? SettingSources.File : SettingSources.Default,
                     Detail = "Your paired devices can connect from any network. The connection is end-to-end encrypted. Can only be changed at this computer" },
+                new SettingRow { Key = RemoteKeys.InClaude, Label = "Approve in the Claude app", Group = "remote", Value = "off", Choices = ["on", "off"], Source = SettingSources.Default,
+                    Detail = "What needs your approval is also asked in the Claude app, by the watchtower. Whoever is signed in to your Claude account can approve it there. Can only be changed at this computer" },
                 new SettingRow { Key = "toasts", Label = "Desktop toasts", Group = "models", Value = "on", Choices = ["on", "off"], Source = SettingSources.Default, Detail = "Something else" },
             ],
         });
@@ -211,9 +213,9 @@ public sealed class RemoteGroupTests : IDisposable
     public async Task WhatDevicesCanDoAndTheWholeLogAreCaptured(int width)
     {
         var shown = await ShowAsync(Inside, width, height: 1000);
-        shown.Words().ShouldNotContain("Needs your approval here");
+        shown.Words().ShouldNotContain("Merge or land a flight");
         shown.Press("settings:remote:can");
-        shown.Words().ShouldContain("Needs your approval here");
+        shown.Words().ShouldContain("Needs your approval Merge or land a flight");
         await CaptureAsync(shown, $"can-{width}");
 
         shown.Press("settings:audit:open");
@@ -241,11 +243,12 @@ public sealed class RemoteGroupTests : IDisposable
         inside.Press("settings:remote:device:a1b2 c3d4");
         inside.Press("settings:remote:device:9f0e 1d2c");
         inside.Press("settings:set:remote-connections");
+        inside.Press("settings:set:remote-approve-in-claude");
 
-        await UntilAsync(() => _did.Count >= 7);
+        await UntilAsync(() => _did.Count >= 8);
         _did.ShouldBe(
         [
-            "set remote-connections on", "setup remote-access", $"copied {Asked.ByHand![0]}", "setup remote-disconnect Pixel 9", "setup remote-block Pixel 9", "setup remote-allow Kitchen tablet", "set remote-connections off",
+            "set remote-connections on", "setup remote-access", $"copied {Asked.ByHand.ShouldNotBeNull()[0]}", "setup remote-disconnect Pixel 9", "setup remote-block Pixel 9", "setup remote-allow Kitchen tablet", "set remote-connections off", "set remote-approve-in-claude on",
         ]);
     }
 

@@ -3,6 +3,7 @@ using LAN.Lib;
 using Microsoft.AspNetCore.Server.Kestrel.Transport.Sockets;
 using Pilot.Contracts;
 using Pilot.Node.Flights;
+using Pilot.Node.Remote;
 using Pilot.Node.Sessions;
 using Pilot.Node.Updates;
 
@@ -567,6 +568,7 @@ public static partial class NodeApp
                 Schedules = services.GetRequiredService<StandingJobs>(),
                 WillStartItself = services.GetRequiredService<LegCommander>().WillStartItself,
                 Prepare = start => services.GetRequiredService<ClaudeWorkerLauncher>().WithMcp(start),
+                Remotely = services.GetRequiredService<RemoteAccess>().Approvals,
             };
         });
         builder.Services.AddHostedService(services => services.GetRequiredService<Watchtower>());
