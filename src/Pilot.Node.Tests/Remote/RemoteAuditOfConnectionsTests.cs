@@ -2,6 +2,7 @@ using System.Net.WebSockets;
 using System.Text.RegularExpressions;
 using Pilot.Contracts;
 using Pilot.Node.Remote;
+using Pilot.Node.Tests.Sessions;
 using Shouldly;
 using Xunit;
 
@@ -296,8 +297,8 @@ public sealed partial class RemoteAuditOfConnectionsTests
         await (next?.Access.SayStartedAsync(Ct) ?? world.PageAsync());
 
         (next?.Log ?? world.Get<RemoteAudit>()).Read(most: 2).Entries.Reverse().Select(e => (e.What, e.Why)).ShouldBe(atTheNextStart
-            ? [("Disconnected", "its end could not be written at the time"), ("pilot started, with remote connections on", "LE1, SE1 may connect")]
-            : [("The audit log can be written again", "every remote connection was ended when it could not be; LE1, SE1 may connect"), ("Disconnected", "after 2 min, 0 requests")]);
+            ? [("Disconnected", "its end could not be written at the time"), ("pilot started, with remote connections on", "LE1, SE1 may connect; signed in with GitHub as ada")]
+            : [("The audit log can be written again", "every remote connection was ended when it could not be; LE1, SE1 may connect; signed in with GitHub as ada"), ("Disconnected", "after 2 min, 0 requests")]);
     }
 
     [Theory]
@@ -354,7 +355,7 @@ public sealed partial class RemoteAuditOfConnectionsTests
         await world.PageAsync();
         world.Get<RemoteAudit>().Read(most: 2).Entries.Reverse().Select(e => (e.What, e.Why, e.Doer)).ShouldBe(
         [
-            ("The audit log can be written again", $"every remote connection was ended when it could not be; {(step[0] == RemoteKeys.Block ? "LE1" : "LE1, PX9")} may connect", RemoteAuditDoers.Pilot),
+            ("The audit log can be written again", $"every remote connection was ended when it could not be; {(step[0] == RemoteKeys.Block ? "LE1" : "LE1, PX9")} may connect; signed in with GitHub as ada", RemoteAuditDoers.Pilot),
             ("Disconnected", "after 2 min, 1 request; the audit log cannot be written", null),
         ]);
     }
@@ -379,8 +380,8 @@ public sealed partial class RemoteAuditOfConnectionsTests
 
         world.Audit[lines..].ShouldBe(
         [
-            "-: Remote connections switched on (changed, no device may connect yet)",
-            "-: The audit log can be written again (changed, every remote connection was ended when it could not be; no device may connect yet)",
+            "-: Remote connections switched on (changed, no device may connect yet; signed in with GitHub as ada)",
+            "-: The audit log can be written again (changed, every remote connection was ended when it could not be; no device may connect yet; signed in with GitHub as ada)",
         ]);
     }
 
@@ -459,15 +460,80 @@ public sealed partial class RemoteAuditOfConnectionsTests
 
         world.Audit[1..].ShouldBe(
         [
-            "-: Remote connections switched on (changed, LE1 may connect)",
+            "-: Remote connections switched on (changed, LE1 may connect; signed in with GitHub as ada)",
             "-: SE1 paired, so it may connect (changed)",
             "-: PX9 unpaired (changed)",
             "-: PX9 paired; it stays switched off (changed)",
             "-: LE1 unpaired (changed)",
             "-: Remote connections switched off (changed)",
             "-: Approval in the Claude app switched on (changed)",
-            "-: Remote connections switched on (changed, no device may connect yet; approval in the Claude app is on)",
+            "-: Remote connections switched on (changed, no device may connect yet; signed in with GitHub as ada; approval in the Claude app is on)",
         ]);
         world.Get<RemoteAudit>().Read(search: "SE1 paired").Entries.ShouldHaveSingleItem().ShouldSatisfyAllConditions(e => e.By.ShouldBeNull(), e => e.Key.ShouldNotBeNull());
+    }
+
+    [Fact]
+    public async Task WhoseLoginCountsIsInTheLogAtEveryPointToo()
+    {
+        var clock = new TimerTime(DateTimeOffset.UtcNow);
+        await using var world = await RemoteWorld.StartAsync(on: false, signInTime: clock);
+        var access = world.Get<RemoteAccess>();
+        // The relay asks for the login as soon as they are allowed, and learns that it is over.
+        world.Servers.GoogleRefuses = "USER_DISABLED";
+        (await access.SwitchAsync(on: true, by: null, Ct)).ShouldBeNull();
+        await world.AuditSaysAsync("Signed out");
+
+        (world.Servers.GoogleRefuses, world.Servers.Person) = (null, "yes");
+        foreach (var (signsIn, signsOut) in new (string?, string?)[] { ("helper", null), (null, "helper") })
+        {
+            await SignAsync(SignInKeys.Check, signsIn);
+            await clock.WhenWaiting(1).WaitAsync(Ct);
+            clock.Advance(TimeSpan.FromSeconds(5));
+            await RemoteWorld.UntilAsync(() => world.Audit[^1].Contains("Signed in", StringComparison.Ordinal), () => string.Join('\n', world.Audit));
+            await SignAsync(SignInKeys.End, signsOut);
+        }
+        (await access.SwitchAsync(on: false, by: null, Ct)).ShouldBeNull();
+        (await access.SwitchAsync(on: true, by: null, Ct)).ShouldBeNull();
+
+        world.Get<RemoteAudit>().Read(only: RemoteAuditKinds.Change).Entries.Reverse().Select(e => (e.What, e.Why, e.By, e.Doer)).ShouldBe(
+        [
+            ("Remote connections switched on", "no device may connect yet; signed in with GitHub as ada", null, null),
+            ("Signed out of GitHub (ada)", "Google ended the login: USER_DISABLED", null, RemoteAuditDoers.Pilot),
+            ("Signed in with GitHub as ada", null, "helper", null),
+            ("Signed out of GitHub (ada)", null, null, null),
+            ("Signed in with GitHub as ada", null, null, null),
+            ("Signed out of GitHub (ada)", null, "helper", null),
+            ("Remote connections switched off", null, null, null),
+            ("Remote connections switched on", "no device may connect yet; not signed in with GitHub, so nobody gets in", null, null),
+        ]);
+
+        async Task SignAsync(string what, string? session) =>
+            (await world.Node.Client.SendAsync(new CommandRequest { Verb = Verbs.Setup, Target = Verbs.NodeTarget, Args = [what], Who = session ?? "gui", Agent = session is not null }, Ct))
+                .Response.ShouldNotBeNull().Error.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task AStartThatCannotReadWhoIsPairedSaysThatAndWhoseLoginCounts()
+    {
+        var folder = Path.Combine(Path.GetTempPath(), "p2t", Guid.NewGuid().ToString("N")[..8]);
+        Directory.CreateDirectory(Path.Combine(folder, "data"));
+        await File.WriteAllTextAsync(Path.Combine(folder, "data", "grants.json"), "half a fi", Ct);
+
+        await using var world = await RemoteWorld.StartAsync(folder: folder);
+
+        var line = world.Audit.ShouldHaveSingleItem();
+        line.ShouldStartWith("-: pilot started, with remote connections on (changed, which machines are paired with DU1 cannot be read (");
+        line.ShouldEndWith("; signed in with GitHub as ada)");
+    }
+
+    [Fact]
+    public async Task ASignInWhileTheyAreOffHasNoLineAsNobodyGetsInThen()
+    {
+        await using var world = await RemoteWorld.StartAsync(on: false);
+
+        (await world.AtNodeAsync(Verbs.Setup, SignInKeys.End)).Error.ShouldBeNull();
+
+        world.Get<GitHubSignIn>().AccountName.ShouldBeNull();
+        world.Audit.ShouldBeEmpty();
     }
 }

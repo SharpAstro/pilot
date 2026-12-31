@@ -78,6 +78,7 @@ internal sealed class RemoteAccess : IDisposable
         Approvals = new RemoteApprovals(state, options, time, TryWrite) { InClaude = options.Saved?.RemoteApproveInClaude ?? false };
         _lan.Paired += OnPaired;
         _lan.Unpaired += OnUnpaired;
+        _signIn.Changed += OnSignIn;
     }
 
     /// <summary>How long a connection has until it is decided whether it may go on.</summary>
@@ -134,10 +135,17 @@ internal sealed class RemoteAccess : IDisposable
     }
 
     // How things stand as they are allowed, for the log. What changes about that later has a line each, so whoever reads it knows at every point.
-    private string WhoMay()
+    // Unread is why it is not known which devices are paired; the rest is known all the same.
+    private string WhoMay(string? unread = null)
     {
-        string[] may = [.. _lan.PairedNow().Where(d => Kept(d.Key) is { Off: false }).Select(d => d.Name)];
-        return $"{(may.Length == 0 ? "no device may connect yet" : $"{string.Join(", ", may)} may connect")}{(Approvals.InClaude ? "; approval in the Claude app is on" : "")}";
+        var login = _signIn.AccountName is { } account ? $"signed in with GitHub as {account}" : "not signed in with GitHub, so nobody gets in";
+        return $"{unread ?? Devices()}; {login}{(Approvals.InClaude ? "; approval in the Claude app is on" : "")}";
+
+        string Devices()
+        {
+            string[] may = [.. _lan.PairedNow().Where(d => Kept(d.Key) is { Off: false }).Select(d => d.Name)];
+            return may.Length == 0 ? "no device may connect yet" : $"{string.Join(", ", may)} may connect";
+        }
     }
 
     private string? Switch(bool on, string? by)
@@ -234,7 +242,7 @@ internal sealed class RemoteAccess : IDisposable
         // Whoever switched them on since, or off again, has a line of that.
         if (_wasOn && _on)
         {
-            TryWrite(Change("pilot started, with remote connections on", by: null) with { Why = unread ?? WhoMay(), Doer = RemoteAuditDoers.Pilot });
+            TryWrite(Change("pilot started, with remote connections on", by: null) with { Why = WhoMay(unread), Doer = RemoteAuditDoers.Pilot });
         }
     }
 
@@ -737,6 +745,16 @@ internal sealed class RemoteAccess : IDisposable
         }
     }
 
+    // Whose logins count is as much a part of who may connect as the devices are.
+    private void OnSignIn(SignInChange change)
+    {
+        if (IsOnNow())
+        {
+            TryWrite(Change(change.IsIn ? $"Signed in with GitHub as {change.Account}" : $"Signed out of GitHub ({change.Account})", change.Session)
+                with { Why = change.Why, Doer = change.Why is null ? null : RemoteAuditDoers.Pilot });
+        }
+    }
+
     private void End(LanPeerKey device, string why)
     {
         foreach (var connection in _open.Keys.Where(c => c.Peer.Key == device))
@@ -889,6 +907,7 @@ internal sealed class RemoteAccess : IDisposable
     {
         _lan.Paired -= OnPaired;
         _lan.Unpaired -= OnUnpaired;
+        _signIn.Changed -= OnSignIn;
         _rest.Dispose();
     }
 }

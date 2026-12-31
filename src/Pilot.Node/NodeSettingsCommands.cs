@@ -400,7 +400,7 @@ public sealed class NodeSettingsCommands(NodeOptions options, NodeState state, N
         }
         if (key is SignInKeys.Check or SignInKeys.End)
         {
-            var refused = key == SignInKeys.Check ? await signIn.StartAsync(cancellationToken) : signIn.End();
+            var refused = key == SignInKeys.Check ? await signIn.StartAsync(Standing.SessionOf(command), cancellationToken) : signIn.End(Standing.SessionOf(command));
             return state.Complete(command, refused, way: refused is null ? signIn.Check().Line : null);
         }
         var rest = (command.Args ?? []).Skip(1).Select(a => a.Trim()).ToList();

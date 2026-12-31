@@ -46,7 +46,8 @@ internal sealed class RemoteWorld : IAsyncDisposable
     /// <param name="signedIn">Whether this machine is signed in with GitHub.</param>
     /// <param name="folder">The folder of a node that was here before.</param>
     /// <param name="keyIsGone">Whether the key it was paired with cannot be read any more.</param>
-    public static async Task<RemoteWorld> StartAsync(bool on = true, bool signedIn = true, TimeProvider? time = null, string? folder = null, bool keyIsGone = false)
+    /// <param name="signInTime">The clock of the node's own sign-in, which asks GitHub every five seconds; the world's unless given.</param>
+    public static async Task<RemoteWorld> StartAsync(bool on = true, bool signedIn = true, TimeProvider? time = null, string? folder = null, bool keyIsGone = false, TimeProvider? signInTime = null)
     {
         time ??= TimeProvider.System;
         var secrets = new MemoryCredentialStore();
@@ -75,7 +76,7 @@ internal sealed class RemoteWorld : IAsyncDisposable
             {
                 // The harness reads each command before the node does, and then the node sets no limit any more to how long one may be.
                 services.Remove(services.Single(s => s.ImplementationInstance?.GetType().Name == "SentFilter"));
-                services.AddSingleton(FakeSignIn.With(secrets, servers, time));
+                services.AddSingleton(FakeSignIn.With(secrets, servers, signInTime ?? time));
                 services.AddSingleton(world.Google.Check());
                 services.AddSingleton(provider => new RelayLine(world.Relay.Address, provider.GetRequiredService<NodeOptions>(), provider.GetRequiredService<RemoteAccess>(),
                     provider.GetRequiredService<GitHubSignIn>(), provider.GetRequiredService<RelayPass>(), time));
