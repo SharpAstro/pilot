@@ -51,7 +51,8 @@ public sealed class RemoteSettingsTests
         (await client.IsOverAsync()).ShouldBeTrue();
         (world.Get<RemoteAccess>().On, Saved(world).RemoteConnections ?? false).ShouldBe((false, false));
 
-        world.Audit.Where(e => e.EndsWith("(changed)", StringComparison.Ordinal)).ShouldBe(["-: Access to the relay requested (changed)", "-: Remote connections switched on (changed)", "-: Remote connections switched off (changed)"]);
+        world.Audit.Where(e => e.Contains("(changed", StringComparison.Ordinal)).ShouldBe(["-: Access to the relay requested (changed)", "-: Remote connections switched on (changed, no device may connect yet)",
+            "-: LE1 paired, so it may connect (changed)", "-: Remote connections switched off (changed)"]);
     }
 
     [Fact]

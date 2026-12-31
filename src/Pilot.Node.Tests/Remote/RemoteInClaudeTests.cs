@@ -6,6 +6,7 @@ using Pilot.Contracts;
 using Pilot.Node.Flights;
 using Pilot.Node.Remote;
 using Pilot.Node.Sessions;
+using Pilot.Node.Tests.Sessions;
 using Shouldly;
 using Xunit;
 
@@ -32,7 +33,8 @@ public sealed class RemoteInClaudeTests
 
         public required RemoteTestClient Device { get; init; }
 
-        private readonly StringWriter _log = new();
+        private readonly SynchronizedLog _log = new();
+        private int _marks;
 
         /// <summary>The Claude account that the node's machine is signed in to; null for none.</summary>
         public AccountRow? Login { get; set; } = Ada;
@@ -77,7 +79,7 @@ public sealed class RemoteInClaudeTests
             });
             asking._tower = new Watchtower(world.Node.State, new FakeWorkers(), asking.RunAsync, world.Node.Options with { Watchtower = true }, TimeProvider.System)
             {
-                Pilot = "pilot", Streams = asking._launcher, Error = TextWriter.Synchronized(asking._log), Remotely = world.Get<RemoteAccess>().Approvals, Account = () => asking.Login,
+                Pilot = "pilot", Streams = asking._launcher, Error = asking._log, Remotely = world.Get<RemoteAccess>().Approvals, Account = () => asking.Login,
             };
             (await asking.Device.SeeAsync(NodeWire.NodeRoute)).Status.ShouldBe(200);
             world.Node.State.PutRepos(new ReposRow { Repos = [new RepoStatus { Name = "widget", Path = world.Node.Options.DataFolder }], ReadAt = DateTimeOffset.UtcNow });
@@ -116,7 +118,20 @@ public sealed class RemoteInClaudeTests
 
         public Task RefusedAsync(string call = "toolu_1") => RemoteWorld.UntilAsync(() => Refused(call) is not null, () => $"nothing was answered to {call}");
 
-        public Task ShownAsync() => RemoteWorld.UntilAsync(() => Tower.CurrentStream() is { Pending.Count: > 0 }, () => "the question does not wait");
+        /// <summary>Waits until the question is before the person: the node has looked at it, and has not refused it.</summary>
+        public async Task ShownAsync()
+        {
+            await ReadAsync();
+            Tower.CurrentStream().ShouldNotBeNull().Pending.ShouldNotBeEmpty();
+        }
+
+        // Whatever the process has said is dealt with, and what comes of it: the node takes one line after another, and names each kind that it does not know.
+        private async Task ReadAsync()
+        {
+            var mark = $"mark-{Interlocked.Increment(ref _marks)}";
+            Claude.Emit($$"""{"type":"{{mark}}"}""");
+            await LoggedAsync($"ignored a '{mark}' line");
+        }
 
         public CardState StateOf(CardRow card) => World.Node.State.FindCard(card.Id).ShouldNotBeNull().State;
 
@@ -203,7 +218,9 @@ public sealed class RemoteInClaudeTests
         asking.AnswersInApp(input, answer);
 
         await asking.World.AuditSaysAsync($"(refused, {why})");
-        (asking.StateOf(asking.About), asking.StateOf(asking.Card)).ShouldBe((CardState.Open, CardState.Closed));
+        // The line comes first, and the card is closed after it.
+        await RemoteWorld.UntilAsync(() => asking.StateOf(asking.Card) == CardState.Closed, () => "its card is still open");
+        asking.StateOf(asking.About).ShouldBe(CardState.Open);
         if (blocks)
         {
             await asking.World.AuditSaysAsync("LE1 switched off (changed)");

@@ -310,24 +310,25 @@ internal sealed class RemoteApprovals(NodeState state, NodeOptions options, Time
     }
 
     /// <summary>Takes back what <paramref name="device"/> may do for its session without asking, or what every one may when that is null; whether there was anything.</summary>
-    /// <param name="by">The session that does it for the person; null for the person and for what ends by itself.</param>
-    public bool EndSession(LanPeerKey? device, string why, string? by = null)
+    /// <param name="by">The session that does it for the person; null for the person.</param>
+    /// <param name="doer">One of <see cref="RemoteAuditDoers"/> where nobody does it at this machine.</param>
+    public bool EndSession(LanPeerKey? device, string why, string? by = null, string? doer = null)
     {
         var any = false;
         foreach (var (key, allowed) in _allowed)
         {
-            any |= (device is null || key.Device == device) && EndSession(key, allowed, why, by);
+            any |= (device is null || key.Device == device) && EndSession(key, allowed, why, by, doer);
         }
         return any;
     }
 
-    private bool EndSession((LanPeerKey Device, string What) key, Allowed allowed, string why, string? by)
+    private bool EndSession((LanPeerKey Device, string What) key, Allowed allowed, string why, string? by, string? doer)
     {
         if (!_allowed.TryRemove(new KeyValuePair<(LanPeerKey, string), Allowed>(key, allowed)))
         {
             return false;
         }
-        log(Change(key.Device, $"{allowed.Name} has to ask again to {key.What}: {why}", by));
+        log(Change(key.Device, $"{allowed.Name} has to ask again to {key.What}: {why}", by) with { Doer = doer });
         return true;
     }
 
@@ -414,11 +415,11 @@ internal sealed class RemoteApprovals(NodeState state, NodeOptions options, Time
         {
             if (time.GetUtcNow() is var now && now >= allowed.Until)
             {
-                EndSession(key, allowed, "its hour is over", by: null);
+                EndSession(key, allowed, "its hour is over", by: null, RemoteAuditDoers.Pilot);
             }
             else if (_away.TryGetValue(key.Device, out var since) && now >= since + AwayFor)
             {
-                EndSession(key, allowed, "it disconnected", by: null);
+                EndSession(key, allowed, "it disconnected", by: null, RemoteAuditDoers.Pilot);
             }
         }
     }

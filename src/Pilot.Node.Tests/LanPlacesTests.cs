@@ -177,7 +177,7 @@ public sealed class LanPlacesTests : IDisposable
         (await lan.VerifyAsync(http)).ShouldNotBeNull().Label.ShouldBe("LE2");
         all.Taken.ShouldBe(0);
 
-        (await lan.RevokeAsync((await lan.GrantsAsync(Ct)).ShouldHaveSingleItem().Id, Ct)).Error.ShouldBeNull();
+        (await lan.RevokeAsync((await lan.GrantsAsync(Ct)).ShouldHaveSingleItem().Id, session: null, Ct)).Error.ShouldBeNull();
         (await lan.VerifyAsync(http)).ShouldBeNull();
         all.Taken.ShouldBe(1);
     }

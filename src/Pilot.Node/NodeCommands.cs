@@ -796,7 +796,7 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
             {
                 return state.Complete(command, "revoke-grant takes the grant's id (pilot grants lists them)");
             }
-            var (error, way) = await Get<NodeLan>().RevokeAsync(id, cancellationToken);
+            var (error, way) = await Get<NodeLan>().RevokeAsync(id, Standing.SessionOf(command), cancellationToken);
             return state.Complete(command, error, way: way);
         }
         NoteWork(command);

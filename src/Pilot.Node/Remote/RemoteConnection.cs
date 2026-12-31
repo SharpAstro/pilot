@@ -30,6 +30,9 @@ public sealed class RemotePeer(LanPeerKey key, string name, DateTimeOffset since
 
     public DateTimeOffset Until => until;
 
+    /// <summary>The number of the line that the connection has in the audit log, which its end names (<see cref="RemoteAuditEntry.Of"/>).</summary>
+    public long Line { get; init; }
+
     /// <summary>How many requests came over the connection.</summary>
     public long Requests => Interlocked.Read(ref _requests);
 
@@ -138,6 +141,9 @@ internal sealed class RemoteConnection : ConnectionContext, IDuplexPipe
 
     /// <summary>Why this node ended it; null when it did not.</summary>
     public string? Why => Volatile.Read(ref _why);
+
+    /// <summary>What broke it on the way (<see cref="SealedStream.Broke"/>), which the server tells nobody; null when nothing did.</summary>
+    public Exception? Broke => _stream.Broke;
 
     /// <summary>Ends it now, with what runs on it.</summary>
     public void End(string why)

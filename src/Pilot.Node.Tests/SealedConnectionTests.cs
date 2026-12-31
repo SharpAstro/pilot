@@ -28,6 +28,9 @@ public sealed class SealedConnectionTests
         /// <summary>What a write does before anything else, a failure say.</summary>
         public Func<CancellationToken, Task>? Before { get; set; }
 
+        /// <summary>What a read fails with; null while it does not.</summary>
+        public Exception? ReadFails { get; set; }
+
         public void Hand(byte[] bytes) => _handed.Writer.TryWrite(bytes).ShouldBeTrue();
 
         public void End() => _handed.Writer.TryComplete();
@@ -50,6 +53,10 @@ public sealed class SealedConnectionTests
 
         public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
         {
+            if (ReadFails is { } why)
+            {
+                throw why;
+            }
             while (_rest.IsEmpty)
             {
                 if (!await _handed.Reader.WaitToReadAsync(cancellationToken))
@@ -234,8 +241,9 @@ public sealed class SealedConnectionTests
         };
         Array.ForEach(handed, ends.ToAnswerer.Hand);
 
-        await Should.ThrowAsync<IOException>(ends.Answerer.ReadAsync(new byte[64], Ct).AsTask());
-        await Should.ThrowAsync<IOException>(ends.Answerer.ReadAsync(new byte[64], Ct).AsTask());
+        await Should.ThrowAsync<SealedAlteredException>(ends.Answerer.ReadAsync(new byte[64], Ct).AsTask());
+        await Should.ThrowAsync<SealedAlteredException>(ends.Answerer.ReadAsync(new byte[64], Ct).AsTask());
+        ends.Answerer.Broke.ShouldBeOfType<SealedAlteredException>();
     }
 
     [Fact]
@@ -252,7 +260,48 @@ public sealed class SealedConnectionTests
         await cut.Asker.WriteAsync("some of it"u8.ToArray(), Ct);
         cut.ToAnswerer.Hand(cut.ToAnswerer.Held.Dequeue()[..20]);
         cut.ToAnswerer.End();
-        await Should.ThrowAsync<IOException>(cut.Answerer.ReadAsync(new byte[64], Ct).AsTask());
+        // Nobody has to have changed anything for that.
+        (await Should.ThrowAsync<IOException>(cut.Answerer.ReadAsync(new byte[64], Ct).AsTask())).ShouldNotBeOfType<SealedAlteredException>();
+    }
+
+    [Fact]
+    public async Task WhoeverReadsOnAfterTheEndIsToldTheEndAgain()
+    {
+        var ends = await ConnectAsync();
+        ends.ToAnswerer.End();
+
+        (await ends.Answerer.ReadAsync(new byte[1], Ct)).ShouldBe(0);
+        // As a web socket does that is closed: it has no answer to another read but an error.
+        ends.ToAnswerer.ReadFails = new NotSupportedException("The base stream is not readable.");
+        (await ends.Answerer.ReadAsync(new byte[1], Ct)).ShouldBe(0);
+        // What this end was just about to say comes to nothing, and that is no break either.
+        ends.ToAsker.Before = _ => throw new IOException("nobody is there any more");
+        await Should.ThrowAsync<IOException>(ends.Answerer.WriteAsync(new byte[1], Ct).AsTask());
+        ends.Answerer.Broke.ShouldBeNull();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task WhatBrokeItIsThereForWhoeverOnlyHearsThatItIsOver(bool asItIsRead)
+    {
+        var ends = await ConnectAsync();
+        var why = new IOException("the network is gone");
+        using var given = new CancellationTokenSource();
+        var waits = ends.Answerer.ReadAsync(new byte[1], given.Token).AsTask();
+        await given.CancelAsync();
+        await Should.ThrowAsync<OperationCanceledException>(waits);
+        // Whoever gives up a read breaks nothing.
+        ends.Answerer.Broke.ShouldBeNull();
+
+        (ends.ToAnswerer.ReadFails, ends.ToAsker.Before) = (why, _ => throw why);
+        (await Should.ThrowAsync<IOException>(asItIsRead ? ends.Answerer.ReadAsync(new byte[1], Ct).AsTask() : ends.Answerer.WriteAsync(new byte[1], Ct).AsTask())).ShouldBeSameAs(why);
+
+        ends.Answerer.Broke.ShouldBeSameAs(why);
+        // What comes of it later does not hide it.
+        ends.ToAnswerer.ReadFails = new IOException("something else");
+        await Should.ThrowAsync<IOException>(ends.Answerer.ReadAsync(new byte[1], Ct).AsTask());
+        ends.Answerer.Broke.ShouldBeSameAs(why);
     }
 
     [Fact]

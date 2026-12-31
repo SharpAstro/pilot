@@ -63,6 +63,16 @@ internal sealed class RemoteDevices(string dataFolder)
         }
     }
 
+    /// <summary>The devices that were connected when pilot last ended without a word, as in a power cut.</summary>
+    /// <exception cref="IOException">The file cannot be read.</exception>
+    public LanPeerKey[] LeftOpen()
+    {
+        lock (_gate)
+        {
+            return [.. Read().Where(d => d.Value is { Connected: not null, Ended: null }).Select(d => LanPeerKey.TryParse(d.Key, out var device) ? device : null).OfType<LanPeerKey>()];
+        }
+    }
+
     private ImmutableDictionary<string, KeptDevice> Read()
     {
         if (_kept is { } kept)
