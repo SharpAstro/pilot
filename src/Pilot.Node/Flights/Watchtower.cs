@@ -858,6 +858,11 @@ public sealed partial class Watchtower(
             // Every look: a watchtower of this node but the current, renamed or not, is stopped.
             await StopOthersAsync(row?.Id, cancellationToken);
 
+            if (row is not null && !Live(row) && await RetryAccountRestartAsync(row, now, cancellationToken))
+            {
+                return;
+            }
+
             if (watching is null)
             {
                 // Nothing to watch: none is started, and an idle one goes once it has been quiet long enough.
@@ -865,6 +870,11 @@ public sealed partial class Watchtower(
                 if (Streams is null && row is { State: SessionState.Idle } && now - _watchingAt >= QuietFor)
                 {
                     await StopQuietAsync(row, cancellationToken);
+                }
+                else if (row is { ApiError: null } && Live(row))
+                {
+                    // Its person may be away, and reach it in the Claude app alone.
+                    await FollowAccountAsync(row, now, cancellationToken);
                 }
                 return;
             }
@@ -984,6 +994,10 @@ public sealed partial class Watchtower(
                 {
                     await StartAsync("its brief changed since the node started it", cancellationToken, row);
                 }
+                return;
+            }
+            if (await FollowAccountAsync(row, now, cancellationToken))
+            {
                 return;
             }
             if (Streams is not null && row.State == SessionState.Idle && now >= _nextTry && StreamSettingDrift(row) is { } drift)
