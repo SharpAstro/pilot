@@ -1484,10 +1484,22 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
     private async Task<CommandResult> RunChoiceCommandAsync(CommandRequest command, CardRow card, CardChoice choice, CancellationToken cancellationToken)
     {
         CommandResult result;
+        // A waiting session answered in words on its card (#2243): taken before the say, which resumes it under a new row state.
+        var answered = choice is { Verb: Verbs.Say, AsksFor: not null } && card.Kind is CardKinds.SessionWaiting or LegWatch.Waiting
+            && choice.Target.StartsWith(Verbs.SessionTargetPrefix, StringComparison.Ordinal)
+            ? state.Sessions().FirstOrDefault(s => s.Id == choice.Target[Verbs.SessionTargetPrefix.Length..])
+            : null;
+        var answeredAt = Get<TimeProvider>().GetUtcNow();
         try
         {
             _fromCard.Value = card;
             result = await RunAsync(command with { Verb = choice.Verb, Target = choice.Target, Args = choice.Args, Why = command.Why is { Length: > 0 } ? command.Why : choice.Why ?? command.Why, RequestId = null }, cancellationToken);
+            // The blocked report goes with the answer, also when the watchtower pressed it: its words are voiced as a session's, so no hook
+            // drops it (ReportBook.Heard), and the card would come back.
+            if (result.Ok && answered is not null)
+            {
+                Get<ReportBook>().Answered(answered.SessionId, answeredAt);
+            }
         }
         catch
         {

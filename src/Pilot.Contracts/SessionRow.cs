@@ -208,6 +208,13 @@ public sealed record SessionRow
     public string? StartReason { get; init; }
 
     /// <summary>
+    /// True when the node started it (#2243), from its ledger: nobody is at such a session, so it is answered on its card and no page or card
+    /// leads into it. Null for the person's own sessions, for one the node only adopted, and from a node older than this member.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? NodeStarted { get; init; }
+
+    /// <summary>
     /// The login (email) the node held when it started the session (#1123), from its ledger: a usage limit read from this row is that login's.
     /// Null for a session the node did not start, an adopted one, or one recorded before #1123.
     /// </summary>

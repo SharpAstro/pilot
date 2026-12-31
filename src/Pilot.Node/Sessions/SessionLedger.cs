@@ -346,6 +346,7 @@ public sealed class SessionLedger(string? file = null, TimeProvider? time = null
         return row with
         {
             StartReason = entry.StartReason,
+            NodeStarted = entry.StartReason == SessionStartReasons.BeforeLedger ? null : true,
             Account = entry.Account,
             Pr = entry.Pr ?? row.Pr,
             EndReason = entry.EndReason,

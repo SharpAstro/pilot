@@ -1,5 +1,7 @@
+using Microsoft.Extensions.DependencyInjection;
 using Pilot.Contracts;
 using Pilot.Node.Flights;
+using Pilot.Node.Sessions;
 using Pilot.Node.Tests.Sessions;
 using Shouldly;
 using Xunit;
@@ -29,7 +31,7 @@ public sealed class WaitingCardTests
     }
 
     private void Put(SessionState state = SessionState.Waiting, SessionKind kind = SessionKind.Interactive, TimeSpan? waited = null, string? url = Url,
-        string id = "a1b2c3d4", bool gone = false, SessionRole role = SessionRole.AdHoc) =>
+        string id = "a1b2c3d4", bool gone = false, SessionRole role = SessionRole.AdHoc, bool? nodeStarted = null, string? asksInWords = null) =>
         _state.PutSession(new SessionRow
         {
             Id = id,
@@ -41,9 +43,11 @@ public sealed class WaitingCardTests
             ContextTokens = 0,
             ContextWindow = 200_000,
             State = state,
-            WaitingFor = state == SessionState.Waiting ? "a permission prompt" : null,
+            WaitingFor = state == SessionState.Waiting ? asksInWords ?? "a permission prompt" : null,
+            Reported = asksInWords is null ? null : ReportBook.Blocked,
+            NodeStarted = nodeStarted,
             WaitingSince = state == SessionState.Waiting ? _time.GetUtcNow() - (waited ?? TimeSpan.FromMinutes(5)) : null,
-            Asking = state == SessionState.Waiting ? "Bash: git push origin main" : null,
+            Asking = state == SessionState.Waiting && asksInWords is null ? "Bash: git push origin main" : null,
             RemoteControlUrl = url,
             Gone = gone,
             SpendWeighted = 0,
@@ -80,6 +84,94 @@ public sealed class WaitingCardTests
         await _watch.LookAsync(Ct);
 
         Open().ShouldHaveSingleItem().Link.ShouldBeNull();
+    }
+
+    [Theory]
+    [InlineData(SessionRole.AdHoc)]
+    [InlineData(SessionRole.Planner)]
+    public async Task ASessionTheNodeStartedThatAsksInWordsIsAnsweredOnItsCardAndHasNoLink(SessionRole role)
+    {
+        Put(kind: SessionKind.Background, role: role, nodeStarted: true, asksInWords: "Which of the two?");
+
+        await _watch.LookAsync(Ct);
+
+        var card = Open().ShouldHaveSingleItem();
+        card.Link.ShouldBeNull();
+        var answer = card.Choices.ShouldHaveSingleItem();
+        (answer.Label, answer.Verb, answer.Target, answer.AsksFor).ShouldBe(("Answer", Verbs.Say, "session/a1b2c3d4", "Your answer"));
+        card.Summary.ShouldNotBeNull().ShouldContain("on this card");
+        // The whole question, which the title may cut.
+        card.Detail.ShouldBe("Which of the two?");
+    }
+
+    [Fact]
+    public async Task APromptOfASessionTheNodeStartedHasNoLinkAndNoAnswerInWords()
+    {
+        Put(kind: SessionKind.Background, nodeStarted: true);
+
+        await _watch.LookAsync(Ct);
+
+        var card = Open().ShouldHaveSingleItem();
+        card.Link.ShouldBeNull();
+        card.Choices.ShouldBeEmpty();
+        card.Detail.ShouldBeNull();
+        card.Summary.ShouldNotBeNull().ShouldNotContain("Open it");
+    }
+
+    [Fact]
+    public async Task AWorkerTheNodeStartedThatAsksInWordsGetsAnAnswerBesideItsFreshStart()
+    {
+        _state.PutLeg(new LegRow
+        {
+            Flight = "TIA1", Name = "parser", Order = 1, Goal = "g", DoneWhen = "d", Checklist = [], State = LegState.Flying,
+            Worker = "pilot-tianwen-2", WorkerJob = "a1b2c3d4", StartedAt = Start,
+        });
+        Put(kind: SessionKind.Background, role: SessionRole.Worker, nodeStarted: true, asksInWords: "Which of the two?");
+
+        await _watch.LookAsync(Ct);
+
+        var card = _state.Cards(openOnly: true).ShouldHaveSingleItem();
+        card.Choices.Select(c => c.Label).ShouldBe(["Answer", Verbs.RestartWorker]);
+        card.Detail.ShouldNotBeNull().ShouldContain("answered on this card");
+        card.Detail.ShouldNotContain("its own session");
+        card.Summary.ShouldNotBeNull().ShouldNotContain("its own session");
+    }
+
+    [Theory]
+    [InlineData("gui", false)]
+    [InlineData("du1-watchtower", true)]
+    public async Task TheAnswersWordsAreTheSessionsNextTurnAndItsCardDoesNotComeBack(string who, bool agent)
+    {
+        const string name = "du1-tia1-asks";
+        await using var node = await NodeHarness.StartAsync(Ct);
+        var cwd = node.Folder.Replace("\\", "\\\\", StringComparison.Ordinal);
+        var recent = DateTimeOffset.UtcNow.AddMinutes(-20).ToUnixTimeMilliseconds();
+        // No process has this id, so the node's wait for the stopped one to go ends at once.
+        const int noProcess = int.MaxValue - 7;
+        string Listed(string session, string state, string status) => AgentRows.Background(session, name, state, pid: noProcess, status: status, cwd: cwd, startedAt: recent);
+        node.Agents.Json = AgentRows.List(Listed(AgentRows.SessionB, "done", "idle"));
+        node.Delivery.ListingAfterStop = AgentRows.List(AgentRows.Background(AgentRows.SessionB, name, "done", cwd: cwd, startedAt: recent));
+        node.Delivery.ListingAfterResume = AgentRows.List(Listed(FakeSessionDelivery.Copy, "working", "busy"));
+        node.App.Services.GetRequiredService<SessionLedger>().Started(AgentRows.SessionB[..8], name, new SessionRoleInfo(SessionRole.AdHoc, null, null, null), SessionStartReasons.Other, null);
+        var reports = node.App.Services.GetRequiredService<ReportBook>();
+        reports.Accept(AgentRows.SessionB, ReportBook.Blocked, "Which of the two?", null, DateTimeOffset.UtcNow.AddMinutes(-10)).ShouldBeTrue();
+        var tracker = node.App.Services.GetRequiredService<SessionTracker>();
+        await tracker.PollAsync(Ct);
+        var watch = node.App.Services.GetRequiredService<LegWatch>();
+        await watch.LookAsync(Ct);
+        var card = node.State.Cards(openOnly: true).Where(c => c.Kind == CardKinds.SessionWaiting).ShouldHaveSingleItem();
+
+        var result = (await node.Client.SendAsync(new CommandRequest { Verb = Verbs.Answer, Target = Verbs.CardTarget(card.Id), Args = ["Answer", "the left one"], Who = who, Agent = agent }, Ct))
+            .Response.ShouldNotBeNull();
+
+        result.Error.ShouldBeNull();
+        node.Delivery.Calls.ShouldBe([$"stop {AgentRows.SessionB}", $"resume {AgentRows.SessionB}"]);
+        node.Delivery.Resumes.ShouldHaveSingleItem().Text.ShouldEndWith("the left one");
+        reports.Of(AgentRows.SessionB).ShouldBeNull();
+        await tracker.PollAsync(Ct);
+        await watch.LookAsync(Ct);
+        node.State.Cards(openOnly: true).Where(c => c.Kind == CardKinds.SessionWaiting).ShouldBeEmpty();
+        node.State.Cards().Single(c => c.Id == card.Id).Outcome.ShouldBe("Answer");
     }
 
     [Fact]

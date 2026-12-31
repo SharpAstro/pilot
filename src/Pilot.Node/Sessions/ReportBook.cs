@@ -76,9 +76,10 @@ public sealed class ReportBook(string? file = null)
 
     /// <summary>
     /// A person answered the session through the node (an ask card's allow or deny, said in the node's voice): its wait is over, as by a
-    /// person's own prompt. Recorded with no blocked report held too, kept as <see cref="Worked"/> keeps it.
+    /// person's own prompt. Recorded with no blocked report held too, kept as <see cref="Worked"/> keeps it. A report made after
+    /// <paramref name="at"/> stays: it is the next question, not the one answered.
     /// </summary>
-    public void Answered(string sessionId, DateTimeOffset at) => EndWait(sessionId, at, dropBlockedAfter: null);
+    public void Answered(string sessionId, DateTimeOffset at) => EndWait(sessionId, at, dropBlockedAfter: at);
 
     /// <summary>Records the end of a wait and drops a blocked report (one not after <paramref name="dropBlockedAfter"/> when given).</summary>
     private void EndWait(string sessionId, DateTimeOffset at, DateTimeOffset? dropBlockedAfter)

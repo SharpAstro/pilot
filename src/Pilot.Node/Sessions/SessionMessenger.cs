@@ -690,7 +690,7 @@ public sealed class SessionMessenger(NodeState state, SessionTracker tracker, IS
             // the result's Way says which happened.
             var ownerTurn = !compact && way == SayWays.Resumed && ByOwner(command);
             var from = ClaudeCliDelivery.RelayFrom(command.Who, Standing.IsThePersons(command));
-            if (way == SayWays.Resumed && !compact && !ownerTurn && row is { Kind: SessionKind.Background, State: SessionState.Idle, Role: SessionRole.Watchtower })
+            if (way == SayWays.Resumed && !compact && !ownerTurn && row is { Kind: SessionKind.Background, Role: SessionRole.Watchtower } && (row.State == SessionState.Idle || AsksInWords(row)))
             {
                 var liveClock = Stopwatch.StartNew();
                 try
@@ -831,10 +831,16 @@ public sealed class SessionMessenger(NodeState state, SessionTracker tracker, IS
                 && r.EarlierSessionIds?.Contains(row.SessionId) != true && row.EarlierSessionIds?.Contains(r.SessionId) != true)
             .OrderByDescending(r => r.StartedAt).FirstOrDefault();
 
+    /// <summary>Whether <paramref name="row"/> waits because it reported blocked and ended its turn: it asks in words, and no prompt stands.</summary>
+    public static bool AsksInWords(SessionRow row) =>
+        row.State == SessionState.Waiting && string.Equals(row.Reported, ReportBook.Blocked, StringComparison.OrdinalIgnoreCase);
+
     /// <summary>The way to <paramref name="row"/>, or why there is none.</summary>
     public static string Choose(SessionRow row) => (row.Kind, row.State) switch
     {
         (SessionKind.Background, SessionState.Idle or SessionState.Ended or SessionState.Failed) => SayWays.Resumed,
+        // Waiting by its own blocked report (#2243): its turn has ended and the listing has it idle, so the words are its next turn.
+        (SessionKind.Background, SessionState.Waiting) when AsksInWords(row) => SayWays.Resumed,
         (SessionKind.Background, _) => SayWays.Relayed,
         (SessionKind.Interactive, SessionState.Working or SessionState.Waiting or SessionState.Idle) => SayWays.Relayed,
         _ => throw new SessionDeliveryException(
