@@ -146,6 +146,8 @@
          DesktopSettings (SharpAstro/AppShell#14, #15), which Pilot.Gui's SystemAccent and Pilot.Buddy's BuddyTheme use instead of reading the
          registry themselves (pilot #1743). -->
     <PackageVersion Include="SharpAstro.AppShell" Version="1.9.541" />
+    <!-- The sign-in with GitHub at pilot's Firebase project (#774), from 1.1. It has no dependency of its own. -->
+    <PackageVersion Include="SharpAstro.Firebase" Version="1.1.71" />
     <PackageVersion Include="SharpAstro.Png" Version="$(SharpAstroCodecsVersion)" />
     <PackageVersion Include="SharpAstro.Jpeg" Version="$(SharpAstroCodecsVersion)" />
     <PackageVersion Include="SharpAstro.Webp" Version="$(SharpAstroCodecsVersion)" />

@@ -1336,7 +1336,7 @@ internal sealed class PilotChrome<TSurface>
         Action<OwnPath>? Path(Action<string>? done) => ownMachine ? path => Open(() => SystemOpen.Path(path, start), path.Path, done) : null;
 
         _ownMachine = ownMachine;
-        Cards.OnOpen = Ideas.OnOpen = PullRequests.OnOpen = Sessions.OnOpen = Jobs.OnOpen = Repos.OnOpen = Chat.OpenLink = Designs.Chat.OpenLink = Link(null);
+        Cards.OnOpen = Ideas.OnOpen = PullRequests.OnOpen = Sessions.OnOpen = Jobs.OnOpen = Repos.OnOpen = Settings.OnOpen = Chat.OpenLink = Designs.Chat.OpenLink = Link(null);
         Sessions.OnOpenPath = Jobs.OnOpenPath = Repos.OnOpenPath = Path(null);
         (Flights.OnOpen, Flights.OnOpenPath) = (Link(opened), Path(opened));
     }

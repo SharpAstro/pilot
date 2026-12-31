@@ -1,0 +1,381 @@
+using System.ComponentModel;
+using System.Globalization;
+using System.Text.Json;
+using Microsoft.Extensions.Logging;
+using Pilot.Contracts;
+using Pilot.Node.Flights;
+using SharpAstro.Firebase;
+
+namespace Pilot.Node;
+
+/// <summary>
+/// This machine's sign-in with GitHub (#774). The relay, over which a machine is reached from outside the LAN, takes only who is signed in at pilot's own Firebase project. The person enters a code at github.com, on any device
+/// they like, and neither a password nor a secret of the app passes through here (<see cref="FirebaseAuth"/>).
+/// <para><b>It lets nobody in.</b> Who may command this node is a pairing's to say, as ever (<see cref="NodeLan"/>).</para>
+/// <para><b>Whose it is.</b> Only the account that this machine's gh uses, told by its number. Who is signed in at github.com as somebody else would otherwise sign this machine in as them.</para>
+/// <para><b>Where it is kept.</b> The login, and the key it is asked for with, are among the user's secrets (<see cref="UserSecrets"/>), in no settings file, and never in a line or a log. Whoever has the login is that account
+/// at Firebase until it is disabled there.</para>
+/// </summary>
+/// <param name="owner">The account that this machine's gh uses; null when gh cannot say.</param>
+/// <param name="http">Asks GitHub and Google. Its own timeout is endless: every question has a limit of its own.</param>
+public sealed class GitHubSignIn(UserSecrets secrets, Func<CancellationToken, Task<GitHubAccount?>> owner, HttpClient http, TimeProvider time, ILogger<GitHubSignIn>? logger = null) : IDisposable
+{
+    // pilot's Firebase project and its app at GitHub. Neither is a secret: the one is in every login, the other in what a browser shows of a sign-in.
+    private const string Project = "sharpastro-pilot";
+    private const string App = "Ov23liC5GMFrCOjiz68r";
+
+    // Their names among the user's secrets.
+    internal const string KeyEntry = "sign-in-key";
+    internal const string LoginEntry = "sign-in";
+
+    private const string For = "Only for reaching this computer from another network, which pilot cannot do yet";
+    private const string KeySetting = $"enter it under Sign-in key on the Settings page, or with pilot settings set {SignInKeys.Setting} <key>";
+    private const string RightKey = "Is the setting Sign-in key the right one?";
+
+    /// <summary>How long what Google said of the login stands before a look at the checklist asks again, and how long it does after no answer.</summary>
+    private static readonly TimeSpan LookFor = TimeSpan.FromMinutes(10);
+    private static readonly TimeSpan LookAgain = TimeSpan.FromMinutes(1);
+
+    /// <summary>How long the checklist waits for that answer. The row says what is known without it, and the next look has it.</summary>
+    private static readonly TimeSpan LookLimit = TimeSpan.FromSeconds(4);
+
+    /// <summary>How long after no answer of Google's the last step of a sign-in is tried again: the person has done their part by then.</summary>
+    private static readonly TimeSpan TryAgain = TimeSpan.FromSeconds(5);
+
+    private readonly Lock _gate = new();
+    private readonly SemaphoreSlim _starting = new(1, 1);
+    private Waiting? _waiting;
+    private string? _said;
+    private Task? _looking;
+    private DateTimeOffset _lookedAt;
+    private SignInProblem _found;
+    private string _foundDetail = "";
+
+    private sealed class Waiting(GitHubLogin login, GitHubAccount owner)
+    {
+        public GitHubLogin Login => login;
+
+        public GitHubAccount Owner => owner;
+
+        public CancellationTokenSource Stop { get; } = new();
+    }
+
+    // Not a record: what it holds is not to be printed by accident.
+    private sealed class Login(string token, GitHubAccount account, DateTimeOffset since)
+    {
+        public string Token => token;
+
+        public GitHubAccount Account => account;
+
+        public DateTimeOffset Since => since;
+    }
+
+    /// <summary>Whether the key is there, which is all that is ever said of it.</summary>
+    public bool HasKey => ReadKey() is not null;
+
+    /// <summary>The row of the setup checklist, once Google was asked about the login where that is due.</summary>
+    public async Task<SetupCheck> CheckAsync(CancellationToken cancellationToken)
+    {
+        if (Look() is { } looking)
+        {
+            await Task.WhenAny(looking, Task.Delay(LookLimit, time, cancellationToken));
+        }
+        return Check();
+    }
+
+    /// <summary>The row of the setup checklist, as far as is known without asking anybody.</summary>
+    public SetupCheck Check()
+    {
+        lock (_gate)
+        {
+            var row = new SetupCheck { Key = SignInKeys.Check, Title = "pilot signed in with GitHub", Ok = false, Optional = true, Line = "", Runs = "asks Google", Said = _said };
+            if (_waiting is { Login: var code })
+            {
+                return row with
+                {
+                    Line = $"enter {code.UserCode} at {Shown(code.Address)} until {code.ExpiresAt.ToLocalTime():HH:mm}",
+                    Code = new SetupCode { Code = code.UserCode, Address = code.Address.ToString() },
+                    Also = new SetupAction { Label = "Stop signing in", Key = SignInKeys.End },
+                };
+            }
+            if (ReadLogin() is { } login)
+            {
+                var signedOut = new SetupAction { Label = "Sign out", Key = SignInKeys.End };
+                var who = $"as {login.Account.Name}, since {login.Since.ToLocalTime().ToString("d MMMM yyyy", CultureInfo.InvariantCulture)}";
+                return _found switch
+                {
+                    _ when !HasKey => row with { Line = $"{who}, but its key is gone: {KeySetting}", Also = signedOut },
+                    SignInProblem.Refused => row with { Line = $"{who}, and Google refuses it now ({_foundDetail}). {RightKey}", Also = signedOut },
+                    SignInProblem.Unreachable => row with { Ok = true, Line = $"{who}. Google did not answer just now", Also = signedOut },
+                    _ => row with { Ok = true, Line = who, Also = signedOut },
+                };
+            }
+            return HasKey
+                ? row with { Line = $"not signed in. {For}", Fix = "Sign in with GitHub" }
+                : row with { Line = $"needs its key first: {KeySetting}. {For}" };
+        }
+    }
+
+    /// <summary>Asks GitHub for a code, which <see cref="Check"/> then shows, and waits for the person to enter it. Null once there is a code; else why there is none.</summary>
+    public async Task<string?> StartAsync(CancellationToken cancellationToken)
+    {
+        await _starting.WaitAsync(cancellationToken);
+        try
+        {
+            lock (_gate)
+            {
+                if (_waiting is not null)
+                {
+                    return null;
+                }
+            }
+            if (ReadLogin() is { Account.Name: var already })
+            {
+                return $"signed in already, as {already}: sign out first (pilot settings setup {SignInKeys.End})";
+            }
+            if (ReadKey() is not { } key)
+            {
+                return $"its key is missing: {KeySetting}";
+            }
+            if (await OwnerAsync(cancellationToken) is not { } account)
+            {
+                return "gh does not say whose account it uses here, and no other may sign in: see that gh is installed and signed in (gh auth login)";
+            }
+            var asked = await With(key).StartGitHubLoginAsync(App, cancellationToken);
+            if (!asked.Ok)
+            {
+                return asked.Problem == SignInProblem.Unreachable ? "GitHub did not answer: try again later" : $"GitHub refused it ({asked.Detail})";
+            }
+            var waiting = new Waiting(asked.Value, account);
+            lock (_gate)
+            {
+                (_waiting, _said) = (waiting, null);
+            }
+            _ = WaitAsync(waiting);
+            return null;
+        }
+        finally
+        {
+            _starting.Release();
+        }
+    }
+
+    private async Task<GitHubAccount?> OwnerAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await owner(cancellationToken);
+        }
+        // There is no gh here, or it hangs.
+        catch (Exception ex) when (ex is IOException or InvalidOperationException or Win32Exception || ex is OperationCanceledException && !cancellationToken.IsCancellationRequested)
+        {
+            logger?.LogWarning("sign-in: gh did not say whose account it uses: {Why}", ex.Message);
+            return null;
+        }
+    }
+
+    /// <summary>Stops a sign-in that waits for its person, or forgets the login. Null when that is done; else why it is not.</summary>
+    public string? End()
+    {
+        lock (_gate)
+        {
+            if (_waiting is { } waiting)
+            {
+                (_waiting, _said) = (null, null);
+                waiting.Stop.Cancel();
+                return null;
+            }
+            if (ReadLogin() is null)
+            {
+                return "pilot is not signed in here";
+            }
+            _said = null;
+            return Keep(LoginEntry, null);
+        }
+    }
+
+    /// <summary>Keeps the key that a sign-in needs, or forgets it (null). Null when that is done; else why it is not.</summary>
+    public string? KeepKey(string? key)
+    {
+        lock (_gate)
+        {
+            // What was found with the one before says nothing of this one.
+            _lookedAt = default;
+            _found = SignInProblem.None;
+            return Keep(KeyEntry, key);
+        }
+    }
+
+    // Waits for the person until they entered the code, said no or let it run out, or until it is stopped.
+    private async Task WaitAsync(Waiting waiting)
+    {
+        try
+        {
+            var signedIn = await waiting.Login.WaitAsync(waiting.Stop.Token);
+            while (signedIn.Problem == SignInProblem.Unreachable && time.GetUtcNow() < waiting.Login.ExpiresAt)
+            {
+                await Task.Delay(TryAgain, time, waiting.Stop.Token);
+                signedIn = await waiting.Login.WaitAsync(waiting.Stop.Token);
+            }
+            var said = signedIn.Problem switch
+            {
+                SignInProblem.None => null,
+                SignInProblem.Declined => "it was cancelled at GitHub",
+                SignInProblem.Expired => "nobody entered the code in time",
+                SignInProblem.Unreachable => "GitHub said yes, and Google did not answer in time: sign in again",
+                _ => $"it was refused ({signedIn.Detail}). {RightKey}",
+            };
+            lock (_gate)
+            {
+                if (_waiting != waiting)
+                {
+                    return;
+                }
+                _waiting = null;
+                _said = signedIn.Ok ? Take(signedIn.Value, waiting.Owner) : said;
+                logger?.LogInformation("sign-in: {Outcome}", _said ?? $"signed in as {waiting.Owner.Name}");
+            }
+        }
+        catch (OperationCanceledException) when (waiting.Stop.IsCancellationRequested)
+        {
+            // Stopped: whoever did that has taken it off the row.
+        }
+        catch (Exception ex)
+        {
+            logger?.LogError(ex, "sign-in: it failed");
+            lock (_gate)
+            {
+                if (_waiting == waiting)
+                {
+                    (_waiting, _said) = (null, $"it failed: {ex.Message}");
+                }
+            }
+        }
+    }
+
+    // Keeps the login of the account that is asked for, and of no other. Null when it is kept; else why it is not.
+    private string? Take(FirebaseSession session, GitHubAccount account)
+    {
+        if (session.GitHubId != account.Number)
+        {
+            return $"that was another account than {account.Name}, which gh uses here, so nothing was kept: sign in at github.com as {account.Name} first";
+        }
+        (_found, _lookedAt) = (SignInProblem.None, time.GetUtcNow());
+        return Keep(new Login(session.RefreshToken, account, time.GetUtcNow()));
+    }
+
+    // Asks Google whether the login still stands, when that was not done lately. It is asked for a new token, which is how it says so.
+    private Task? Look()
+    {
+        lock (_gate)
+        {
+            if (_looking is not null)
+            {
+                return _looking;
+            }
+            if (time.GetUtcNow() - _lookedAt < (_found == SignInProblem.Unreachable ? LookAgain : LookFor) || ReadKey() is not { } key || ReadLogin() is not { } login)
+            {
+                return null;
+            }
+            return _looking = LookAsync(key, login);
+        }
+    }
+
+    private async Task LookAsync(string key, Login login)
+    {
+        // Off the lock it is started under.
+        await Task.Yield();
+        SignInResult<FirebaseSession> answer;
+        try
+        {
+            answer = await With(key).ResumeAsync(login.Token);
+        }
+        catch (Exception ex)
+        {
+            logger?.LogError(ex, "sign-in: the login could not be looked at");
+            answer = new(null, SignInProblem.Unreachable, ex.Message);
+        }
+        lock (_gate)
+        {
+            _looking = null;
+            // Another key meanwhile: what the one before got says nothing of this one, which the next look asks with.
+            if (ReadKey() != key)
+            {
+                return;
+            }
+            _lookedAt = time.GetUtcNow();
+            // Signed out meanwhile, or in anew.
+            if (ReadLogin()?.Token != login.Token)
+            {
+                return;
+            }
+            (_found, _foundDetail) = (answer.Problem, answer.Detail);
+            if (answer.Problem == SignInProblem.Ended)
+            {
+                Keep(LoginEntry, null);
+                (_found, _said) = (SignInProblem.None, $"Google ended the login of {login.Account.Name} ({answer.Detail}): sign in again");
+                logger?.LogWarning("sign-in: the login of {Account} is over ({Detail})", login.Account.Name, answer.Detail);
+            }
+            else if (answer.Ok && answer.Value.RefreshToken != login.Token)
+            {
+                Keep(new Login(answer.Value.RefreshToken, login.Account, login.Since));
+            }
+        }
+    }
+
+    private FirebaseAuth With(string key) => new(new FirebaseConfig(key, Project, DatabaseUrl: ""), http, time);
+
+    private string? ReadKey() => Read(KeyEntry);
+
+    private Login? ReadLogin()
+    {
+        using var kept = CloudJson.TryParse(Read(LoginEntry));
+        var root = kept?.RootElement ?? default;
+        var (token, number, name) = (CloudJson.StringOr(root, "token"), CloudJson.StringOr(root, "number"), CloudJson.StringOr(root, "name"));
+        return token.Length > 0 && number.Length > 0 && DateTimeOffset.TryParse(CloudJson.StringOr(root, "since"), CultureInfo.InvariantCulture, out var since)
+            ? new Login(token, new GitHubAccount(number, name), since)
+            : null;
+    }
+
+    private string? Keep(Login login) => Keep(LoginEntry,
+        $$"""{"token":{{CloudJson.Quote(login.Token)}},"number":{{CloudJson.Quote(login.Account.Number)}},"name":{{CloudJson.Quote(login.Account.Name)}},"since":{{CloudJson.Quote(login.Since.ToString("O", CultureInfo.InvariantCulture))}}}""");
+
+    private string? Read(string entry)
+    {
+        try
+        {
+            return secrets.Store.Get(entry);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            logger?.LogWarning("sign-in: {Place} cannot be read: {Why}", secrets.Where(entry), ex.Message);
+            return null;
+        }
+    }
+
+    private string? Keep(string entry, string? value)
+    {
+        try
+        {
+            secrets.Store.Set(entry, value);
+            return null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or Win32Exception)
+        {
+            return $"{secrets.Where(entry)} did not take it: {ex.Message}";
+        }
+    }
+
+    // As a person types it: https is understood, and the page needs no more.
+    private static string Shown(Uri address) => address.Host + address.AbsolutePath;
+
+    public void Dispose()
+    {
+        lock (_gate)
+        {
+            _waiting?.Stop.Cancel();
+            _waiting = null;
+        }
+        http.Dispose();
+    }
+}

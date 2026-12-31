@@ -564,8 +564,8 @@ public sealed class NodeClient : IDisposable
         GetEnvelopeAsync(NodeWire.SettingsRoute, PilotJsonContext.Default.ResponseEnvelopeSettingsPage, cancellationToken);
 
     /// <summary><c>GET /api/v1/settings/checks</c>: the setup checklist as the node last measured it; <paramref name="refresh"/> runs the checks again. A paired machine reads it too.</summary>
-    public Task<ResponseEnvelope<SetupChecks>> GetSetupChecksAsync(CancellationToken cancellationToken, bool refresh = false) =>
-        GetEnvelopeAsync(refresh ? $"{NodeWire.SettingsChecksRoute}?refresh=true" : NodeWire.SettingsChecksRoute, PilotJsonContext.Default.ResponseEnvelopeSetupChecks, cancellationToken);
+    public Task<ResponseEnvelope<SetupChecks>> GetSetupChecksAsync(CancellationToken cancellationToken, bool refresh = false, string? only = null) =>
+        GetEnvelopeAsync(NodeWire.SettingsChecksRoute + (only is not null ? $"?only={Uri.EscapeDataString(only)}" : refresh ? "?refresh=true" : ""), PilotJsonContext.Default.ResponseEnvelopeSetupChecks, cancellationToken);
 
     /// <summary>The settings page with the setup checklist filled in from its own route, for a host that shows both.</summary>
     public async Task<ResponseEnvelope<SettingsPage>> GetSettingsWithChecksAsync(CancellationToken cancellationToken)

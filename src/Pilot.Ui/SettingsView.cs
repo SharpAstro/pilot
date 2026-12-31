@@ -21,6 +21,9 @@ internal sealed partial class SettingsView<TSurface>(Renderer<TSurface> renderer
     // The checks are read quietly this often while shown (the node re-measures once its cache is 10 s old); their age is shown meanwhile.
     private static readonly TimeSpan ChecksEvery = TimeSpan.FromSeconds(30);
 
+    // The sign-in's check alone is read this often while its code waits for the person, who looks here for what came of it.
+    private static readonly TimeSpan CodeEvery = TimeSpan.FromSeconds(2);
+
     // The node's repos change rarely (a clone is added): read on the first show, and again this often while shown.
     private static readonly TimeSpan ReposEvery = TimeSpan.FromSeconds(60);
 
@@ -67,12 +70,13 @@ internal sealed partial class SettingsView<TSurface>(Renderer<TSurface> renderer
     // (the first, a refresh, or the one after a fix), so the rows say so; the controls pressed and not yet answered are <see cref="Presses"/>'s.
     // Repos: the node's tracked repos the list pickers offer (null until read); ReposProblem: why they could not be read.
     // ChecksTicket: the ticket of the checks read shown, so a slower, older read cannot put its answer over a newer one.
-    private sealed record Seen(SettingsPage? Page, SetupChecks? Checks, bool Checking, string? ChecksProblem, GrantInfo[] Given, Pilot.Contracts.HeldGrant[] Held, string? Problem, RepoInfo[]? Repos = null, string? ReposProblem = null, long ChecksTicket = 0);
+    private sealed record Seen(SettingsPage? Page, SetupChecks? Checks, bool Checking, string? ChecksProblem, GrantInfo[] Given, Pilot.Contracts.HeldGrant[] Held, string? Problem, RepoInfo[]? Repos = null, string? ReposProblem = null, long ChecksTicket = 0, SetupCheck? SignIn = null, long SignInTicket = 0);
 
     private Seen _read = new(null, null, false, null, [], [], null);
     private CancellationTokenSource? _reading;
     private CancellationTokenSource? _readingChecks;
     private CancellationTokenSource? _readingRepos;
+    private CancellationTokenSource? _readingCode;
 
     // A list picker's own state, which is the person's choice and not a setting's value: the repo picked (and the tracker for
     // repo-trackers) before Add sends it, and the list whose repo choices are open. A choice goes once the node has taken it.
@@ -94,6 +98,15 @@ internal sealed partial class SettingsView<TSurface>(Renderer<TSurface> renderer
 
     /// <summary>Reads the setup checks on their own (<c>true</c> asks the node to measure them again); null where there is no node to read.</summary>
     public Func<bool, CancellationToken, Task<SetupChecks>>? LoadChecks { get; set; }
+
+    /// <summary>Reads the sign-in's check on its own, which the node answers at once; null where there is no node to read, and from one that has none.</summary>
+    public Func<CancellationToken, Task<SetupCheck?>>? LoadSignIn { get; set; }
+
+    /// <summary>Opens a web page; null where the host cannot, and a code then has no button.</summary>
+    public Action<string>? OnOpen { get; set; }
+
+    /// <summary>Puts text on the clipboard; null where the host has none.</summary>
+    public Action<string>? CopyText { get; set; }
 
     /// <summary>Reads the node's repos (its repos route), which the lists of repos offer by name; null where there is no node to read.</summary>
     public Func<CancellationToken, Task<RepoInfo[]>>? LoadRepos { get; set; }
@@ -211,6 +224,18 @@ internal sealed partial class SettingsView<TSurface>(Renderer<TSurface> renderer
             var reading = _readingChecks = new CancellationTokenSource();
             _ = LoopAsync(token => ReadChecksAsync(refresh: false, waited: Checks is null, token), ChecksEvery, reading, () => _readingChecks = null);
         }
+        if (_readingCode is null && LoadSignIn is { } loadSignIn && CodeWaits)
+        {
+            var reading = _readingCode = new CancellationTokenSource();
+            _ = LoopAsync(async token =>
+            {
+                await ReadSignInAsync(loadSignIn, token).ConfigureAwait(false);
+                if (!CodeWaits)
+                {
+                    await reading.CancelAsync().ConfigureAwait(false);
+                }
+            }, CodeEvery, reading, () => _readingCode = null);
+        }
         if (_readingCat is null && Buddy is not null)
         {
             var reading = _readingCat = new CancellationTokenSource();
@@ -305,7 +330,8 @@ internal sealed partial class SettingsView<TSurface>(Renderer<TSurface> renderer
             var measured = await load(refresh, cancellationToken).ConfigureAwait(false);
             // An answer older than the one already shown (a slow read passed by a refresh) is not shown.
             System.Collections.Immutable.ImmutableInterlocked.Update(ref _read, read => ticket > read.ChecksTicket
-                ? read with { Checks = measured, ChecksProblem = null, ChecksTicket = ticket }
+                // The sign-in's row read alone after this read went out is the newer one, and stays.
+                ? read with { Checks = read.SignIn is { } row && read.SignInTicket > ticket ? WithRow(measured, row) : measured, ChecksProblem = null, ChecksTicket = ticket }
                 : read);
         }
         catch (Exception ex) when (ex is HttpRequestException or IOException or InvalidOperationException or System.Text.Json.JsonException)
@@ -321,6 +347,32 @@ internal sealed partial class SettingsView<TSurface>(Renderer<TSurface> renderer
             }
             Changed?.Invoke();
         }
+    }
+
+    // Whether a code stands on the page for the person to enter.
+    private bool CodeWaits => Checks?.Checks.Any(c => c.Code is not null) == true;
+
+    private static SetupChecks WithRow(SetupChecks checks, SetupCheck row) => checks with { Checks = [.. checks.Checks.Select(c => c.Key == row.Key ? row : c)] };
+
+    // Reads the sign-in's check and puts it in its place among the ones shown, which stay as they were measured.
+    // It takes a ticket of the checks reads, so neither an older whole read nor an older row read is put over it.
+    private async Task ReadSignInAsync(Func<CancellationToken, Task<SetupCheck?>> load, CancellationToken cancellationToken)
+    {
+        var ticket = Interlocked.Increment(ref _ticket);
+        try
+        {
+            if (await load(cancellationToken).ConfigureAwait(false) is { } now)
+            {
+                System.Collections.Immutable.ImmutableInterlocked.Update(ref _read, read => ticket > read.ChecksTicket && ticket > read.SignInTicket
+                    ? read with { Checks = read.Checks is { } shown ? WithRow(shown, now) : null, SignIn = now, SignInTicket = ticket }
+                    : read);
+            }
+        }
+        catch (Exception ex) when (ex is HttpRequestException or IOException or InvalidOperationException or System.Text.Json.JsonException)
+        {
+            // The row stays as it was, and the page's next read says what is wrong.
+        }
+        Changed?.Invoke();
     }
 
     private async Task RefreshGrantsAsync(CancellationToken cancellationToken)
@@ -422,7 +474,11 @@ internal sealed partial class SettingsView<TSurface>(Renderer<TSurface> renderer
             {
                 return;
             }
-            if (verb == Verbs.Setup)
+            if (args is [SignInKeys.Check or SignInKeys.End or SignInKeys.Setting, ..] && LoadSignIn is { } loadSignIn)
+            {
+                await ReadSignInAsync(loadSignIn, CancellationToken.None).ConfigureAwait(false);
+            }
+            else if (verb == Verbs.Setup)
             {
                 await ReadChecksAsync(refresh: false, waited: true, CancellationToken.None).ConfigureAwait(false);
             }
@@ -662,6 +718,27 @@ internal sealed partial class SettingsView<TSurface>(Renderer<TSurface> renderer
         });
     }
 
+    private const string CatOnAction = "settings:buddy-on";
+
+    private const string CatOnHint = "Grump on this desktop, who sleeps until something needs you; off, it leaves, stays away at logon too, and its other settings are hidden";
+
+    // The desktop shows what the switch says: on starts the cat, off sees it off. The file comes first, as a cat that starts reads it and one that runs leaves by it.
+    private void ShowCat(bool on) => _ = Presses.PressAsync(CatOnAction, CatOnAction, async ct =>
+    {
+        // Not saved: the section's own line says why, and the switch stands as the file does. Where the host cannot tell whether a cat runs, there is none to start or to wait for.
+        if (!await CatSave("switch", s => s with { On = on }).ConfigureAwait(false) || CatDesk is not { } desk || await desk.IsRunningAsync(ct).ConfigureAwait(false) is null)
+        {
+            return null;
+        }
+        var why = await Task.Run(() => on ? desk.StartAsync(ct) : desk.StopAsync(ct), ct).ConfigureAwait(false);
+        if (why is not null)
+        {
+            Volatile.Write(ref _catFault, new CatFault(on ? "The cat did not start" : "The cat is still there", why));
+        }
+        await ReadCatAsync(desk, ct).ConfigureAwait(false);
+        return why;
+    });
+
     private const string CatStartAction = "settings:buddy-start";
 
     private const string CatRunningHint = "whether the cat runs on this desktop now; one per desktop, a second start is refused";
@@ -669,7 +746,8 @@ internal sealed partial class SettingsView<TSurface>(Renderer<TSurface> renderer
     // The Running row: what the probe last said, and Start while it says the cat is not there. Before the first answer it says so.
     private Layout.Node CatRunningRow()
     {
-        var running = Volatile.Read(ref _catRunning);
+        // While the switch is at work, what the last probe said is of the cat before it.
+        var running = Busy(CatOnAction) ? -1 : Volatile.Read(ref _catRunning);
         const string hint = CatRunningHint;
         var word = running switch { 1 => "Running", 0 => "Not running", 2 => "Cannot tell here", _ => "checking…" };
         var color = running switch { 1 => Ok, 0 => Todo, _ => Dim };
@@ -741,13 +819,13 @@ internal sealed partial class SettingsView<TSurface>(Renderer<TSurface> renderer
 
     private const float CatTitleWidth = 130f;
 
-    // The last refused save of a cat setting (its name and why), kept as page state until the next save that works (#1788).
+    // The last refused save of a cat setting, or a cat that did not do as its switch says, and why: kept as page state until the next save that works (#1788).
     private CatFault? _catFault;
 
-    private sealed record CatFault(string Setting, string Why);
+    private sealed record CatFault(string What, string Why);
 
-    /// <summary>The words of the line in the Desktop cat section: what could not be saved and why; null when the last save worked.</summary>
-    internal string? CatFaultLine => Volatile.Read(ref _catFault) is { } fault ? $"Could not save the cat's {fault.Setting}: {fault.Why}" : null;
+    /// <summary>The words of the line in the Desktop cat section: what did not work and why; null when the last save worked.</summary>
+    internal string? CatFaultLine => Volatile.Read(ref _catFault) is { } fault ? $"{fault.What}: {fault.Why}" : null;
 
     // The tail of the saves in flight: each save waits for the one pressed before it, so they land in the order pressed (a lock-free queue: one atomic swap).
     private Task _catSaves = Task.CompletedTask;
@@ -755,33 +833,38 @@ internal sealed partial class SettingsView<TSurface>(Renderer<TSurface> renderer
     /// <summary>Completes when every cat save pressed so far has ended, for a test to wait on.</summary>
     internal Task CatSaved => Volatile.Read(ref _catSaves);
 
-    // A save of the cat's file off the render thread: a held file makes it wait up to AtomicFile.Deadline. The answer is kept with the setting's name.
-    private void CatSave(string name, Func<BuddySettings, BuddySettings> change)
+    // A save of the cat's file off the render thread: a held file makes it wait up to AtomicFile.Deadline. The answer is kept with the setting's name, and whether it was saved is told to who waits.
+    private Task<bool> CatSave(string name, Func<BuddySettings, BuddySettings> change)
     {
         if (Buddy is not { } source)
         {
-            return;
+            return Task.FromResult(false);
         }
-        var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var done = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         var before = Interlocked.Exchange(ref _catSaves, done.Task);
         _ = Task.Run(async () =>
         {
+            var saved = false;
             try
             {
                 await before.ConfigureAwait(false);
                 var result = source.TryUpdate(change);
-                Volatile.Write(ref _catFault, result.Saved ? null : new CatFault(name, result.Why ?? "the file could not be written."));
+                saved = result.Saved;
+                Volatile.Write(ref _catFault, result.Saved ? null : NotSaved(result.Why ?? "the file could not be written."));
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
             {
-                Volatile.Write(ref _catFault, new CatFault(name, ex.Message.ReplaceLineEndings(" ").Trim()));
+                Volatile.Write(ref _catFault, NotSaved(ex.Message.ReplaceLineEndings(" ").Trim()));
             }
             finally
             {
-                done.SetResult();
+                done.SetResult(saved);
                 Changed?.Invoke();
             }
         });
+        return done.Task;
+
+        CatFault NotSaved(string why) => new($"Could not save the cat's {name}", why);
     }
 
     // A switch: the library's, turning the other way; what it shows is the file's state after the save.
@@ -795,6 +878,12 @@ internal sealed partial class SettingsView<TSurface>(Renderer<TSurface> renderer
     {
         var cat = source.Current;
         add(Part.Section, Anchor("section:cat", "Desktop cat", CatSection()), []);
+        add(Part.Row, CatRow("Show the cat", CatOnHint, [NodeSwitch(cat.IsOn, CatOnAction, () => ShowCat(!cat.IsOn))]), ["Show the cat", CatOnHint, "buddy-on", "on", "off"]);
+        if (!cat.IsOn)
+        {
+            // There is no cat for the others to be about.
+            return;
+        }
         if (CatDesk is not null)
         {
             add(Part.Row, CatRunningRow(), ["Running", CatRunningHint, "buddy-running", "Start", "Not running"]);
@@ -1074,9 +1163,10 @@ internal sealed partial class SettingsView<TSurface>(Renderer<TSurface> renderer
                 }
             }
         }
-        var fix = buttons.Count == 0 ? Layout.Builder.Spacer().WStar() : Layout.Builder.HStack([.. buttons]).WithGap(6f).WStar();
-        var status = checking ? "checking…" : waiting ? "waiting for Windows" : $"{(check.Ok ? "done" : check.Optional ? "optional" : "to do")} · checked {SessionLine.Ago(age)}{(stale ? " (stale)" : "")}";
-        var statusColor = checking ? Dim : waiting ? Todo : stale ? Todo : check.Ok ? Ok : check.Optional ? Dim : Todo;
+        // The buttons have the whole column: beside a spacer that takes its share of it their labels were cut ("Install merg…").
+        var fix = (buttons.Count == 0 ? Layout.Builder.Spacer() : Layout.Builder.HStack([.. buttons]).WithGap(6f)).WFixed(FixWidth);
+        var status = checking ? "checking…" : waiting ? "waiting for Windows" : check.Code is not null ? "waiting for you" : $"{(check.Ok ? "done" : check.Optional ? "optional" : "to do")} · checked {SessionLine.Ago(age)}{(stale ? " (stale)" : "")}";
+        var statusColor = checking ? Dim : waiting || check.Code is not null ? Todo : stale ? Todo : check.Ok ? Ok : check.Optional ? Dim : Todo;
         var row = Layout.Builder.HStack(
                 Layout.Builder.Spacer().Bg(checking ? Faint : check.Ok ? Ok : check.Optional ? Optional : Todo).WFixed(StripeWidth).HStar(),
                 Layout.Builder.VStack(
@@ -1084,7 +1174,7 @@ internal sealed partial class SettingsView<TSurface>(Renderer<TSurface> renderer
                         Layout.Builder.Text(status, 11f, statusColor).RowH(18f))
                     .WFixed(TitleWidth),
                 tooLong ? Layout.Builder.Spacer().WStar() : Layout.Builder.Text(line, 12f, Body).WithTooltip(line).WStar(),
-                Layout.Builder.HStack(fix, Layout.Builder.Spacer().WStar()).WFixed(FixWidth))
+                fix)
             .WithGap(14f).Pad(8f, 6f).RowH(RowHeight);
         // Under the row, full width: a line too long for its column, what the last press came to (a refusal or a failure, in words, in the
         // warning colour so the colour is never alone: the words say it), and the commands to run by hand, selectable to copy.
@@ -1092,6 +1182,10 @@ internal sealed partial class SettingsView<TSurface>(Renderer<TSurface> renderer
         if (tooLong)
         {
             below.Add(WrappedProse.Paragraphs(line, 12f, Body, 40).Pad(CheckLineIndent, 2f));
+        }
+        if (!checking && check.Code is { } code)
+        {
+            below.Add(CodeRow(code, $"settings:code:{check.Key}").Pad(CheckLineIndent, 2f).HAuto());
         }
         if (!checking && check.Said is { Length: > 0 } said)
         {
@@ -1116,6 +1210,19 @@ internal sealed partial class SettingsView<TSurface>(Renderer<TSurface> renderer
         }
         var whole = Layout.Builder.VStack([row, .. below]).WStar().HAuto();
         return (index & 1) == 1 ? whole.Bg(RowAltBg) : whole;
+    }
+
+    // A code for a web page, large enough to be typed on another device, with the button that takes the person there on this one.
+    private Layout.Node CodeRow(SetupCode code, string action)
+    {
+        var shown = Layout.Builder.Text(code.Code, 24f, Bright).Bold().Selectable().WAuto();
+        return OnOpen is not { } open ? Layout.Builder.HStack(shown) : Layout.Builder.HStack(
+            shown,
+            Pill(CopyText is null ? "Open the page" : "Copy it and open the page", action, () =>
+            {
+                CopyText?.Invoke(code.Code);
+                open(code.Address);
+            })).WithGap(14f);
     }
 
     // The checks whose commands are shown: a person's own opening, kept by key across the page's redraws and the checks' re-reads.
@@ -1712,13 +1819,18 @@ internal sealed partial class SettingsView<TSurface>(Renderer<TSurface> renderer
         input.OnCommit = text =>
         {
             var trimmed = text.Trim();
-            if (trimmed.Length > 0 && !Busy(control) && !(editable && trimmed == current))
-            {
-                Act(Verbs.Set, args(trimmed), $"{setting.Label}: {trimmed}…", control);
-            }
             if (trimmed.Length > 0 && !Busy(control))
             {
-                input.Clear();
+                if (!(editable && trimmed == current))
+                {
+                    Act(Verbs.Set, args(trimmed), IsSecret(setting) ? $"{setting.Label}…" : $"{setting.Label}: {trimmed}…", control);
+                }
+                // A secret's box is emptied as it is sent: it is not editable, so nothing later would, and what was typed would stay readable.
+                // Sending makes the control busy at once, so whether it is busy now says nothing of a secret.
+                if (IsSecret(setting) || !Busy(control))
+                {
+                    input.Clear();
+                }
             }
             return Task.CompletedTask;
         };

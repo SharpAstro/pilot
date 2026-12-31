@@ -105,7 +105,7 @@ dotnet build src/Pilot.slnx -c Release
 dotnet test src -c Release
 ```
 
-`Pilot` compiles the sibling `DIR.Lib`, `SdlVulkan.Renderer`, `AppShell`, `Console.Lib`, `LAN.Lib`, `Node.Lib` and
+`Pilot` compiles the sibling `DIR.Lib`, `SdlVulkan.Renderer`, `AppShell`, `Console.Lib`, `LAN.Lib`, `Node.Lib`, `Firebase` and
 `Codecs` clones when all of them sit beside this repo (one switch, `UseLocalSiblings`, takes them together), and restores the packages otherwise, as CI does. See [`src/README.md`](src/README.md) for publishing, the wire,
 and every command.
 

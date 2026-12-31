@@ -63,7 +63,7 @@ public static class NodeSetupCommand
             settings = updated;
         }
         settings.Write(file);
-        await output.WriteLineAsync($"setup: saved {file}: {string.Join(", ", NodeSettings.Keys.Select(k => settings.Get(k) is { } value ? $"{k} {string.Join(' ', value)}" : null).OfType<string>())}");
+        await output.WriteLineAsync($"setup: saved {file}: {string.Join(", ", NodeSettings.Keys.Select(k => settings.Get(k) is { } value ? $"{k} {(NodeSettings.IsSecret(k) ? "set" : string.Join(' ', value))}" : null).OfType<string>())}");
 
         var options = settings.Over(new NodeOptions(socketPath, dataFolder, UpdatePolicy: UpdatePolicy.Auto, HooksPort: NodeWire.DefaultHooksPort, Shared: others), new HashSet<string>());
         var setup = setupFor(options, () => endpoint);

@@ -60,6 +60,8 @@ public sealed class DesktopCatRunningTests : IDisposable
             }
             return Task.FromResult<string?>(null);
         }
+
+        public Task<string?> StopAsync(CancellationToken cancellationToken) => throw new InvalidOperationException("nobody switched it off");
     }
 
     private static readonly SettingsPage Sample = new()
@@ -240,6 +242,8 @@ public sealed class DesktopCatRunningTests : IDisposable
         public Task<bool?> IsRunningAsync(CancellationToken cancellationToken) => Task.FromResult<bool?>(null);
 
         public Task<string?> StartAsync(CancellationToken cancellationToken) => Task.FromResult<string?>(null);
+
+        public Task<string?> StopAsync(CancellationToken cancellationToken) => Task.FromResult<string?>(null);
     }
 
     [Fact]
@@ -258,6 +262,8 @@ public sealed class DesktopCatRunningTests : IDisposable
         public Task<bool?> IsRunningAsync(CancellationToken cancellationToken) => new TaskCompletionSource<bool?>().Task.WaitAsync(cancellationToken);
 
         public Task<string?> StartAsync(CancellationToken cancellationToken) => Task.FromResult<string?>(null);
+
+        public Task<string?> StopAsync(CancellationToken cancellationToken) => Task.FromResult<string?>(null);
     }
 
     [Fact]
