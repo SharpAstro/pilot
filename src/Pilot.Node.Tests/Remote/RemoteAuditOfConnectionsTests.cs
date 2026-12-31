@@ -15,6 +15,9 @@ public sealed partial class RemoteAuditOfConnectionsTests
     [GeneratedRegex(@"(\d+) more tr(?:y was|ies were) only counted")]
     private static partial Regex OnlyCounted { get; }
 
+    /// <summary>How many tries the log says were only counted, in however many lines.</summary>
+    private static int CountedIn(RemoteWorld world) => world.Audit.Sum(l => OnlyCounted.Match(l) is { Success: true } count ? int.Parse(count.Groups[1].Value) : 0);
+
     // The time passes where a test says so, and nowhere else: how long a connection lasted is in its line.
     private static RemoteTime Still() => new(DateTimeOffset.UtcNow);
 
@@ -212,9 +215,11 @@ public sealed partial class RemoteAuditOfConnectionsTests
         var laptop = await world.PairAsync("LE1");
         (await laptop.RefusedAsync()).ShouldBeNull();
         await world.AuditSaysAsync("Disconnected");
-        // A window opens a few at once.
+        // A window opens a few at once. What is kept of the device is on the disk before the first request of each is answered.
         using var one = await laptop.ConnectAsync();
+        (await one.SeeAsync(NodeWire.NodeRoute)).Status.ShouldBe(200);
         using var two = await laptop.ConnectAsync();
+        (await two.SeeAsync(NodeWire.NodeRoute)).Status.ShouldBe(200);
         using var next = new NextPilot(world);
         var last = next.Log.Read(most: 1).Entries[0].At;
         var open = next.Log.WithoutEnd.Select(e => e.No).ToArray();
@@ -254,14 +259,13 @@ public sealed partial class RemoteAuditOfConnectionsTests
         {
             await NobodyAsync(access);
         }
-        int Counted() => world.Audit.Sum(l => OnlyCounted.Match(l) is { Success: true } count ? int.Parse(count.Groups[1].Value) : 0);
         if (!asTimePasses)
         {
-            Counted().ShouldBe(0);
+            CountedIn(world).ShouldBe(0);
             await world.Node.App.StopAsync(Ct);
         }
 
-        await RemoteWorld.UntilAsync(() => Counted() == 5, () => string.Join('\n', world.Audit[Lines..]));
+        await RemoteWorld.UntilAsync(() => CountedIn(world) == 5, () => string.Join('\n', world.Audit[Lines..]));
         world.Audit.Count(l => l.Contains("did not say who it is", StringComparison.Ordinal)).ShouldBe(Lines);
     }
 
@@ -284,9 +288,9 @@ public sealed partial class RemoteAuditOfConnectionsTests
         await serving;
         await world.PairAsync("SE1");
         world.Audit.Length.ShouldBe(lines);
-        inTheWay.Delete();
+        // Nothing is in the way of the next pilot, and this one still cannot write.
         using var next = atTheNextStart ? new NextPilot(world) : null;
-        // The page is what looks at it next.
+        inTheWay.Delete();
         time.Pass(TimeSpan.FromSeconds(31));
         await (next?.Access.SayStartedAsync(Ct) ?? world.PageAsync());
 
@@ -324,7 +328,8 @@ public sealed partial class RemoteAuditOfConnectionsTests
         world.Audit.Length.ShouldBe(lines);
         inTheWay.Delete();
 
-        await world.AuditSaysAsync($"-: Tried to connect (refused, {tries} more {(tries == 1 ? "try was" : "tries were")} only counted since the line before)");
+        await RemoteWorld.UntilAsync(() => CountedIn(world) == tries, () => string.Join('\n', world.Audit[lines..]));
+        world.Audit.ShouldNotContain(l => l.Contains("did not say who it is", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -340,7 +345,8 @@ public sealed partial class RemoteAuditOfConnectionsTests
 
         await NobodyAsync(access);
 
-        world.Audit[^1].ShouldBe("-: Tried to connect (refused, it asked for another computer, or did not say who it is; 2 more tries were only counted since the line before)");
+        // Beside it there may be a line already that the log can be written again: whoever waits at the relay looks too.
+        world.Audit.ShouldContain("-: Tried to connect (refused, it asked for another computer, or did not say who it is; 2 more tries were only counted since the line before)");
     }
 
     [Fact]
