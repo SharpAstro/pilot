@@ -216,10 +216,10 @@ public sealed record NodeSettings
     /// <summary>How long a peer must have been unheard before a flight it flew may be taken over by this node (#894).</summary>
     public const string AdoptAfterKey = "adopt-after";
     public static readonly TimeSpan DefaultAdoptAfter = TimeSpan.FromHours(1);
-    /// <summary>How long a landed flight stays live before the node archives it (PIL1083); <see cref="TimeSpan.Zero"/> saved means off.</summary>
+    /// <summary>How long a landed flight stays live before the node archives it (PIL1083); <see cref="TimeSpan.Zero"/> saved means off. As long as <see cref="DefaultForgetEndedAfter"/>, since a flight in the state holds its jobs and cards there (#2280).</summary>
     public const string ArchiveLandedAfterKey = "archive-landed-after";
-    public static readonly TimeSpan DefaultArchiveLandedAfter = TimeSpan.FromDays(7);
-    /// <summary>How long an ended job (and a closed card) stays in the live state before the node takes it out, keeping it on disk (#2038); <see cref="TimeSpan.Zero"/> saved means off.</summary>
+    public static readonly TimeSpan DefaultArchiveLandedAfter = TimeSpan.FromDays(3);
+    /// <summary>How long an ended job (and a closed card or PR review) stays in the live state before the node takes it out, keeping it on disk (#2038); <see cref="TimeSpan.Zero"/> saved means off.</summary>
     public const string ForgetEndedAfterKey = "forget-ended-after";
     public static readonly TimeSpan DefaultForgetEndedAfter = TimeSpan.FromDays(3);
     /// <summary>

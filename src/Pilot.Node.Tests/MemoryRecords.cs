@@ -39,3 +39,19 @@ internal sealed class MemoryJobRecords : IJobRecords
 
     public JobRow? Read(string id) => _rows.TryGetValue(id, out var row) ? row : null;
 }
+
+/// <summary>An in-memory <see cref="IPrReviewRecords"/> for the scale tests: keeps what was saved, writes no file.</summary>
+internal sealed class MemoryPrReviewRecords : IPrReviewRecords
+{
+    private readonly ConcurrentDictionary<string, PrReviewRow> _rows = new(StringComparer.OrdinalIgnoreCase);
+
+    public void Save(IEnumerable<PrReviewRow> reviews)
+    {
+        foreach (var review in reviews)
+        {
+            _rows[Verbs.PrTarget(review.Repo, review.Number)] = review;
+        }
+    }
+
+    public PrReviewRow? Read(string repo, int number) => _rows.TryGetValue(Verbs.PrTarget(repo, number), out var row) ? row : null;
+}

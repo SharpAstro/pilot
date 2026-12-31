@@ -34,7 +34,7 @@ public static class StoreFixtureWriter
 
         using (var journal = new FileJournal(folder, version: version))
         {
-            var state = new NodeState(journal, new StepClock(Start)) { Archive = new Pilot.Node.Flights.FlightArchive(folder), JobRecords = new Pilot.Node.Flights.JobRecords(folder), CardRecords = new Pilot.Node.Flights.CardRecords(folder) };
+            var state = new NodeState(journal, new StepClock(Start)) { Archive = new Pilot.Node.Flights.FlightArchive(folder), JobRecords = new Pilot.Node.Flights.JobRecords(folder), CardRecords = new Pilot.Node.Flights.CardRecords(folder), PrReviewRecords = new Pilot.Node.Flights.PrReviewRecords(folder) };
 
             // The snapshot: every kind of record, put as the node puts it.
             FillSnapshot(state, sample);
@@ -177,6 +177,12 @@ public static class StoreFixtureWriter
         state.PutNode(new NodeRow { Maintenance = true, AcceptsFleetFlights = true });
         state.PutRepos(Repos(flights: 3));
         state.PutPullRequests(PullRequests("Draft"));
+
+        // A closed review of a PR that is not open, taken out of the state for the disk (contract 22, #2280): the prReviewsRemoved delta, its row kept under pr-reviews/.
+        var over = PrReview(10, PrReviewState.Closed) with { StartedAt = Start, ClosedAt = Start.AddMinutes(30) };
+        state.PutPrReview(over);
+        state.PutPullRequests(PullRequests("Draft") with { RepoReads = [new PullRequestRepoRead("SharpAstro/pilot", Start.AddHours(2), "DE1")] });
+        state.RemovePrReviews([over], Start.AddHours(1)).ShouldBe(1);
 
         // The follow-up backlog's counts (contract 9, pilot #1226): a delta only, as a release before it had no such row to set in the snapshot.
         state.PutFollowUps(new FollowUpsRow { ReadAt = Start.AddHours(2), Repos = [new FollowUpRepoRow { Repo = "SharpAstro/pilot", Open = 2, NoFlight = [801] }] });

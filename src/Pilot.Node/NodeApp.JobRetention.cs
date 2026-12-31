@@ -16,7 +16,7 @@ public static partial class NodeApp
         http.Sweep();
     };
 
-    /// <summary>Ended jobs and closed cards older than forget-ended-after leave the live state in batches, off the start path (#2038).</summary>
+    /// <summary>Ended jobs, closed cards and closed PR reviews older than forget-ended-after leave the live state in batches, off the start path (#2038, #2280).</summary>
     private static void AddJobRetention(WebApplicationBuilder builder, NodeOptions options)
     {
         builder.Services.AddHostedService(services =>
@@ -31,6 +31,11 @@ public static partial class NodeApp
             };
         });
         builder.Services.AddHostedService(services => new JobRetentionSweep(services.GetRequiredService<NodeState>(), services.GetRequiredService<TimeProvider>())
+        {
+            After = () => services.GetRequiredService<RoleModels>().ForgetEndedAfter,
+            Error = services.GetRequiredService<LogWriter>(),
+        });
+        builder.Services.AddHostedService(services => new PrReviewRetentionSweep(services.GetRequiredService<NodeState>(), services.GetRequiredService<TimeProvider>())
         {
             After = () => services.GetRequiredService<RoleModels>().ForgetEndedAfter,
             Error = services.GetRequiredService<LogWriter>(),

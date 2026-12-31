@@ -1187,6 +1187,15 @@ lists; it stays a row until the node forgets it as any ended one (24 h after it 
 since; a session something still waits on stays as long as that does: a flight in the air, a PR review's fixer, the owner of a job
 that is open or not yet told, or a design's designer), and one that runs again is back by itself.
 
+**What leaves the live state.** The node's state, its snapshot and each client's copy hold what is in play. What is finished leaves in
+batches (`RetentionSweep`), each row on disk before the event that drops it:
+
+| What | When | Where it is then |
+|---|---|---|
+| An ended job, a closed card | `forget-ended-after` (3 days) after it ended; one of a flight still in the state stays | `jobs/<id>.row.json` and `cards/<month>.jsonl`, read by `pilot job <id>` and `pilot card show <id>` |
+| A closed PR review | the same setting, once its PR is not open and nothing may act on it: no fixer, no work a fixer left, no claim, no open card. The newest review of each repo stays, since it is what keeps the repo read | `pr-reviews/<owner>/<name>-<n>.json`, read whenever that PR's review is asked for. It comes back, with its rounds, when the PR is open again |
+| A landed flight, with its legs and cards | `archive-landed-after` (3 days) after it landed | the archive, read by `pilot status --archived` |
+
 **New flight**, in the Flights header, is the way to start one without typing: pick the repos (in the order their
 flights land, a library before the app that takes it), an open issue in each, and Create. Each repo gets a flight on its
 issue, waiting for the one before it, and a planner; its card offers the first leg's start. The repos are the git clones

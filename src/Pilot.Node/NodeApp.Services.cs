@@ -72,6 +72,7 @@ public static partial class NodeApp
                         TokensByFlight = () => services.GetRequiredService<SpendLedger>().TokensByFlight(),
                         Archive = new FlightArchive(options.DataFolder) { Error = logWriter },
                         JobRecords = new JobRecords(options.DataFolder) { Error = logWriter },
+                        PrReviewRecords = new PrReviewRecords(options.DataFolder) { Error = logWriter },
                     };
                     state.KeepReadingsIn(new FiveHourReadingsFile(FiveHourReadingsFile.FileIn(options.DataFolder)) { Error = logWriter }); // the 5-hour readings survive a restart (#1459)
                     // A card about to ring goes to the brain first (PIL855); resolved at the first ring, as the brain needs the watchtower, which needs this state.

@@ -150,13 +150,16 @@ public sealed partial class NodeState
     /// The one atomic read-modify-write of a PR review row (pilot #1711): <paramref name="change"/> is applied to the row as it stands now, under the
     /// gate, never to a copy read before an await, so a field another writer set meanwhile (a post, a card, a queue time) is kept. Returns the row
     /// written, or null, doing nothing, when the row is gone or is another review than <paramref name="basis"/>'s (a fresh review replaced it: a different
-    /// StartedAt or Head). Carry on with the row it returns.
+    /// StartedAt or Head). Carry on with the row it returns. A review kept on disk (<see cref="FindPrReview"/>) comes back with its first change.
     /// </summary>
     public PrReviewRow? UpdatePrReview(PrReviewRow basis, Func<PrReviewRow, PrReviewRow> change)
     {
+        // Read before the lock, which waits for no disk.
+        var found = FindPrReview(basis.Repo, basis.Number);
         lock (_gate)
         {
-            if (!_prReviews.TryGetValue(Verbs.PrTarget(basis.Repo, basis.Number), out var held)
+            var live = _prReviews.GetValueOrDefault(Verbs.PrTarget(basis.Repo, basis.Number));
+            if ((live ?? found) is not { } held
                 || held.StartedAt != basis.StartedAt
                 || !string.Equals(held.Head, basis.Head, StringComparison.Ordinal))
             {
@@ -165,7 +168,9 @@ public sealed partial class NodeState
             var next = change(held);
             if (next != held)
             {
-                Publish(new PrReviewChangedEvent { Seq = _seq + 1, At = _time.GetUtcNow(), Review = next });
+                Publish(live is null
+                    ? new PrReviewAddedEvent { Seq = _seq + 1, At = _time.GetUtcNow(), Review = next }
+                    : new PrReviewChangedEvent { Seq = _seq + 1, At = _time.GetUtcNow(), Review = next });
             }
             return next;
         }

@@ -772,7 +772,7 @@ internal sealed class NodeFeed : IAsyncDisposable
         var ideaMoves = snapshot || next is IdeaMovedEvent ? _mirror.IdeaMoves.ToArray() : null;
         var milestones = snapshot || next is MilestonesChangedEvent ? _mirror.Milestones.ToArray() : null;
         var issues = snapshot || next is IssuesChangedEvent ? _mirror.Issues.ToArray() : null;
-        PrReviewRow[]? prReviews = snapshot || next is PrReviewAddedEvent or PrReviewChangedEvent ? [.. _mirror.PrReviews.Values] : null;
+        PrReviewRow[]? prReviews = snapshot || next is PrReviewAddedEvent or PrReviewChangedEvent or PrReviewsRemovedEvent ? [.. _mirror.PrReviews.Values] : null;
         ImmutableInterlocked.Update(ref _view, view => view with
         {
             PullRequests = pullRequests,
