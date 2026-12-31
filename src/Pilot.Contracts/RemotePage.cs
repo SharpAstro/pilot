@@ -159,6 +159,16 @@ public static class RemoteAuditResults
     public const string Waiting = "waiting";
 }
 
+/// <summary>Who or what made a <see cref="RemoteAuditKinds.Change"/> that nobody made at this machine (<see cref="RemoteAuditEntry.Doer"/>).</summary>
+public static class RemoteAuditDoers
+{
+    /// <summary>The fleet: a person did it at another machine of theirs.</summary>
+    public const string Fleet = "fleet";
+
+    /// <summary>pilot itself: it started or stopped, or something had its time.</summary>
+    public const string Pilot = "pilot";
+}
+
 /// <summary>One line of the audit log.</summary>
 public sealed record RemoteAuditEntry
 {
@@ -192,13 +202,13 @@ public sealed record RemoteAuditEntry
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Why { get; init; }
 
-    /// <summary>For a <see cref="RemoteAuditKinds.Change"/> that a session made for this machine's person, its name; null for one of the person's own, and for one that came with the fleet.</summary>
+    /// <summary>For a <see cref="RemoteAuditKinds.Change"/> that a session made for this machine's person, its name; null for one of the person's own, and for one that has a <see cref="Doer"/>.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? By { get; init; }
 
-    /// <summary>For a <see cref="RemoteAuditKinds.Change"/>, whether it came with the fleet: nobody did it at this machine, but at another one of the person's.</summary>
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-    public bool ByFleet { get; init; }
+    /// <summary>For a <see cref="RemoteAuditKinds.Change"/> that neither the person made at this machine nor a session of theirs, one of <see cref="RemoteAuditDoers"/>; else null.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Doer { get; init; }
 
     /// <summary>For a <see cref="RemoteAuditKinds.Result"/>, the number of its request; for a <see cref="RemoteAuditKinds.Disconnect"/>, that of the line with which the connection began.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]

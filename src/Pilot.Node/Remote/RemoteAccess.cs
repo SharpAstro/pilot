@@ -140,7 +140,7 @@ internal sealed class RemoteAccess : IDisposable
 
     private string? Switch(bool on, string? by)
     {
-        string? why = null;
+        RemoteAuditException? failed = null;
         lock (_gate)
         {
             if (_on == on)
@@ -159,9 +159,12 @@ internal sealed class RemoteAccess : IDisposable
             }
             catch (RemoteAuditException ex)
             {
-                _logger?.LogWarning("remote: {Why}", ex.Message);
-                why = on ? ex.Message : null;
+                failed = ex;
             }
+        }
+        if (failed is not null)
+        {
+            LogFailed(failed);
         }
         if (!on)
         {
@@ -169,7 +172,7 @@ internal sealed class RemoteAccess : IDisposable
             Approvals.EndSession(device: null, "remote connections were switched off", by);
         }
         Changed?.Invoke();
-        return why;
+        return on ? failed?.Message : null;
     }
 
     /// <summary>Has what needs the person's approval asked in the Claude app too, or not any more. Off holds whatever comes of the log. On needs its line in it: null once it is on; else why it is not.</summary>
@@ -229,7 +232,7 @@ internal sealed class RemoteAccess : IDisposable
         // Whoever switched them on since, or off again, has a line of that.
         if (_wasOn && _on)
         {
-            TryWrite(Change("pilot started, with remote connections on", by: null) with { Why = unread ?? WhoMay() });
+            TryWrite(Change("pilot started, with remote connections on", by: null) with { Why = unread ?? WhoMay(), Doer = RemoteAuditDoers.Pilot });
         }
     }
 
@@ -243,6 +246,7 @@ internal sealed class RemoteAccess : IDisposable
         }
         catch (RemoteAuditException ex)
         {
+            LogFailed(ex);
             return ex.Message;
         }
     }
@@ -272,6 +276,11 @@ internal sealed class RemoteAccess : IDisposable
                 _devices.Change(device, kept => kept with { Off = false });
             }
             return null;
+        }
+        catch (RemoteAuditException ex)
+        {
+            LogFailed(ex);
+            return ex.Message;
         }
         catch (IOException ex)
         {
@@ -703,20 +712,22 @@ internal sealed class RemoteAccess : IDisposable
     {
         if (IsOnNow())
         {
-            TryWrite(Change($"{name} paired{(Kept(device) is { Off: false } ? ", so it may connect" : "; it stays switched off")}", by: null) with { Key = ShortOf(device), ByFleet = !byPerson });
+            TryWrite(Change($"{name} paired{(Kept(device) is { Off: false } ? ", so it may connect" : "; it stays switched off")}", by: null) with { Key = ShortOf(device), Doer = DoerOf(byPerson) });
         }
     }
 
     private void OnUnpaired(LanPeerKey device, string name, bool byPerson)
     {
-        Approvals.EndSession(device, "its pairing was taken back");
+        Approvals.EndSession(device, "its pairing was taken back", doer: DoerOf(byPerson));
         End(device, "its pairing was taken back");
         Approvals.Withdraw(device, "its pairing was taken back");
         if (IsOnNow())
         {
-            TryWrite(Change($"{name} unpaired", by: null) with { Key = ShortOf(device), ByFleet = !byPerson });
+            TryWrite(Change($"{name} unpaired", by: null) with { Key = ShortOf(device), Doer = DoerOf(byPerson) });
         }
     }
+
+    private static string? DoerOf(bool byPerson) => byPerson ? null : RemoteAuditDoers.Fleet;
 
     private void End(LanPeerKey device, string why)
     {
@@ -734,7 +745,7 @@ internal sealed class RemoteAccess : IDisposable
         }
     }
 
-    // The log is full or gone: nobody stays connected. The one that asks just now is told why, and its connection ends with that answer.
+    // The log is full or gone, whichever line it was that could not be written: nobody stays connected. The one that asks just now is told why, and its connection ends with that answer.
     private string LogFailed(RemoteAuditException ex, RemotePeer? asks = null)
     {
         // Once for each failure: the end of each connection wants a line too, and that one's failure must not take the answer from the one that asks.
@@ -768,7 +779,7 @@ internal sealed class RemoteAccess : IDisposable
             try
             {
                 // Who may connect may have changed meanwhile, without a line.
-                _audit.Write(Change("The audit log can be written again", by: null) with { Why = $"every remote connection was ended when it could not be; {WhoMay()}" });
+                _audit.Write(Change("The audit log can be written again", by: null) with { Why = $"every remote connection was ended when it could not be; {WhoMay()}", Doer = RemoteAuditDoers.Pilot });
                 WriteEnds();
                 Interlocked.Exchange(ref _logDown, 0);
             }

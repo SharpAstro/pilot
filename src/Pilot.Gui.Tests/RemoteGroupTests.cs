@@ -47,7 +47,8 @@ public sealed class RemoteGroupTests : IDisposable
         Line(1197, At(18, 40, days: -1), RemoteAuditKinds.Request, "Surface laptop", "Answered a card: PR #60 is ready (Merge)", RemoteAuditResults.Allowed, "approved at DU1 by ada"),
         Line(1196, At(18, 2, days: -1), RemoteAuditKinds.Change, null, "Remote connections switched on", RemoteAuditResults.Changed),
         Line(1195, At(9, 20, days: -3), RemoteAuditKinds.Change, null, "Remote connections switched off", RemoteAuditResults.Changed) with { By = "helper" },
-        Line(1194, At(9, 10, days: -3), RemoteAuditKinds.Change, null, "Surface laptop paired, so it may connect", RemoteAuditResults.Changed) with { ByFleet = true },
+        Line(1194, At(9, 10, days: -3), RemoteAuditKinds.Change, null, "Surface laptop paired, so it may connect", RemoteAuditResults.Changed) with { Doer = RemoteAuditDoers.Fleet },
+        Line(1193, At(9, 5, days: -3), RemoteAuditKinds.Change, null, "pilot started, with remote connections on", RemoteAuditResults.Changed) with { Doer = RemoteAuditDoers.Pilot },
     ];
 
     private static readonly RemotePage Off = new() { On = false, State = RemoteStates.Off, Steps = AtFirst };
@@ -309,8 +310,9 @@ public sealed class RemoteGroupTests : IDisposable
         shown.Press("settings:audit:older");
         await UntilAsync(() => shown.Words().Contains("this computer (helper)", StringComparison.Ordinal));
         shown.Words().ShouldContain("Monday 28 December");
-        // Nobody did that at this computer.
+        // Nobody did those at this computer.
         shown.Words().ShouldContain("the fleet Surface laptop paired, so it may connect");
+        shown.Words().ShouldContain("this computer pilot started, with remote connections on");
         await CaptureAsync(shown, "audit-older");
         shown.Words().ShouldNotContain("Show older lines");
 

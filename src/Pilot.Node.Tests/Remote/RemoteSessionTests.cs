@@ -223,6 +223,8 @@ public sealed class RemoteSessionTests
         (await away.RunAsync("git status")).Status.ShouldBe(202);
 
         away.World.Audit.ShouldContain($"-: LE1 has to ask again to run jobs: {why} (changed)");
+        // Nobody did it where it was over by itself.
+        away.World.Get<RemoteAudit>().Read(search: "has to ask again").Entries.ShouldHaveSingleItem().Doer.ShouldBe(how is "an hour" or "away" ? RemoteAuditDoers.Pilot : null);
         (await away.World.PageAsync()).Devices.ShouldHaveSingleItem().May.ShouldBeEmpty();
         if (how == "disconnected")
         {
@@ -233,6 +235,18 @@ public sealed class RemoteSessionTests
         // Only a device that was blocked has its jobs ended: a long one goes on when its person closes the lid.
         away.Jobs.ShouldHaveSingleItem().State.ShouldBe(how == "blocked" ? JobState.Cancelled : JobState.Running);
         away.World.Audit.Count(a => a.StartsWith("-: LE1 switched off, and its jobs were ended: j", StringComparison.Ordinal)).ShouldBe(how == "blocked" ? 1 : 0);
+    }
+
+    [Fact]
+    public async Task ItEndsWithPilotAndTheLogSaysSo()
+    {
+        await using var away = await Away.StartAsync();
+        await away.AllowJobsAsync();
+
+        await away.World.Node.App.StopAsync(Ct);
+
+        away.World.Audit.ShouldContain("-: LE1 has to ask again to run jobs: pilot stopped (changed)");
+        away.World.Get<RemoteAudit>().Read(search: "has to ask again").Entries.ShouldHaveSingleItem().Doer.ShouldBe(RemoteAuditDoers.Pilot);
     }
 
     [Fact]

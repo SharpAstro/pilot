@@ -241,7 +241,8 @@ public sealed partial class RemoteAuditOfConnectionsTests
         next.Devices.Of(laptop.Key).Ended.ShouldBe(last);
         // Nothing is left for the start after that.
         await next.Access.SayStartedAsync(Ct);
-        next.Log.Read(most: 1).Entries[0].ShouldSatisfyAllConditions(e => e.What.ShouldBe("pilot started, with remote connections on"), e => e.No.ShouldBe(ends[0].No + (isDiskFull ? 1 : 2)));
+        next.Log.Read(most: 1).Entries[0].ShouldSatisfyAllConditions(
+            e => e.What.ShouldBe("pilot started, with remote connections on"), e => e.Doer.ShouldBe(RemoteAuditDoers.Pilot), e => e.No.ShouldBe(ends[0].No + (isDiskFull ? 1 : 2)));
     }
 
     [Theory]
@@ -297,6 +298,59 @@ public sealed partial class RemoteAuditOfConnectionsTests
         (next?.Log ?? world.Get<RemoteAudit>()).Read(most: 2).Entries.Reverse().Select(e => (e.What, e.Why)).ShouldBe(atTheNextStart
             ? [("Disconnected", "its end could not be written at the time"), ("pilot started, with remote connections on", "LE1, SE1 may connect")]
             : [("The audit log can be written again", "every remote connection was ended when it could not be; LE1, SE1 may connect"), ("Disconnected", "after 2 min, 0 requests")]);
+    }
+
+    [Theory]
+    [InlineData(RemoteKeys.Allow, "PX9")]
+    [InlineData(RemoteKeys.Block, "PX9")]
+    [InlineData(RemoteKeys.Access)]
+    public async Task WhicheverLineCannotBeWrittenNobodyStaysConnected(params string[] step)
+    {
+        var time = MonthsEnd();
+        await using var world = await RemoteWorld.StartAsync(time: time);
+        var laptop = await world.PairAsync("LE1");
+        await world.PairAsync("PX9");
+        // It asks for nothing, so nothing of its own fails.
+        using var client = await laptop.ConnectAsync();
+        var inTheWay = InTheWayOf(world.Get<RemoteAudit>(), time);
+
+        (await world.AtNodeAsync(Verbs.Setup, step)).Error.ShouldNotBeNull().ShouldStartWith("The audit log cannot be written: ");
+
+        (await client.IsOverAsync()).ShouldBeTrue();
+        await RemoteWorld.UntilAsync(() => world.Get<RemoteDevices>().Of(laptop.Key).Ended is not null, () => "it is still connected");
+        inTheWay.Delete();
+        time.Pass(TimeSpan.FromSeconds(31));
+        await world.PageAsync();
+        world.Get<RemoteAudit>().Read(most: 2).Entries.Reverse().Select(e => (e.What, e.Why, e.Doer)).ShouldBe(
+        [
+            ("The audit log can be written again", $"every remote connection was ended when it could not be; {(step[0] == RemoteKeys.Block ? "LE1" : "LE1, PX9")} may connect", RemoteAuditDoers.Pilot),
+            ("Disconnected", "after 2 min, 0 requests; the audit log cannot be written", null),
+        ]);
+    }
+
+    [Fact]
+    public async Task ASwitchThatCouldNotBeWrittenShowsAsAGap()
+    {
+        var time = MonthsEnd();
+        await using var world = await RemoteWorld.StartAsync(time: time);
+        var access = world.Get<RemoteAccess>();
+        var lines = world.Audit.Length;
+        var inTheWay = InTheWayOf(world.Get<RemoteAudit>(), time);
+
+        // Off holds all the same, and on does not.
+        (await access.SwitchAsync(on: false, by: null, Ct)).ShouldBeNull();
+        access.On.ShouldBeFalse();
+        (await access.SwitchAsync(on: true, by: null, Ct)).ShouldNotBeNull().ShouldStartWith("The audit log cannot be written: ");
+        access.On.ShouldBeFalse();
+        inTheWay.Delete();
+        (await access.SwitchAsync(on: true, by: null, Ct)).ShouldBeNull();
+        await world.AuditSaysAsync("can be written again");
+
+        world.Audit[lines..].ShouldBe(
+        [
+            "-: Remote connections switched on (changed, no device may connect yet)",
+            "-: The audit log can be written again (changed, every remote connection was ended when it could not be; no device may connect yet)",
+        ]);
     }
 
     [Theory]

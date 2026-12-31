@@ -276,13 +276,28 @@ public sealed class OneFleetTests : IDisposable
         // Again with the same key is nothing new.
         await PairAsync(de1, se1);
         await SettleAsync();
+        AllowJobs();
         await RevokeAsync(se1, le1);
         await SettleAsync();
         await RevokeAsync(de1, se1);
 
-        // The person did the first and the last on this machine, and no session of theirs did any.
-        log.Read().Entries.Reverse().Select(e => (e.What, e.ByFleet, e.By)).ShouldBe(
-            [("SE1 paired, so it may connect", false, null), ("LE1 paired, so it may connect", true, null), ("LE1 unpaired", true, null), ("SE1 unpaired", false, null)]);
+        // Null for what the person did on this machine, and no session of theirs did any.
+        log.Read(only: RemoteAuditKinds.Change).Entries.Reverse().Select(e => (e.What.Split(", until")[0], e.Doer, e.By)).ShouldBe(
+        [
+            ("SE1 paired, so it may connect", null, null), ("LE1 paired, so it may connect", RemoteAuditDoers.Fleet, null), ("LE1 may run jobs for this session", null, null),
+            ("LE1 has to ask again to run jobs: its pairing was taken back", RemoteAuditDoers.Fleet, null), ("LE1 unpaired", RemoteAuditDoers.Fleet, null), ("SE1 unpaired", null, null),
+        ]);
+
+        // Allows LE1 to run jobs for its session, as the person at DE1 does.
+        void AllowJobs()
+        {
+            var (at, line) = (_time.GetUtcNow(), "git status");
+            var device = new RemotePeer(de1.Lan.PairedNow().Single(d => d.Name == "LE1").Key, "LE1", at, at.AddHours(1));
+            var no = log.Write(new RemoteAuditEntry { No = 0, At = default, Kind = RemoteAuditKinds.Request, Device = "LE1", What = "Run a job", Result = RemoteAuditResults.Waiting });
+            remote.Approvals.Ask(device, new CommandRequest { Verb = Verbs.Run, Target = Verbs.NodeTarget, Args = ["/w", "0", line], Who = "LE1/gui (remote)", Remote = "LE1" }, no,
+                new RemoteQuestion("run a job in widget") { Line = line, ForSession = RemoteLeave.Jobs }).Waiting.ShouldNotBeNull();
+            remote.Approvals.Approve(de1.State.Cards(openOnly: true).Single(c => c.Kind == CardKinds.RemoteAsk).Id, "ada", forSession: true).ShouldBeNull();
+        }
     }
 
     [Fact]

@@ -464,7 +464,8 @@ internal sealed partial class SettingsView<TSurface>
     internal static string DeviceOf(RemoteAuditEntry entry) => entry switch
     {
         { Device: { Length: > 0 } name } => name,
-        { Kind: RemoteAuditKinds.Change, ByFleet: true } => "the fleet",
+        { Kind: RemoteAuditKinds.Change, Doer: RemoteAuditDoers.Fleet } => "the fleet",
+        { Kind: RemoteAuditKinds.Change, Doer: not null } => "this computer",
         { Kind: RemoteAuditKinds.Change, By: { Length: > 0 } by } => $"this computer ({by})",
         { Kind: RemoteAuditKinds.Change } => "this computer (you)",
         { Key: { Length: > 0 } key } => $"unknown device ({key})",

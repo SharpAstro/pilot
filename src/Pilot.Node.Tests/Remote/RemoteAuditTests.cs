@@ -117,7 +117,7 @@ public sealed class RemoteAuditTests : IDisposable
     {
         var audit = New();
         audit.Write(Change("Remote connections switched on") with { By = "helper" });
-        audit.Write(Change("SE1 paired") with { ByFleet = true });
+        audit.Write(Change("SE1 paired") with { Doer = RemoteAuditDoers.Fleet });
         audit.Write(Request("Viewed the sessions"));
         audit.Write(Request("Merge PIL12", RemoteAuditResults.Failed));
         audit.Write(Request("Tried to connect", RemoteAuditResults.Refused, "it is not paired with DU1") with { Kind = RemoteAuditKinds.Connect, Device = "Kitchen tablet" });

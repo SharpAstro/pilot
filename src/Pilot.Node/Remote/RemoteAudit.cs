@@ -151,7 +151,7 @@ public sealed class RemoteAudit(string dataFolder, TimeProvider time)
     private static bool IsWanted(RemoteAuditEntry entry, string? search, string? only) =>
         (only is null || (only == RemoteAuditKinds.Change ? entry.Kind == RemoteAuditKinds.Change : entry.Result is RemoteAuditResults.Refused or RemoteAuditResults.Failed))
         && (search?.Trim() is not { Length: > 0 } words
-            || new[] { entry.What, entry.Why, entry.Device, entry.Key, entry.Sent, entry.By, entry.ByFleet ? "the fleet" : null }.Any(text => text?.Contains(words, StringComparison.OrdinalIgnoreCase) == true));
+            || new[] { entry.What, entry.Why, entry.Device, entry.Key, entry.Sent, entry.By, entry.Doer == RemoteAuditDoers.Fleet ? "the fleet" : null }.Any(text => text?.Contains(words, StringComparison.OrdinalIgnoreCase) == true));
 
     // By name, which is by month.
     private IEnumerable<string> Files() =>
