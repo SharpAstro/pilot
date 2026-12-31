@@ -92,8 +92,12 @@ public sealed class DoingFollower(NodeState state, DoingLines lines, TimeProvide
         return sessions.Any(s => string.Equals(s.Flight, flight.Code, StringComparison.OrdinalIgnoreCase) && !s.Archived
             && s.Role is SessionRole.Planner or SessionRole.Worker or SessionRole.Reviewer or SessionRole.Fixer
             && (s.State is SessionState.Working or SessionState.Waiting
-                || s.State == SessionState.Idle && jobs.Any(j => j.State is JobState.Queued or JobState.Running && string.Equals(j.Owner, s.Id, StringComparison.Ordinal))));
+                || s.State == SessionState.Idle && OwnsLiveJob(s.Id, jobs)));
     }
+
+    // Beside the lambda, not in it: a lambda in there that captures the session makes a closure for every session looked at.
+    private static bool OwnsLiveJob(string session, IEnumerable<JobRow> jobs) =>
+        jobs.Any(j => j.State is JobState.Queued or JobState.Running && string.Equals(j.Owner, session, StringComparison.Ordinal));
 
     /// <summary>One look at the node: takes off the lines nothing works on, and asks for at most one line that is due.</summary>
     public async Task StepAsync(CancellationToken cancellationToken)
