@@ -1,4 +1,5 @@
 using System.Net.WebSockets;
+using System.Text.Json;
 using LAN.Lib;
 using Pilot.Contracts;
 using Pilot.Node.Flights;
@@ -203,6 +204,8 @@ public sealed class RemoteSessionTests
                 break;
             case "off":
                 away.World.Get<RemoteAccess>().Switch(on: false, by: null).ShouldBeNull();
+                // Else the device is sent to one of the connections that are just going.
+                await RemoteWorld.UntilAsync(() => away.World.Relay.Has == 0, () => $"{away.World.Relay.Has} still wait at the relay");
                 away.World.Get<RemoteAccess>().Switch(on: true, by: null).ShouldBeNull();
                 break;
             default:
@@ -307,6 +310,16 @@ public sealed class RemoteSessionTests
 
         away.TheAsk.Title.ShouldBe("LE1 asks remotely to run a job in widget");
         away.Jobs.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void WhatOnlyTheNodeSaysOfACommandIsNotReadFromWhatIsSent()
+    {
+        // All that a sender fills in. Whatever else a command has is the node's word about it, such as that its person approved it: a new one is on no wire either, or on this list.
+        string[] sent = ["verb", "target", "args", "who", "agent", "why", "sessionId", "attachment", "settledBy", "requestId"];
+
+        PilotJsonContext.Default.CommandRequest.Properties.Where(p => p.Set is not null).Select(p => p.Name).ShouldBe(sent, ignoreOrder: true);
+        JsonSerializer.Deserialize("""{"verb":"run","target":"node","who":"gui","isApproved":true,"IsApproved":true}""", PilotJsonContext.Default.CommandRequest).ShouldNotBeNull().IsApproved.ShouldBeFalse();
     }
 
     [Fact]
