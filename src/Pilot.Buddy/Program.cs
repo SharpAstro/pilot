@@ -1,5 +1,6 @@
 using Pilot.Commands;
 using Pilot.Contracts;
+using Pilot.Ui;
 using SharpAstro.AppShell;
 
 namespace Pilot.Buddy;
@@ -55,6 +56,13 @@ internal static class Program
         if (options.Capture is { } capture && !Path.IsPathRooted(capture) && Environment.GetEnvironmentVariable("PILOT_JOB_ARTIFACTS") is { Length: > 0 } artifacts)
         {
             options = options with { Capture = Path.Combine(artifacts, capture) };
+        }
+
+        // Switched off on pilot's Settings page: one that is started all the same, as at logon, leaves at once. A capture is a look, not the cat.
+        if (options.Capture is null && !BuddySettings.Load().IsOn)
+        {
+            Say("pilot-buddy: the desktop cat is switched off (pilot's Settings page, Desktop cat).");
+            return 0;
         }
 
         // One cat per desktop: a second launch finds the gate taken and leaves.

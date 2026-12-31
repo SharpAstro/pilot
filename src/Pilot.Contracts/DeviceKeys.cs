@@ -1,7 +1,6 @@
 using System.Collections.Concurrent;
 using System.ComponentModel;
 using System.Globalization;
-using System.Runtime.Versioning;
 using System.Text.Json;
 using LAN.Lib;
 using SharpAstro.AppShell;
@@ -42,35 +41,18 @@ public sealed class DeviceKeys
         _where = where;
     }
 
-    /// <summary>
-    /// Set by the test assemblies; null in production. Called before the user's own key is touched, it throws to refuse: a test has a folder of its own
-    /// (its node's data folder, or the one <c>PILOT_CLIENT_GRANTS</c> names a file in).
-    /// </summary>
-    public static Action? Guard { get; set; }
-
     /// <summary>The key that goes with what this user holds for other nodes (<see cref="HeldGrantFile.OfUser"/>).</summary>
     public static DeviceKeys OfUser => Beside(HeldGrantFile.OfUser);
 
     /// <summary>The key that goes with the grants held in <paramref name="grantsFile"/>: that of its folder.</summary>
     public static DeviceKeys Beside(string grantsFile) => For(Path.GetDirectoryName(Path.GetFullPath(grantsFile)) ?? NodeSocket.DefaultDataFolder);
 
-    /// <summary>The key that goes with the data folder <paramref name="folder"/>: the user's own for the default one.</summary>
+    /// <summary>The key that goes with the data folder <paramref name="folder"/>: the user's own for the default one (<see cref="UserSecrets.For"/>).</summary>
     public static DeviceKeys For(string folder)
     {
         folder = Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder));
-        if (ByFolder.Comparer.Equals(folder, Path.TrimEndingDirectorySeparator(Path.GetFullPath(NodeSocket.DefaultDataFolder))))
-        {
-            Guard?.Invoke();
-            if (OperatingSystem.IsWindows())
-            {
-                return ByFolder.GetOrAdd(folder, InCredentialManager);
-            }
-        }
-        return ByFolder.GetOrAdd(folder, static at => new DeviceKeys(at, new FileCredentialStore(at), Path.Combine(at, Entry + ".cred")));
+        return ByFolder.GetOrAdd(folder, static (at, secrets) => new DeviceKeys(at, secrets.Store, secrets.Where(Entry)), UserSecrets.For(folder));
     }
-
-    [SupportedOSPlatform("windows")]
-    private static DeviceKeys InCredentialManager(string folder) => new(folder, new WindowsCredentialStore("pilot"), $"Windows' Credential Manager (pilot/{Entry})");
 
     /// <summary>The note that there is a key: <c>{ "public": …, "madeAt": … }</c>. Nothing in it is secret.</summary>
     private string NotePath => Path.Combine(_folder, Entry + ".json");

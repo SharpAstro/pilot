@@ -1268,6 +1268,8 @@ if (feed is not null && client is not null && clients is not null)
         chrome.Settings.LoadChecks = async (refresh, ct) => (await client.GetSetupChecksAsync(ct, refresh)) is { Success: true, Response: { } checks }
             ? checks
             : throw new InvalidOperationException("the node did not send its setup checks");
+        chrome.Settings.LoadSignIn = async ct => (await client.GetSetupChecksAsync(ct, only: SignInKeys.Check)).Response?.Checks.FirstOrDefault(c => c.Key == SignInKeys.Check);
+        chrome.Settings.CopyText = text => SetClipboardText(text);
         chrome.Settings.LoadRepos = async ct => (await client.GetReposAsync(ct)) is { Success: true, Response: { } repos }
             ? repos
             : throw new InvalidOperationException("the node did not list its repos");

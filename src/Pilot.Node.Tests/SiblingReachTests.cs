@@ -119,6 +119,7 @@ public sealed class SiblingReachTests : IDisposable
         ("Codecs", ["SharpAstro.Png", "SharpAstro.Jpeg", "SharpAstro.Webp"]),
         ("Console.Lib", ["Console.Lib"]),
         ("DIR.Lib", ["DIR.Lib", "DIR.Lib.Html", "DIR.Lib.Testing"]),
+        ("Firebase", ["SharpAstro.Firebase"]),
         ("LAN.Lib", ["LAN.Lib"]),
         ("Node.Lib", ["Node.Lib", "Node.Lib.Hosting"]),
         ("SdlVulkan.Renderer", ["SdlVulkan.Renderer"]),
@@ -126,8 +127,8 @@ public sealed class SiblingReachTests : IDisposable
 
     /// <summary>
     /// Pilot's own build files (src/Directory.Build.props and every src project), copied into a main clone and a plane under a
-    /// temp org beside the seven sibling clones: the main clone reaches all seven, a plane none, and a plane of a sibling
-    /// source flight all seven.
+    /// temp org beside the eight sibling clones: the main clone reaches all eight, a plane none, and a plane of a sibling
+    /// source flight all eight.
     /// </summary>
     [Fact]
     public void PilotsOwnBuildFilesReachTheSevenSiblingClonesFromTheMainCloneAndFromAPlaneOnlyWithSiblingSource()
@@ -172,7 +173,7 @@ public sealed class SiblingReachTests : IDisposable
 
         const string Build = "dotnet build src/Pilot.slnx -c Release";
         var all = clones.Order(StringComparer.OrdinalIgnoreCase).ToList();
-        // The checkout itself is held too (the main clone, for a plane of it): the test asks about the seven siblings.
+        // The checkout itself is held too (the main clone, for a plane of it): the test asks about the eight siblings.
         List<string> Siblings(IEnumerable<string> held) => held.Where(p => !p.Equals(main, StringComparison.OrdinalIgnoreCase)).Order(StringComparer.OrdinalIgnoreCase).ToList();
         Siblings(SiblingSet.Of(Build, main)).ShouldBe(all);
         SiblingSet.Of(Build, plane).ShouldBeEmpty();

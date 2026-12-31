@@ -72,6 +72,11 @@
     <SiblingReference Include="SharpAstro.LAN" Repo="LAN.Lib" Project="LAN.Lib\src\LAN.Lib\LAN.Lib.csproj" />
   </ItemGroup>
 
+  <!-- The sign-in with GitHub (#774): GitHub's device flow, and the login at pilot's Firebase project. -->
+  <ItemGroup>
+    <SiblingReference Include="SharpAstro.Firebase" Repo="Firebase" />
+  </ItemGroup>
+
   <!-- Console.Lib's cell layout and wireframe rules (PIL1098), taken as Pilot.Tui takes it. -->
   <ItemGroup>
     <SiblingReference Include="SharpAstro.Console" Repo="Console.Lib" Project="Console.Lib\src\Console.Lib\Console.Lib.csproj" />

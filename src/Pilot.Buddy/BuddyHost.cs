@@ -228,6 +228,12 @@ internal sealed class BuddyHost : IBuddyWindow, IBuddySurface, IDisposable
             Volatile.Write(ref _fromDisk, changed);
             Wake();
         });
+        // Switched off since the program looked at its start: the watcher knows the file as it is by now, and so says nothing of it.
+        if (_options.Capture is null && !BuddySettings.Load(_settingsPath).IsOn)
+        {
+            _log("pilot-buddy: switched off on pilot's Settings page while it started, leaving");
+            return 0;
+        }
         // The faces for Chinese, other scripts and symbols are looked for while SDL and the device come up, so the first measure below has them without waiting.
         _ = Task.Run(WindowFonts.Find);
         _app = SdlVulkanApp.Create(appMetadata: new SdlAppMetadata(Name: "pilot-buddy", Version: null, Identifier: "com.sharpastro.pilot.buddy"));
@@ -457,6 +463,11 @@ internal sealed class BuddyHost : IBuddyWindow, IBuddySurface, IDisposable
                 // Every turn: a lock or unlock (flagged and woken), a return from idle (the next wake) or the away time reached (a deadline in NextWake).
                 _away.Update();
                 TakeFromDisk();
+                if (!_running)
+                {
+                    // Switched off: it leaves now, and not after its next sleep.
+                    return;
+                }
                 ApplyTextInput();
                 SnoozeEnded();
                 // A desktop accent or light/dark change asks for a frame at once: consumed before NeedsFrame, which draws only on change.
@@ -522,9 +533,7 @@ internal sealed class BuddyHost : IBuddyWindow, IBuddySurface, IDisposable
         {
             case EventType.Quit:
             case EventType.WindowCloseRequested:
-                _running = false;
-                // Closing: the buddy no longer shows the cards, so the node's toasts come back at once (the node forgets it with the stream too).
-                _feed.WindowVisible = false;
+                Leave();
                 break;
             case EventType.MouseWheel:
                 _desk.Wheel(evt.Wheel.Direction == MouseWheelDirection.Flipped ? -evt.Wheel.Y : evt.Wheel.Y, _pointerX, _pointerY);
@@ -694,11 +703,24 @@ internal sealed class BuddyHost : IBuddyWindow, IBuddySurface, IDisposable
 
     private bool _clickThrough;
 
+    // The loop ends. The buddy no longer shows the cards, so the node's toasts come back at once (the node forgets it with the stream too).
+    private void Leave()
+    {
+        _running = false;
+        _feed.WindowVisible = false;
+    }
+
     /// <summary>Takes up settings the watcher found on disk: the cat's own save is not one (the watcher is told it, so it stays silent).</summary>
     private void TakeFromDisk()
     {
         if (Interlocked.Exchange(ref _fromDisk, null) is not { } changed)
         {
+            return;
+        }
+        if (!changed.IsOn && _options.Capture is null)
+        {
+            _log("pilot-buddy: switched off on pilot's Settings page, leaving");
+            Leave();
             return;
         }
         var cornerMoved = Moves(changed);

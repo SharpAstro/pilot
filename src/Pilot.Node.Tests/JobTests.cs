@@ -1667,7 +1667,7 @@ public sealed class JobTests2 : JobTestsBase
             },
         };
         var options = new NodeOptions(Path.Combine(_root, "n.sock"), Path.Combine(_root, "data"));
-        var commands = new NodeSettingsCommands(options, first.State, restarter, new NodeSetup(options, "/opt/pilot/pilot-node", _root), TimeProvider.System, first.Jobs, RoleModels.Unset);
+        var commands = new NodeSettingsCommands(options, first.State, restarter, new NodeSetup(options, "/opt/pilot/pilot-node", _root), TimeProvider.System, first.Jobs, RoleModels.Unset, FakeSignIn.None);
 
         var result = commands.RestartNode(new CommandRequest { Verb = Verbs.RestartNode, Target = Verbs.NodeTarget, Who = "se1-tia1-parser" });
 
