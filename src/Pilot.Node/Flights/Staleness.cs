@@ -140,7 +140,7 @@ public static class Staleness
         foreach (var flight in flights.Where(f => InAir(f) && f.OnHold is null))
         {
             var mine = legs.Where(l => l.Flight == flight.Code).OrderBy(l => l.Order).ToList();
-            var flightCards = cards.Where(c => c.Subject == Verbs.FlightTarget(flight.Code) || c.Subject.StartsWith(Verbs.FlightTarget(flight.Code) + "/", StringComparison.Ordinal)).ToList();
+            var flightCards = CardsOf(flight.Code, cards);
             var (events, last) = Events(flight, mine, flightCards, pullRequests, zone);
             var lastMove = last.At;
             var idle = Awake(lastMove);
@@ -370,11 +370,28 @@ public static class Staleness
         {
             return null;
         }
-        var target = Verbs.FlightTarget(flight.Code);
         var mine = legs.Where(l => l.Flight == flight.Code).OrderBy(l => l.Order).ToList();
-        var flightCards = cards.Where(c => c.Subject == target || c.Subject.StartsWith(target + "/", StringComparison.Ordinal)).ToList();
+        var flightCards = CardsOf(flight.Code, cards);
         var (_, last) = Events(flight, mine, flightCards, pullRequests, zone ?? TimeZoneInfo.Local);
         return (last.At, last.Text);
+    }
+
+    /// <summary>
+    /// The cards about the flight or one of its legs. The target is made once, not per card: made per card, for every flight in the air and at
+    /// every look, these were a quarter of all the node allocated (DE1, 2026-12-31).
+    /// </summary>
+    private static List<CardRow> CardsOf(string code, IReadOnlyList<CardRow> cards)
+    {
+        var target = Verbs.FlightTarget(code);
+        var mine = new List<CardRow>();
+        foreach (var card in cards)
+        {
+            if (card.Subject.StartsWith(target, StringComparison.Ordinal) && (card.Subject.Length == target.Length || card.Subject[target.Length] == '/'))
+            {
+                mine.Add(card);
+            }
+        }
+        return mine;
     }
 
     // The flight's happenings, and the last one that moved it (a leg start or finish, a card answered, a review verdict, the PR opening, its
