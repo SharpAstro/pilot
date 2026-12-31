@@ -116,7 +116,7 @@ internal sealed partial class SettingsView<TSurface>(Renderer<TSurface> renderer
 
     internal override Action<string>? SelectionCopy => CopyText;
 
-    protected override RectF32 SelectionViewport => _scroll.Viewport;
+    protected override RectF32 SelectionViewport => Scroll.Viewport;
 
     internal override bool SelectionBlocked => base.SelectionBlocked || About is { IsOpen: true };
 
@@ -642,8 +642,8 @@ internal sealed partial class SettingsView<TSurface>(Renderer<TSurface> renderer
     /// <summary>How far the list is scrolled, in pixels.</summary>
     internal float ScrollOffset => _scroll.Offset;
 
-    /// <summary>The list's scroll, for a test to turn the wheel on (the router of the host does it live).</summary>
-    internal ListScrollController Scroll => _scroll;
+    /// <summary>The scroll of the list that is shown, the settings' or the audit log's. A test turns the wheel on it, which the router of the host does live.</summary>
+    internal ListScrollController Scroll => _auditOpen ? _auditScroll : _scroll;
 
     private string _searched = "";
     private const float SearchFloor = 110f;
