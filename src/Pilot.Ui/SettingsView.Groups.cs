@@ -174,7 +174,7 @@ internal sealed partial class SettingsView<TSurface>
     internal bool JumpListShown => _jumpShown;
 
     /// <summary>The room the rows have, in design units: the page's width less the list of groups when it stands beside them.</summary>
-    private float RowRoom => (PageWidth ?? WideRoom) - (_jumpShown ? JumpListWidth : 0f);
+    private float RowRoom => (PageWidth ?? WideRoom) - (_jumpShown && !AuditShown ? JumpListWidth : 0f);
 
     private const string GroupJump = "group:";
 
@@ -288,9 +288,10 @@ internal sealed partial class SettingsView<TSurface>
 
     // --- the settings, in their groups ---------------------------------------------------------------------------------------------------
 
-    private Layout.Node GroupHeading(SettingGroup group, int differ, bool open)
+    // <paramref name="state"/>: how the group's own thing stands, in the place of how many of its settings differ.
+    private Layout.Node GroupHeading(SettingGroup group, int differ, bool open, (string Text, RGBAColor32 Ink)? state = null)
     {
-        var count = differ == 0 ? null : $"{differ} changed";
+        var count = state?.Text ?? (differ == 0 ? null : $"{differ} changed");
         var tip = open ? $"Fold {group.Title} away" : $"Show the settings of {group.Title}";
         var parts = new List<Layout.Node>
         {
@@ -299,7 +300,7 @@ internal sealed partial class SettingsView<TSurface>
         };
         if (count is not null)
         {
-            parts.Add(Layout.Builder.Text(count, 12f, Body).WAuto());
+            parts.Add(Layout.Builder.Text(count, 12f, state?.Ink ?? Body).WAuto());
         }
         // On the lit ground the Dim ink is 3.7:1, so the hint takes the Body ink there.
         var lit = GroupAtKeyboard == group.Key;
@@ -334,7 +335,7 @@ internal sealed partial class SettingsView<TSurface>
             .Activatable(_ => onClick())
             .WithTooltip(text);
 
-    private void GroupedSettings(SettingsPage page, string query, Action<Part, Layout.Node, string?[]> add)
+    private void GroupedSettings(SettingsPage page, string query, Action<Part, Layout.Node, string?[]> add, DateTimeOffset now)
     {
         var searching = query.Length > 0;
         var index = 0;
@@ -362,6 +363,16 @@ internal sealed partial class SettingsView<TSurface>
                 continue;
             }
             var open = IsGroupOpen(group.Key);
+            if (Remote is { } remote && rows.FirstOrDefault(r => r.Key == RemoteKeys.Setting) is { } allow)
+            {
+                add(Part.Section, GroupHeading(group, 0, open, RemoteState(remote)), []);
+                if (open || searching)
+                {
+                    index++;
+                    RemotePieces(allow, remote, add, now);
+                }
+                continue;
+            }
             add(Part.Section, GroupHeading(group, rows.Count(r => r.Differs == true), open), []);
             var why = rows.ToDictionary(r => r.Key, r => SettingApplies.Why(page.Settings, r.Key));
             var hidden = rows.Where(r => why[r.Key] is not null).ToArray();

@@ -58,6 +58,10 @@ public sealed record RemotePage
     /// <summary>The same in words, for a state that has more to say than its name: why, and what to do.</summary>
     public string Line { get; init => field = value ?? ""; } = "";
 
+    /// <summary>The step (<see cref="SetupCheck.Key"/>) that helps where the state is <see cref="RemoteStates.Refused"/>; null for any other.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Fix { get; init; }
+
     /// <summary>Since when it is so; null while it is off.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public DateTimeOffset? Since { get; init; }

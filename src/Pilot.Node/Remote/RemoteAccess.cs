@@ -490,7 +490,7 @@ internal sealed class RemoteAccess : IDisposable
         }
         return new RemotePage
         {
-            On = _on, State = state, Line = said, Since = since, Devices = devices, Audit = entries, AuditCount = count, AuditFolder = _audit.Folder,
+            On = _on, State = state, Line = said, Fix = state == RemoteStates.Refused ? line.Fix : null, Since = since, Devices = devices, Audit = entries, AuditCount = count, AuditFolder = _audit.Folder,
             Steps = [_signIn.Check() with { Title = "Signed in with GitHub" }, line.Step(), Paired(paired)],
         };
     }

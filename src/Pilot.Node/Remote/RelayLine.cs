@@ -37,6 +37,7 @@ internal sealed class RelayLine(Uri relay, NodeOptions options, RemoteAccess acc
     private const WebSocketCloseStatus OffTheList = (WebSocketCloseStatus)4003;
 
     private const string RefusedHere = "The relay refused this computer: request access again. Your devices stay paired";
+    private const string NoLogin = "The relay does not take this computer's login: sign in with GitHub again";
 
     // Cloudflare answers these itself, so they cost nothing and keep the relay asleep. Without them a connection that died with the network would be waited on for hours.
     private static readonly TimeSpan AreYouThere = TimeSpan.FromSeconds(45);
@@ -59,6 +60,9 @@ internal sealed class RelayLine(Uri relay, NodeOptions options, RemoteAccess acc
             }
         }
     }
+
+    /// <summary>The step that helps when it is refused: the sign-in, or the relay's own. Null when it is not refused.</summary>
+    public string? Fix => Status is not { State: RemoteStates.Refused, Line: var line } ? null : line == NoLogin || signIn.AccountNumber is null ? SignInKeys.Check : RemoteKeys.Access;
 
     /// <summary>The step that has the relay let this machine in, as the settings show it.</summary>
     public SetupCheck Step()
@@ -256,7 +260,7 @@ internal sealed class RelayLine(Uri relay, NodeOptions options, RemoteAccess acc
         {
             return socket.HttpStatusCode switch
             {
-                HttpStatusCode.Unauthorized => (RemoteStates.Refused, "The relay does not take this computer's login: sign in with GitHub again", AfterRefusal),
+                HttpStatusCode.Unauthorized => (RemoteStates.Refused, NoLogin, AfterRefusal),
                 HttpStatusCode.Forbidden => (RemoteStates.Refused, RefusedHere, AfterRefusal),
                 // It was reached, and was too busy or being renewed.
                 HttpStatusCode.ServiceUnavailable or HttpStatusCode.TooManyRequests or HttpStatusCode.InternalServerError or HttpStatusCode.BadGateway => (RemoteStates.NoNetwork, "The relay is busy", null),

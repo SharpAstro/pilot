@@ -235,6 +235,53 @@ public sealed class RemoteApprovalTests
         Asked(world).ShouldBeEmpty();
     }
 
+    [Theory]
+    [InlineData(true, Verbs.Merge, "1234567")]
+    [InlineData(true, Verbs.Merge, "1234567", "squash")]
+    [InlineData(true, Verbs.RerunChecks, "1234567")]
+    [InlineData(true, Verbs.Land)]
+    [InlineData(false, Verbs.Merge)]
+    [InlineData(false, Verbs.Merge, "the newest one")]
+    [InlineData(false, Verbs.Merge, "1234567", "octopus")]
+    [InlineData(false, Verbs.Merge, "1234567", "squash", LegCommander.MergeAsIs)]
+    [InlineData(false, Verbs.Land, "--anyway")]
+    public async Task AFlightThatIsHereIsAskedForPlainlyOrNotAtAll(bool isAsked, string verb, params string[] args)
+    {
+        await using var world = await RemoteWorld.StartAsync();
+        world.Node.State.PutFlight(Reviewed);
+        using var client = await ConnectedAsync(world);
+
+        var (status, _, error) = await client.SendAsync(verb, "flight/TIA1", args);
+
+        if (!isAsked)
+        {
+            (status, error).ShouldBe((403, $"{verb} can only be approved without options, and for what this computer has"));
+            Asked(world).ShouldBeEmpty();
+            return;
+        }
+        status.ShouldBe(202, error);
+        TheAsk(world).Title.ShouldBe(verb switch { Verbs.Merge => "LE1 asks remotely to merge #63 (TIA1)", Verbs.Land => "LE1 asks remotely to land #63 (TIA1)", _ => "LE1 asks remotely to run the failed checks of #63 (TIA1) again" });
+    }
+
+    private static FlightRow Reviewed => new()
+    {
+        Code = "TIA1", Repo = "tianwen", RepoPath = "/work/tianwen", Issue = 1, Branch = "flight/TIA1", Worktree = "/work/TIA1", Base = "origin/main", State = FlightState.Flying, CreatedAt = DateTimeOffset.UtcNow, PullRequest = 63,
+        Review = new ReviewRow { State = ReviewState.Passed, Reviewer = "du1-tia1-review", StartedAt = DateTimeOffset.UtcNow },
+    };
+
+    [Fact]
+    public async Task WhatTheNodeWouldRefuseToThePersonTooIsNoQuestion()
+    {
+        await using var world = await RemoteWorld.StartAsync();
+        world.Node.State.PutFlight(Reviewed with { Review = null });
+        using var client = await ConnectedAsync(world);
+
+        (await client.SendAsync(Verbs.Merge, "flight/TIA1", "1234567")).ShouldSatisfyAllConditions(r => r.Status.ShouldBe(400), r => r.Error.ShouldNotBeNull().ShouldStartWith("TIA1 has not been reviewed"));
+
+        Asked(world).ShouldBeEmpty();
+        await world.AuditSaysAsync("LE1: merge flight/TIA1 1234567 (refused, TIA1 has not been reviewed");
+    }
+
     [Fact]
     public async Task NoWordsGoAlongWithWhatThePersonApproves()
     {

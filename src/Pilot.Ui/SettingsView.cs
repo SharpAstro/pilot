@@ -62,7 +62,7 @@ internal sealed partial class SettingsView<TSurface>(Renderer<TSurface> renderer
 
     /// <summary>The lists this page scrolls, whose scroll bars <see cref="PilotWidgetBase{TSurface}.WithoutScrollBars"/> takes away.</summary>
 
-    protected override IEnumerable<ListScrollController> PageScrolls => [_scroll, _jumpScroll];
+    protected override IEnumerable<ListScrollController> PageScrolls => [_scroll, _jumpScroll, _auditScroll];
     private readonly Dictionary<string, TextInputState> _fields = new(StringComparer.Ordinal);
 
     /// <summary>The text box of the setting <paramref name="key"/> once drawn, for a test.</summary>
@@ -180,6 +180,11 @@ internal sealed partial class SettingsView<TSurface>(Renderer<TSurface> renderer
         var tree = Tree(now);
         var top = _scroll.Offset;
         var arranged = RenderLayout(tree, bounds);
+        if (AuditShown)
+        {
+            // The settings are not drawn, and stand where they stood when it is left.
+            return;
+        }
         if (RevealJump(arranged) || KeepInPlace(arranged, top))
         {
             Render(now, bounds);
@@ -205,6 +210,11 @@ internal sealed partial class SettingsView<TSurface>(Renderer<TSurface> renderer
         // A host with no render of its own (pilot-tui) hands the room's width in design units, as PullRequests.Tree takes it.
         PageWidth = width ?? PageWidth;
         Read();
+        if (AuditShown)
+        {
+            var log = WithPageSelection(AuditTree(now).Bg(Ground).Stretch());
+            return About?.Over(log) ?? log;
+        }
         var read = Volatile.Read(ref _read);
         var page = read.Page;
         var problem = read.Problem;
@@ -246,6 +256,7 @@ internal sealed partial class SettingsView<TSurface>(Renderer<TSurface> renderer
                 }
             }, CodeEvery, reading, () => _readingCode = null);
         }
+        ReadRemotely();
         if (_readingCat is null && Buddy is not null)
         {
             var reading = _readingCat = new CancellationTokenSource();
@@ -508,6 +519,11 @@ internal sealed partial class SettingsView<TSurface>(Renderer<TSurface> renderer
             if (args is [SignInKeys.Check or SignInKeys.End or SignInKeys.Setting, ..] && LoadSignIn is { } loadSignIn)
             {
                 await ReadSignInAsync(loadSignIn, CancellationToken.None).ConfigureAwait(false);
+                await ReadRemoteAsync(CancellationToken.None).ConfigureAwait(false);
+            }
+            else if (args is [RemoteKeys.Setting or RemoteKeys.Access or RemoteKeys.Allow or RemoteKeys.Block or RemoteKeys.Disconnect, ..])
+            {
+                await ReadRemoteAsync(CancellationToken.None).ConfigureAwait(false);
             }
             else if (verb == Verbs.Setup)
             {
@@ -651,6 +667,13 @@ internal sealed partial class SettingsView<TSurface>(Renderer<TSurface> renderer
     {
         switch (evt)
         {
+            case InputEvent.KeyDown { Key: InputKey.F, Modifiers: InputModifier.Ctrl } when AuditShown:
+                Ui.Focus.Focus(AuditSearch);
+                Changed?.Invoke();
+                return true;
+            case InputEvent.KeyDown { Key: InputKey.Escape } when AuditShown && !overlayOpen:
+                LeaveAudit();
+                return true;
             case InputEvent.KeyDown { Key: InputKey.F, Modifiers: InputModifier.Ctrl }:
                 FocusSearch();
                 return true;
@@ -1004,7 +1027,7 @@ internal sealed partial class SettingsView<TSurface>(Renderer<TSurface> renderer
                 }
             }
         }
-        GroupedSettings(page, Search.Text.Trim(), Add);
+        GroupedSettings(page, Search.Text.Trim(), Add, now);
         if (Buddy is { } buddy)
         {
             CatPieces(buddy, (part, node, texts) => Add(part, node, texts), now, read.Checks?.Checks.FirstOrDefault(c => c.Key == BuddyAutostartKey), page);
@@ -1940,6 +1963,9 @@ internal sealed record SettingsReply(string Line, ReplyKind Kind = ReplyKind.Don
 /// <summary>The Settings page's verbs on the node, for either host: what became of each, in a line, with the changed row.</summary>
 internal static class SettingsCommands
 {
+    /// <summary>How many lines of the audit log are read at a time.</summary>
+    public const int AuditPart = 200;
+
     /// <summary>A reply's line when the node took the verb and said nothing of how (no <c>Way</c>).</summary>
     public const string BareDone = "done";
 
