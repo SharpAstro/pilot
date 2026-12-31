@@ -247,6 +247,14 @@ public sealed record PullRequestsRow
     /// <summary>When each repo was last read and by which node; empty from a node that does not say (an older one). Optional on the wire.</summary>
     public PullRequestRepoRead[] RepoReads { get; init => field = value ?? []; } = [];
 
+    /// <summary>
+    /// Whether this read says that PR <paramref name="number"/> of <paramref name="repo"/> is not open: the repo was read after <paramref name="since"/> and the PR
+    /// was not among the open ones. False where the repo was not read since, as nothing is known then.
+    /// </summary>
+    public bool SaysNotOpen(string repo, int number, DateTimeOffset since) =>
+        RepoReads.Any(r => r.ReadAt > since && string.Equals(r.Repo, repo, StringComparison.OrdinalIgnoreCase))
+        && !PullRequests.Any(p => p.Number == number && string.Equals(p.Repo, repo, StringComparison.OrdinalIgnoreCase));
+
     /// <summary>The counts above the list: <c>7 open · 3 ready · 2 checks running · 1 conflicts</c>, a state with none left out.</summary>
     public string Summary() => Counts(PullRequests);
 

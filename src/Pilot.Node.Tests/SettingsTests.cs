@@ -244,21 +244,23 @@ public sealed class SettingsTests : IDisposable
     }
 
     [Fact]
-    public void ArchiveLandedAfterReadsAsSevenDaysUnsetTakesDaysAndHoursAndOffAndRefusesOutOfBounds()
+    public void ArchiveLandedAfterReadsAsThreeDaysUnsetTakesDaysAndHoursAndOffAndRefusesOutOfBounds()
     {
         var none = new RoleModels(null);
-        none.ArchiveLandedAfter.ShouldBe(TimeSpan.FromDays(7));
+        none.ArchiveLandedAfter.ShouldBe(TimeSpan.FromDays(3));
+        // A landed flight holds its jobs and cards in the state, so it is kept no longer than they are (#2280).
+        none.ArchiveLandedAfter.ShouldBe(none.ForgetEndedAfter);
 
-        var days = NodeSettings.With(new NodeSettings(), "archive-landed-after", ["3d"]).Settings.ShouldNotBeNull();
-        days.ArchiveLandedAfter.ShouldBe(TimeSpan.FromDays(3));
-        days.Get("archive-landed-after").ShouldBe(["3d"]);
+        var days = NodeSettings.With(new NodeSettings(), "archive-landed-after", ["7d"]).Settings.ShouldNotBeNull();
+        days.ArchiveLandedAfter.ShouldBe(TimeSpan.FromDays(7));
+        days.Get("archive-landed-after").ShouldBe(["7d"]);
         NodeSettings.With(new NodeSettings(), "archive-landed-after", ["12h"]).Settings.ShouldNotBeNull().ArchiveLandedAfter.ShouldBe(TimeSpan.FromHours(12));
         NodeSettings.With(new NodeSettings(), "archive-landed-after", ["30"]).Error.ShouldNotBeNull();
 
         var off = NodeSettings.With(new NodeSettings(), "archive-landed-after", ["off"]).Settings.ShouldNotBeNull();
         off.Get("archive-landed-after").ShouldBe(["off"]);
         new RoleModels(off).ArchiveLandedAfter.ShouldBeNull();
-        new RoleModels(days).ArchiveLandedAfter.ShouldBe(TimeSpan.FromDays(3));
+        new RoleModels(days).ArchiveLandedAfter.ShouldBe(TimeSpan.FromDays(7));
 
         NodeSettings.With(days, "archive-landed-after", ["default"]).Settings.ShouldNotBeNull().ArchiveLandedAfter.ShouldBeNull();
         NodeSettings.With(new NodeSettings(), "archive-landed-after", ["30m"]).Error.ShouldNotBeNull();

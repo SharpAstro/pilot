@@ -63,6 +63,10 @@ public sealed partial class PrReviews
     /// </summary>
     private SessionRow? LiveFixerOf(PrReviewRow review) => LiveFixersOf(review).FirstOrDefault();
 
+    /// <summary>The folder the node itself makes for a fixer of <paramref name="review"/>'s PR, whether it is there or not.</summary>
+    internal static string OwnFixWorktreeOf(PrReviewRow review) =>
+        Path.Combine(review.ClonePath, ".claude", "worktrees", $"fix-{Slug(review.Repo[(review.Repo.IndexOf('/') + 1)..])}-{review.Number}");
+
     /// <summary>Every live fixer session of the PR (see <see cref="LiveFixerOf"/>): a second one beside the row's own is read, and stopped, with it.</summary>
     private List<SessionRow> LiveFixersOf(PrReviewRow review)
     {
@@ -98,7 +102,7 @@ public sealed partial class PrReviews
         {
             return named;
         }
-        var derived = Path.Combine(review.ClonePath, ".claude", "worktrees", $"fix-{Slug(review.Repo[(review.Repo.IndexOf('/') + 1)..])}-{review.Number}");
+        var derived = OwnFixWorktreeOf(review);
         if (Planes.IsCheckout(derived))
         {
             return derived;
@@ -147,7 +151,7 @@ public sealed partial class PrReviews
             }
         }
         // Only the folder the node made (the derived fix-slug-number path) is removed; any other is a borrowed holder, someone else's plane.
-        var derivedOwn = Path.Combine(review.ClonePath, ".claude", "worktrees", $"fix-{Slug(review.Repo[(review.Repo.IndexOf('/') + 1)..])}-{review.Number}");
+        var derivedOwn = OwnFixWorktreeOf(review);
         await EndFixerAsync(review with { FixWorktree = worktree, FixWorktreeBorrowed = worktree is null || SamePath(worktree, derivedOwn) ? null : true }, cancellationToken);
     }
 

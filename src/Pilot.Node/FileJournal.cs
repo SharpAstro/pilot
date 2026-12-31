@@ -183,8 +183,9 @@ public sealed class FileJournal : INodeJournal, IDisposable
     /// Not bumped for <c>fixDue</c> on a review (pilot #2134): nullable, and an older node that drops it only gives the repo's turn by the queue's order between a verdict and its fix, as before; nothing breaks.
     /// 21: <c>raisedBy</c>, <c>held</c> and <c>settledBy</c> on a card row (pilot #2220; <c>settledBy</c> is nullable, and an older node that drops it leaves the card open): an older node that dropped <c>held</c> would leave a held card hidden in Handled for good, and one
     /// that dropped <c>raisedBy</c> would lose whose card it was.
+    /// 22: the <c>prReviewsRemoved</c> event (#2280), which an older node cannot read.
     /// </remarks>
-    public const int StoreContract = 21;
+    public const int StoreContract = 22;
 
     private static readonly byte[] NewLine = "\n"u8.ToArray();
 

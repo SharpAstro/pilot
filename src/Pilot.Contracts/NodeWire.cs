@@ -31,8 +31,9 @@ public static class NodeWire
     /// of 52 as before. Where it was let in by a token, or asks for one (<c>pilot nodes add</c>), it is refused and told to pair, or to update. A node of 50 that is asked to pair by one of 52 does so over SSH too.
     /// An encrypted connection that was meant for another key is answered now (<see cref="SealedConnection"/>), and one before 52 just ends it, which reads as a node that is not there.
     /// Unraised: <see cref="AdmissionRow.PeerWaiters"/> (#2188) is defaulted, so an older reader skips it and an older node says none.
+    /// 53: the <c>prReviewsRemoved</c> event (#2280), sent when closed PR reviews leave the live state for the disk, which a client that does not know it cannot read.
     /// </summary>
-    public const int Version = 52;
+    public const int Version = 53;
 
     /// <summary>The first wire whose nodes pair as this one does.</summary>
     public const int PairsByTyping = 50;

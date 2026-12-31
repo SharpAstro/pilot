@@ -369,6 +369,12 @@ public sealed partial class NodeState
             case PrReviewChangedEvent changed:
                 _prReviews[Verbs.PrTarget(changed.Review.Repo, changed.Review.Number)] = changed.Review;
                 break;
+            case PrReviewsRemovedEvent gone:
+                foreach (var target in gone.Targets)
+                {
+                    _prReviews.Remove(target);
+                }
+                break;
             case IdeasChangedEvent ideas:
                 _ideas = ideas.Ideas;
                 break;
