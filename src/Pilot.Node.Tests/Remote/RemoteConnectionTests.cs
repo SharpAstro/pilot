@@ -121,6 +121,7 @@ public sealed class RemoteConnectionTests
         // Until it is switched off.
         using (var client = await device.ConnectAsync())
         {
+            (await client.SeeAsync(NodeWire.NodeRoute)).Status.ShouldBe(200);
             (await world.AtNodeAsync(Verbs.Setup, RemoteKeys.Block, "LE1")).Error.ShouldBeNull();
             (await client.IsOverAsync()).ShouldBeTrue();
         }
