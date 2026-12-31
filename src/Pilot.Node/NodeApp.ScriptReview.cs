@@ -16,7 +16,7 @@ public static partial class NodeApp
         builder.Services.AddSingleton(services => new ScriptCardDecoder(services.GetRequiredService<ScriptBlobDecoder>(), services.GetRequiredService<TimeProvider>()));
         builder.Services.AddSingleton<IScriptReviewer>(services => new ClaudeScriptReviewer(
             services.GetRequiredService<IShellSyntax>(), services.GetRequiredService<IScriptModel>(), services.GetRequiredService<ScriptReviewCache>(),
-            services.GetRequiredService<TimeProvider>(), Path.Combine(options.DataFolder, "script-review"),
+            services.GetRequiredService<TimeProvider>(), Pilot.Node.Sessions.NodeFolders.ScriptReview(options.DataFolder),
             services.GetRequiredService<ScriptBlobDecoder>())
         {
             Ledger = services.GetRequiredService<SpendLedger>(),

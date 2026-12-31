@@ -76,6 +76,12 @@ public sealed class SessionTracker : BackgroundService
         }
     }
 
+    /// <summary>
+    /// How many ended rows one poll forgets at most. Each goes as an event of its own and has the open cards' choices read again, so a node that
+    /// starts with thousands of old rows lets them go over its next polls rather than in one that holds the state.
+    /// </summary>
+    public const int MostForgottenPerPoll = 200;
+
     /// <summary>The pid the last listing gave row <paramref name="id"/>, or null when it has no process.</summary>
     public int? PidOf(string id) => _pids.TryGetValue(id, out var held) ? held.Pid : null;
 
@@ -602,10 +608,16 @@ public sealed class SessionTracker : BackgroundService
         var present = new HashSet<string>(StringComparer.Ordinal);
         // A row stored before its folder was hidden (the summary's or the doing line's one-shots were rows for a day) is forgotten now,
         // not left for EndedRetention (pilot #2038).
-        foreach (var hidden in _rows.Values.Where(r => _options.IsHidden(r.Cwd) && IsStreamSession?.Invoke(r.SessionId) != true).ToList())
+        var forgotten = 0;
+        foreach (var hidden in _rows.Values.Where(r => _options.IsHidden(r.Cwd) && IsStreamSession?.Invoke(r.SessionId) != true).Take(MostForgottenPerPoll).ToList())
         {
             Forget(hidden.Id, hidden.SessionId);
+            forgotten++;
         }
+        HashSet<string>? inAir = null;
+        // Work that is still open may resume its ended session (a worker woken by a review's notes days later), so its row stays with it.
+        bool OfOpenFlight(SessionRow row) => row.Flight is { } code
+            && (inAir ??= _state.Flights().Where(Staleness.InAir).Select(f => f.Code).ToHashSet(StringComparer.OrdinalIgnoreCase)).Contains(code);
         foreach (var agent in listed)
         {
             TakeBack(agent, listed);
@@ -681,9 +693,10 @@ public sealed class SessionTracker : BackgroundService
                         : "its process went (no longer listed)";
                 Put(previous with { State = SessionState.Ended, WaitingFor = null, EndedBecause = why });
             }
-            else if (now - _endedAt.GetValueOrDefault(id, now) > _options.EndedRetention)
+            else if (forgotten < MostForgottenPerPoll && now - _endedAt.GetValueOrDefault(id, now) > _options.EndedRetention && !OfOpenFlight(previous))
             {
                 Forget(id, previous.SessionId);
+                forgotten++;
             }
         }
 
@@ -1345,7 +1358,9 @@ public sealed class SessionTracker : BackgroundService
         foreach (var row in _state.Snapshot().Sessions)
         {
             _rows[row.Id] = row;
-            _endedAt[row.Id] = now;
+            // An ended row's age counts from when it ended, not from this start: a node that updates itself several times a day never let one
+            // reach the retention (DE1, 2026-12-31: 8,834 ended rows of 8,845, back to 22 days, with a retention of one).
+            _endedAt[row.Id] = row.State is SessionState.Ended or SessionState.Failed ? row.EndedAt ?? row.LastResponseAt ?? row.StartedAt : now;
             if (row.Role != SessionRole.AdHoc && SessionRoles.MachinePrefixOf(row.Name) is { } kept)
             {
                 _given[row.Id] = (new SessionRoleInfo(row.Role, row.Flight, row.Leg, null), kept);

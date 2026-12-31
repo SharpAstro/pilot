@@ -1183,7 +1183,8 @@ the session's own and each subagent's, and the call that started a subagent, or 
 
 Ended sessions can be put away: **Archive** on a selected ended row, **Archive ended (N)** in the Sessions header for
 all of them, and **Show archived** to list them again (with **Restore**). An archived session is only left out of the
-lists; it stays a row until the node forgets it as any ended one (24 h), and one that runs again is back by itself.
+lists; it stays a row until the node forgets it as any ended one (24 h after it ended, however often the node restarts
+since; a session of a flight still in the air stays as long as the flight is), and one that runs again is back by itself.
 
 **New flight**, in the Flights header, is the way to start one without typing: pick the repos (in the order their
 flights land, a library before the app that takes it), an open issue in each, and Create. Each repo gets a flight on its

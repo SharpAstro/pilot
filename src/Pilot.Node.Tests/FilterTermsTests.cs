@@ -28,6 +28,28 @@ public sealed class FilterTermsTests : IDisposable
 
     private static bool Hit(FilterTerms.Project p, string filter) => FilterTerms.Expression(filter).All(t => FilterTerms.Matches(t, p));
 
+    /// <summary>The parses kept for the node's life hold no source text: with it they were the largest thing in its memory (74 MB on DE1, 2026-12-31).</summary>
+    [Fact]
+    public void TheKeptParseHoldsNoSourceText()
+    {
+        var project = Load("""
+            namespace N;
+            [Trait("Category", "Slow")]
+            public class HeldTests { [Fact] public void A() { } }
+            """);
+
+        var kept = project.Files.ShouldHaveSingleItem();
+        kept.ShouldBe(new FilterTerms.SourceFile(Path.Combine(_root, "T", "A.cs"), Slow: true, Invariant: false));
+        // Every string the shared parse reaches is a name or a path, none the text.
+        foreach (var type in project.Types)
+        {
+            new[] { type.Ns, type.Chain, type.Simple, type.File }.Concat(type.Bases).Concat(type.Methods).ShouldAllBe(s => !s.Contains('{'));
+        }
+
+        project.TextOf(kept.Path).ShouldContain("class HeldTests");
+        project.TextOf(Path.Combine(_root, "T", "Other.cs")).ShouldBe("");
+    }
+
     [Fact]
     public void ASourceIsLexedOnceWhileItStandsAndAgainOnceItChanges()
     {

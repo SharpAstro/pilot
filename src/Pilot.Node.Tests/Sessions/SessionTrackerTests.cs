@@ -525,11 +525,73 @@ public sealed class SessionTrackerTests : IDisposable
             AgentRows.Background("a0000001-0000-4000-8000-000000000000", "summary", "working", pid: 7001, status: "busy", cwd: Escaped(NodeFolders.Summary(data))),
             AgentRows.Background("a0000002-0000-4000-8000-000000000000", "doing", "working", pid: 7002, status: "busy", cwd: Escaped(NodeFolders.Doing(data))),
             AgentRows.Background("a0000003-0000-4000-8000-000000000000", "idea", "working", pid: 7003, status: "busy", cwd: Escaped(NodeFolders.OneShot(data))),
+            AgentRows.Background("a0000005-0000-4000-8000-000000000000", "script", "working", pid: 7005, status: "busy", cwd: Escaped(NodeFolders.ScriptReview(data))),
             AgentRows.Background("a0000004-0000-4000-8000-000000000000", "se1-real", "working", pid: 7004, status: "busy"));
 
         await tracker.PollAsync(Ct);
 
         _state.Sessions().Select(r => r.Name).ShouldBe(["se1-real"]);
+    }
+
+    private static SessionRow Stored(int number, DateTimeOffset started, DateTimeOffset? ended = null, DateTimeOffset? answered = null, string? flight = null) => new()
+    {
+        Id = $"{number:x8}", SessionId = $"{number:x8}-0000-4000-8000-000000000000", Name = $"s{number}", Kind = SessionKind.Background, Cwd = "/work", Role = SessionRole.Worker, Flight = flight,
+        ContextTokens = 0, ContextWindow = 1, State = SessionState.Ended, SpendWeighted = 0, StartedAt = started, EndedAt = ended, LastResponseAt = answered,
+    };
+
+    private async Task<string[]> LeftAfterARestartAsync(int polls = 1)
+    {
+        var restarted = new SessionTracker(_state, _agents, _profile.Options(), () => false, _time, NullLogger<SessionTracker>.Instance);
+        _agents.Json = "[]";
+        for (var i = 0; i < polls; i++)
+        {
+            await restarted.PollAsync(Ct);
+        }
+        return [.. _state.Sessions().Select(r => r.Name).Order(StringComparer.Ordinal)];
+    }
+
+    /// <summary>An ended row's age is counted from its end, its last answer or its start, never from the node's own start: a node restarted more often than the retention kept every row.</summary>
+    [Fact]
+    public async Task AnEndedRowOlderThanTheRetentionGoesAtTheFirstPollAfterARestart()
+    {
+        var old = Start - SessionTrackerOptions.DefaultEndedRetention - TimeSpan.FromHours(1);
+        var recent = Start - TimeSpan.FromHours(1);
+        _state.PutSession(Stored(1, old - TimeSpan.FromDays(1), ended: old));
+        _state.PutSession(Stored(2, old - TimeSpan.FromDays(1), answered: old));
+        _state.PutSession(Stored(3, old));
+        _state.PutSession(Stored(4, old, ended: recent));
+        _state.PutSession(Stored(5, old, answered: recent));
+        _state.PutSession(Stored(6, recent));
+
+        (await LeftAfterARestartAsync()).ShouldBe(["s4", "s5", "s6"]);
+    }
+
+    [Theory]
+    [InlineData(FlightState.Flying, true)]
+    [InlineData(FlightState.Landed, false)]
+    public async Task AnOldEndedRowStaysOnlyWhileItsFlightIsInTheAir(FlightState state, bool stays)
+    {
+        _state.PutFlight(new FlightRow
+        {
+            Code = "PIL5", Repo = "pilot", RepoPath = "/r/pilot", Issue = 5, Branch = "flight/pil5", Worktree = "/r/pilot/pil5", Base = "origin/main", State = state, CreatedAt = Start,
+        });
+        _state.PutSession(Stored(1, Start - TimeSpan.FromDays(5), flight: "pil5"));
+
+        (await LeftAfterARestartAsync()).Length.ShouldBe(stays ? 1 : 0);
+    }
+
+    /// <summary>The thousands of rows a store holds from before go over several polls, so none of them holds the state for long.</summary>
+    [Fact]
+    public async Task OnePollForgetsNoMoreThanItsShareAndTheNextOnesTheRest()
+    {
+        const int extra = 50;
+        for (var i = 1; i <= (2 * SessionTracker.MostForgottenPerPoll) + extra; i++)
+        {
+            _state.PutSession(Stored(i, Start - TimeSpan.FromDays(5)));
+        }
+
+        (await LeftAfterARestartAsync()).Length.ShouldBe(SessionTracker.MostForgottenPerPoll + extra);
+        (await LeftAfterARestartAsync(polls: 2)).ShouldBeEmpty();
     }
 
     [Fact]
