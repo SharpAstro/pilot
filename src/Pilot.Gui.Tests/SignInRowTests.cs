@@ -128,7 +128,7 @@ public sealed class SignInRowTests : IDisposable
         {
             ("no-key", SignedOut with { Fix = null, Line = "needs its key first, as this pilot was built without one: enter it under Sign-in key on the Settings page, or with pilot settings set sign-in-key <key>. Only for reaching this computer from another network, which pilot cannot do yet" }, [], []),
             ("signed-out", SignedOut, [Start], ["Sign in with GitHub"]),
-            ("waits", Waits, [Stop, Copy], ["Stop signing in", "Copy it and open the page"]),
+            ("waits", Waits, [Stop, Copy], ["Stop signing in", "Copy code and open browser ↗"]),
             ("cancelled", SignedOut with { Said = "it was cancelled at GitHub" }, [Start], ["Sign in with GitHub"]),
             ("signed-in", SignedIn, [Stop], ["Sign out"]),
         })
@@ -154,11 +154,63 @@ public sealed class SignInRowTests : IDisposable
     {
         var shown = await ShowAsync(Waits);
         shown.Texts().ShouldContain("WDJB-MJHT");
-        shown.Texts().ShouldContain("Copy it and open the page");
+        shown.Texts().ShouldContain("Copy code and open browser ↗");
 
         shown.Press(Copy);
 
         _did.ShouldBe(["copied WDJB-MJHT", "opened https://github.com/login/device"]);
+    }
+
+    [Fact]
+    public async Task TheCodeCanBeSelectedAndCopied()
+    {
+        var shown = await ShowAsync(Waits);
+        var code = shown.Chrome.Settings.SelectableTextRegions.ToArray().Single(r => r.Text == "WDJB-MJHT");
+
+        shown.Chrome.HandleInput(new InputEvent.MouseDown(code.X + 0.5f, code.Y + code.Height / 2f)).ShouldBeTrue();
+        shown.Chrome.HandleInput(new InputEvent.MouseMove(code.X + code.Width - 0.5f, code.Y + code.Height / 2f, MouseButton.Left));
+        shown.Chrome.HandleInput(new InputEvent.MouseUp(code.X + code.Width - 0.5f, code.Y + code.Height / 2f));
+        shown.Chrome.HandleInput(new InputEvent.KeyDown(InputKey.C, InputModifier.Ctrl)).ShouldBeTrue();
+
+        _did.ShouldBe(["copied WDJB-MJHT"]);
+    }
+
+    [Fact]
+    public async Task ItsCodeAndItsButtonsStayWhileTheOtherChecksAreRead()
+    {
+        foreach (var (check, button) in new[] { (Waits, Copy), (SignedOut, Start) })
+        {
+            var shown = await ShowAsync(check);
+            var whole = new TaskCompletionSource<SetupChecks>();
+            shown.Chrome.Settings.LoadChecks = (_, _) => whole.Task;
+
+            shown.Press("settings:checks:refresh");
+            shown.Draw();
+
+            shown.Buttons().ShouldNotContain("settings:checks:refresh", "they are being read");
+            shown.Buttons().ShouldContain(button);
+            shown.Words().ShouldNotContain("checking…");
+            whole.SetResult(new SetupChecks { CheckedAt = DateTimeOffset.UtcNow, Checks = [check] });
+        }
+    }
+
+    [Fact]
+    public async Task ItsButtonEndsWhereRefreshDoesInTheMiddleOfTheRow()
+    {
+        foreach (var check in new[] { SignedOut, SignedIn })
+        {
+            var shown = await ShowAsync(check);
+            var regions = new List<ClickableRegion>();
+            shown.Chrome.Settings.CollectPaintedRegions(regions);
+            var (refresh, button) = (Of("settings:checks:refresh"), Of(check.Ok ? Stop : Start));
+            var title = shown.Chrome.Settings.SelectableTextRegions.ToArray().Single(r => r.Text == check.Title);
+
+            (button.X + button.Width).ShouldBe(refresh.X + refresh.Width, 1f);
+            // The row's own middle: 10 under that of its title, whose line of 22 has one of 18 below it.
+            (button.Y + button.Height / 2f).ShouldBe(title.Y + title.Height / 2f + 10f, 2f);
+
+            ClickableRegion Of(string action) => regions.Single(r => r.Result is HitResult.ButtonHit hit && hit.Action == action);
+        }
     }
 
     [Fact]
@@ -186,11 +238,17 @@ public sealed class SignInRowTests : IDisposable
     public async Task APressIsFollowedByTheRowAloneAndNotByTheWholeChecklist()
     {
         var shown = await ShowAsync(SignedOut, alone: () => SignedIn);
+        shown.Chrome.Settings.Send = (verb, args, _) =>
+        {
+            _did.Enqueue($"{verb} {string.Join(' ', args)}");
+            return Task.FromResult(new SettingsReply("enter WDJB-MJHT at github.com/login/device until 14:32"));
+        };
 
         shown.Press(Start);
         await UntilAsync(() => shown.Chrome.Settings.Checks?.Checks.Single().Ok == true);
 
         _did.ShouldBe([$"{Verbs.Setup} sign-in", "read alone"]);
+        shown.Words().ShouldNotContain("WDJB-MJHT", Case.Sensitive, "its row had the code, and that is over");
     }
 
     [Theory]

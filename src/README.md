@@ -3141,9 +3141,10 @@ This is the first part of reaching a machine from another network (#774), and **
 can do no more than one that is not. The relay that will carry pilot's messages takes only who is signed in, so each machine signs in
 once.
 
-On the Settings page the setup checklist starts with **pilot signed in with GitHub**. **Sign in with GitHub** there shows a code, and **Copy it and
-open the page** goes to [github.com/login/device](https://github.com/login/device), where you enter it. That can be on another device, which
-is the way for a machine with no browser. A code is good for 15 minutes. `pilot settings setup sign-in` does the same in a terminal and
+On the Settings page the setup checklist starts with **pilot signed in with GitHub**. **Sign in with GitHub** there shows a code, and **Copy code and
+open browser** goes to [github.com/login/device](https://github.com/login/device), where you enter it. That can be on another device, which
+is the way for a machine with no browser. A code is good for 15 minutes. GitHub keeps its green button grey until its page has the focus and
+the button is whole in view, and then for some seconds more: click into the page first. `pilot settings setup sign-in` does the same in a terminal and
 waits for you; `pilot settings setup no-sign-in` stops it, or signs out.
 
 **The key.** It takes the Web API key of pilot's Firebase project, and pilot's downloads have that built in: GitHub's builds get it from the
