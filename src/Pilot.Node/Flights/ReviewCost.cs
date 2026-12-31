@@ -109,8 +109,7 @@ public static class ReviewCost
     {
         var reviewers = sessions.Where(s => s.Role == SessionRole.Reviewer).ToArray();
         var rows = new List<ReviewCostFlight>();
-        foreach (var flight in flights.Where(f => f.LandedAt is { } landed && (since is null || landed >= since) && (until is null || landed < until)
-            && (repo is null || string.Equals(f.Repo, repo, StringComparison.OrdinalIgnoreCase))).OrderBy(f => f.LandedAt))
+        foreach (var flight in flights.Where(f => InReport(f.LandedAt, f.Repo, since, until, repo)).OrderBy(f => f.LandedAt))
         {
             var known = reviewers
                 .Where(s => string.Equals(s.Flight, flight.Code, StringComparison.OrdinalIgnoreCase)
@@ -214,8 +213,31 @@ public static class ReviewCost
         {
             return (null, error);
         }
-        return (Compute(state.Flights(), state.Sessions(), profile, since, until, repo).Text(), null);
+        return (Compute(WithArchived(state.Flights(), state.ArchivedFlightRows(), state.Archive, since, until, repo), state.Sessions(), profile, since, until, repo).Text(), null);
     }
+
+    /// <summary>
+    /// <paramref name="live"/> and, after them, the archived flights the window and repo take (#2280: a landed flight is live for a few days only). Each one's file is
+    /// read only when its light row is in the window, and a flight that is live too counts once, as the live one.
+    /// </summary>
+    public static IEnumerable<FlightRow> WithArchived(IEnumerable<FlightRow> live, IEnumerable<ArchivedFlightRow> rows, FlightArchive? archive, DateTimeOffset? since, DateTimeOffset? until, string? repo)
+    {
+        var flights = live.ToList();
+        var codes = flights.Select(f => f.Code).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (var row in rows)
+        {
+            if (!codes.Contains(row.Code) && InReport(row.LandedAt, row.Repo, since, until, repo) && archive?.Read(row.Code) is { } archived)
+            {
+                flights.Add(archived.Flight);
+            }
+        }
+        return flights;
+    }
+
+    // Whether a flight that landed then, in that repo, is one the report is about.
+    private static bool InReport(DateTimeOffset? landedAt, string flightRepo, DateTimeOffset? since, DateTimeOffset? until, string? repo) =>
+        landedAt is { } landed && (since is null || landed >= since) && (until is null || landed < until)
+        && (repo is null || string.Equals(flightRepo, repo, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>The options of <c>review-cost</c> as its args carry them: <c>--since &lt;date&gt;</c>, <c>--until &lt;date&gt;</c>, <c>--repo &lt;name&gt;</c>.</summary>
     public static bool TryParse(string[] args, out DateTimeOffset? since, out DateTimeOffset? until, out string? repo, out string? error)
@@ -248,6 +270,17 @@ public static class ReviewCost
             }
         }
         return true;
+    }
+
+    /// <summary>The archive of a node's data folder, to read: <paramref name="folder"/> is the data folder or, as <see cref="ReadStore"/> takes it too, its store folder.</summary>
+    public static FlightArchive ReadArchive(string folder, TextWriter error)
+    {
+        if (!Directory.Exists(FlightArchive.FolderIn(folder)) && File.Exists(Path.Combine(folder, FileJournal.SnapshotFile))
+            && Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(folder)) is { } data)
+        {
+            folder = data;
+        }
+        return new FlightArchive(folder, error);
     }
 
     /// <summary>

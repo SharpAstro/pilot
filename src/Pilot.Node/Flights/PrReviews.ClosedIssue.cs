@@ -99,16 +99,7 @@ public sealed partial class PrReviews
     /// before this every node start read each review row it holds once more (DE1, 2026-11-30: 233 rows, ClosingIssuesAsync x238 in the
     /// quarter after the 23:32 restart, 662 GraphQL points, the account's hour down to 825 by 23:48).
     /// </summary>
-    private bool NotOpenByPrWatch(PrReviewRow review)
-    {
-        if (state.PullRequests() is not { } read)
-        {
-            return false;
-        }
-        var readAt = read.RepoReads.Where(r => string.Equals(r.Repo, review.Repo, StringComparison.OrdinalIgnoreCase)).Select(r => (DateTimeOffset?)r.ReadAt).Max();
-        return readAt is { } at && at > review.StartedAt
-            && !read.PullRequests.Any(p => p.Number == review.Number && string.Equals(p.Repo, review.Repo, StringComparison.OrdinalIgnoreCase));
-    }
+    private bool NotOpenByPrWatch(PrReviewRow review) => state.PullRequests()?.SaysNotOpen(review.Repo, review.Number, review.StartedAt) == true;
 
     /// <summary>The closed issues of an open PR whose closed issues are not all kept open already, else null: what no fixer starts on.</summary>
     private async Task<int[]?> UnkeptClosedIssuesAsync(PrReviewRow review, CancellationToken cancellationToken) =>

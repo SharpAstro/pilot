@@ -167,7 +167,7 @@ public sealed class OpenPrReviews : IHostedService
         {
             return "its head has a review";
         }
-        if (state.PrReviews().Any(r => string.Equals(r.Repo, row.Repo, StringComparison.OrdinalIgnoreCase) && r.Number == row.Number && string.Equals(r.Head, head, StringComparison.OrdinalIgnoreCase)))
+        if (string.Equals(held?.Head, head, StringComparison.OrdinalIgnoreCase))
         {
             return "this node holds a review of its head";
         }

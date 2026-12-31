@@ -649,7 +649,9 @@ public sealed partial class WatchtowerTests : IDisposable
         (card.Bin, card.Title).ShouldBe((CardBin.Ring, "The watchtower cannot start"));
         card.Detail.ShouldNotBeNull().ShouldContain("ENAMETOOLONG");
         card.Detail.ShouldContain("new node release");
-        card.Choices.ShouldHaveSingleItem().Verb.ShouldBe(Verbs.RestartWatchtower);
+        // Some of what fails here has a conversation to go on with, which the button does not.
+        card.Choices.ShouldHaveSingleItem().ShouldSatisfyAllConditions(
+            c => (c.Label, c.Verb).ShouldBe(("Start a fresh watchtower now", Verbs.RestartWatchtower)), c => c.Consequence.ShouldNotBeNull().ShouldContain("knows nothing of the conversation"));
 
         for (var i = 0; i < 20; i++)
         {
@@ -822,7 +824,7 @@ public sealed partial class WatchtowerTests : IDisposable
         await _tower.LookAsync(Ct);
 
         ResumedEarlyOnce();
-        _state.Cards(openOnly: false).Single(c => c.Kind == "watchtower-resumed").Detail.ShouldNotBeNull().ShouldContain("a@example.org");
+        _state.Cards(openOnly: false).Single(c => c.Kind == "watchtower-resumed").Detail.ShouldNotBeNull().ShouldSatisfyAllConditions(d => d.ShouldContain("another Claude account"), d => d.ShouldNotContain("@"));
     }
 
     [Fact]

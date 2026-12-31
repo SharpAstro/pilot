@@ -82,7 +82,7 @@ public sealed class SettingGroupsTests
     {
         var page = await DefaultPageAsync();
 
-        page.Groups.Select(g => g.Title).ShouldBe(["This machine", "Usage limits", "Models", "Flights and merging", "Trackers", "Jobs", "Autopilot and watchtower", "When something counts as stale", "Clean-up", "Cloud benches"]);
+        page.Groups.Select(g => g.Title).ShouldBe(["This machine", "Remote connections", "Usage limits", "Models", "Flights and merging", "Trackers", "Jobs", "Autopilot and watchtower", "When something counts as stale", "Clean-up", "Cloud benches"]);
         page.Settings.Length.ShouldBe(NodeSettings.Keys.Count);
         page.Settings.ShouldAllBe(r => r.Group != null);
         // Ordered by group, and by the order of the keys inside a group.

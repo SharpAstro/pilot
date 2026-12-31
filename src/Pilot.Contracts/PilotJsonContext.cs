@@ -180,4 +180,9 @@ namespace Pilot.Contracts;
 [JsonSerializable(typeof(RebootFileText))]
 [JsonSerializable(typeof(ResponseEnvelope<SettingsPage>))]
 [JsonSerializable(typeof(ResponseEnvelope<SetupChecks>))]
+[JsonSerializable(typeof(RemoteGreeting))]
+[JsonSerializable(typeof(RemoteAnswer))]
+[JsonSerializable(typeof(RemoteAuditEntry))]
+[JsonSerializable(typeof(ResponseEnvelope<RemotePage>))]
+[JsonSerializable(typeof(ResponseEnvelope<RemoteAuditPage>))]
 public sealed partial class PilotJsonContext : JsonSerializerContext;

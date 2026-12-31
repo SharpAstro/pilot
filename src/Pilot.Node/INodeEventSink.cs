@@ -15,6 +15,14 @@ public interface INodeEventSink
     /// <summary>Whether its reader is on another machine: it is sent no card that is shown on this one only (<see cref="CardRow.ThisMachineOnly"/>).</summary>
     bool Elsewhere => false;
 
+    /// <summary>
+    /// The device that reads it over a remote connection (#774), null for any other reader: it is sent flights, cards, sessions and decisions of what is in play and what came of its own commands, and nothing else.
+    /// </summary>
+    string? RemoteDevice => null;
+
+    /// <summary>The key of the machine it is read on, null on this one: a device that is connected remotely is sent the jobs that it asked for (<see cref="JobRow.Machine"/>), and no other.</summary>
+    string? Machine => null;
+
     /// <summary>Queues one message, or answers false at once when it cannot hold it.</summary>
     bool TryWrite(byte[] message);
 

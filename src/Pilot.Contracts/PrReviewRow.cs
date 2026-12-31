@@ -365,6 +365,16 @@ public sealed record PrReviewChangedEvent : NodeEvent
 }
 
 /// <summary>
+/// Closed reviews the node took out of its live state (#2280): many at once, as with jobs and cards. Each was written to the node's disk before this event, where
+/// it is found again by its PR. A review whose PR is opened again comes back with a <see cref="PrReviewAddedEvent"/>.
+/// </summary>
+public sealed record PrReviewsRemovedEvent : NodeEvent
+{
+    /// <summary>The PR target (<c>pr/owner/name#n</c>) of each review to remove.</summary>
+    public required string[] Targets { get; init; }
+}
+
+/// <summary>
 /// A PR as a person names it: <c>owner/repo#n</c>, or its page's URL (<c>https://github.com/owner/repo/pull/n</c>, any
 /// tab of it). Its target is <c>pr/owner/repo#n</c>.
 /// </summary>

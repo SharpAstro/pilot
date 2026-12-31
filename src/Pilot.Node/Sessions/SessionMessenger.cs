@@ -368,6 +368,7 @@ public sealed class SessionMessenger(NodeState state, SessionTracker tracker, IS
         Standing.IsNodesOwn(command) ? NodeVoice.Prefix + text
         // Another node's watchtower passing work on (fleet chat): marked with its node, so this one reports back with `tell --node`.
         : FromAnotherWatchtower(command) is { } node ? $"{FromWatchtowerPrefix}{node}] {text}"
+        : command.Remote is { } device ? SessionVoice.MarkRemote(device) + text
         : Standing.IsThePersons(command) ? text : SessionVoice.Mark(command.Who, seen: !command.Unseen) + text;
 
     /// <summary><c>stop session/&lt;id&gt;</c>: a running background session stopped; an interactive or ended one refused.</summary>

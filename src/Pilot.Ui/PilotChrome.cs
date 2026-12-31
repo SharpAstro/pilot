@@ -168,7 +168,7 @@ internal sealed class PilotChrome<TSurface>
         Flights = new FlightsView<TSurface>(renderer) { Gallery = sessions.Gallery };
         Jobs = new JobsView<TSurface>(renderer);
         Fleet = new FleetView<TSurface>(renderer);
-        Settings = new SettingsView<TSurface>(renderer);
+        Settings = new SettingsView<TSurface>(renderer) { OnPairDevice = () => Show(PilotPage.Fleet) };
         Repos = new ReposView<TSurface>(renderer);
         Ideas = new IdeasView<TSurface>(renderer) { Gallery = sessions.Gallery };
         PullRequests = new PullRequestsView<TSurface>(renderer);
@@ -1337,7 +1337,7 @@ internal sealed class PilotChrome<TSurface>
 
         _ownMachine = ownMachine;
         Cards.OnOpen = Ideas.OnOpen = PullRequests.OnOpen = Sessions.OnOpen = Jobs.OnOpen = Repos.OnOpen = Settings.OnOpen = Chat.OpenLink = Designs.Chat.OpenLink = Link(null);
-        Sessions.OnOpenPath = Jobs.OnOpenPath = Repos.OnOpenPath = Path(null);
+        Sessions.OnOpenPath = Jobs.OnOpenPath = Repos.OnOpenPath = Settings.OnOpenPath = Path(null);
         (Flights.OnOpen, Flights.OnOpenPath) = (Link(opened), Path(opened));
     }
 

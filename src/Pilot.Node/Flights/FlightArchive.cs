@@ -16,7 +16,7 @@ namespace Pilot.Node.Flights;
 public sealed class FlightArchive
 {
     /// <summary>Where this says what it would have said on stderr: the node's log, nothing for one built without.</summary>
-    public TextWriter Error { get; set; } = TextWriter.Null;
+    public TextWriter Error { get; set; }
 
     private readonly string _folder;
     private readonly Lock _lock = new();
@@ -134,9 +134,13 @@ public sealed class FlightArchive
     /// <summary>The archive's folder in <paramref name="dataFolder"/>.</summary>
     public static string FolderIn(string dataFolder) => Path.Combine(dataFolder, "archive", "flights");
 
-    /// <summary>Opens the archive in <paramref name="dataFolder"/>, reading the index from the files there; a file that cannot be read is left out and said.</summary>
-    public FlightArchive(string dataFolder)
+    /// <summary>
+    /// Opens the archive in <paramref name="dataFolder"/>, reading the index from the files there; a file that cannot be read is left out and said to
+    /// <paramref name="error"/>, which is <see cref="Error"/> from then on. It is taken here because the files are read here.
+    /// </summary>
+    public FlightArchive(string dataFolder, TextWriter? error = null)
     {
+        Error = error ?? TextWriter.Null;
         _folder = FolderIn(dataFolder);
         if (!Directory.Exists(_folder))
         {

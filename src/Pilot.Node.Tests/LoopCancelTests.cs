@@ -235,6 +235,10 @@ public sealed class LoopCancelTests : IDisposable
         GoesOnAsync(new JobRetentionSweep(_state, _time) { StartDelay = Delay, Interval = Interval, Error = _lines, After = () => throw Cancelled() }, Delay, Interval);
 
     [Fact]
+    public Task ThePrReviewRetentionSweepGoesOn() =>
+        GoesOnAsync(new PrReviewRetentionSweep(_state, _time) { StartDelay = Delay, Interval = Interval, Error = _lines, After = () => throw Cancelled() }, Delay, Interval);
+
+    [Fact]
     public Task TheLandedBranchSweepGoesOn() =>
         GoesOnAsync(new LandedBranchSweep(_state, new LandedBranches(new FakeRepoGit(Path.Combine(_root, "git"))), new FakeGitHub(), _time)
         {

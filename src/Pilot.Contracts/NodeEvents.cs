@@ -41,6 +41,7 @@ namespace Pilot.Contracts;
 [JsonDerivedType(typeof(MergeRemovedEvent), "mergeRemoved")]
 [JsonDerivedType(typeof(PrReviewAddedEvent), "prReviewAdded")]
 [JsonDerivedType(typeof(PrReviewChangedEvent), "prReviewChanged")]
+[JsonDerivedType(typeof(PrReviewsRemovedEvent), "prReviewsRemoved")]
 [JsonDerivedType(typeof(IdeasChangedEvent), "ideasChanged")]
 [JsonDerivedType(typeof(IdeaMovedEvent), "ideaMoved")]
 [JsonDerivedType(typeof(MilestonesChangedEvent), "milestonesChanged")]
