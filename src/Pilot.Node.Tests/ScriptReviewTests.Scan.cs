@@ -137,6 +137,8 @@ public sealed partial class ScriptReviewTests
     [InlineData("( cd y || exit 1\nrm -rf x )", Sh, 1)]
     [InlineData("(\ntest -d x || exit 1\nrm -rf x\n)", Sh, 2)]
     [InlineData("y=$(cd y || exit 1\nrm -rf x)", Sh, 1)]
+    [InlineData("$r = $(\nif (-not (Test-Path x)) { exit 1 }\nRemove-Item -Recurse x\n)", "pwsh", 2)]
+    [InlineData("$r = @(\nif (-not (Test-Path x)) { exit 1 }\nRemove-Item -Recurse x\n)", "pwsh", 2)]
     public void AGuardInTheSameBlockAsTheDeleteCounts(string script, string shell, int line)
     {
         DestructiveScan.Scan(script, shell).ShouldHaveSingleItem().Guard.ShouldNotBeNull().ShouldStartWith($"line {line}:");
@@ -149,6 +151,9 @@ public sealed partial class ScriptReviewTests
     [InlineData("( test -d x || exit 1 )\nrm -rf x", Sh)]
     [InlineData("y=$(cd y || exit 1)\nrm -rf x", Sh)]
     [InlineData("a && {\ntest -d x || exit 1\n}\nrm -rf x", Sh)]
+    [InlineData("$r = $(\nif ($IsWindows) {\nTest-Path x || exit 1\n}\nRemove-Item -Recurse x\n)", "pwsh")]
+    [InlineData("switch ($y) {\na {\nTest-Path x || exit 1\n}\n}\nRemove-Item -Recurse x", "pwsh")]
+    [InlineData("Test-Path x || exit 1 &\nRemove-Item -Recurse x", "pwsh")]
     public void AGuardInABlockThatHasEndedDoesNot(string script, string shell)
     {
         DestructiveScan.Scan(script, shell).ShouldHaveSingleItem().Guard.ShouldBeNull();
@@ -164,9 +169,33 @@ public sealed partial class ScriptReviewTests
     [InlineData("wsl -d Ubuntu -- bash -lc 'test -d x || exit 1\nrm -rf x'", "pwsh", 1)]
     [InlineData("$s = @'\ntest -d x || exit 1\nrm -rf x\n'@\nssh pi $s", "pwsh", 2)]
     [InlineData("ssh pi 'if [ ! -d x ]; then exit 1; fi\nrm -rf x'", "pwsh", 1)]
+    [InlineData("ssh pi 'test -d x || {\nexit 1\n}\nrm -rf x'", Sh, 2)]
+    [InlineData("ssh pi 'if a; then\ntest -d x || exit 1\nrm -rf x\nfi'", "pwsh", 2)]
+    [InlineData("$s = @'\nif ($IsWindows) {\nTest-Path x || exit 1\nRemove-Item -Recurse x\n}\n'@\nssh pi $s", "pwsh", 3)]
+    [InlineData("$s = @'\nWrite-Output \"C:\\y\\\"\nTest-Path x || exit 1\nRemove-Item -Recurse x\n'@\nssh pi $s", "pwsh", 3)]
+    [InlineData("pwsh -c '$r = $(\nif (-not (Test-Path x)) { exit 1 }\nRemove-Item -Recurse x\n)'", Sh, 2)]
     public void AGuardInATextHandedToAnotherShellCounts(string script, string shell, int line)
     {
         DestructiveScan.Scan(script, shell).ShouldHaveSingleItem().Guard.ShouldNotBeNull().ShouldStartWith($"line {line}:");
+    }
+
+    // The shell a text is for is named before it, or told by the words of its blocks: only that one knows where a block ends.
+    [Theory]
+    [InlineData("bash <<'EOF'\nif [ \"$1\" = clean ]; then\ntest -d x || exit 1\nfi\nrm -rf x\nEOF", Sh)]
+    [InlineData("bash <<'EOF'\ncase $1 in\nclean) test -d x || exit 1 ;;\nesac\nrm -rf x\nEOF", Sh)]
+    [InlineData("bash -c 'if a; then\ntest -d x || exit 1\nfi\nrm -rf x'", Sh)]
+    [InlineData("wsl -e bash -c 'if a; then\ntest -d x || exit 1\nfi\nrm -rf x'", "pwsh")]
+    [InlineData("ssh pi 'if a; then\ntest -d x || exit 1\nfi\nrm -rf x'", "pwsh")]
+    [InlineData("ssh pi 'case $1 in\nclean) test -d x || exit 1 ;;\nesac\nrm -rf x'", Sh)]
+    [InlineData("ssh pi 'a && {\ntest -d x || exit 1\n}\nrm -rf x'", "pwsh")]
+    [InlineData("ssh pi 'y=$(\nif a; then\ntest -d x || exit 1\nfi\nrm -rf x\n)'", Sh)]
+    [InlineData("$s = @'\nif ($IsWindows) {\nTest-Path x || exit 1\n}\nRemove-Item -Recurse x\n'@\nssh pi $s", "pwsh")]
+    [InlineData("$s = @'\ntry {\na\n} catch {\nTest-Path x || exit 1\n}\nRemove-Item -Recurse x\n'@\nssh pi $s", "pwsh")]
+    [InlineData("pwsh -c 'if ($IsWindows) {\nTest-Path x || exit 1\n}\nRemove-Item -Recurse x'", Sh)]
+    [InlineData("pwsh -c 'if ($IsWindows) {\nTest-Path x || exit 1\n}\nRemove-Item -Recurse x'", "pwsh")]
+    public void AGuardInABlockThatHasEndedInsideATextDoesNot(string script, string shell)
+    {
+        DestructiveScan.Scan(script, shell).ShouldHaveSingleItem().Guard.ShouldBeNull();
     }
 
     [Theory]

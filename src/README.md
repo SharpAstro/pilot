@@ -3574,13 +3574,14 @@ overwrite, so is the model's to judge; a guard it did not see is named "none see
 **A guard** is an exit that runs when a check fails: `test || exit 1`, `cmd -or exit`, or an `exit` in the block such a check opens
 (`|| { echo no; exit 1; }`, `if ...; then echo no; exit 1; fi`, `if (...) { Write-Output no; exit 1 }`, an `else` too), on one line or several,
 with other plain commands before it. No guard is an exit in quoted text on one line, or one behind `&&` or `||` or in a nested `if`, loop or
-function inside the block. **A guard counts up to the end of what holds its check:** inside an `if`, `else`, `case`, `catch` or `&&`/`||` block,
-a `( ... )` or a `$( ... )`, only for the lines up to where that ends; a loop or a function body does not end it. A line that holds a destructive
+function inside the block. **A guard counts up to the end of what holds its check:** inside an `if`, `else`, `case`, `switch`, `catch` or `&&`/`||`
+block, a `( ... )`, a `$( ... )` or a pwsh `@( ... )`, only for the lines up to where that ends; a loop or a function body does not end it. A line that holds a destructive
 operation is no guard.
 **The text of `bash -c` and `sh -c`** (also `-lc`, a path or `.exe`, and nested a few deep) is read on top of the lines, at the script's own line
 numbers, with that line's evidence.
 **A text of more than one line in quotes or a heredoc** (what `ssh`, `wsl` or `bash <<'EOF'` is given) has its own guards read too. They count for
-that text's lines alone, since its exit leaves only the shell that runs it.
+that text's lines alone, since its exit leaves only the shell that runs it. The text is read as the shell named before it, else as the one whose
+block words it has (`then`, `fi`, `done`, `esac` for bash), so a block that ends inside it ends its guards there.
 **An overwrite in the scratch folder needs none** (#2152): `>`, `2>`, `Set-Content`, `Out-File`, a file opened to write or a program's `-o`, when
 the text shows by full path that the target is inside the scratch folder of the session that hands the script over
 (`<Claude profile>/jobs/<id>/tmp`), or inside a folder the script itself makes new in this run (`mktemp -d`, `tempfile.mkdtemp`, a `mkdir` that

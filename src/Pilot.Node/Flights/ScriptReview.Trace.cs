@@ -96,8 +96,12 @@ public static partial class DestructiveScan
         }
         foreach (var part in parts)
         {
+            // The shell named last before the text is the one that gets it: bash -c '...', ssh pi pwsh -c '...', bash -s and a heredoc.
+            bool? named = null;
             foreach (var word in part.Words.Concat(part.Heredocs.Select(h => h.Body)))
             {
+                var name = word.Text.Contains('\n') ? "" : MergeGuard.Name(word.Text).ToLowerInvariant();
+                named = MergeGuard.Shells.Contains(name) ? false : name is "pwsh" or "powershell" ? true : named;
                 foreach (var sub in word.Subs)
                 {
                     TextGuards(sub, depth, into);
@@ -108,16 +112,43 @@ public static partial class DestructiveScan
                 }
                 var (text, line) = OpaqueScan.InnerText([word]);
                 var (first, last) = (line(1), line(text.Split('\n').Length));
-                // The shell that gets the text is not known here, so both readings are asked: neither can guard anything outside it.
-                foreach (var powershell in new[] { false, true })
+                var bash = MergeGuard.Trace(text, powershell: false, line);
+                var pwsh = MergeGuard.Trace(text, powershell: true, line);
+                var asPowerShell = named ?? WrittenForPowerShell(bash);
+                // A block of one shell does not end where the other looks for its end, so a text is read as one of them. Where nothing tells which,
+                // no block's words are in it, and pwsh's reading adds only the exits bash's has not.
+                List<Guard> guards = [.. Exits(asPowerShell is true ? pwsh : bash, asPowerShell is true, first, last)];
+                if (asPowerShell is null)
                 {
-                    var inner = MergeGuard.Trace(text, powershell, line);
-                    into.AddRange(Exits(inner, powershell, first, last));
-                    TextGuards(inner, depth + 1, into);
+                    guards.AddRange(Exits(pwsh, true, first, last).Where(g => !guards.Exists(b => b.Line == g.Line)).ToList());
+                }
+                into.AddRange(guards);
+                if (asPowerShell is not true)
+                {
+                    TextGuards(bash, depth + 1, into);
+                }
+                if (asPowerShell is not false)
+                {
+                    TextGuards(pwsh, depth + 1, into);
                 }
             }
         }
     }
+
+    // Which shell a text is written for, by the words of its blocks as bash reads them: bash closes each if, loop and case with a word of its own,
+    // pwsh never does. Null when it has neither shell's.
+    private static bool? WrittenForPowerShell(List<Part> parts)
+    {
+        var starts = Starts(parts).ToList();
+        return starts.Exists(w => w is "then" or "fi" or "done" or "esac") ? false
+            : starts.Exists(w => w.ToLowerInvariant() is "if" or "elseif" or "switch" or "catch") ? true
+            : null;
+    }
+
+    // The first word of each command, past a } that closes a block before it.
+    private static IEnumerable<string> Starts(List<Part> parts) =>
+        parts.SelectMany(p => CommandWords(p).SkipWhile(w => Is(w, "}")).Take(1).Where(w => w.Code == w.Text).Select(w => w.Text)
+            .Concat(p.Words.SelectMany(w => w.Subs).SelectMany(Starts)));
 
     private static IEnumerable<Guard> Exits(List<Part> parts, bool powershell, int first, int last) =>
         powershell ? PowerShellExits(parts, first, last) : BashExits(parts, first, last);
@@ -258,19 +289,25 @@ public static partial class DestructiveScan
         for (var p = 0; p < parts.Count; p++)
         {
             var part = parts[p];
+            // As in bash, the exits in a $( ... ), @( ... ) or ( ... ) guard its own lines.
+            foreach (var sub in part.Words.SelectMany(w => w.Subs))
+            {
+                var end = sub.Select(LastLine).DefaultIfEmpty().Max();
+                guards.AddRange(PowerShellExits(sub, first, Math.Min(last, end)));
+            }
             var head = p > 0 && parts[p - 1].Words is [var word, ..] ? word.Text.ToLowerInvariant() : "";
             var opened = head is "if" or "elseif" or "else";
             foreach (var scope in part.Scopes)
             {
                 if (!blocks.ContainsKey(scope))
                 {
-                    blocks[scope] = new Block(opened, opened || head is "catch" || part.And || part.Or) { End = ends[scope] };
+                    blocks[scope] = new Block(opened, opened || head is "catch" or "switch" || part.And || part.Or) { End = ends[scope] };
                     opened = false;
                 }
             }
             var words = CommandWords(part);
             var i = words.FindIndex(w => w.Text.Equals("exit", StringComparison.OrdinalIgnoreCase) && w.Code == w.Text);
-            if (i < 0)
+            if (i < 0 || part.Background)
             {
                 continue;
             }
