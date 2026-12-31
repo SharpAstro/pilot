@@ -94,10 +94,7 @@ public sealed class WatchtowerModelSwitchTests : IDisposable
     public void Dispose()
     {
         _profile.Dispose();
-        if (Directory.Exists(_data))
-        {
-            Directory.Delete(_data, recursive: true);
-        }
+        TestDirs.DeleteTree(_data);
     }
 
     private async Task<CommandResult> Run(CommandRequest command, CancellationToken cancellationToken)
@@ -325,6 +322,58 @@ public sealed class WatchtowerModelSwitchTests : IDisposable
         _launcher.SessionOf(2).ShouldBe(_launcher.SessionOf(0));
         RanOn(_launcher.Started[2].Arguments, "opus", "high");
         _launcher.Process(2).Said.ShouldHaveSingleItem().ShouldContain("because gui switched your model");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ASwitchBeforeTheFailedRestartIsTriedAgainSaysWhatComesFirstAndIsItsMakers(bool back)
+    {
+        await UpAndIdleAsync();
+        SwitchTo("opus-high").Ok.ShouldBeTrue();
+        _launcher.Fail = new IOException("claude is not there");
+        await _tower.LookAsync(Ct);
+
+        if (back)
+        {
+            SwitchTo("sonnet-medium").Way.ShouldNotBeNull().ShouldEndWith("the next start goes on with its conversation on sonnet-medium, as it ran before");
+            // Nobody's switch is left to tell of: a changed setting after that is just the setting.
+            _roles.Apply(NodeSettings.With(new NodeSettings(), RoleModels.RangeKey(RoleModels.Watchtower), ["opus-medium..opus-medium"]).Settings.ShouldNotBeNull());
+        }
+        else
+        {
+            _commands.WatchtowerModel(Switch("opus-medium") with { Who = "ada" }, _tower).Way
+                .ShouldNotBeNull().ShouldEndWith("the next start goes on with its conversation on sonnet-medium, and switches to opus-medium at its next idle after that");
+        }
+
+        _launcher.Fail = null;
+        _time.Advance(_tower.RetryAfter);
+        await _tower.LookAsync(Ct);
+        RanOn(_launcher.Started[1].Arguments, "sonnet", "medium");
+        _launcher.Process(1).Emit(Init(_launcher.SessionOf(1)));
+        await Until(() => Row().State == SessionState.Idle, "it to be up again");
+        await _tower.LookAsync(Ct);
+
+        _launcher.Started.Count.ShouldBe(3);
+        RanOn(_launcher.Started[2].Arguments, "opus", "medium");
+        _launcher.Process(2).Said.ShouldHaveSingleItem().ShouldContain(back ? "as Settings now say" : "because ada switched your model");
+    }
+
+    [Theory]
+    [InlineData(false, "it runs on sonnet-medium now")]
+    [InlineData(true, "the next start goes on with its conversation on sonnet-medium")]
+    public async Task ASwitchThatTheStartGateHoldsSaysSoBeforeAFailedRestartIsTriedAgainToo(bool failed, string first)
+    {
+        await UpAndIdleAsync();
+        if (failed)
+        {
+            SwitchTo("opus-high").Ok.ShouldBeTrue();
+            _launcher.Fail = new IOException("claude is not there");
+            await _tower.LookAsync(Ct);
+        }
+        _state.PutUsage(new UsageRow { FiveHour = new UsageWindow { UsedPercent = 99, ResetsAt = _time.GetUtcNow() + TimeSpan.FromHours(2) }, ReadAt = _time.GetUtcNow() });
+
+        SwitchTo("opus-medium").Way.ShouldNotBeNull().ShouldContain($"{first}; the switch to opus-medium is held by the start gate: ");
     }
 
     [Fact]

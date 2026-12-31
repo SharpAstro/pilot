@@ -26,10 +26,7 @@ public sealed class WatchtowerReachTests : IDisposable
 
     public void Dispose()
     {
-        if (Directory.Exists(_data))
-        {
-            Directory.Delete(_data, recursive: true);
-        }
+        TestDirs.DeleteTree(_data);
     }
 
     private const string Lookout = "du1-watchtower";
