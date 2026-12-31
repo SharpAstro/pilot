@@ -68,8 +68,9 @@ public sealed partial class NodeState
                 // snapshot of tens of MB is never one array on the LOH nor one write into Kestrel's pinned blocks (#794).
                 // A client's snapshot holds what a client can show (ClientSnapshotLocked), not the node's whole history.
                 var building = System.Diagnostics.Stopwatch.StartNew();
-                var inPlay = scope == SnapshotScopes.InPlay;
+                var inPlay = scope == SnapshotScopes.InPlay || sink.Remote;
                 var snapshot = inPlay ? InPlaySnapshotLocked(sink.Elsewhere) : ClientSnapshotLocked(sink.Elsewhere);
+                snapshot = sink.Remote ? Remotely(snapshot) : snapshot;
                 var builtMs = building.Elapsed.TotalMilliseconds;
                 sink.TryWriteSnapshot(snapshot);
                 StageLog?.Invoke($"client snapshot built in {builtMs:0.#} ms under the lock, client {ClientKinds.Parse(kind)}, scope {(inPlay ? SnapshotScopes.InPlay : SnapshotScopes.Full)}: {snapshot.Sessions?.Length ?? 0} sessions, {snapshot.Flights?.Length ?? 0} flights, {snapshot.Cards?.Length ?? 0} cards, {snapshot.Jobs?.Length ?? 0} jobs");
@@ -95,11 +96,11 @@ public sealed partial class NodeState
         }
 
         var deltas = new List<byte[]>();
-        foreach (var (seq, json, elsewhere) in _held)
+        foreach (var (seq, json, elsewhere, remotely) in _held)
         {
             if (seq > after)
             {
-                deltas.Add(sink.Elsewhere ? elsewhere ?? json : json);
+                deltas.Add(For(sink, seq, json, elsewhere, remotely));
             }
         }
 
@@ -125,6 +126,24 @@ public sealed partial class NodeState
         return gone is null ? null : Serialize(new CardsRemovedEvent { Seq = delta.Seq, At = delta.At, Ids = gone });
     }
 
+    // The change as this client is sent it. In the place of one that is not for it stands a message that says nothing, under the same number, so that its numbers run on without a gap.
+    private byte[] For(INodeEventSink sink, long seq, byte[] json, byte[]? elsewhere, bool remotely) =>
+        sink.Remote && !remotely ? Serialize(new CardsRemovedEvent { Seq = seq, At = _time.GetUtcNow(), Ids = [] })
+        : sink.Elsewhere ? elsewhere ?? json : json;
+
+    /// <summary>Whether a device that is connected remotely is sent <paramref name="delta"/>: a list of what it is, so a new kind of change is not until somebody puts it here.</summary>
+    internal static bool IsSentRemotely(NodeEvent delta) => delta is SessionAddedEvent or SessionChangedEvent or SessionRemovedEvent
+        or FlightAddedEvent or FlightChangedEvent or FlightArchivedEvent or FlightWithdrawnEvent or LegAddedEvent or LegChangedEvent or LegRemovedEvent
+        or CardAddedEvent or CardChangedEvent or CardsRemovedEvent or MergeAddedEvent or MergeChangedEvent or MergeRemovedEvent or PrReviewAddedEvent or PrReviewChangedEvent
+        or DecisionEvent or ChatChangedEvent or NodeChangedEvent;
+
+    // The same of a snapshot: no jobs with their command lines, no notes, no repos and their issues, nothing of the account.
+    private static SnapshotEvent Remotely(SnapshotEvent whole) => new()
+    {
+        Seq = whole.Seq, At = whole.At, Stream = whole.Stream, Notes = [], Sessions = whole.Sessions, Flights = whole.Flights, Legs = whole.Legs, Cards = whole.Cards, Merges = whole.Merges,
+        PrReviews = whole.PrReviews, CardHighWater = whole.CardHighWater, FlightCardHighWater = whole.FlightCardHighWater, Node = whole.Node,
+    };
+
     private static bool IsShown(CardRow card, bool elsewhere) => !elsewhere || !card.ThisMachineOnly;
 
     /// <summary>Numbers, journals, applies, holds and queues one delta. Under the lock.</summary>
@@ -147,9 +166,9 @@ public sealed partial class NodeState
         };
         ApplyToState(delta);
         _seq = delta.Seq;
-        var elsewhere = ForElsewhere(delta);
-        Hold(delta.Seq, json, elsewhere);
-        WriteToSinks(json, elsewhere);
+        var (elsewhere, remotely) = (ForElsewhere(delta), IsSentRemotely(delta));
+        Hold(delta.Seq, json, elsewhere, remotely);
+        WriteToSinks(delta.Seq, json, elsewhere, remotely);
         ReportSnapshotOutcome();
         if (closedNow is not null && _deferredCloses is { } deferred)
         {
@@ -166,12 +185,12 @@ public sealed partial class NodeState
     }
 
     /// <summary>Writes one serialized event to every live client, <paramref name="elsewhere"/> instead to those on other machines when there is one; one that cannot keep up is dropped and told. Under the lock.</summary>
-    private void WriteToSinks(byte[] json, byte[]? elsewhere = null)
+    private void WriteToSinks(long seq, byte[] json, byte[]? elsewhere, bool remotely)
     {
         for (var i = _sinks.Count - 1; i >= 0; i--)
         {
             var sink = _sinks[i];
-            if (!sink.TryWrite(sink.Elsewhere ? elsewhere ?? json : json))
+            if (!sink.TryWrite(For(sink, seq, json, elsewhere, remotely)))
             {
                 _sinks.RemoveAt(i);
                 sink.Overflowed();
@@ -179,9 +198,9 @@ public sealed partial class NodeState
         }
     }
 
-    private void Hold(long seq, byte[] json, byte[]? elsewhere)
+    private void Hold(long seq, byte[] json, byte[]? elsewhere, bool remotely)
     {
-        _held.Enqueue((seq, json, elsewhere));
+        _held.Enqueue((seq, json, elsewhere, remotely));
         while (_held.Count > _retainedDeltas)
         {
             _held.Dequeue();
@@ -454,6 +473,16 @@ public sealed partial class NodeState
     private static bool JobInPlay(JobRow job, DateTimeOffset now) => job.State is JobState.Queued or JobState.Running || (job.EndedAt ?? job.StartedAt) >= now - InPlayWindows.JobsFinished;
 
     private HashSet<string> UnlandedFlightCodesLocked() => [.. _flights.Values.Where(f => f.State != FlightState.Landed).Select(f => f.Code)];
+
+    /// <summary>The sessions that are in play, as a snapshot of what moves has them.</summary>
+    public SessionRow[] SessionsInPlay()
+    {
+        lock (_gate)
+        {
+            var (now, flights) = (_time.GetUtcNow(), UnlandedFlightCodesLocked());
+            return [.. SnapshotLocked(_ => false, _ => false, r => SessionInPlay(r, now, flights)).Sessions];
+        }
+    }
 
     // What a client shows of what moves: the default snapshot (ClientSnapshotLocked) less the history, which comes when asked (SendHistory).
     private SnapshotEvent InPlaySnapshotLocked(bool elsewhere)

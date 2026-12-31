@@ -23,14 +23,14 @@ namespace Pilot.Node;
 public sealed class GitHubSignIn(UserSecrets secrets, string? builtIn, Func<CancellationToken, Task<GitHubAccount?>> owner, HttpClient http, TimeProvider time, ILogger<GitHubSignIn>? logger = null) : IDisposable
 {
     // pilot's Firebase project and its app at GitHub. Neither is a secret: the one is in every login, the other in what a browser shows of a sign-in.
-    private const string Project = "sharpastro-pilot";
+    internal const string Project = "sharpastro-pilot";
     private const string App = "Ov23liC5GMFrCOjiz68r";
 
     // Their names among the user's secrets.
     internal const string KeyEntry = "sign-in-key";
     internal const string LoginEntry = "sign-in";
 
-    private const string For = "Only for reaching this computer from another network, which pilot cannot do yet";
+    private const string For = "Only for remote connections";
     private const string KeySetting = $"enter it under Sign-in key on the Settings page, or with pilot settings set {SignInKeys.Setting} <key>";
 
     /// <summary>How long what Google said of the login stands before a look at the checklist asks again, and how long it does after no answer.</summary>
@@ -50,6 +50,8 @@ public sealed class GitHubSignIn(UserSecrets secrets, string? builtIn, Func<Canc
     private Task? _looking;
     private DateTimeOffset _lookedAt;
     private SignInProblem _found;
+    private readonly SemaphoreSlim _renewing = new(1, 1);
+    private (string Login, string Key, FirebaseSession Session)? _session;
     private string _foundDetail = "";
 
     private sealed class Waiting(GitHubLogin login, GitHubAccount owner)
@@ -83,6 +85,72 @@ public sealed class GitHubSignIn(UserSecrets secrets, string? builtIn, Func<Canc
     // What to do about a refusal, for one that is about the key by Google's own words ("API key not valid. ..."). Any other, such as GitHub's of pilot's app there, is not put right by another key.
     private string AboutKey(string refusal) => !refusal.Replace('_', ' ').Contains("API key", StringComparison.OrdinalIgnoreCase) ? ""
         : Read(KeyEntry) is null ? ". An update of pilot may bring a newer key" : ". Is the setting Sign-in key the right one?";
+
+    /// <summary>The number of the account at GitHub that this machine is signed in as; null when it is not signed in.</summary>
+    public string? AccountNumber => ReadLogin()?.Account.Number;
+
+    /// <summary>A token that shows this machine's login to the relay, good for some minutes at least. Null when there is none: with why, for something that the person has to put right, and without when Google did not answer.</summary>
+    public async Task<(string? Token, string? Refused)> TokenAsync(CancellationToken cancellationToken)
+    {
+        await _renewing.WaitAsync(cancellationToken);
+        try
+        {
+            if (ReadLogin() is not { } login || ReadKey() is not { } key)
+            {
+                return (null, "This computer is not signed in with GitHub");
+            }
+            if (_session is not { } held || held.Login != login.Token || held.Key != key)
+            {
+                var answer = await With(key).ResumeAsync(login.Token, cancellationToken);
+                if (!answer.Ok)
+                {
+                    return Failed(login, answer.Problem, answer.Detail);
+                }
+                held = (Kept(login, answer.Value), key, answer.Value);
+                _session = held;
+            }
+            var token = await held.Session.TokenAsync(cancellationToken);
+            if (held.Session.Ended)
+            {
+                _session = null;
+                return Failed(login, SignInProblem.Ended, "it was renewed no more");
+            }
+            _session = held with { Login = Kept(login, held.Session) };
+            return (token, null);
+        }
+        finally
+        {
+            _renewing.Release();
+        }
+    }
+
+    // The login as it is after Google renewed it, which may have brought another one.
+    private string Kept(Login login, FirebaseSession session)
+    {
+        lock (_gate)
+        {
+            if (session.RefreshToken != login.Token && ReadLogin()?.Token == login.Token)
+            {
+                Keep(new Login(session.RefreshToken, login.Account, login.Since));
+            }
+            return session.RefreshToken;
+        }
+    }
+
+    private (string? Token, string? Refused) Failed(Login login, SignInProblem problem, string detail)
+    {
+        lock (_gate)
+        {
+            (_lookedAt, _found, _foundDetail) = (time.GetUtcNow(), problem, detail);
+            if (problem == SignInProblem.Ended && ReadLogin()?.Token == login.Token)
+            {
+                Keep(LoginEntry, null);
+                (_found, _said) = (SignInProblem.None, $"Google ended the login of {login.Account.Name} ({detail}): sign in again");
+                logger?.LogWarning("sign-in: the login of {Account} is over ({Detail})", login.Account.Name, detail);
+            }
+        }
+        return (null, problem == SignInProblem.Unreachable ? null : $"Google refuses this computer's login ({detail}): sign in with GitHub again");
+    }
 
     /// <summary>The row of the setup checklist, once Google was asked about the login where that is due.</summary>
     public async Task<SetupCheck> CheckAsync(CancellationToken cancellationToken)

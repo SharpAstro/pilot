@@ -15,6 +15,9 @@ public interface INodeEventSink
     /// <summary>Whether its reader is on another machine: it is sent no card that is shown on this one only (<see cref="CardRow.ThisMachineOnly"/>).</summary>
     bool Elsewhere => false;
 
+    /// <summary>Whether its reader is a device that is connected remotely (#774): it is sent flights, cards, sessions and decisions of what is in play, and nothing else.</summary>
+    bool Remote => false;
+
     /// <summary>Queues one message, or answers false at once when it cannot hold it.</summary>
     bool TryWrite(byte[] message);
 

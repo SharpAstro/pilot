@@ -5,6 +5,7 @@ using LAN.Lib;
 using Pilot.Commands;
 using Pilot.Contracts;
 using Pilot.Node.Flights;
+using Pilot.Node.Remote;
 using Pilot.Node.Sessions;
 using Pilot.Node.Updates;
 
@@ -46,6 +47,8 @@ public static partial class NodeApp
             {
                 kestrel.ListenForOwnUser(options.McpPort);
             }
+            // Where remote connections come out of the relay, once the person allows them. It binds no port.
+            kestrel.Listen(RemoteEndPoint.Only);
             if (options.Lan)
             {
                 // Every address, as a LAN client may come by any of this machine's: what it may do there is NodeLan's.
@@ -80,6 +83,7 @@ public static partial class NodeApp
         AddLegs(builder);
         AddPrReviews(builder, logWriter);
         AddCommands(builder, options);
+        AddRemote(builder, options);
         AddLegWatch(builder, logWriter);
         AddWatchtower(builder, logWriter);
         AddUsage(builder);
@@ -134,6 +138,7 @@ public static partial class NodeApp
         app.RestrictNodeSocketToItsOwner(held);
         // Around the gate, as it is mostly a refusal of the gate that leaves a body unread.
         app.UseNoReadingOn();
+        app.UseRemoteGate();
         app.UseNodeAccessGate(LanPolicy);
         // Every request that got past the gate, counted by its caller before any route runs (commands, GETs, hooks, the stream's connect).
         app.UseCommandCallers();
@@ -156,7 +161,8 @@ public static partial class NodeApp
     /// </summary>
     private static readonly NodeAccessPolicy LanPolicy = new NodeAccessPolicy
     {
-        Classify = context => OpenRoutes.AccessOf(context.GetEndpoint(), context.Connection.LocalPort, context.Connection.RemoteIpAddress, context.RequestServices.GetRequiredService<NodeOptions>()),
+        Classify = context => context.Features.Get<RemotePeer>() is not null ? RemoteGate.AccessOf(context.GetEndpoint())
+            : OpenRoutes.AccessOf(context.GetEndpoint(), context.Connection.LocalPort, context.Connection.RemoteIpAddress, context.RequestServices.GetRequiredService<NodeOptions>()),
         MayCommand = async context =>
         {
             var lan = context.RequestServices.GetRequiredService<NodeLan>();
@@ -212,7 +218,11 @@ public static partial class NodeApp
 
         // For whoever wants to pair with it: without a grant it says no more than that takes.
         toAnybody.MapGet(NodeWire.NodeRoute, async (HttpContext context, NodeOptions options, NodeLan lan, NodeState state, RoleModels models, Watchtower watchtower, AdmissionGate slots, NodeTraffic traffic, SendTimings timings, CommandTimings commandTimings, Func<NodeHeapRow> heap, RebootPrep reboot, JobRunner jobRunner, CiCountReader ciReader, CiReservations ciReservations, TimeProvider timeProvider, IServiceProvider services) => Results.Json(
-            ResponseEnvelope<NodeInfo>.Ok(NodeLan.IsRemote(context) && await lan.VerifyAsync(context) is null ? lan.OpenInfo() : new NodeInfo
+            ResponseEnvelope<NodeInfo>.Ok(NodeLan.IsRemote(context) && await lan.VerifyAsync(context) is null ? lan.OpenInfo() : context.Features.Get<RemotePeer>() is not null ? lan.OpenInfo() with
+            {
+                // Over a remote connection: which node it is and how its watch stands. Nobody pairs with it that way, and what it has on this machine is not told.
+                Unpaired = false, CanPair = false, LanPort = null, Version = version, StartedAt = startedAt, Stream = state.Stream, Autopilot = models.Autopilot, Watchtower = watchtower.Health(),
+            } : new NodeInfo
             {
                 WireVersion = NodeWire.Version,
                 Version = version,
@@ -250,11 +260,11 @@ public static partial class NodeApp
                 CanPair = options.Lan,
                 LanPort = lan.Port,
             }),
-            PilotJsonContext.Default.ResponseEnvelopeNodeInfo));
+            PilotJsonContext.Default.ResponseEnvelopeNodeInfo)).OpenRemotely("Asked which computer this is");
 
         // Answers once the tracker's first poll is done, so a client asking right after starting the node gets every
         // session, not the first few a poll had put; a poll that never ends leaves it the rows there are after 10 s.
-        toGranted.MapGet(NodeWire.SessionsRoute, async (NodeState state, SessionTracker tracker, CancellationToken cancellationToken) =>
+        toGranted.MapGet(NodeWire.SessionsRoute, async (HttpContext context, NodeState state, SessionTracker tracker, CancellationToken cancellationToken) =>
         {
             try
             {
@@ -263,8 +273,8 @@ public static partial class NodeApp
             catch (TimeoutException)
             {
             }
-            return Results.Json(ResponseEnvelope<SessionRow[]>.Ok(state.Sessions()), PilotJsonContext.Default.ResponseEnvelopeSessionRowArray);
-        });
+            return Results.Json(ResponseEnvelope<SessionRow[]>.Ok(context.Features.Get<RemotePeer>() is null ? state.Sessions() : state.SessionsInPlay()), PilotJsonContext.Default.ResponseEnvelopeSessionRowArray);
+        }).OpenRemotely("Viewed the sessions");
 
         toGranted.MapGet(NodeWire.EventsRoute, async (HttpContext context, EventHub hub, IHostApplicationLifetime lifetime) =>
         {
@@ -292,10 +302,11 @@ public static partial class NodeApp
 
             using var socket = await context.WebSockets.AcceptWebSocketAsync();
             using var stopping = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted, lifetime.ApplicationStopping);
-            await hub.ServeAsync(socket, since, stream is { Length: > 0 } ? stream : null, stopping.Token, scope, kind, NodeLan.IsRemote(context));
-        });
+            await hub.ServeAsync(socket, since, stream is { Length: > 0 } ? stream : null, stopping.Token, scope, kind, NodeLan.IsRemote(context), context.Features.Get<RemotePeer>() is not null);
+        }).OpenRemotely("Opened the live view of flights, cards and sessions");
 
         MapGrantRoutes(app);
+        MapRemoteRoutes(app);
 
         // Who speaks, for a program of this machine whose command goes to another machine's node: this one can look at it, that one cannot.
         app.MapGet(NodeWire.CallerRoute, (HttpContext context, CallerChain callers) =>
@@ -329,7 +340,7 @@ public static partial class NodeApp
 
         // The conversation with the watchtower as one feed, across every watchtower there has been, read on from where the last read stopped.
         toGranted.MapGet(NodeWire.ChatRoute, (int? after, WatchtowerChat chat) =>
-            Results.Json(ResponseEnvelope<ChatPage>.Ok(chat.Page(after ?? -1)), PilotJsonContext.Default.ResponseEnvelopeChatPage));
+            Results.Json(ResponseEnvelope<ChatPage>.Ok(chat.Page(after ?? -1)), PilotJsonContext.Default.ResponseEnvelopeChatPage)).OpenRemotely("Read the chat with the watchtower");
 
         // What the token ledger says was spent over a window (5h, today, week): pilot spend, here and from a paired machine (#2023). The four spend routes read one
         // ledger, so a window on another node is not left half filled.
@@ -355,13 +366,15 @@ public static partial class NodeApp
         });
 
         // The black box's decisions, oldest first: pilot decisions, open to a paired machine as spend is.
-        toGranted.MapGet(NodeWire.DecisionsRoute, (string? flight, string? kind, string? since, NodeState state) =>
+        toGranted.MapGet(NodeWire.DecisionsRoute, (HttpContext context, string? flight, string? kind, string? since, NodeState state) =>
             since is { Length: > 0 } && !DateTimeOffset.TryParse(since, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AssumeLocal, out _)
                 ? Results.Json(ResponseEnvelope<DecisionReport>.Fail($"since is a time, not {since}", 400), PilotJsonContext.Default.ResponseEnvelopeDecisionReport, statusCode: 400)
                 : Results.Json(ResponseEnvelope<DecisionReport>.Ok(new DecisionReport
                 {
-                    Decisions = state.Decisions(flight, kind, since is { Length: > 0 } ? DateTimeOffset.Parse(since, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AssumeLocal) : null),
-                }), PilotJsonContext.Default.ResponseEnvelopeDecisionReport));
+                    // Over a remote connection the last ones: it is no way to take the whole book along.
+                    Decisions = [.. state.Decisions(flight, kind, since is { Length: > 0 } ? DateTimeOffset.Parse(since, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AssumeLocal) : null)
+                        .TakeLast(context.Features.Get<RemotePeer>() is null ? int.MaxValue : 200)],
+                }), PilotJsonContext.Default.ResponseEnvelopeDecisionReport)).OpenRemotely("Viewed the decisions");
 
         // What of that was spent for nothing kept: pilot spend --waste.
         toGranted.MapGet(NodeWire.SpendWasteRoute, (string? window, SpendLedger ledger, NodeState state, TimeProvider time) =>
@@ -489,7 +502,7 @@ public static partial class NodeApp
             // (Standing.Of). What no other machine may do is refused where the command runs, by hand and by a card's button alike (Standing.IsForThisMachineOnly).
             if (context.Items[NodeLan.GrantNameKey] is string grant)
             {
-                command = command with { Who = $"{grant}/{command.Who}", Grant = grant, Machine = context.Items[NodeLan.GrantMachineKey] as string };
+                command = command with { Who = $"{grant}/{command.Who}", Grant = grant, Machine = context.Items[NodeLan.GrantMachineKey] as string, Remote = context.Features.Get<RemotePeer>()?.Name };
             }
             // From this machine: before anybody counts as its person, the process is looked at.
             else if (Standing.AsksWhoSpeaks(command))
@@ -505,7 +518,21 @@ public static partial class NodeApp
             // queued (Waiting) while it goes on, its outcome following on the stream.
             // Whether it comes from a machine of the fleet goes along, for what those alone do together.
             command = command with { OfFleet = context.RequestServices.GetRequiredService<NodeLan>().IsOfFleet(context) };
+            // Over a remote connection (#774): it has its line in the audit log before it runs, or it does not run, and what comes of it is written there too, however long it takes.
+            Func<Task<CommandResult>, Task>? settle = null;
+            if (context.Features.Get<RemotePeer>() is { } device)
+            {
+                var remotely = context.RequestServices.GetRequiredService<RemoteAccess>();
+                var (status, refused, no) = remotely.Take(device, command, context.Request.Headers[RemoteStart.TicketHeader]);
+                if (refused is not null)
+                {
+                    return Results.Json(ResponseEnvelope<CommandResult>.Fail(refused, status), PilotJsonContext.Default.ResponseEnvelopeCommandResult, statusCode: status);
+                }
+                var asked = command;
+                settle = ran => remotely.SettleAsync(device, no, asked, ran);
+            }
             var run = commands.RunAsync(command, lifetime.ApplicationStopping);
+            _ = settle?.Invoke(run);
             try
             {
                 await Task.WhenAny(run, Task.Delay(commands.ReplyDeadline, lifetime.ApplicationStopping));

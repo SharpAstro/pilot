@@ -581,6 +581,20 @@ public sealed class NodeClient : IDisposable
             : ResponseEnvelope<SettingsPage>.Fail(checks.Error ?? "the node did not send its setup checks", 502);
     }
 
+    /// <summary><c>GET /api/v1/remote</c>: how the remote connections stand, with the newest <paramref name="audit"/> entries of their log. This machine's own window and terminal alone read it.</summary>
+    public Task<ResponseEnvelope<RemotePage>> GetRemoteAsync(int audit, CancellationToken cancellationToken) =>
+        GetEnvelopeAsync($"{NodeWire.RemoteRoute}?audit={audit.ToString(System.Globalization.CultureInfo.InvariantCulture)}", PilotJsonContext.Default.ResponseEnvelopeRemotePage, cancellationToken);
+
+    /// <summary><c>GET /api/v1/remote/audit</c>: the entries of the audit log before <paramref name="before"/> (the newest when null), the newest first.</summary>
+    public Task<ResponseEnvelope<RemoteAuditPage>> GetRemoteAuditAsync(CancellationToken cancellationToken, long? before = null, int take = 100, string? search = null, string? only = null)
+    {
+        var query = $"?take={take.ToString(System.Globalization.CultureInfo.InvariantCulture)}"
+            + (before is { } from ? $"&before={from.ToString(System.Globalization.CultureInfo.InvariantCulture)}" : "")
+            + (search is { Length: > 0 } ? $"&search={Uri.EscapeDataString(search)}" : "")
+            + (only is { Length: > 0 } ? $"&only={Uri.EscapeDataString(only)}" : "");
+        return GetEnvelopeAsync(NodeWire.RemoteAuditRoute + query, PilotJsonContext.Default.ResponseEnvelopeRemoteAuditPage, cancellationToken);
+    }
+
     /// <summary><c>GET /api/v1/repos</c>: the repos a flight can be made in.</summary>
     public Task<ResponseEnvelope<RepoInfo[]>> GetReposAsync(CancellationToken cancellationToken) =>
         GetEnvelopeAsync(NodeWire.ReposRoute, PilotJsonContext.Default.ResponseEnvelopeRepoInfoArray, cancellationToken);

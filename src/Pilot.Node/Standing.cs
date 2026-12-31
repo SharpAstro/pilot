@@ -205,9 +205,9 @@ public sealed record Standing(StandingKind Kind, string? Flight = null, string? 
 
     /// <summary>
     /// Whether the person gave <paramref name="command"/>: at their window or in a terminal, or by their own word to the watchtower that sends it. What a session
-    /// sends by itself is not, nor is a step of the node's own.
+    /// sends by itself is not, nor is a step of the node's own, nor what came remotely (#774), as the device may be in other hands.
     /// </summary>
-    public static bool IsThePersons(CommandRequest command) => command.PersonsWord is not null || command is { Agent: false, Autopilot: false } && command.Who != LegWatch.Who;
+    public static bool IsThePersons(CommandRequest command) => command.PersonsWord is not null || command is { Agent: false, Autopilot: false, Remote: null } && command.Who != LegWatch.Who;
 
     /// <summary>Whether <paramref name="command"/> is one of the node's own steps: its name, from no agent and under no grant.</summary>
     public static bool IsNodesOwn(CommandRequest command) => command is { Who: LegWatch.Who, Agent: false, Grant: null };
@@ -353,6 +353,13 @@ public sealed record Standing(StandingKind Kind, string? Flight = null, string? 
         command.Verb == Verbs.AnswerAsk || command.Verb == Verbs.Answer && CardOf(command, state) is { State: CardState.Open, Kind: CardKinds.WatchtowerAsk };
 
     /// <summary>
+    /// Whether <paramref name="command"/> decides, by a card, what a session or the script review was not allowed by itself: what the watchtower waits on, a command that was refused to it, or a script to run
+    /// anyway. It is the person's, and remotely it needs more than a press (<see cref="Remote.RemoteRules"/>).
+    /// </summary>
+    public static bool OverrulesOrAnswersForYou(CommandRequest command, NodeState state) =>
+        AnswersWatchtowerAsk(command, state) || IsRefusedRun(command, state) || IsRunAnyway(command, state);
+
+    /// <summary>
     /// Whether <paramref name="command"/> dismisses an open card that its own sender raised with <see cref="Verbs.Raise"/> (pilot #2220): never an assistant's
     /// ask or a card the node raised, and never one that only came in the sender's name, or with the person's word. A name is used again by a later
     /// session, so the session id decides where both are known.
@@ -385,6 +392,11 @@ public sealed record Standing(StandingKind Kind, string? Flight = null, string? 
         if (command.Verb == Verbs.Set && Kind != StandingKind.Person && command.Args is [{ } key, ..] && string.Equals(key.Trim(), NodeSettings.AutopilotKey, StringComparison.OrdinalIgnoreCase))
         {
             return "autopilot is the person's to change: set it from the GUI, or from a terminal you run yourself";
+        }
+        // Who may reach this machine from another network is the person's to say; whoever keeps somebody out does no harm.
+        if (Kind != StandingKind.Person && Remote.RemoteSettings.LetsIn(command))
+        {
+            return "who may connect remotely is the person's to allow: on the Settings page, or in a terminal they run themselves";
         }
         // The key of the sign-in goes to the user's secrets and nowhere else. An assistant's command is kept with its words: in the session's transcript, and on the card or the line that says what was done.
         // Every value is looked at: an empty one is dropped before the setting is read, so the key can come after it.

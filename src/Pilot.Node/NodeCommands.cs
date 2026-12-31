@@ -2,6 +2,7 @@ using System.Globalization;
 using Microsoft.Extensions.Hosting;
 using Pilot.Contracts;
 using Pilot.Node.Flights;
+using Pilot.Node.Remote;
 using Pilot.Node.Sessions;
 using Pilot.Node.Updates;
 
@@ -245,6 +246,11 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
         if (command.Grant is not null && Standing.IsForThisMachineOnly(command))
         {
             return state.Complete(command, Standing.OnlyAt(Get<NodeOptions>().Machine, command.Verb));
+        }
+        // What came over a remote connection may do what is on its list and no more (#774). A card's button that was pressed there comes through here as what it runs, and is looked at again.
+        if (command.Remote is not null && RemoteRules.Refusal(command, _fromCard.Value is not null, state) is { } notRemotely)
+        {
+            return state.Complete(command, notRemotely);
         }
         // Who sends it decides what it may do (Standing): the lookout and a flight's session are fenced from what is the
         // person's alone (a merge or a landing by any route, a card's included; the node's settings and setup; a review posted to
@@ -942,6 +948,10 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
             return command.Grant is null
                 ? state.Complete(command, $"{command.Verb} is taken from another node of the fleet, under its grant")
                 : Get<AdmissionGate>().Handle(command);
+        }
+        if (RemoteSettings.Takes(command))
+        {
+            return await Get<RemoteSettings>().RunAsync(command, cancellationToken);
         }
         if (command.Verb == Verbs.Set)
         {
