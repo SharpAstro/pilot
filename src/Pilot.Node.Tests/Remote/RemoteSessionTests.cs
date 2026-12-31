@@ -339,6 +339,10 @@ public sealed class RemoteSessionTests
         { Verbs.NodeTarget, ["widget", "0", "git status`; git push"], "its command could not be shown to you as it is" },
         { Verbs.NodeTarget, ["widget", "0", "git status          ; git push"], "its command could not be shown to you as it is" },
         { Verbs.NodeTarget, ["widget", "0", "git status \u202Ehsup tig"], "its command could not be shown to you as it is" },
+        // No width at all, and a blank that is none.
+        { Verbs.NodeTarget, ["widget", "0", "git sta\u200Btus"], "its command could not be shown to you as it is" },
+        { Verbs.NodeTarget, ["widget", "0", "git status\U000E0068\U000E0069"], "its command could not be shown to you as it is" },
+        { Verbs.NodeTarget, ["widget", "0", "git\u3164status"], "its command could not be shown to you as it is" },
         { Verbs.NodeTarget, ["widget", "0", "echo " + new string('x', 300)], "its command could not be shown to you as it is" },
         { Verbs.NodeTarget, ["widget", "0", "dotnet test"], "dotnet test runs a whole test suite" },
     };
@@ -355,6 +359,18 @@ public sealed class RemoteSessionTests
         error.ShouldNotBeNull().ShouldStartWith(why);
         (away.Asked.Length, away.Jobs.Length).ShouldBe((0, 0));
         away.World.Audit[^1].ShouldContain("(refused, ");
+    }
+
+    [Theory]
+    [InlineData("git status -- \"Gr\u00FC\u00DFe.md\" && echo 100% | tee out\\log.txt")]
+    [InlineData("echo \u65E5\u672C\u8A9E e\u0301 \u20AC \U0001F680")]
+    public async Task WhatIsSeenIsAskedAboutInAnyLanguage(string line)
+    {
+        await using var away = await Away.StartAsync();
+
+        (await away.RunAsync(line)).Status.ShouldBe(202);
+
+        away.TheAsk.Detail.ShouldNotBeNull().ShouldContain($"`{line}`");
     }
 
     [Fact]

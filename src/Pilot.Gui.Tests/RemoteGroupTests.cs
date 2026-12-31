@@ -218,7 +218,8 @@ public sealed class RemoteGroupTests : IDisposable
         var shown = await ShowAsync(Inside, width, height: 1000);
         shown.Words().ShouldNotContain("Merge or land a flight");
         shown.Press("settings:remote:can");
-        shown.Words().ShouldContain("Needs your approval Run a job, which can be any command Merge or land a flight");
+        shown.Words().ShouldContain("Needs your approval Run a job, which can be any command Merge or land a flight Run failed checks again");
+        shown.Words().ShouldContain("View and cancel their own jobs");
         await CaptureAsync(shown, $"can-{width}");
 
         shown.Press("settings:audit:open");

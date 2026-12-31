@@ -365,8 +365,8 @@ internal sealed partial class SettingsView<TSurface>
     /// <summary>What a remote device can do, in three lists: what the node's rules say (<c>RemoteRules</c>), for the person.</summary>
     internal static readonly (string Title, string[] What)[] Can =
     [
-        ("Allowed", ["View flights, cards, sessions and decisions", "Message the watchtower", "Answer the cards that are for you"]),
-        ("Needs your approval", ["Run a job, which can be any command", "Merge or land a flight", "Answer a card that rings", "Update or restart pilot"]),
+        ("Allowed", ["View flights, cards, sessions and decisions", "Message the watchtower", "Answer the cards that are for you", "View and cancel their own jobs"]),
+        ("Needs your approval", ["Run a job, which can be any command", "Merge or land a flight", "Run failed checks again", "Answer a card that rings", "Update or restart pilot"]),
         ("Not allowed", ["Change settings or pair devices", "Read files, transcripts or this log"]),
     ];
 

@@ -120,9 +120,9 @@ internal static class RemoteRules
         {
             return Refused($"there is no repo or flight called {PlainText.Line(where, 60)} here");
         }
-        if (line.Length == 0 || line.Contains('`') || PlainText.Line(line, MostInLine) != line)
+        if (line.Length == 0 || line.Contains('`') || PlainText.Line(line, MostInLine) != line || !PlainText.IsAllSeen(line))
         {
-            return Refused($"its command could not be shown to you as it is: it has to be one line of at most {MostInLine} characters, with no backtick and no two blanks in a row");
+            return Refused($"its command could not be shown to you as it is: it has to be one line of at most {MostInLine} characters, with no backtick, no two blanks in a row and nothing that is not seen");
         }
         return JobRunner.WhyNot(line, folder) is { } never ? Refused(never)
             : Waits(new RemoteQuestion($"run a job in {flight?.Code ?? repo?.Name}") { Line = line, As = command with { Args = [folder, "0", line] }, ForSession = RemoteLeave.Jobs });

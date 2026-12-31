@@ -45,9 +45,9 @@ counts as your own word, so the watchtower does nothing on it that it may only d
 
 A request that is yours alone has a card at this computer, for five minutes: Allow it, Deny it, or Block this device. No
 device can answer it, and no assistant can either. The question is in pilot's own words. The one thing in it that the
-device wrote is the command of a job, which is shown whole and marked as such. It is one line of at most 300 characters,
-and names the repo or the flight that it runs in. What is done is what the card showed: when that changed meanwhile, the
-request is void.
+device wrote is the command of a job, which is shown whole and marked as such, with the repo or the flight that it runs in.
+It is one line of at most 300 characters, and a command with characters in it that nobody would see is refused. What is done
+is what the card showed: when that changed meanwhile, the request is void.
 
 A device gets three such cards and then one more every ten minutes. Once you have denied one, it is not asked for again
 for ten minutes.
