@@ -262,6 +262,66 @@ public sealed class WatchtowerRemoteControlTests : IDisposable
     }
 
     [Fact]
+    public async Task SignedInToTheFirstAccountAgainBeforeItsNextIdleItHasItsLinkBackAndIsNotRestarted()
+    {
+        SignIn("ada@example.org");
+        await UpWithLinkAsync();
+        await _tower.CurrentStream().ShouldNotBeNull().SendAsync("a long job", Ct);
+        await Until(() => Row().State == SessionState.Working, "the turn");
+        SignIn("bob@example.org");
+        await _tower.LookAsync(Ct);
+        Row().RemoteControlUrl.ShouldBeNull();
+
+        // Figures that a session of the first account wrote late are no sign-in.
+        _state.PutUsage(new UsageRow { Account = new AccountRow { Email = "ada@example.org", Organization = "Example" }, ReadAt = _time.GetUtcNow() });
+        await _tower.LookAsync(Ct);
+        Row().RemoteControlUrl.ShouldBeNull();
+
+        SignIn("ada@example.org");
+        await _tower.LookAsync(Ct);
+        Row().RemoteControlUrl.ShouldBe(Link);
+        _launcher.Process(0).Emit(Result);
+        await Until(() => Row().State == SessionState.Idle, "the turn's end");
+        await _tower.LookAsync(Ct);
+
+        (_launcher.Started.Count, Row().RemoteControlUrl).ShouldBe((1, Link));
+    }
+
+    [Fact]
+    public async Task WithNothingToWatchItGetsANewLinkToo()
+    {
+        SignIn("ada@example.org");
+        await UpWithLinkAsync();
+        _state.PutFlight(_state.Flights().ShouldHaveSingleItem() with { State = FlightState.Landed });
+        _tower.Keeping().ShouldBeNull();
+        await _tower.LookAsync(Ct);
+        _launcher.Started.Count.ShouldBe(1);
+
+        SignIn("bob@example.org");
+        await _tower.LookAsync(Ct);
+
+        (_launcher.Started.Count, Row().RemoteControlUrl).ShouldBe((2, null));
+    }
+
+    [Fact]
+    public async Task WhileTheMachineIsMadeReadyToRebootTheRestartWaits()
+    {
+        SignIn("ada@example.org");
+        await UpWithLinkAsync();
+        var hold = new RebootHold();
+        _tower.Gate = new StartGate(_state, _time) { Reboot = hold };
+        hold.Set(_time.GetUtcNow());
+
+        SignIn("bob@example.org");
+        await _tower.LookAsync(Ct);
+        (_launcher.Started.Count, Row().RemoteControlUrl).ShouldBe((1, null));
+
+        hold.Set(null);
+        await _tower.LookAsync(Ct);
+        _launcher.Started.Count.ShouldBe(2);
+    }
+
+    [Fact]
     public async Task TheSameAccountOrNoneOnRecordChangesNothing()
     {
         SignIn("ada@example.org");

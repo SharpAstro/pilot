@@ -227,6 +227,31 @@ public sealed class WatchtowerModelSwitchTests : IDisposable
     }
 
     [Fact]
+    public async Task ARestartForAnotherClaudeAccountIsNoSwitchAndOneStillToComeIsToldAsEver()
+    {
+        var login = new AccountRow { Email = "ada@example.org", Organization = "Example" };
+        _tower.Account = () => login;
+        await UpAndIdleAsync();
+        SwitchTo("opus-high").Ok.ShouldBeTrue();
+
+        login = new AccountRow { Email = "bob@example.org", Organization = "Example" };
+        _state.PutUsage(new UsageRow { Account = login, ReadAt = _time.GetUtcNow() });
+        await _tower.LookAsync(Ct);
+
+        _launcher.Started.Count.ShouldBe(2);
+        RanOn(_launcher.Started[1].Arguments, "sonnet", "medium");
+        _launcher.Process(1).Said.ShouldBeEmpty();
+        _launcher.Process(1).Emit(Init(_launcher.SessionOf(1)));
+        await Until(() => Row().State == SessionState.Idle, "it to be up again");
+
+        await _tower.LookAsync(Ct);
+
+        _launcher.Started.Count.ShouldBe(3);
+        RanOn(_launcher.Started[2].Arguments, "opus", "high");
+        _launcher.Process(2).Said.ShouldHaveSingleItem().ShouldContain("because gui switched your model");
+    }
+
+    [Fact]
     public async Task ACrashResumeStartsWithTheSwitchedPair()
     {
         await UpAndIdleAsync();

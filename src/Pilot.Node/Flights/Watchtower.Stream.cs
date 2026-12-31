@@ -548,7 +548,11 @@ public sealed partial class Watchtower : IStreamRoute
     }
 
     /// <summary>What a stream watchtower that ended with nobody asking is resumed as: its row, session and history.</summary>
-    private sealed record StreamResume(string RowId, string SessionId, DateTimeOffset StartedAt, string[] Earlier, StreamEntry? Entry);
+    private sealed record StreamResume(string RowId, string SessionId, DateTimeOffset StartedAt, string[] Earlier, StreamEntry? Entry)
+    {
+        /// <summary>Whether it goes on with the model and effort it ran on, whatever the settings say by now.</summary>
+        public bool KeepsModel { get; init; }
+    }
 
     /// <summary>
     /// The stream session to resume, when there is one: <paramref name="row"/> is one that ended with nobody asking (a crash), or there is
@@ -666,7 +670,7 @@ public sealed partial class Watchtower : IStreamRoute
         }
         // The model and effort are the setting's as of now, not those the process ran on: a restart after a changed setting runs on the new ones.
         var wanted = plan.Entry?.Start ?? StreamStartOf("", SessionStartReasons.WatchtowerStart);
-        var start = Prepare(Models.Model(RoleModels.Watchtower) is { } model ? wanted with { Model = model, Effort = Models.Effort(RoleModels.Watchtower) } : wanted);
+        var start = Prepare(!plan.KeepsModel && Models.Model(RoleModels.Watchtower) is { } model ? wanted with { Model = model, Effort = Models.Effort(RoleModels.Watchtower) } : wanted);
         var fresh = Launch(start, plan.SessionId, plan.RowId, plan.StartedAt, plan.Earlier, plan.Entry?.Books);
         if (plan.Entry?.Session is { } old)
         {
@@ -756,8 +760,35 @@ public sealed partial class Watchtower : IStreamRoute
     public Func<AccountRow?>? Account { get; set; }
 
     /// <summary>
-    /// Whether this machine was signed in to another Claude account since the process of <paramref name="row"/> started. Its link in the Claude app is the old account's then, and the new one cannot open it: it is
-    /// taken off the row at once. The node's figures name the account every minute, and only when that is another one is Claude Code's file read again.
+    /// Restarts an idle stream watchtower once this machine is signed in to another Claude account: a process that starts now reads the login of now, so its link in the Claude app is the new account's. It is told
+    /// nothing and takes no turn, so no usage limit holds it. A reboot that was asked for does. Whether it was tried, which is all that this look does then.
+    /// </summary>
+    private async Task<bool> FollowAccountAsync(SessionRow row, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        if (Streams is null || !IsSignedInAnew(row) || row.State != SessionState.Idle || now < _nextTry || Gate.Reboot?.Stands == true)
+        {
+            return false;
+        }
+        const string change = "this machine is signed in to another Claude account now, and its link was the old one's";
+        try
+        {
+            if (await RelaunchAsync(row, change, say: null, cancellationToken))
+            {
+                await Error.WriteLineAsync($"watchtower: restarted the stream session {row.Id} for a new link in the Claude app: {change}");
+            }
+        }
+        catch (Exception ex) when (ex is IOException or InvalidOperationException or System.ComponentModel.Win32Exception)
+        {
+            _nextTry = now + RetryAfter;
+            RaiseDown("The watchtower could not restart under the new Claude account", $"{ex.Message}; the node tries again in {RetryAfter.TotalMinutes:0} minutes");
+        }
+        return true;
+    }
+
+    /// <summary>
+    /// Whether this machine is signed in to another Claude account than when the process of <paramref name="row"/> started. Its link in the Claude app is the old account's then, and the new one cannot open it: it is
+    /// taken off the row at once, and is back there when the first account is signed in again before the restart. The node's figures name the account every minute, and Claude Code's file is only read again when
+    /// they name another one, or while the link is off.
     /// </summary>
     private bool IsSignedInAnew(SessionRow row)
     {
@@ -769,16 +800,17 @@ public sealed partial class Watchtower : IStreamRoute
                 return false;
             }
         }
-        if (entry.Account is not { } was || state.Usage()?.Account is not { } seen || IsSame(was, seen) || Account?.Invoke() is not { } now || IsSame(was, now))
+        if (entry.Account is not { } was || state.Usage()?.Account is not { } seen || (IsSame(was, seen) && !entry.IsLinkOld ? seen : Account?.Invoke()) is not { } now)
         {
             return false;
         }
-        if (!entry.IsLinkOld)
+        var isOld = !IsSame(was, now);
+        if (entry.IsLinkOld != isOld)
         {
-            entry.IsLinkOld = true;
+            entry.IsLinkOld = isOld;
             Publish(entry);
         }
-        return true;
+        return isOld;
 
         static bool IsSame(AccountRow one, AccountRow other) => string.Equals(one.Email, other.Email, StringComparison.OrdinalIgnoreCase) && string.Equals(one.Organization, other.Organization, StringComparison.Ordinal);
     }
@@ -799,7 +831,7 @@ public sealed partial class Watchtower : IStreamRoute
     /// Restarts the process of an idle stream watchtower, on <c>--resume</c> of its own session so the conversation goes on. Never mid-turn and never with an ask open; false when it did not, and why in
     /// <see cref="Error"/>.
     /// </summary>
-    /// <param name="say">What it is told once it is up; null for nothing, which costs no turn.</param>
+    /// <param name="say">What it is told once it is up; null for nothing, which costs no turn. It goes on with the model it ran on then, as it is told of a new one: a switch still to come is left to come.</param>
     private async Task<bool> RelaunchAsync(SessionRow row, string why, Func<StreamEntry, string>? say, CancellationToken cancellationToken)
     {
         await _streamGate.WaitAsync(cancellationToken);
@@ -820,7 +852,7 @@ public sealed partial class Watchtower : IStreamRoute
             }
             // The reader reports the exit as requested before this returns.
             await session.DisposeAsync();
-            var fresh = await ResumeLockedAsync(new StreamResume(entry.RowId, session.SessionId, entry.StartedAt, [.. entry.Earlier], entry), why, cancellationToken);
+            var fresh = await ResumeLockedAsync(new StreamResume(entry.RowId, session.SessionId, entry.StartedAt, [.. entry.Earlier], entry) { KeepsModel = say is null }, why, cancellationToken);
             Gate.Taken(WatchtowerGateKey);
             if (say is not null)
             {
