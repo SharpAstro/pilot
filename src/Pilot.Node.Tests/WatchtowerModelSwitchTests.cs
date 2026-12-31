@@ -94,10 +94,7 @@ public sealed class WatchtowerModelSwitchTests : IDisposable
     public void Dispose()
     {
         _profile.Dispose();
-        if (Directory.Exists(_data))
-        {
-            Directory.Delete(_data, recursive: true);
-        }
+        TestDirs.DeleteTree(_data);
     }
 
     private async Task<CommandResult> Run(CommandRequest command, CancellationToken cancellationToken)

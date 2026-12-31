@@ -177,10 +177,7 @@ public sealed class WatchtowerStreamTests : IDisposable
     public void Dispose()
     {
         _profile.Dispose();
-        if (Directory.Exists(_data))
-        {
-            Directory.Delete(_data, recursive: true);
-        }
+        TestDirs.DeleteTree(_data);
     }
 
     private readonly List<CommandRequest> _commands = [];
