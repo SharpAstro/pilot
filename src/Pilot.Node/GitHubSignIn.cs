@@ -80,8 +80,9 @@ public sealed class GitHubSignIn(UserSecrets secrets, string? builtIn, Func<Canc
 
     private bool HasKey => ReadKey() is not null;
 
-    // For a person whose key Google refuses.
-    private string RightKey => Read(KeyEntry) is null ? "An update of pilot may bring a newer key" : "Is the setting Sign-in key the right one?";
+    // What to do about a refusal, for one that is about the key by Google's own words ("API key not valid. ..."). Any other, such as GitHub's of pilot's app there, is not put right by another key.
+    private string AboutKey(string refusal) => !refusal.Replace('_', ' ').Contains("API key", StringComparison.OrdinalIgnoreCase) ? ""
+        : Read(KeyEntry) is null ? ". An update of pilot may bring a newer key" : ". Is the setting Sign-in key the right one?";
 
     /// <summary>The row of the setup checklist, once Google was asked about the login where that is due.</summary>
     public async Task<SetupCheck> CheckAsync(CancellationToken cancellationToken)
@@ -115,7 +116,7 @@ public sealed class GitHubSignIn(UserSecrets secrets, string? builtIn, Func<Canc
                 return _found switch
                 {
                     _ when !HasKey => row with { Line = $"{who}, but its key is gone: {KeySetting}", Also = signedOut },
-                    SignInProblem.Refused => row with { Line = $"{who}, and Google refuses it now ({_foundDetail}). {RightKey}", Also = signedOut },
+                    SignInProblem.Refused => row with { Line = $"{who}, and Google refuses it now ({_foundDetail}){AboutKey(_foundDetail)}", Also = signedOut },
                     SignInProblem.Unreachable => row with { Ok = true, Line = $"{who}. Google did not answer just now", Also = signedOut },
                     _ => row with { Ok = true, Line = who, Also = signedOut },
                 };
@@ -233,7 +234,7 @@ public sealed class GitHubSignIn(UserSecrets secrets, string? builtIn, Func<Canc
                 SignInProblem.Declined => "it was cancelled at GitHub",
                 SignInProblem.Expired => "nobody entered the code in time",
                 SignInProblem.Unreachable => "GitHub said yes, and Google did not answer in time: sign in again",
-                _ => $"it was refused ({signedIn.Detail}). {RightKey}",
+                _ => $"it was refused ({signedIn.Detail}){AboutKey(signedIn.Detail)}",
             };
             lock (_gate)
             {
