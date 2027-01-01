@@ -54,6 +54,7 @@ internal static class CardKindCatalog
     private const string PrReviewsFixClaim = "Flights/PrReviews.FixClaim.cs";
     private const string PrReviewsFixerRounds = "Flights/PrReviews.FixerRounds.cs";
     private const string PrReviewsFixerUntouched = "Flights/PrReviews.FixerUntouched.cs";
+    private const string PrReviewsUnreadHead = "Flights/PrReviews.UnreadHead.cs";
     private const string PrReviewsFixerUnderReview = "Flights/PrReviews.FixerUnderReview.cs";
     private const string PrReviewsFixerDesign = "Flights/PrReviews.FixerDesign.cs";
     private const string PrReviewsFixerQueued = "Flights/PrReviews.FixerQueued.cs";
@@ -255,7 +256,7 @@ internal static class CardKindCatalog
         new("pr-review-ready", "ForYou", [PrReviewsVerdicts, PrReviewsSweep], "PrReviewTests.OnlyTheReviewersVerdictRaisesTheCardAndTheWorktreeGoesWhenTheCardCloses"),
         new("pr-points-waiting", "ForYou", [PrReviewsPointsFixer], "PointsWaitingCardTests.PointsWithNoFixerPastASweepRaiseOneCardThatNamesTheHold"),
         new("pr-review-waiting", "Handled|ForYou", [Reviews, PrReviewsSweep, "Flights/PrReviews.Reboot.cs"], "AdmissionReviewTests.APrReviewAtTheOpusCapAnswersQueuedLeavesOneHandledCardAndStartsOnTheSweepAndSaysItOnce"),
-        new("pr-fix-pushed-unreviewed", "ForYou", [PrReviewsFixerRounds, PrReviewsFixerUntouched, PrReviewsFixerHold], "PrRecheckTests.TheFixersPushWhoseReviewCouldNotStartStaysAnOpenCardAfterTheSweep", NodePressed: true),
+        new("pr-fix-pushed-unreviewed", "ForYou", [PrReviewsFixerRounds, PrReviewsFixerUntouched, PrReviewsFixerHold, PrReviewsUnreadHead], "PrRecheckTests.TheFixersPushWhoseReviewCouldNotStartStaysAnOpenCardAfterTheSweep", NodePressed: true),
         new("pr-fixer-work-held", "ForYou", [PrReviewsFixerHold, PrReviewsFixerQueued], "FixerHoldTests.FilesLeftUncommittedInTheFixWorktreeHoldThePrWithOneCard"),
         new("pr-fixer-work-patched", "Handled", [PrReviewsFixerHold], "FixerWorkPatchTests.TheHeldCardOffersKeepAsAPatchAndTheVerbWritesBothFilesRemovesTheFolderAndTheNextSweepsQueueThePr"),
         new("pr-review-started", "Handled", [PrReviewsStart], "PrReviewTests.APrInARepoWithACloneIsReviewedInThatClonePinnedAtItsHead"),
@@ -284,7 +285,7 @@ internal static class CardKindCatalog
         new("pr-fix-follow-up-conflict", "ForYou", [PrReviewsFixerRounds], "FixFollowUpTests.FixerCommitsThatConflictWithMainRaiseAForYouCardAndPushNothing"),
         new("pr-fix-follow-up-settled", "Handled", [PrReviewsFixerRounds], "FixFollowUpTests.AFixerCommitWhosePatchIsOnMainUnderAnotherShaOpensNoPrAndLeavesOnlyAHandledLine"),
         new("pr-fix-queued", "Handled", [PrReviewsFixerQueued], "PrFixQueuedTests.AnEndedFixerOfAQueuedPrIsNotResumedAndLeavesOneHandledLineNamingItsCommit"),
-        new("pr-fixer-finished", "Handled", [PrReviewsFixerRounds, PrReviewsFixerUnderReview], "IdleFixerTests.AnIdleFixerAfterAPushedAndApprovedRoundIsEndedWithOnlyAHandledLineAndNoCardToAnswer"),
+        new("pr-fixer-finished", "Handled", [PrReviewsFixerRounds, PrReviewsFixerUnderReview, PrReviewsUnreadHead], "IdleFixerTests.AnIdleFixerAfterAPushedAndApprovedRoundIsEndedWithOnlyAHandledLineAndNoCardToAnswer"),
         new("pr-fix-head-moved", "ForYou", [PrReviewsFixer, PrReviewsFixerRounds], "IdleFixerTests.AHeadSomeoneElseMovedUnderTheFixerStopsItRaisesACardAndStartsNoReview"),
         new("pr-closed-issue", "ForYou", ["Flights/PrReviews.ClosedIssue.cs"], "PrClosedIssueTests.AllIssuesClosedFlagsOnceAndNamesThePrAndTheIssue"),
         new("pr-review-queue-dropped", "ForYou", ["Flights/PrReviews.QueueDrop.cs"], "PrReviewQueueDropTests.AFirstFailedChecksDropOnATestThePrDoesNotTouchIsQueuedAgainOnceAndASecondAtTheHeadRaisesOneCard"),
