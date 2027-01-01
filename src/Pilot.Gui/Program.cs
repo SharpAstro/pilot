@@ -920,6 +920,12 @@ if (feed is not null && client is not null && clients is not null)
         Note($"pilot-gui: restart watchtower: {refused ?? "restarted"}");
         return refused;
     };
+    chrome.Chat.OnStart = async () =>
+    {
+        var refused = await ChatCommands.StartWatchtowerAsync(client, GuiSay.Who, cts.Token);
+        Note($"pilot-gui: start watchtower: {refused ?? "started"}");
+        return refused;
+    };
     chrome.Chat.Track = (run, what) => tracker.Run(run, what);
     // The Ideas page: every button is an idea verb on this window's node; a question about an idea (which repo, which version) is
     // answered through the card's own answer, as the panel's buttons are.

@@ -62,6 +62,12 @@ internal sealed record CardsScreen(IReadOnlyList<CardRow> Open, IReadOnlyList<Ca
     /// <summary>True while the node is sending the history an in-play snapshot left out, so the page says so in words (no spinner).</summary>
     public bool HistoryComing { get; init; }
 
+    /// <summary>
+    /// How this window's node says its watchtower stands while it does not run (<see cref="WatchtowerHealth.Down"/>, #2301); null
+    /// while it runs, and from a node that says none.
+    /// </summary>
+    public WatchtowerDown? Down { get; init; }
+
     /// <summary>How long a card whose PR merged stays on the panel reading Merged, after the node closed it.</summary>
     public static readonly TimeSpan MergedLinger = TimeSpan.FromSeconds(6);
 
@@ -225,6 +231,8 @@ internal sealed record CardsScreen(IReadOnlyList<CardRow> Open, IReadOnlyList<Ca
         return (new CardsScreen(open, Handled, Watchtower)
         {
             _nodes = nodes, _summary = Summary, Merged = [.. Merged.Where(c => !mergedHere.Contains(c))], MergedHere = mergedHere, Held = Held, Hidden = Hidden, Pairings = Pairings,
+            // The words of a watchtower that does not run change the head's height, so they are held with the order.
+            Down = held.Down,
         }, waiting, closed);
     }
 
@@ -266,13 +274,13 @@ internal sealed record CardsScreen(IReadOnlyList<CardRow> Open, IReadOnlyList<Ca
         }
         return new CardsScreen([.. Open.Where(c => !keys.Contains(KeyOf(c)))], Handled, Watchtower)
         {
-            _nodes = _nodes, _summary = _summary, Merged = Merged, MergedHere = MergedHere, Held = Held, Pairings = Pairings,
+            _nodes = _nodes, _summary = _summary, Merged = Merged, MergedHere = MergedHere, Held = Held, Pairings = Pairings, Down = Down,
             Hidden = new HashSet<(string?, string)>(Hidden.Concat(Open.Where(c => keys.Contains(KeyOf(c))).Select(KeyOf))),
         };
     }
 
     /// <summary>Whether the panel has anything to show: the watchtower, an open card or a handled line. Empty, it takes no room.</summary>
-    public bool HasAny => Watchtower is not null || Open.Count > 0 || Handled.Count > 0 || Merged.Count > 0 || Held.Count > 0;
+    public bool HasAny => Watchtower is not null || Down is not null || Open.Count > 0 || Handled.Count > 0 || Merged.Count > 0 || Held.Count > 0;
 
     /// <summary>The panel's head: <c>2 ringing · 1 for you</c>, or <c>Nothing waits on you</c>.</summary>
     public string Summary
@@ -1029,18 +1037,40 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
         };
     }
 
-    /// <summary>The watchtower's block while none runs: as tall as a running one's, so the cards stay where they are.</summary>
-    private static List<Layout.Node> NoWatchtower() =>
-    [
-        Layout.Builder.HStack(
-                Layout.Builder.Text("Watchtower", 18f, Dim).Selectable().WAuto(),
-                Layout.Builder.Spacer().WStar(),
-                Layout.Builder.Text("not running", 12f, Dim, TextAlign.Far).WStarUpToContent().Whole("not running"))
-            .RowH(30f),
-        Layout.Builder.Spacer().RowH(18f),
-        Layout.Builder.Spacer().RowH(20f),
-        Layout.Builder.Spacer().RowH(10f),
-    ];
+    /// <summary>
+    /// The watchtower's block while none runs: as tall as a running one's, so the cards stay where they are. A node that says how it
+    /// stands (<paramref name="said"/>, #2301) has its words under the name, wrapped whole, in place of "not running"; the block grows
+    /// only where they need more than its two lines.
+    /// </summary>
+    private static List<Layout.Node> NoWatchtower(string? said)
+    {
+        var name = Layout.Builder.Text("Watchtower", 18f, Dim).Selectable().WAuto();
+        if (said is null)
+        {
+            return
+            [
+                Layout.Builder.HStack(
+                        name,
+                        Layout.Builder.Spacer().WStar(),
+                        Layout.Builder.Text("not running", 12f, Dim, TextAlign.Far).WStarUpToContent().Whole("not running"))
+                    .RowH(30f),
+                Layout.Builder.Spacer().RowH(18f),
+                Layout.Builder.Spacer().RowH(20f),
+                Layout.Builder.Spacer().RowH(10f),
+            ];
+        }
+        return
+        [
+            Layout.Builder.HStack(name, Layout.Builder.Spacer().WStar()).RowH(30f),
+            // As tall as the name line and the link's row of a running one, or as tall as the words where they are longer.
+            Layout.Builder.HStack(WrappedProse.Of(said, 12f, Palette.Current.Bright), Layout.Builder.Spacer().WFixed(0f).HFixed(38f)).WStar().HAuto(),
+            Layout.Builder.Spacer().RowH(10f),
+        ];
+    }
+
+    // The node's words for a watchtower that does not run, the chat's own; null while it runs and from a node that says none.
+    private string? DownSaid(CardsScreen screen) =>
+        screen.Down is { } down ? Pilot.Commands.WatchtowerWords.Sentence(down, Clock(), PageTime.Zone) : null;
 
     // What a button's press is doing, by card id: working with the node, refused in its words. One helper for every button that asks the node.
     // Known gap (pilot#922): the key is the card id alone, so with two nodes that share an id a refusal or a working press on one shows on
@@ -1382,7 +1412,11 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
     private Layout.Node Foot(CardsScreen screen)
     {
         var rows = new List<Layout.Node> { Layout.Builder.Spacer().RowH(6f) };
-        if (screen.Watchtower is null)
+        if (DownSaid(screen) is { } said)
+        {
+            rows.Add(WrappedProse.Of(said, 11f, Ring));
+        }
+        else if (screen.Watchtower is null)
         {
             rows.Add(Layout.Builder.Text("no watchtower is running; a message starts one", 10f, Ring).Selectable().RowH(16f));
         }
@@ -1523,7 +1557,9 @@ internal sealed class CardsView<TSurface>(Renderer<TSurface> renderer) : PilotWi
         System.Collections.Immutable.ImmutableInterlocked.Update(ref _detailOpen, open => open.Any(id => !here.Contains(id)) ? open.Intersect(here) : open);
         System.Collections.Immutable.ImmutableInterlocked.Update(ref _textOpen, open => open.Any(k => !here.Contains(k[(k.IndexOf(':') + 1)..])) ? open.Except(open.Where(k => !here.Contains(k[(k.IndexOf(':') + 1)..]))) : open);
         DropStaleRefusals(screen);
-        var blocks = screen.Watchtower is { } tower ? Watchtower(tower) : NoWatchtower();
+        // One that has ended says nothing about what comes: the node's words take its block.
+        var down = DownSaid(screen);
+        var blocks = down is null && screen.Watchtower is { } tower ? Watchtower(tower) : NoWatchtower(down);
         blocks.Add(Layout.Builder.Text("For you", 18f, Bright).Selectable().RowH(30f));
         blocks.Add(_waiting.Count == 0
             ? Layout.Builder.Text(screen.Summary, 12f, Dim).Selectable().RowH(20f)

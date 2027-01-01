@@ -1,3 +1,4 @@
+using Pilot.Commands;
 using Pilot.Contracts;
 
 namespace Pilot.Node.Flights;
@@ -99,6 +100,12 @@ public sealed partial class Watchtower(
 
     /// <summary>The Handled card that says its start waits for the 5-hour window.</summary>
     public const string Waits = "watchtower-waits";
+
+    /// <summary>What a held start is called on its <see cref="Waits"/> card.</summary>
+    internal const string StartWaits = "The watchtower waits to start";
+
+    /// <summary>The summary of the <see cref="Waits"/> card of one that runs and waits to restart on its new model.</summary>
+    internal const string RestartWaitsSummary = "The watchtower waits to restart on its new model. It runs on the old one until what holds the restart is over.";
 
     /// <summary>The key the start gate says the watchtower's held start under, and the key its start ends the line of.</summary>
     internal const string WatchtowerGateKey = "watchtower";
@@ -641,6 +648,7 @@ public sealed partial class Watchtower(
             LastEndedBecause = lastEnded,
             Churning = churning,
             Summary = summary,
+            Down = DownNow(),
         };
     }
 
@@ -790,6 +798,8 @@ public sealed partial class Watchtower(
         string.Join(' ', (text ?? "").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)).ToLowerInvariant();
 
     private DateTimeOffset? _wokeAt;
+    // The row a say resumed in place at _wokeAt, once it went through: the listing may show it ended a moment longer.
+    private string? _wokeIn;
 
     private static bool Live(SessionRow row) => row.State is SessionState.Working or SessionState.Waiting or SessionState.Idle;
 
@@ -867,8 +877,16 @@ public sealed partial class Watchtower(
                 return;
             }
 
+            // A stream watchtower that ended with nobody asking it to (a crash, or a node that went).
+            var unasked = Streams is null ? null : StreamToResume(row);
             if (watching is null)
             {
+                if (unasked is not null && IsBriefCurrent)
+                {
+                    // Its person may reach it in the Claude app alone, and resumed it takes no turn until told something.
+                    await ResumeAfterEndAsync(unasked, "nothing to watch yet", now, cancellationToken);
+                    return;
+                }
                 // Nothing to watch: none is started, and an idle one goes once it has been quiet long enough.
                 // A stream watchtower is never stopped for being quiet: it keeps its warm prompt cache, and idle it costs nothing (PIL855).
                 if (Streams is null && row is { State: SessionState.Idle } && now - _watchingAt >= QuietFor)
@@ -911,18 +929,18 @@ public sealed partial class Watchtower(
                         return;
                     }
                 }
-                if (Streams is not null && StreamToResume(row) is { } dead)
+                if (unasked is not null && IsBriefCurrent)
                 {
-                    // A stream watchtower that ended with nobody asking it to (a crash, or a node that went): its conversation goes on, on
-                    // --resume of the same session, never a fresh brief. One that dies at once is counted as a failed start (RetryAfter, ParkAfter).
-                    await ResumeAfterEndAsync(dead, watching, now, cancellationToken);
+                    // Its conversation goes on, on --resume of the same session, never a fresh brief. One that dies at once is counted as
+                    // a failed start (RetryAfter, ParkAfter).
+                    await ResumeAfterEndAsync(unasked, watching, now, cancellationToken);
                     return;
                 }
                 // One that ended (its turn over, or stopped when quiet) on the brief it has: with cards untold and its cache warm the
                 // say resumes it in place; otherwise a fresh one is started below, since something keeps it. That start costs a cold
                 // read of the brief (SE1 began 83 in a day on 2026-10-25 when sessions ended after each turn), so watch the start count
                 // in pilot status's send timings on a node like that.
-                if (Streams is null && row is { State: SessionState.Ended } && Briefed() == BriefFingerprint() && row.Id != _resumeRefused)
+                if (Streams is null && row is { State: SessionState.Ended } && IsBriefCurrent && row.Id != _resumeRefused)
                 {
                     // Past the check above, something keeps it (a flight in the air, or a connected UI), so one that is not live is
                     // started with no card to wait for: chatting never waits for a cold start (PIL584). With cards untold and its cache
@@ -939,7 +957,13 @@ public sealed partial class Watchtower(
                         _job = row.Id;
                         _wokeAt = now;
                         var runsBefore = _sayRuns;
-                        if (await TellNewCardsAsync(row, cancellationToken) == false)
+                        bool? told;
+                        using (UnderWay())
+                        {
+                            told = await TellNewCardsAsync(row, cancellationToken);
+                            _wokeIn = told == true ? row.Id : null;
+                        }
+                        if (told == false)
                         {
                             if (!_lastSayTransient)
                             {
@@ -975,8 +999,9 @@ public sealed partial class Watchtower(
                     }
                 }
                 // Kept by the node by itself, so held while the 5-hour window is spent, and started by the next look once it has reset;
-                // a restart asked for (restart-watchtower, or the card's button) is a person's, and goes ahead.
-                if (now >= _nextTry && !Gate.Hold(WatchtowerGateKey, Models.StartLimit, Models.WeekLimit, Waits, Verbs.WatchtowerTarget, "The watchtower waits to start", model: Models.Model(RoleModels.Watchtower)))
+                // a restart asked for (restart-watchtower, or the card's button) is a person's, and goes ahead. One that ended unasked
+                // and is here for its changed brief starts at once, under the hold a resume of it would have had (#2301).
+                if (now >= _nextTry && !(unasked is not null ? HoldsComeBack() : Gate.Hold(WatchtowerGateKey, Models.StartLimit, Models.WeekLimit, Waits, Verbs.WatchtowerTarget, StartWaits, model: Models.Model(RoleModels.Watchtower))))
                 {
                     var lost = _transientWhy is { } cause && row is not null && row.Id == _resumeRefused ? $"{watching}, and the last one ended and {cause}" : null;
                     _transientWhy = null;
@@ -990,7 +1015,7 @@ public sealed partial class Watchtower(
                 state.CloseCardsAbout(Verbs.WatchtowerTarget, "it is running", Down);
             }
             ClearFailures();
-            if (Briefed() != BriefFingerprint())
+            if (!IsBriefCurrent)
             {
                 // A say would resume it on its old brief: a fresh one is told the new. A start that failed is tried again
                 // after the retry time, as any other start is, not stopped and started on every look.
@@ -1027,7 +1052,7 @@ public sealed partial class Watchtower(
         }
         finally
         {
-            _one.Release();
+            NoteDownAndRelease();
         }
     }
 
@@ -1065,15 +1090,6 @@ public sealed partial class Watchtower(
 
     /// <summary>Whether the watchtower has a row that is working, waiting or idle now (an ended one is not live).</summary>
     public bool IsLive() => Current() is { } row && Live(row);
-
-    /// <summary>The target a <c>tell</c> goes to: the watchtower's row, or why there is none to tell.</summary>
-    public (string? Target, string? Error) TellTarget()
-    {
-        var row = Current();
-        return row is not null && (Live(row) || row.State == SessionState.Ended)
-            ? (Verbs.SessionTarget(row.Id), null)
-            : (null, options.Watchtower ? "the watchtower is not running; the node is starting one" : "this node keeps no watchtower (--no-watchtower)");
-    }
 
     private async Task StoppedAsync(SessionRow row, string error, DateTimeOffset now, CancellationToken cancellationToken)
     {
@@ -1213,6 +1229,8 @@ public sealed partial class Watchtower(
 
     private async Task<bool> StartLockedAsync(string why, CancellationToken cancellationToken, SessionRow? replacing)
     {
+        // Under way from here until it is up or has failed: disposed as this returns, after all is noted of it.
+        using var starting = UnderWay();
         if (replacing is not null)
         {
             // Never taken as current again, ended or not. An idle one is ended now, through the node's end-session path (stop confirmed,

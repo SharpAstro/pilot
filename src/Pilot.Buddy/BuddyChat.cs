@@ -102,6 +102,12 @@ public sealed class BuddyChat(IBuddyNode node, IGuiHandOff gui, Func<string?> di
     /// <summary>Why the input is disabled (watchtower down, node not answering), else null. The input is drawn with this text, never hidden.</summary>
     public string? DisabledReason => disabledReason();
 
+    /// <summary>Where <see cref="Notice"/> comes from; none says nothing.</summary>
+    public Func<string?> NoticeFrom { get; init; } = () => null;
+
+    /// <summary>What is said over an input that takes words (a watchtower that does not run and that a message starts); null with none.</summary>
+    public string? Notice => NoticeFrom();
+
     /// <summary>Whether Enter would send.</summary>
     public bool CanSend => DisabledReason is null && _input.Trim().Length > 0 && Composing.Text.Length == 0;
 

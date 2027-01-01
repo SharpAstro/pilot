@@ -201,7 +201,7 @@ public sealed class ChoiceCosts(SpendLedger ledger, RoleModels models, TimeProvi
         Verbs.PlanFlight or Verbs.PlanLeg or Verbs.PlanIdea => "planner",
         Verbs.StartReview or Verbs.ReviewPr => "reviewer",
         Verbs.FixPr or Verbs.AllowRound or Verbs.KeepFixPatch => "fixer",
-        Verbs.RestartWatchtower => "watchtower",
+        Verbs.RestartWatchtower or Verbs.StartWatchtower => "watchtower",
         _ => null,
     };
 

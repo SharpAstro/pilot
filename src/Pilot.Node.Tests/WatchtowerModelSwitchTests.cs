@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging.Abstractions;
+using Pilot.Commands;
 using Pilot.Contracts;
 using Pilot.Node.Flights;
 using Pilot.Node.Sessions;
@@ -259,7 +260,11 @@ public sealed class WatchtowerModelSwitchTests : IDisposable
         SwitchTo("opus-high").Ok.ShouldBeTrue();
         await _tower.LookAsync(Ct);
         CardRow[] Waits() => [.. _state.Cards().Where(c => c.Title.StartsWith("The watchtower waits to restart", StringComparison.Ordinal))];
-        Waits().ShouldHaveSingleItem();
+        // It runs meanwhile, so its card says nothing of a start, of the node's or by a message.
+        var summary = Waits().ShouldHaveSingleItem().Summary.ShouldNotBeNull();
+        summary.ShouldStartWith("The watchtower waits to restart on its new model.");
+        summary.ShouldNotContain("waits to start");
+        summary.ShouldNotContain(WatchtowerWords.MessageStarts);
 
         login = new AccountRow { Email = "bob@example.org", Organization = "Example" };
         _state.PutUsage(new UsageRow { Account = login, FiveHour = spent, ReadAt = _time.GetUtcNow() });

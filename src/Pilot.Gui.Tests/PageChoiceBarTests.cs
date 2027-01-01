@@ -14,7 +14,7 @@ namespace Pilot.Gui.Tests;
 /// middle with what is beside it. CPU-rendered from fakes; nothing waits on a clock.
 ///
 /// Every other one-of-few HeaderPill row was searched for (src/Pilot.Ui): none is left. What stays a button or switch: Refresh, Sync, Archive
-/// landed, Clear, Open transcript, Jump to end, Fleet chat, the chat's restart confirm pair and New watchtower (actions); ReposView "All repos"
+/// landed, Clear, Open transcript, Jump to end, Fleet chat, the chat's restart confirm pair, New watchtower and Start it now (actions); ReposView "All repos"
 /// and SessionsView "Show archived" (on/off switches); SessionsView.NodeButton (an action on a node); the PriorityPicker (a dropdown menu of a
 /// row's field, not a header row, which opens a list).
 /// </summary>

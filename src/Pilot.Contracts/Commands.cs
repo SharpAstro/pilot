@@ -1524,6 +1524,9 @@ public static class Verbs
     /// <summary><c>restart-watchtower watchtower [why…]</c>: stops the watchtower and starts a fresh one, briefed from the node's state.</summary>
     public const string RestartWatchtower = "restart-watchtower";
 
+    /// <summary><c>start-watchtower watchtower</c>: starts the watchtower where it does not run, going on with its conversation; one that runs is left as it is (#2301).</summary>
+    public const string StartWatchtower = "start-watchtower";
+
     /// <summary>
     /// <c>raise &lt;subject&gt; ring|for-you|handled &lt;title&gt; [detail…]</c>: a card about the subject (the node, a flight,
     /// a leg, a session), from whoever raises it: how the watchtower flags what needs the controller, and logs what it did.

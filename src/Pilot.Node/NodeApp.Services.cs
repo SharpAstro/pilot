@@ -573,6 +573,8 @@ public static partial class NodeApp
                 WillStartItself = services.GetRequiredService<LegCommander>().WillStartItself,
                 Prepare = start => services.GetRequiredService<ClaudeWorkerLauncher>().WithMcp(start),
                 Remotely = services.GetRequiredService<RemoteAccess>().Approvals,
+                // How it stands while down is on the node's row: published as it changes, not at the publisher's next tick.
+                DownChanged = () => services.GetService<NodeRowPublisher>()?.Tick(),
             };
         });
         builder.Services.AddHostedService(services => services.GetRequiredService<Watchtower>());

@@ -65,6 +65,7 @@ public static class BuddyWindowSize
             // The chat reads its answer from the entry at the page's total on: the entries are all after the line.
             Total = 1,
         };
+        // What is said of a node or a watchtower that does not run needs no case: it takes its room from the answer's (ChatCard.AnswerMaxHeight).
         foreach (var page in new[]
         {
             new ChatPage { Entries = [], Total = 0, Asks = [ask] },

@@ -64,6 +64,7 @@ public static class ChoiceConsequences
         [Verbs.Compact] = "Compacts the session's conversation so it has room again. You see it work on, with a shorter history.",
         [Verbs.Tell] = "Sends your words to the watchtower, which answers in its chat. You see its reply there.",
         [Verbs.RestartWatchtower] = "Starts a fresh watchtower and stops the old one. You see it up on the status line.",
+        [Verbs.StartWatchtower] = "Starts the watchtower in the same conversation. You see it up on the status line.",
         [Verbs.Update] = "Installs the new version and restarts the node. Running jobs are kept; you see the new version number.",
         [Verbs.RestartNode] = "Restarts the node. Running jobs are kept; you see it come back.",
         [Verbs.Setup] = "Runs the setup that fixes this. You see the card close when it holds.",
@@ -179,6 +180,7 @@ public static class ChoiceConsequences
         [Verbs.FlyAnyway] = true,
         [Verbs.Unground] = true,
         [Verbs.RestartWatchtower] = true,
+        [Verbs.StartWatchtower] = true,
         // No: it runs in the node, on GitHub or on a session that is already running.
         [Verbs.Merge] = false,
         [Verbs.Review] = false,

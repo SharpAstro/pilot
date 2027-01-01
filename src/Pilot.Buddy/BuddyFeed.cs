@@ -1,3 +1,4 @@
+using Pilot.Commands;
 using Pilot.Ui;
 using Pilot.Contracts;
 
@@ -358,8 +359,8 @@ public sealed class BuddyFeed(BuddyModel model, TimeProvider time, Func<BuddySet
     }
 
     /// <summary>
-    /// Why the chat input is disabled, in plain words, or null when it can send: the node is not answering, or the watchtower is not running. The
-    /// input stays on screen with this as its text.
+    /// Why the chat input is disabled, in plain words, or null when it can send: the node is not answering, or the watchtower is not running
+    /// and a message would not start it. The input stays on screen with this as its text.
     /// </summary>
     public string? ChatDisabledReason
     {
@@ -373,6 +374,11 @@ public sealed class BuddyFeed(BuddyModel model, TimeProvider time, Func<BuddySet
             {
                 return "Connecting to the node.";
             }
+            if (_mirror.Node?.Watchtower?.Down is { } down)
+            {
+                return down.MessageStarts == true ? null : WatchtowerWords.Sentence(down, time.GetUtcNow());
+            }
+            // An older node says no more than that it ended.
             if (_mirror.Node?.Watchtower is { State: SessionState.Ended or SessionState.Failed } health)
             {
                 return health.LastEndedBecause is { Length: > 0 } because ? $"The watchtower is not running: {because}" : "The watchtower is not running.";
@@ -380,6 +386,12 @@ public sealed class BuddyFeed(BuddyModel model, TimeProvider time, Func<BuddySet
             return null;
         }
     }
+
+    /// <summary>What the chat card says over an input that takes words while the watchtower does not run, as a message starts it; else null.</summary>
+    public string? ChatNotice =>
+        _down is null && _mirror.Stream is not null && _mirror.Node?.Watchtower?.Down is { MessageStarts: true } down
+            ? WatchtowerWords.Sentence(down, time.GetUtcNow())
+            : null;
 
     /// <summary>The peek card's rows: sessions that ask first, then working, then idle, each group in the order of how long it has been so.</summary>
     public PeekView Peek()

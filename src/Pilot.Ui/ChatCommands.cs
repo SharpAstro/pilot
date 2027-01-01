@@ -116,6 +116,16 @@ internal static class ChatCommands
     }
 
     /// <summary>
+    /// Starts the node's watchtower where it does not run, on its conversation (the node's <c>start-watchtower</c>, #2301).
+    /// Null when the node took it, else what it said in refusing it.
+    /// </summary>
+    public static async Task<string?> StartWatchtowerAsync(NodeClient client, string who, CancellationToken cancellationToken)
+    {
+        var envelope = await client.SendAsync(new CommandRequest { Verb = Verbs.StartWatchtower, Target = Verbs.WatchtowerTarget, Args = [], Who = who }, cancellationToken);
+        return envelope.Success && envelope.Response is { Ok: true } ? null : $"refused: {envelope.Response?.Error ?? envelope.Error}";
+    }
+
+    /// <summary>
     /// Stops the node's watchtower and starts a fresh one, briefed from the node's state (the node's <c>restart-watchtower</c>).
     /// Null when the node took it, else what it said in refusing it.
     /// </summary>

@@ -73,6 +73,7 @@ internal static class CardKindCatalog
     private const string OpenReviews = "Flights/OpenPrReviews.cs";
     private const string Tower = "Flights/Watchtower.cs";
     private const string TowerStream = "Flights/Watchtower.Stream.cs";
+    private const string TowerStart = "Flights/Watchtower.Start.cs";
     private const string Asks = "Flights/Watchtower.Asks.cs";
     private const string SessionAskFile = "Flights/SessionAskCards.cs";
     private const string Refused = "Flights/Watchtower.Refused.cs";
@@ -303,7 +304,7 @@ internal static class CardKindCatalog
         // The node itself, the watchtower and the person's own asks.
         new("watchtower-down", "Ring", [Tower, TowerStream], "WatchtowerTests.AnUntrustedFolderRingsWithTheFixAndIsTriedAgainLater", "the watchtower's folder is untrusted or its session did not start, read from its row", [nameof(Verbs.RestartWatchtower), nameof(Verbs.Setup)]),
         new("watchtower-stopped", "Ring|Handled", [Tower], "WatchtowerTests.OneTheUsageLimitStoppedIsResumedAfterTheReset", "the watchtower's session row is stopped by the API with no reset to resume at", [nameof(Verbs.RestartWatchtower)]),
-        new("watchtower-waits", "Handled", [Tower, TowerStream], "StartGateTests.TheWatchtowerKeptByTheNodeWaitsForTheWindowAndStartsOnceItHasResetButARestartAskedForGoesAhead"),
+        new("watchtower-waits", "Handled", [Tower, TowerStream, TowerStart], "StartGateTests.TheWatchtowerKeptByTheNodeWaitsForTheWindowAndStartsOnceItHasResetButARestartAskedForGoesAhead"),
         new("watchtower-ask", "ForYou", [Asks], "WatchtowerChatTests.APromptAndAQuestionEachRaiseACardWhoseButtonsAnswerThemAndTheCardClosesOnTheChatsAnswer"),
         new("session-ask", "ForYou|Ring", [SessionAskFile], "SessionAskCardTests.APermissionPromptStandsInForYouWithTheWholeCallAndRingsOnlyOnceItHasOutlastedTheLimit", "the PermissionRequest hook of the session is held by the node, read from the hook's own input", [nameof(Verbs.AnswerAsk)]),
         new("push-unsent", "ForYou", ["Flights/Watchtower.PushUnsent.cs"], "PushUnsentTests.AnUnsentPushRaisesOneForYouCardNamingClaudeCodesWords"),
@@ -391,6 +392,8 @@ internal static class CardKindCatalog
     /// </summary>
     public static readonly Dictionary<string, string> TitlesFrom = new()
     {
+        ["Flights/Watchtower.Start.cs|StartWaits"] = "Watchtower.StartWaits, 'The watchtower waits to start': the literal StartGate tells a held start from a held restart by; WatchtowerDownTests pins the card of one and WatchtowerModelSwitchTests of the other",
+        ["Flights/Watchtower.Stream.cs|StartWaits"] = "Watchtower.StartWaits, 'The watchtower waits to start': the literal StartGate tells a held start from a held restart by; WatchtowerDownTests pins the card of one and WatchtowerModelSwitchTests of the other",
         ["Flights/FailureAlerts.cs|title"] = "FailureAlerts.Compose: the failure and what investigates it with the flights held, or how many failures share the card; RetryAndHoldTests and AlertOverTests pin both",
         ["Flights/Watchtower.Tools.cs|title"] = "the parameter of Watchtower.RaiseToolsCard: 'The watchtower lacks its <tool> tool' or 'lacks N of its tools', or that the pilot server did not connect; WatchtowerToolsTests pins each",
         ["Flights/LegCommander.StartCause.cs|title"] = "LegCommander.CauseTitle: the cause and how many starts wait on it; StartCauseCardTests pins both",
