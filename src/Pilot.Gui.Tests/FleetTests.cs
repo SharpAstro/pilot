@@ -779,12 +779,13 @@ public sealed class FleetTests
         var down = new WatchtowerHealth
         {
             State = SessionState.Failed, StartsLast24h = 3,
-            Down = new WatchtowerDown { Since = Live.At.AddMinutes(-40), EndedBecause = "stopped with the node", StartsAt = Live.At.AddHours(2) },
+            Down = new WatchtowerDown { Since = Live.At.AddMinutes(-40), EndedBecause = "stopped with the node", StartsAt = Live.At.AddHours(2), MessageStarts = true },
         };
         var line = FleetLine.From("10.0.0.9:47731", here: false, canCommand: true, null, WithWatchtower(down), Live.At);
         var said = line.Watchtower.ShouldNotBeNull();
         said.ShouldStartWith("the watchtower is not running since ");
         said.ShouldContain("(pilot was updated or restarted); the node starts it at ");
+        said.ShouldContain("; a message from the person starts it at once");
         using var renderer = new RgbaImageRenderer((uint)width, 400);
         var chrome = new PilotChrome<RgbaImage>(renderer, new SessionsView<RgbaImage>(renderer)) { FontPath = SessionsCapture.FontPath };
         chrome.Show(PilotPage.Fleet);

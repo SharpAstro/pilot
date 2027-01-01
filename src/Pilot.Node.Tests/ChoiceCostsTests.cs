@@ -192,6 +192,7 @@ public sealed class ChoiceCostsTests
     [InlineData(Verbs.ReviewPr, "reviewer", "reviews")]
     [InlineData(Verbs.FixPr, "fixer", "fixer runs")]
     [InlineData(Verbs.RestartWatchtower, "watchtower", "watchtower runs")]
+    [InlineData(Verbs.StartWatchtower, "watchtower", "watchtower runs")]
     public void TheMedianOfARoleCountsItsSessionsThatFlyNoFlight(string verb, string role, string words)
     {
         SpendAlone("a", role, 100_000);

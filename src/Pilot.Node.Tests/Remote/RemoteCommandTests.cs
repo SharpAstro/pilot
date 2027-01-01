@@ -118,7 +118,7 @@ public sealed class RemoteCommandTests
             Verbs.ArchivedFlight, Verbs.BranchRetry, Verbs.CancelJob, Verbs.CiBudget, Verbs.CiReserve, Verbs.Clear, Verbs.ClosePr, Verbs.Compact, Verbs.OverlapPickConnect,
             Verbs.CreateFlight, Verbs.DesignSay, Verbs.Disconnect, Verbs.DoneChecked, Verbs.EditIdea, Verbs.EndPoller, Verbs.EndSession, Verbs.EndStray, Verbs.EnsureFollowUps,
             Verbs.ExtendBudget, Verbs.FinishLeg, Verbs.FlightChanges, Verbs.FlightOrder, Verbs.FlightPriority, Verbs.FlyAnyway, Verbs.Ground, Verbs.LiftLimit, Verbs.MoveFlight,
-            Verbs.NoteEnd, Verbs.PlanIdea, Verbs.PlanLeg, Verbs.PostReview, Verbs.PushFix, Verbs.Reboot, Verbs.Records, Verbs.RemoveLeg, Verbs.RestartWatchtower, Verbs.ResumeJob,
+            Verbs.NoteEnd, Verbs.PlanIdea, Verbs.PlanLeg, Verbs.PostReview, Verbs.PushFix, Verbs.Reboot, Verbs.Records, Verbs.RemoveLeg, Verbs.RestartWatchtower, Verbs.StartWatchtower, Verbs.ResumeJob,
             Verbs.Review, Verbs.RevokeGrant, Verbs.Run, Verbs.RunAnyway, Verbs.Set, Verbs.Setup, Verbs.Stop, Verbs.SyncRepos, Verbs.Tell, Verbs.Unground, Verbs.WithdrawFlight,
         ];
 

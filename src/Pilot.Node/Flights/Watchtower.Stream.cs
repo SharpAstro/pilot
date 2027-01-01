@@ -255,12 +255,21 @@ public sealed partial class Watchtower : IStreamRoute
     }
 
     /// <inheritdoc />
+    /// <remarks>
+    /// An ended row of a stream watchtower that an earlier start of the node ran is taken too: a say to it goes to a stream process or is
+    /// refused (<see cref="SendAsync"/>), and never starts a background copy by <c>claude --resume</c> (#2301). One that reads live is left to
+    /// the tracker, so that a stop of it still ends a process.
+    /// </remarks>
     public bool Handles(SessionRow row)
     {
         lock (_streamsLock)
         {
-            return _streams.ContainsKey(row.Id);
+            if (_streams.ContainsKey(row.Id))
+            {
+                return true;
+            }
         }
+        return Streams is not null && row.State is SessionState.Ended or SessionState.Failed && Generations().Any(g => g.Stream && g.Job == row.Id);
     }
 
     /// <summary>The words of the watchtower's process, as it runs, for the node log.</summary>
@@ -698,6 +707,8 @@ public sealed partial class Watchtower : IStreamRoute
         {
             _ = old.DisposeAsync().AsTask();
         }
+        // One this node resumed was not running when it started: it has not seen the open cards.
+        _adopted = true;
         // It runs from here on, told something or not: a node that dies before its next turn is followed by one that goes on with it.
         Ledger?.Resumed([plan.SessionId, plan.RowId, .. plan.Earlier], why, runs: true);
         _job = plan.RowId;
@@ -992,17 +1003,23 @@ public sealed partial class Watchtower : IStreamRoute
             }
             if (entry?.Session is not { ExitCode: null } session)
             {
-                if (entry is null || entry.StopReason is not null || compact)
+                if (compact)
                 {
-                    throw new SessionDeliveryException(compact
-                        ? $"{row.Name} has ended, not idle: a compaction is only ever its next turn"
-                        : $"{row.Name} was ended by the node ({entry?.StopReason ?? "no such stream session"}) and is not woken by a say");
+                    throw new SessionDeliveryException($"{row.Name} has ended, not idle: a compaction is only ever its next turn");
                 }
                 // It ended with nobody asking: a say starts it again on --resume of its session, so a chat never waits for the next look.
-                var owed = entry.OwedRestart is not null;
+                // None in memory is a node that started again, which goes on with the newest generation on file.
+                var plan = entry is null
+                    ? StreamToResume(null) is { } stored && stored.RowId == row.Id ? stored : null
+                    : entry.StopReason is null ? new StreamResume(entry.RowId, row.SessionId, entry.StartedAt, [.. entry.Earlier], entry) : null;
+                if (plan is null)
+                {
+                    throw new SessionDeliveryException($"{row.Name} was ended by the node ({entry?.StopReason ?? row.EndedBecause ?? "no such stream session"}) and is not woken by a say");
+                }
+                var owed = entry?.OwedRestart is not null;
                 try
                 {
-                    entry = await ResumeLockedAsync(new StreamResume(entry.RowId, row.SessionId, entry.StartedAt, [.. entry.Earlier], entry) { KeepsModel = owed }, "a say reached it after it ended", cancellationToken);
+                    entry = await ResumeLockedAsync(plan with { KeepsModel = owed }, "a say reached it after it ended", cancellationToken);
                 }
                 catch (Exception ex) when (ex is IOException or InvalidOperationException or System.ComponentModel.Win32Exception)
                 {

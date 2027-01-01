@@ -3,14 +3,14 @@ using Pilot.Contracts;
 namespace Pilot.Node.Flights;
 
 /// <summary>
-/// How the watchtower stands while it does not run (#2301), the one place that says it: <see cref="DownNow"/> reads what
+/// How the watchtower stands while it does not run (#2301), the one place that says it: <see cref="DownNow()"/> reads what
 /// <see cref="LookAsync"/> would do now, and changes nothing.
 /// </summary>
 public sealed partial class Watchtower
 {
     private const string KeepsNone = "this node keeps no watchtower (--no-watchtower)";
 
-    /// <summary>Called when <see cref="DownNow"/> comes to say something else, so the node's row is published again; null for none.</summary>
+    /// <summary>Called when <see cref="DownNow()"/> comes to say something else, so the node's row is published again; null for none.</summary>
     public Action? DownChanged { get; set; }
 
     // Starts, resumes and restarts whose process is being started now: counted, as a restart holds a start inside it.
@@ -23,7 +23,10 @@ public sealed partial class Watchtower
     /// Null while it runs. It neither waits for a look under way nor takes a start: no card is raised and no outage probe spent, so a page
     /// can ask it as often as it likes.
     /// </summary>
-    public WatchtowerDown? DownNow()
+    public WatchtowerDown? DownNow() => DownNow(asked: false);
+
+    // asked: a start is asked for, so whether there is something to watch does not decide it (BringUpAsync).
+    private WatchtowerDown? DownNow(bool asked)
     {
         if (!options.Watchtower)
         {
@@ -39,11 +42,16 @@ public sealed partial class Watchtower
         var down = new WatchtowerDown { Since = ended?.EndedAt, EndedBecause = row?.EndedBecause ?? ended?.EndedBecause };
         // A background one is started by a process of its own: until the listing shows it, it is still coming up.
         var coming = Streams is null && (StartInFlight() || row is not null && row.Id == _wokeIn && now - _wokeAt < ShowUpGrace);
-        return Volatile.Read(ref _startsUnderWay) > 0 || coming ? down with { Starting = true } : WhenItStarts(row, down, now);
+        if (Volatile.Read(ref _startsUnderWay) > 0 || coming)
+        {
+            return down with { Starting = true };
+        }
+        var when = WhenItStarts(row, down, now, asked);
+        return Gate.Reboot?.Held is null ? when with { MessageStarts = true } : when;
     }
 
     // In the order of LookAsync, so that what is said is what the next looks do.
-    private WatchtowerDown WhenItStarts(SessionRow? row, WatchtowerDown down, DateTimeOffset now)
+    private WatchtowerDown WhenItStarts(SessionRow? row, WatchtowerDown down, DateTimeOffset now, bool asked)
     {
         if (Gate.Reboot?.Held is { } reboot)
         {
@@ -59,7 +67,7 @@ public sealed partial class Watchtower
         }
         var unasked = Streams is null ? null : StreamToResume(row);
         var resumes = unasked is not null && IsBriefCurrent;
-        if (!resumes && Keeping() is null)
+        if (!asked && !resumes && Keeping() is null)
         {
             return down with { WaitsFor = "there is nothing to watch, and the node starts it when there is (a flight, a job or a ring)" };
         }
@@ -114,8 +122,8 @@ public sealed partial class Watchtower
     /// <summary><paramref name="down"/> with when <paramref name="held"/> lets it go: its end, or in words where it has no clock time (a reboot, an outage of turns).</summary>
     internal static WatchtowerDown HeldBy(StartHeld held, WatchtowerDown down, DateTimeOffset now) =>
         held.Reboot ? down with { WaitsFor = "a reboot was asked for, and the node starts it once that is done or cancelled" }
-        : held.Resets <= now ? down with { WaitsFor = held.Say }
-        : down with { StartsAt = held.Resets, AtLatest = held.Projected ? true : null };
+        : held.Resets <= now ? down with { WaitsFor = held.Say, MessageStarts = true }
+        : down with { StartsAt = held.Resets, AtLatest = held.Projected ? true : null, MessageStarts = true };
 
     // Whether a look would have something to say to it, read without the look that Untold takes.
     private bool HasSomethingToSay(SessionRow row)

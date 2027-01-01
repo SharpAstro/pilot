@@ -67,12 +67,17 @@ public static class WatchtowerWords
         {
             return $"the watchtower is starting; it was not running{since}{why}";
         }
-        return $"the watchtower is not running{since}{why}{(Next(down, now, zone) is { } next ? "; " + next : "")}";
+        return $"the watchtower is not running{since}{why}{(Next(down, now, zone) is { } next ? "; " + next : "")}{ByMessage(down)}";
     }
 
     /// <summary>The summary of the Handled line a held start raises: when the node starts it, whatever holds it.</summary>
     public static string Held(WatchtowerDown down, DateTimeOffset now, TimeZoneInfo? zone = null) =>
-        $"The watchtower waits to start{(Next(down, now, zone) is { } next ? "; " + next : "")}.";
+        $"The watchtower waits to start{(Next(down, now, zone) is { } next ? "; " + next : "")}{ByMessage(down)}.";
+
+    private static string ByMessage(WatchtowerDown down) => down.MessageStarts == true ? "; " + MessageStarts : "";
+
+    /// <summary>What a watchtower that a message starts is said to do besides what it waits for.</summary>
+    public const string MessageStarts = "a message from the person starts it at once";
 
     private static string? Next(WatchtowerDown down, DateTimeOffset now, TimeZoneInfo? zone) =>
         down.NextLook == true ? "the node starts it at its next look"

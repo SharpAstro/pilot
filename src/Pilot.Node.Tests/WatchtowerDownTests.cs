@@ -122,14 +122,14 @@ public sealed class WatchtowerDownTests : IDisposable
     private string RowWords(Watchtower tower) =>
         WatchtowerWords.Line(new NodeRow { Watchtower = tower.Health() }.Watchtower, _time.GetUtcNow()).ShouldNotBeNull();
 
-    // The three places together, for one whose tell is refused: one sentence, on the chat page, as the tell answer and first on the row.
+    private const string ByMessage = "; " + WatchtowerWords.MessageStarts;
+
+    // The three places together: one sentence, on the chat page, as a refused tell's answer and first on the row.
     private string Said(Watchtower? tower = null)
     {
         tower ??= _tower;
         var chat = ChatWords(tower);
-        var (target, refusal) = tower.TellTarget();
-        target.ShouldBeNull();
-        refusal.ShouldBe(chat);
+        tower.NotRunningWords().ShouldBe(chat);
         RowWords(tower).ShouldStartWith(chat + " · ");
         return chat;
     }
@@ -147,9 +147,9 @@ public sealed class WatchtowerDownTests : IDisposable
 
         var said = Said();
         said.ShouldStartWith($"the watchtower is not running since {At(_time.GetUtcNow())} (it exited (143)");
-        said.ShouldEndWith($"; the node starts it at {At(until)}");
+        said.ShouldEndWith($"; the node starts it at {At(until)}{ByMessage}");
         var line = _state.Cards().Single(c => c.Kind == Watchtower.Waits);
-        line.Summary.ShouldBe($"The watchtower waits to start; the node starts it at {At(until)}.");
+        line.Summary.ShouldBe($"The watchtower waits to start; the node starts it at {At(until)}{ByMessage}.");
     }
 
     [Fact]
@@ -161,6 +161,7 @@ public sealed class WatchtowerDownTests : IDisposable
 
         await _tower.LookAsync(Ct);
 
+        // Nor does a message start it then.
         Said().ShouldEndWith("; a reboot was asked for, and the node starts it once that is done or cancelled");
     }
 
@@ -173,12 +174,12 @@ public sealed class WatchtowerDownTests : IDisposable
 
         await _tower.LookAsync(Ct);
 
-        Said().ShouldEndWith($"; the node starts it at {At(_time.GetUtcNow() + _tower.RetryAfter)}");
+        Said().ShouldEndWith($"; the node starts it at {At(_time.GetUtcNow() + _tower.RetryAfter)}{ByMessage}");
 
         _time.Advance(_tower.RetryAfter);
         await _tower.LookAsync(Ct);
 
-        Said().ShouldEndWith("; it failed to start 2 times, so the node tries again only after a new release or once a card is closed");
+        Said().ShouldEndWith("; it failed to start 2 times, so the node tries again only after a new release or once a card is closed" + ByMessage);
     }
 
     [Fact]
@@ -187,7 +188,7 @@ public sealed class WatchtowerDownTests : IDisposable
         await UpAsync();
         await CrashAsync();
 
-        Said().ShouldEndWith("; the node starts it at its next look");
+        Said().ShouldEndWith("; the node starts it at its next look" + ByMessage);
     }
 
     [Fact]
@@ -201,8 +202,8 @@ public sealed class WatchtowerDownTests : IDisposable
         await _tower.LookAsync(Ct);
 
         _launcher.Started.ShouldBeEmpty();
-        Said().ShouldBe($"the watchtower is not running; the node starts it at {At(resets)} at the latest");
-        _state.Cards().Single(c => c.Kind == Watchtower.Waits).Summary.ShouldBe($"The watchtower waits to start; the node starts it at {At(resets)} at the latest.");
+        Said().ShouldBe($"the watchtower is not running; the node starts it at {At(resets)} at the latest{ByMessage}");
+        _state.Cards().Single(c => c.Kind == Watchtower.Waits).Summary.ShouldBe($"The watchtower waits to start; the node starts it at {At(resets)} at the latest{ByMessage}.");
     }
 
     [Fact]
@@ -212,7 +213,7 @@ public sealed class WatchtowerDownTests : IDisposable
 
         await _tower.LookAsync(Ct);
 
-        Said().ShouldBe("the watchtower is not running; there is nothing to watch, and the node starts it when there is (a flight, a job or a ring)");
+        Said().ShouldBe("the watchtower is not running; there is nothing to watch, and the node starts it when there is (a flight, a job or a ring)" + ByMessage);
     }
 
     [Fact]
@@ -220,7 +221,7 @@ public sealed class WatchtowerDownTests : IDisposable
     {
         var tower = NewTower(_launcher, _options with { Watchtower = false });
 
-        tower.TellTarget().Error.ShouldBe("this node keeps no watchtower (--no-watchtower)");
+        tower.NotRunningWords().ShouldBe("this node keeps no watchtower (--no-watchtower)");
         ChatWords(tower).ShouldBe("the watchtower is not running; this node keeps no watchtower (--no-watchtower)");
         tower.Health().ShouldBeNull();
     }
@@ -232,11 +233,12 @@ public sealed class WatchtowerDownTests : IDisposable
         await _tower.StopAsync(Ct);
         var next = NewTower(new WatchtowerStreamTests.FakeLauncher());
 
-        // Ended, not crashed: a tell still goes to its session, which the say resumes.
-        next.TellTarget().Target.ShouldNotBeNull();
         var chat = ChatWords(next);
-        chat.ShouldBe($"the watchtower is not running since {At(_time.GetUtcNow())} (pilot was updated or restarted); the node starts it at its next look");
+        chat.ShouldBe($"the watchtower is not running since {At(_time.GetUtcNow())} (pilot was updated or restarted); the node starts it at its next look{ByMessage}");
         RowWords(next).ShouldStartWith(chat + " · ");
+
+        // Ended, not crashed: a tell still goes to its session.
+        (await next.BringUpAsync(persons: false, "tests", Ct)).Target.ShouldNotBeNull();
     }
 
     [Theory]
@@ -279,7 +281,7 @@ public sealed class WatchtowerDownTests : IDisposable
         meanwhile.ShouldNotBeNull().ShouldStartWith("the watchtower is starting");
         var after = Said();
         after.ShouldNotContain("is starting");
-        after.ShouldEndWith($"; the node starts it at {At(_time.GetUtcNow() + _tower.RetryAfter)}");
+        after.ShouldEndWith($"; the node starts it at {At(_time.GetUtcNow() + _tower.RetryAfter)}{ByMessage}");
     }
 
     [Fact]
@@ -294,7 +296,7 @@ public sealed class WatchtowerDownTests : IDisposable
 
         _time.Advance(tower.ShowUpGrace);
 
-        Said(tower).ShouldBe($"the watchtower is not running; the node starts it at {At(_time.GetUtcNow() + tower.RetryAfter)}");
+        Said(tower).ShouldBe($"the watchtower is not running; the node starts it at {At(_time.GetUtcNow() + tower.RetryAfter)}{ByMessage}");
     }
 
     [Fact]

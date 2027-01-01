@@ -626,13 +626,22 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
                 : $"{seen.Seen}: the card stays open, dismiss it once you have checked it yourself");
         }
         var message = $"The person did `pilot {RefusedCommand.PathOf(refused.Verb)}` another way after Claude Code refused yours, and the node checked: {seen.Seen}. Carry on from there (pilot status, pilot cards).";
-        var (target, why) = Get<Watchtower>().TellTarget();
+        var (target, why) = await WatchtowerForAsync(command, cancellationToken);
         if (target is null)
         {
             return state.Complete(command, null, made: $"{seen.Seen}; nobody was told: {why}");
         }
         var said = await Get<SessionMessenger>().SayAsync(command with { Verb = Verbs.Say, Target = target, Args = [message] }, cancellationToken);
         return state.Complete(command, said.Error, said.Way, said.SessionId, made: seen.Seen);
+    }
+
+    // The watchtower a message of this command goes to, started for it when it does not run (#2301): the person's starts it whatever holds
+    // the node's own start but a reboot, anybody else's is held as that one is. The words why not when there is none to say it to.
+    private async Task<(string? Target, string? Why)> WatchtowerForAsync(CommandRequest command, CancellationToken cancellationToken)
+    {
+        var tower = Get<Watchtower>();
+        var up = await tower.BringUpAsync(Standing.IsThePersons(command), $"a message from {command.Who} reached it while it was not running", cancellationToken);
+        return up.Target is { } target ? (target, null) : (null, up.Error ?? tower.NotRunningWords());
     }
 
     private async Task<CommandResult> RouteAsync(CommandRequest command, CancellationToken cancellationToken)
@@ -685,7 +694,7 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
             {
                 command = command with { Args = [string.Join(' ', command.Args ?? []).TrimEnd() + TellPictures.Line(heldPicture)] };
             }
-            var (target, why) = Get<Watchtower>().TellTarget();
+            var (target, why) = await WatchtowerForAsync(command, cancellationToken);
             if (target is null)
             {
                 return state.Complete(command, why);
@@ -748,6 +757,12 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
                 return state.Complete(command, $"{Verbs.RevokeAllow} takes the watchtower as its target, not {command.Target}");
             }
             return state.Complete(command, await Get<Watchtower>().RevokeAllowAsync(command.Args ?? [], cancellationToken));
+        }
+        if (command.Verb == Verbs.StartWatchtower)
+        {
+            // The verb is the person's (Standing), so whoever got this far asks in their place.
+            var up = await Get<Watchtower>().BringUpAsync(persons: true, $"asked for by {command.Who}", cancellationToken);
+            return state.Complete(command, up.Error, up.Way);
         }
         if (command.Verb == Verbs.RestartWatchtower)
         {

@@ -1086,15 +1086,6 @@ public sealed partial class Watchtower(
     /// <summary>Whether the watchtower has a row that is working, waiting or idle now (an ended one is not live).</summary>
     public bool IsLive() => Current() is { } row && Live(row);
 
-    /// <summary>The target a <c>tell</c> goes to: the watchtower's row, or why there is none to tell.</summary>
-    public (string? Target, string? Error) TellTarget()
-    {
-        var row = Current();
-        return row is not null && (Live(row) || row.State == SessionState.Ended)
-            ? (Verbs.SessionTarget(row.Id), null)
-            : (null, options.Watchtower && DownNow() is { } down ? WatchtowerWords.Down(down, time.GetUtcNow()) : KeepsNone);
-    }
-
     private async Task StoppedAsync(SessionRow row, string error, DateTimeOffset now, CancellationToken cancellationToken)
     {
         if (row.ApiErrorResetsAt is not { } resets)

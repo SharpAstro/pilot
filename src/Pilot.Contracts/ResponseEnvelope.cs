@@ -214,6 +214,12 @@ public sealed record WatchtowerDown
     /// <summary>What it waits for where that is no clock time, as a clause of its own.</summary>
     public string? WaitsFor { get; init; }
 
+    /// <summary>
+    /// True where a message from the person starts it at once, whatever else it waits for (#2301); null where it does not (a reboot asked
+    /// for, a node that keeps none, a start under way) and from an older node.
+    /// </summary>
+    public bool? MessageStarts { get; init; }
+
     /// <summary>Whether two say the same: the moment of the next look moves with every look and is left out.</summary>
     public static bool Same(WatchtowerDown? held, WatchtowerDown? next) => Fixed(held) == Fixed(next);
 
