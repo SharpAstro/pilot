@@ -959,6 +959,16 @@ A PR pilot did not make, in a repo it may not fly, is reviewed from its link (#1
   A finish-leg takes the leg-end mark that `Due` reads when it is asked, before the peer ask and the lock wait, so the sweep starts nothing of
   the flight meanwhile; the node's own `open-pr` re-checks the mark under the lock and is refused busy while it is held, before any git or
   GitHub call. The finish's own advance at its end still opens the PR, since the mark is cleared before it. A person's `open-pr` is unchanged.
+- **The verdict in words, and one call per head (pilot #2072).** One function (`PrReviews.VerdictSaid`) words a review for the `pilot/review` status, the
+  authoring session, its card and a recheck: `asks for changes at <head>`, or `approved` / `commented at <head>`, with `N not-blocking points to make` and their
+  keys when any are left. A session that holds the branch of a passed PR with points is told each point, that nothing blocks, that no fixer started, and that
+  the PR merges once the points are made and the new head reviewed. A review of a head an earlier round read is told the head has not moved: each point keeps its
+  blocking or not-blocking call. A blocking finding on the path and line of a not-blocking point of that head is refused, naming the point (`must-block:` is the
+  one way past), and such a point answered `not addressed` forces no changes: it stays a point to make. A second read of a design question keeps its own rules.
+- **A start that waited, at a moved head (pilot #2298).** A fixer the node starts by itself (after the post, for the points of a pass, from the wait for a slot)
+  whose review's head is no longer the PR's starts no card: the sweep starts the review of the new head instead, and tries again while it cannot. A fixer a
+  person asks for is still refused. In the wait for a slot a review asked for takes a waiting fixer's place, and says so; a fixer never takes a waiting
+  review's. A card about a start that waited names what waited, the fixer or the review.
 - **Nothing left behind.** Once that card closes (dismissed, or answered), the reviewer is stopped if it still runs and
   the worktree is removed, whatever it holds (a build's output is nobody's work), at once and by a sweep every 30 s
   that a node restart cannot skip. One held open is said on a For-you `pr-review-left` card and tried again. A fresh

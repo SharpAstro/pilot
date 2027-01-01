@@ -609,6 +609,7 @@ pr-review-wait [ForYou]
   merge: Queues the pull request to merge once its checks pass. You see it merged on the flight, which then lands.
 
 pr-review-waiting [Handled|ForYou]
+  fix-pr: Starts a fixer on the pull request's branch with the findings as its brief. You see its commits, then a new review.
   review-pr: Starts a reviewer on the pull request at its current commit. You see its verdict on the card.
 
 pr-waits-for-legs [Handled]

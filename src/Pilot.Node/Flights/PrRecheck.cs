@@ -717,19 +717,19 @@ public sealed class PrRecheck : IHostedService
             var fixing = await reviews.RunAsync(new CommandRequest { Verb = Verbs.FixPr, Target = subject, Who = "node" }, cancellationToken);
             if (!fixing.Ok)
             {
-                Fail(entry, $"its review asks for changes, but the fixer did not start: {fixing.Error}", pr.Url);
+                Fail(entry, $"its review {PrReviews.VerdictSaid(review, at: false)}, but the fixer did not start: {fixing.Error}", pr.Url);
                 return Outcome.Kept;
             }
-            return await FinishAsync(entry, pr, $"its review asks for changes at {head}, fixer started", PilotMarks.Changes, cancellationToken);
+            return await FinishAsync(entry, pr, $"its review {PrReviews.VerdictSaid(review, at: false)} at {head}, fixer started", PilotMarks.Changes, cancellationToken);
         }
         if (noFixer is not null && review.State != PrReviewState.Reviewing && review.Verdict == "changes" && review.Fixer is null)
         {
             reviews.RingNoFixer(new PrRef(entry.Repo.Split('/')[0], entry.Repo.Split('/')[1], entry.Number), review, noFixer);
         }
         var (standing, next) = review.State == PrReviewState.Reviewing ? ("its review is still reading it", "that review's verdict")
-            : review.Verdict == "changes" ? (noFixer is null ? ("its review asks for changes, and its fixer is on it", "the fixer's push is reviewed")
-                : ($"its review asks for changes, and no fixer starts: {noFixer}", "a push that answers them is reviewed"))
-            : ("its checks are still running", "it is queued once they pass");
+            : review.Verdict == "changes" ? (noFixer is null ? ($"its review {PrReviews.VerdictSaid(review, at: false)}, and its fixer is on it", "the fixer's push is reviewed")
+                : ($"its review {PrReviews.VerdictSaid(review, at: false)}, and no fixer starts: {noFixer}", "a push that answers them is reviewed"))
+            : (ReviewFollowUp.ToMake(review).Count == 0 ? "its checks are still running" : $"its review {PrReviews.VerdictSaid(review)}, and its checks are still running", "it is queued once they pass");
         return await NothingAsync(entry, pr, $"nothing to do at {head}: {standing}", standing, next,
             () => FinishAsync(entry, pr, null, stands, cancellationToken), cancellationToken);
     }

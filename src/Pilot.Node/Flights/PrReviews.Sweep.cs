@@ -243,6 +243,12 @@ public sealed partial class PrReviews
                         await StartAsync(pr, cancellationToken);
                     }
                 }
+                catch (ReviewedHeadMovedException)
+                {
+                    // The fixer that waited was pinned at the reviewed head: its push-past head is reviewed in its place (pilot #2298).
+                    _queued.TryRemove(Verbs.PrTarget(pr.Repo, pr.Number), out _);
+                    ReviewMovedHeadLater(pr);
+                }
                 catch (AnnouncedFlightException ex)
                 {
                     if (ex is NoFixerNeededException none)
@@ -260,9 +266,10 @@ public sealed partial class PrReviews
                     {
                         continue;
                     }
-                    state.RaiseCard(CardBin.ForYou, WaitingKind, Verbs.PrTarget(pr.Repo, pr.Number), $"{pr}: the review that waited did not start", ex.Message,
-                        [new CardChoice { Label = "Start the review again", Verb = Verbs.ReviewPr, Target = Verbs.PrTarget(pr.Repo, pr.Number) }],
-                        summary: $"Start the review of {pr} again: it waited for a free slot and then did not start ({LegCommander.OneLine(ex.Message)}).");
+                    var what = fix ? "fixer" : "review";
+                    state.RaiseCard(CardBin.ForYou, WaitingKind, Verbs.PrTarget(pr.Repo, pr.Number), $"{pr}: the {what} that waited did not start", ex.Message,
+                        [new CardChoice { Label = $"Start the {what} again", Verb = fix ? Verbs.FixPr : Verbs.ReviewPr, Target = Verbs.PrTarget(pr.Repo, pr.Number) }],
+                        summary: $"Start the {what} of {pr} again: it waited for a free slot and then did not start ({LegCommander.OneLine(ex.Message)}).");
                 }
             }
             await AnswerSecondReadsEarlyAsync(cancellationToken);
@@ -310,6 +317,7 @@ public sealed partial class PrReviews
             await ReopenMovedAsync(cancellationToken);
             // And one the node queued that GitHub's merge queue let go unmerged (#1565).
             await WatchQueuedHandPrsAsync(cancellationToken);
+            await StartMovedHeadReviewsAsync(cancellationToken);
             await FlagPointsWaitingAsync(cancellationToken);
         }
         finally

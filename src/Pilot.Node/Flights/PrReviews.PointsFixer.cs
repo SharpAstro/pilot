@@ -134,6 +134,11 @@ public sealed partial class PrReviews
             await NotePointsStartFailedAsync(current, subject, ex.Message, cancellationToken);
             return PointsStep.Waiting;
         }
+        catch (ReviewedHeadMovedException)
+        {
+            ReviewMovedHeadLater(pr);
+            return PointsStep.Waiting;
+        }
         catch (FlightException ex)
         {
             await Error.WriteLineAsync($"pr reviews: {subject}'s review left {keys} and no fixer could start ({ex.Message}); a later sweep tries again");

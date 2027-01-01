@@ -128,6 +128,11 @@ public sealed partial class PrReviews
         {
             await ActOnAnswerAsync(pr, review, comment, CommentWho, null, false, null, cancellationToken);
         }
+        catch (ReviewedHeadMovedException) when (flight is null)
+        {
+            ReviewMovedHeadLater(pr);
+            return;
+        }
         catch (FlightException ex) when (flight is null && ex is not AnnouncedFlightException)
         {
             RaiseOnce(pr, review, CardBin.ForYou, FixFailedKind, target, $"{pr}: the fixer could not start: {LegCommander.OneLine(ex.Message)}", ex.Message,

@@ -62,9 +62,10 @@ public sealed partial class PrReviews
         }
 
         // Admission: a review waits for a free Opus slot, and the sweep starts it; an earlier review's own reviewer does not count against it.
+        var took = FixerWaits(pr) ? "; it takes the place of the fixer that waited" : "";
         if (WaitsForSlot(pr, fix: false, Models.Model(RoleModels.Reviewer), Of(pr)?.Reviewer))
         {
-            return $"queued: {pr} waits for a free Opus slot";
+            return $"queued: {pr} waits for a free Opus slot{took}";
         }
 
         // The second read of a design question (pilot #1855): read from the row before it, which EndAsync closes below. The first read left the question
@@ -208,7 +209,7 @@ public sealed partial class PrReviews
         {
             await SetDraftAsync(row, draft: false, cancellationToken);
         }
-        return $"started {reviewer} at {CommitRefs.Short(read.Head)}";
+        return $"started {reviewer} at {CommitRefs.Short(read.Head)}{took}";
     }
 
     /// <summary>

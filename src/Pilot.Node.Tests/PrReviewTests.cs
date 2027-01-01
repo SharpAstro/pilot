@@ -598,7 +598,7 @@ public sealed class PrReviewTests1 : PrReviewTestsBase
         var row = Row("acme/widget", 7);
         row.Verdict.ShouldBe("changes");
         _state.Cards(openOnly: true).ShouldHaveSingleItem().Detail.ShouldNotBeNull().ShouldContain("Verdict changes; posts as COMMENT under ada");
-        _github.Statuses.Last().ShouldBe((_widgetHead, "failure", "changes: One defect.", "https://github.com/acme/widget/pull/7"));
+        _github.Statuses.Last().ShouldBe((_widgetHead, "failure", $"asks for changes at {_widgetHead[..9]}: One defect.", "https://github.com/acme/widget/pull/7"));
         _github.LabelCalls.ShouldBe([(7, PilotMarks.Changes)]);
 
         (await Run(Verbs.PostReview, "pr/acme/widget#7", "controller")).Error.ShouldBeNull();
@@ -809,11 +809,11 @@ public sealed class PrReviewTests2 : PrReviewTestsBase
         var reviewer = Row("acme/widget", 7).Reviewer;
 
         (await Run(Verbs.PrVerdict, "pr/acme/widget#7", reviewer, "changes", "One defect.\nREADME.md:1 says hello to no one")).Error.ShouldBeNull();
-        _github.Statuses.Last().ShouldBe((_widgetHead, "failure", "changes: One defect.", page));
+        _github.Statuses.Last().ShouldBe((_widgetHead, "failure", $"asks for changes at {_widgetHead[..9]}: One defect.", page));
 
         (await Run(Verbs.PostReview, "pr/acme/widget#7", "controller")).Error.ShouldBeNull();
         _github.Statuses.Count.ShouldBe(3);
-        _github.Statuses.Last().ShouldBe((_widgetHead, "failure", "changes: One defect.", "https://github.com/acme/widget/pull/7#pullrequestreview-9001"));
+        _github.Statuses.Last().ShouldBe((_widgetHead, "failure", $"asks for changes at {_widgetHead[..9]}: One defect.", "https://github.com/acme/widget/pull/7#pullrequestreview-9001"));
         _github.Statuses.ShouldAllBe(s => s.Sha == _widgetHead);
         // The label follows the verdict, at the verdict and again after the post.
         _github.LabelCalls.ShouldBe([(7, PilotMarks.Changes), (7, PilotMarks.Changes)]);

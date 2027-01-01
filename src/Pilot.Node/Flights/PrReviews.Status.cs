@@ -143,18 +143,14 @@ public sealed partial class PrReviews
     /// <summary>The status a verdict leaves: approve and comment block nothing, changes fail; the description says which, at the head it read.</summary>
     internal static (string State, string Description) StatusOf(PrReviewRow review)
     {
-        var at = CommitRefs.Short(review.Head);
         // A design question the first review left open is read once more before it rings (pilot #1855): not yet a failure.
         if (review is { DesignReads: 1, DesignAnswer: null })
         {
             return ("pending", "a second read of its design question is due");
         }
-        return review.Verdict switch
-        {
-            "changes" => ("failure", Clip($"changes: {PrMarks.FirstFinding(review.Report)}")),
-            "approve" => ("success", $"approved at {at}"),
-            _ => ("success", $"commented at {at}"),
-        };
+        return review.Verdict == "changes"
+            ? ("failure", Clip($"{VerdictSaid(review)}: {PrMarks.FirstFinding(review.Report)}"))
+            : ("success", Clip(VerdictSaid(review)));
     }
 
     private static string Clip(string text) => text.Length <= 140 ? text : text[..139] + "…";

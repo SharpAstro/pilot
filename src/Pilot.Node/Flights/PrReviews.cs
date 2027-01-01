@@ -89,8 +89,14 @@ public sealed partial class PrReviews(
         AdmissionDecision.Wait? wait = limit is { } held
             ? new AdmissionDecision.Wait(held.Reboot ? Gate.HeldAnswer(held) : $"a usage limit holds it until {held.Resets:u}: {held.Say}")
             : Slots.Ask(fix ? AdmissionRole.Fixer : AdmissionRole.Reviewer, model, null, replacing is null ? null : new HashSet<string>(StringComparer.OrdinalIgnoreCase) { replacing }, subject: target) as AdmissionDecision.Wait;
+        // A fixer never takes the place of a review that waits: that review reads a newer head, or was asked for (pilot #2072). A review takes a fixer's.
+        var reviewWaits = fix && ReviewWaits(pr);
         if (wait is null)
         {
+            if (reviewWaits)
+            {
+                return false;
+            }
             _queued.TryRemove(target, out _);
             if (_queuedSaid.TryRemove(target, out _))
             {
@@ -98,7 +104,16 @@ public sealed partial class PrReviews(
             }
             return false;
         }
-        // The kind of start that asked last is the kind that starts: a conflict fixer held for a slot stays one, and a plain fixer asked for later (a recheck) replaces it (pilot #1776).
+        if (reviewWaits)
+        {
+            return true;
+        }
+        if (_queued.TryGetValue(target, out var before) && before.Fix != fix)
+        {
+            // The waiting line names what waits, so a change of kind is said again.
+            _queuedSaid.TryRemove(target, out _);
+        }
+        // Between two fixers, the kind of start that asked last is the kind that starts: a conflict fixer held for a slot stays one, and a plain fixer asked for later (a recheck) replaces it (pilot #1776).
         _queued[target] = (pr, fix, conflict);
         if (!_queuedSaid.TryGetValue(target, out var said) || said != wait.Why)
         {
@@ -108,6 +123,10 @@ public sealed partial class PrReviews(
         }
         return true;
     }
+
+    private bool ReviewWaits(PrRef pr) => _queued.TryGetValue(Verbs.PrTarget(pr.Repo, pr.Number), out var queued) && !queued.Fix;
+
+    private bool FixerWaits(PrRef pr) => _queued.TryGetValue(Verbs.PrTarget(pr.Repo, pr.Number), out var queued) && queued.Fix;
 
     /// <summary>The Handled line a start leaves.</summary>
     public const string StartedKind = "pr-review-started";
