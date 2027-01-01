@@ -24,7 +24,7 @@ public sealed class BuddyPeekSettingsCaptureTests
     public static TheoryData<string, string, bool, bool> Cases()
     {
         var data = new TheoryData<string, string, bool, bool>();
-        foreach (var card in new[] { "peek-empty", "peek-many", "peek-long", "settings", "chat-idle", "chat-ask", "chat-prompt", "chat-prompt-long", "chat-answer", "chat-markdown", "chat-long-scrolled", "chat-down", "chat-down-starts", "chat-typing" })
+        foreach (var card in new[] { "peek-empty", "peek-many", "peek-long", "settings", "chat-idle", "chat-ask", "chat-prompt", "chat-prompt-long", "chat-answer", "chat-markdown", "chat-long-scrolled", "chat-down", "chat-down-starts", "chat-down-answer", "chat-typing" })
         {
             foreach (var dark in new[] { false, true })
             {
@@ -134,13 +134,26 @@ public sealed class BuddyPeekSettingsCaptureTests
             case "chat-down-starts":
                 notice = "The watchtower has not been running since 12:47 (pilot was updated or restarted); the node starts it at 15:00; a message from the person starts it at once.";
                 break;
+            case "chat-down-answer":
+                // It ended in the middle of a long answer: the node's longest words, over the input.
+                node.Page = new ChatPage
+                {
+                    Entries =
+                    [
+                        new TranscriptEntry { Index = 1, Kind = TranscriptKind.User, Text = "Give me the state of every flight and say what waits on me." },
+                        new TranscriptEntry { Index = 2, Kind = TranscriptKind.Assistant, Text = LongMarkdown },
+                    ],
+                    Total = 1,
+                };
+                notice = ChatStandingRoomTests.Longest;
+                break;
             case "chat-typing":
                 typed = string.Join(' ', Enumerable.Repeat("how is flight 42 doing and is CI green on all of its pull requests", 3));
                 break;
         }
         var chat = new BuddyChat(node, new NullGui(), () => down) { NoticeFrom = () => notice };
         chat.RefreshAsync(CancellationToken.None).GetAwaiter().GetResult();
-        if (kind is "chat-answer" or "chat-markdown" or "chat-long-scrolled")
+        if (kind is "chat-answer" or "chat-markdown" or "chat-long-scrolled" or "chat-down-answer")
         {
             // The answer is what came after the send: take the baseline as before it.
             typeof(BuddyChat).GetField("_fromIndex", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic).ShouldNotBeNull().SetValue(chat, 1);

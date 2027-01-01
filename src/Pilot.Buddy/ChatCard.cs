@@ -26,6 +26,12 @@ public sealed class ChatCard : BuddyCard
     /// </summary>
     public const float AnswerMaxHeight = 200;
 
+    /// <summary>
+    /// The fewest lines a long answer keeps of its area while the card says why the watchtower does not run (<see cref="StandingId"/>). Those words take their
+    /// room from the answer, so the two together are never taller than <see cref="AnswerMaxHeight"/> and the window, sized for that, does not grow for them.
+    /// </summary>
+    public const int MinAnswerLines = 3;
+
     /// <summary>The thin scroll indicator's width and its gap to the text.</summary>
     public const float ScrollBarWidth = 3, ScrollBarGap = 5;
 
@@ -53,7 +59,7 @@ public sealed class ChatCard : BuddyCard
     /// <summary>The reveal's indent.</summary>
     public const float RevealIndent = 8;
 
-    // The reveal's own parts, from its top in whole-line units: a unit is shown whole or not at all, so the answer's scroll by lines never cuts a button.
+    // The reveal's own parts, from its top in whole-line units (a line of text, a button): a unit is shown whole or not at all, so the answer's scroll by lines never cuts a button.
     private readonly List<(float Start, float End)> _units = [];
 
     private bool _ask;
@@ -134,7 +140,9 @@ public sealed class ChatCard : BuddyCard
             {
                 y = card.AddAsked(pen, asked, y, inner) + 4;
             }
-            y = card.AddAnswer(pen, answer, y, inner, top, revealed, revealInView, revealedNth) + Gap;
+            var lineH = LineHeight(pen, 13);
+            var area = MathF.Max(MinAnswerLines * lineH, AnswerMaxHeight - StandingHeight(pen, chat, inner));
+            y = card.AddAnswer(pen, answer, y, inner, area, top, revealed, revealInView, revealedNth) + Gap;
             y = card.Link(pen, BuddyChat.MoreInTheGui, "more", y, inner) + Gap;
         }
         else if (chat.Working)
@@ -148,12 +156,14 @@ public sealed class ChatCard : BuddyCard
             y = card.AddWrapped(pen, refused, Padding, y, inner, 13, CardTone.Bad, MaxRefusalLines, "refused") + Gap;
         }
 
-        if (chat.Notice is { } notice)
+        // What the answer left of its area, for the words of a watchtower that does not run.
+        var left = AnswerMaxHeight - (card.AnswerArea?.H ?? 0);
+        if (chat.DisabledReason is null && chat.Notice is { } notice)
         {
-            y = card.AddWrapped(pen, notice, Padding, y, inner, 13, CardTone.Muted, int.MaxValue, "notice") + Gap;
+            y = card.AddStanding(pen, notice, Padding, y, inner, left - Gap) + Gap;
         }
 
-        y += card.Input(pen, chat, y, inner);
+        y += card.Input(pen, chat, y, inner, left);
         if (chat.DisabledReason is null && chat.Input.Length == 0 && chat.PendingAsk is null)
         {
             y += 6;
@@ -173,10 +183,29 @@ public sealed class ChatCard : BuddyCard
     /// <summary>The hit ids over an ask's cut question and its cut 'Always allow keeps' lines: hover only, they show the whole text.</summary>
     public const string AskTextId = "question", AskKeepsId = "askkeeps";
 
-    /// <summary>Whether a hit only shows its line's whole text on hover and does nothing when pressed.</summary>
-    public static bool IsCutLine(string id) => id is AskedId or AskTextId or AskKeepsId or RevealSummaryId or RevealNoteId;
+    /// <summary>The hit id over the words of a node or a watchtower that does not run when they are cut, over the input or in it: hover only, the whole text.</summary>
+    public const string StandingId = "standing";
 
-    // A part of the ask, wrapped; one that does not fit its lines ends in an ellipsis and has a hover over it with the whole of it.
+    // The space between the input's edge and its text, left and right.
+    private const float InputTextInset = 10;
+
+    // How much taller the card is for the whole words of a watchtower that does not run: over the input with their gap, or in it past its first line.
+    private static float StandingHeight<TSurface>(Pen<TSurface> pen, BuddyChat chat, float inner)
+    {
+        float Lines(string text, float width) => LineHeight(pen, 13) * TextWrap.Lines(t => pen.Measure(t, 13).Width, text, width, int.MaxValue).Lines.Count;
+        return chat.DisabledReason is { } off ? MathF.Max(0, Lines(off, inner - 2 * InputTextInset) - LineHeight(pen, 13))
+            : chat.Notice is { } notice ? Lines(notice, inner) + Gap
+            : 0;
+    }
+
+    // The words of a watchtower that does not run, whole when they fit in the height; else ended in an ellipsis with the whole on hover.
+    private float AddStanding<TSurface>(Pen<TSurface> pen, string text, float x, float y, float width, float height) =>
+        AddAskText(pen, text, x, y, width, 13, CardTone.Muted, Math.Max(1, (int)MathF.Floor(height / LineHeight(pen, 13) + 0.001f)), StandingId);
+
+    /// <summary>Whether a hit only shows its line's whole text on hover and does nothing when pressed.</summary>
+    public static bool IsCutLine(string id) => id is StandingId or AskedId or AskTextId or AskKeepsId or RevealSummaryId or RevealNoteId;
+
+    // A part of the card, wrapped; one that does not fit its lines ends in an ellipsis and has a hover over it with the whole of it.
     private float AddAskText<TSurface>(Pen<TSurface> pen, string text, float x, float y, float width, float size, CardTone tone, int maxLines, string id)
     {
         var end = AddWrapped(pen, text, x, y, width, size, tone, maxLines, id);
@@ -197,7 +226,7 @@ public sealed class ChatCard : BuddyCard
         {
             return null;
         }
-        if (hovered is AskedId or AskTextId or AskKeepsId)
+        if (hovered is StandingId or AskedId or AskTextId or AskKeepsId)
         {
             return card.Tooltips.GetValueOrDefault(hovered);
         }
@@ -272,13 +301,13 @@ public sealed class ChatCard : BuddyCard
 
     // The whole answer is laid out first; the card gets only the whole lines inside the window (Pen has no clipping), so no line is drawn half-way. A revealed
     // card sits in that content under the row holding its id (at the top for an id of the asked line), counted in whole lines like the answer's own text.
-    private float AddAnswer<TSurface>(Pen<TSurface> pen, string answer, float y, float inner, int? top, CardRow? revealed, bool revealInView, int revealedNth)
+    private float AddAnswer<TSurface>(Pen<TSurface> pen, string answer, float y, float inner, float maxHeight, int? top, CardRow? revealed, bool revealInView, int revealedNth)
     {
         var size = 13f;
         var lineH = LineHeight(pen, size);
         var md = ChatMarkdown.Layout(pen, answer, 0, 0, inner, size, lineH, int.MaxValue);
         var rev = revealed is null ? null : BuildReveal(pen, revealed, inner, lineH);
-        var scrolls = md.Height + (rev?.Height ?? 0) > AnswerMaxHeight;
+        var scrolls = md.Height + (rev?.Height ?? 0) > maxHeight;
         if (scrolls)
         {
             // Room for the indicator beside the text.
@@ -325,7 +354,7 @@ public sealed class ChatCard : BuddyCard
         }
         // The newest lines: the first row from which the rest fits in the window.
         var follow = 0;
-        while (follow < rows.Count - 1 && rows[^1] + lineH - rows[follow] > AnswerMaxHeight)
+        while (follow < rows.Count - 1 && rows[^1] + lineH - rows[follow] > maxHeight)
         {
             follow++;
         }
@@ -336,7 +365,7 @@ public sealed class ChatCard : BuddyCard
             // The reveal in view, with the line holding its id above it when both fit.
             var end = Math.Min(RevealFirstRow + revRows, rows.Count) - 1;
             var want = Math.Max(0, RevealFirstRow - 1);
-            if (rows[end] + lineH - rows[want] > AnswerMaxHeight)
+            if (rows[end] + lineH - rows[want] > maxHeight)
             {
                 want = RevealFirstRow;
             }
@@ -344,7 +373,7 @@ public sealed class ChatCard : BuddyCard
         }
         TopRow = first;
         var last = first;
-        while (last + 1 < rows.Count && rows[last + 1] + lineH - rows[first] <= AnswerMaxHeight)
+        while (last + 1 < rows.Count && rows[last + 1] + lineH - rows[first] <= maxHeight)
         {
             last++;
         }
@@ -357,7 +386,7 @@ public sealed class ChatCard : BuddyCard
         Hits.AddRange(mdHits.Where(h => Shown(h.Y)).Select(h => h with { X = h.X + Padding, Y = h.Y + shift }));
         if (rev is not null)
         {
-            // A part of the reveal shows whole or not at all (a button is never cut by the window's edge).
+            // A button of the reveal shows whole or not at all, never cut by the window's edge; its text scrolls by lines, as the answer's does.
             bool UnitShown(float localY)
             {
                 foreach (var (s0, e0) in rev._units)
@@ -372,13 +401,22 @@ public sealed class ChatCard : BuddyCard
             float At(float localY) => localY + insertY + shift;
             Items.AddRange(rev.Items.Where(i => UnitShown(i.Y)).Select(i => i with { Y = At(i.Y) }));
             Lines.AddRange(rev.Lines.Where(l => UnitShown(l.Y)).Select(l => l with { Y = At(l.Y) }));
-            Hits.AddRange(rev.Hits.Where(h => UnitShown(h.Y)).Select(h => h with { Y = At(h.Y) }));
+            Hits.AddRange(rev.Hits.Where(h => !IsCutLine(h.Id) && UnitShown(h.Y)).Select(h => h with { Y = At(h.Y) }));
+            // A hover over cut text covers the lines of it that show.
+            foreach (var hit in rev.Hits.Where(h => IsCutLine(h.Id)))
+            {
+                var (start, end) = (MathF.Max(insertY + hit.Y, from), MathF.Min(insertY + hit.Y + hit.Height, to));
+                if (end - start > 0.5f)
+                {
+                    Hits.Add(hit with { Y = start + shift, Height = end - start });
+                }
+            }
             foreach (var (id, text) in rev.Tooltips)
             {
                 Tooltips[id] = text;
             }
         }
-        var height = scrolls ? AnswerMaxHeight : to - from;
+        var height = scrolls ? maxHeight : to - from;
         AnswerArea = (Padding, y, CardWidth - 2 * Padding, height);
         if (scrolls)
         {
@@ -414,7 +452,11 @@ public sealed class ChatCard : BuddyCard
             {
                 r.Hits.Add(new CardHit(id, x, y, w, after - y));
             }
-            Unit(after - y);
+            // A unit a line, so a text taller than the area (a small one, while the card says why the watchtower does not run) is scrolled through, not left out.
+            for (var n = (int)MathF.Round((after - y) / lineH); n > 0; n--)
+            {
+                Unit(lineH);
+            }
         }
 
         if (card.Kind == CardKinds.SessionAsk && card.Detail is { Length: > 0 } call)
@@ -505,18 +547,18 @@ public sealed class ChatCard : BuddyCard
         return y + lineH;
     }
 
-    private float Input<TSurface>(Pen<TSurface> pen, BuddyChat chat, float y, float width)
+    private float Input<TSurface>(Pen<TSurface> pen, BuddyChat chat, float y, float width, float left)
     {
         var disabled = chat.DisabledReason;
-        var boxAt = Items.Count;
+        var (boxAt, hitAt) = (Items.Count, Hits.Count);
         var lineH = LineHeight(pen, 13);
         var top = y + (InputHeight - lineH) / 2;
-        var room = width - 20;
+        var room = width - 2 * InputTextInset;
         var height = InputHeight;
         if (disabled is not null)
         {
-            // Not hidden: the box stays, and the reason is its text, whole, so the box is as tall as it wraps.
-            height = AddWrapped(pen, disabled, Padding + 10, top, room, 13, CardTone.Muted, int.MaxValue, "input") - top + InputHeight - lineH;
+            // Not hidden: the box stays, and the reason is its text, so the box is as tall as it wraps.
+            height = AddStanding(pen, disabled, Padding + InputTextInset, top, room, left + lineH) - top + InputHeight - lineH;
         }
         else if (chat.Input.Length + chat.Composing.Text.Length == 0)
         {
@@ -554,7 +596,8 @@ public sealed class ChatCard : BuddyCard
             Typing = new RectF32(Padding + 10 + from, top, 1, lineH);
         }
         Items.Insert(boxAt, new CardItem(CardItemKind.Box, Padding, y, width, height));
-        Hits.Add(new CardHit("input", Padding, y, width, height));
+        // Under the hover of a cut reason, which is found first.
+        Hits.Insert(hitAt, new CardHit("input", Padding, y, width, height));
         return height;
     }
 

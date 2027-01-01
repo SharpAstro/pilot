@@ -323,6 +323,7 @@ public sealed class BuddyDesk(
     // The tooltip the hovered chat hit shows now, so a card that changes in the mirror while hovered repaints and nothing else does.
     private string? ChatTipText() => HoveredHit is null ? null
         : HoveredHit == ChatCard.AskedId ? chat.Question
+        : HoveredHit == ChatCard.StandingId ? chat.DisabledReason ?? chat.Notice
         : HoveredHit == ChatCard.AskTextId ? chat.PendingAsk?.Question
         : HoveredHit == ChatCard.AskKeepsId ? chat.PendingAsk?.Keeps
         : HoveredHit == ChatCard.RevealSummaryId ? RevealedCard is { } shown ? ChatCard.SummaryOf(shown) : null : HoveredHit.StartsWith(ChatMarkdown.CardPrefix, StringComparison.Ordinal) ? feed.CardTip(HoveredHit[ChatMarkdown.CardPrefix.Length..]) : null;

@@ -26,13 +26,13 @@ public sealed class BuddyTextScaleCaptureTests(ITestOutputHelper output)
     private static readonly string[] Cards =
     [
         "peek-empty", "peek-many", "peek-long", "settings", "chat-idle", "chat-ask", "chat-prompt", "chat-prompt-long", "chat-answer", "chat-markdown",
-        "chat-long-scrolled", "chat-down", "chat-typing", "hover", "hover-long", "digest-one", "digest-many", "digest-long",
+        "chat-long-scrolled", "chat-down", "chat-down-starts", "chat-down-answer", "chat-typing", "hover", "hover-long", "digest-one", "digest-many", "digest-long",
     ];
 
     // The bubbles: the ask, the trouble, good news and the hover summary, short and long.
     private static readonly string[] Bubbles = ["attention-short", "attention-long", "trouble-short", "trouble-long", "good-news-short", "good-news-long", "asleep-short", "asleep-long"];
 
-    private static readonly string[] CardsLong = ["peek-long", "chat-ask", "chat-prompt-long", "chat-down", "chat-typing", "hover-long", "digest-long"];
+    private static readonly string[] CardsLong = ["peek-long", "chat-ask", "chat-prompt-long", "chat-typing", "hover-long", "digest-long"];
 
     public static TheoryData<string, float, bool, bool> Cases()
     {
