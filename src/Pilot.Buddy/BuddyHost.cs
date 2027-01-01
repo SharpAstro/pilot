@@ -112,7 +112,7 @@ internal sealed class BuddyHost : IBuddyWindow, IBuddySurface, IDisposable
         _schedule = new SdlVulkan.Renderer.FrameSchedule(_time, () => Environment.CpuUsage.TotalTime);
         _model = new BuddyModel(_time);
         _feed = new BuddyFeed(_model, _time, () => _settings) { OtherNode = otherNode };
-        _chat = new BuddyChat(new NodeBuddyClient(client), handOff, () => _feed.ChatDisabledReason, _gate);
+        _chat = new BuddyChat(new NodeBuddyClient(client), handOff, () => _feed.ChatDisabledReason, _gate) { NoticeFrom = () => _feed.ChatNotice };
         _relay = new BuddyRelay(_model, _feed, _time, _gate);
         _desk = new BuddyDesk(_model, _feed, _chat, handOff, this, () => _settings, Apply, _time, TimeZoneInfo.Local, _gate, Wake, log);
         _presence = new BuddyPresence(_session, _feed, () => _settings, ShowWindow);

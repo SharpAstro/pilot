@@ -35,7 +35,7 @@ public static partial class NodeApp
                     Tell = async (words, cancellationToken) =>
                     {
                         // The node's own word to the current watchtower, as its cards and nudges go: not the person's message.
-                        if (services.GetRequiredService<Watchtower>().TellTarget() is ({ } target, _))
+                        if ((await services.GetRequiredService<Watchtower>().BringUpAsync(persons: false, "the node has something to tell it", cancellationToken)).Target is { } target)
                         {
                             await services.GetRequiredService<SessionMessenger>().SayAsync(
                                 new CommandRequest { Verb = Verbs.Say, Target = target, Args = [words], Who = "node" }, cancellationToken);

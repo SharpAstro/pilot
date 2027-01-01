@@ -89,6 +89,9 @@ internal sealed partial class ChatView<TSurface>(Renderer<TSurface> renderer) : 
         /// <summary>How the last asks ended, as the node's page gives them.</summary>
         public ChatAnswer[] Answered { get; init; } = [];
 
+        /// <summary>How the watchtower stands while it does not run (<see cref="ChatPage.WatchtowerDown"/>, #2301); null while it runs and from an older node.</summary>
+        public WatchtowerDown? Down { get; init; }
+
         /// <summary>The current watchtower's session row, the meter's source (PIL1859); null with none and from an older node.</summary>
         public SessionRow? Row { get; init; }
 
@@ -374,6 +377,7 @@ internal sealed partial class ChatView<TSurface>(Renderer<TSurface> renderer) : 
         RemoveFromOutbox(m => m.State == OutState.Sent);
         Volatile.Write(ref _about, null);
         _confirmRestart = false;
+        Presses.NoteRefused(StartKey, null);
         if (open)
         {
             Open();
@@ -596,6 +600,12 @@ internal sealed partial class ChatView<TSurface>(Renderer<TSurface> renderer) : 
     /// without the button.
     /// </summary>
     public Func<Task<string?>>? OnRestart { get; set; }
+
+    /// <summary>
+    /// Starts the watchtower where it does not run (the node's <c>start-watchtower</c>, #2301): null when the node took it, else
+    /// what it said in refusing it. Null leaves the row that says so without its button.
+    /// </summary>
+    public Func<Task<string?>>? OnStart { get; set; }
 
     // The header's New watchtower was pressed and waits for its confirm: it stops what the watchtower is doing.
     private bool _confirmRestart;
@@ -879,7 +889,7 @@ internal sealed partial class ChatView<TSurface>(Renderer<TSurface> renderer) : 
         // A reread may have moved every index: a new epoch tells the render to forget its index-keyed caches.
         return new Held(entries.ToImmutable(), ids.ToImmutable(), page.Total, null, page.Working, page.PendingQuestion, page.Choices ?? [], page.Queued ?? [], page.QueuedIds ?? [],
             page.Partial, page.Doing, page.QueuedBehind ?? [], page.Timings ?? [], page.Asks ?? [], whole ? new object() : held.Epoch) { Read = true, Status = page.Status, Stopping = page.Stopping == true, Stopped = page.Stopped, Allowed = page.Allowed ?? [], AllowedKeptIn = page.AllowedKeptIn, Answered = page.Answered ?? [], Running = page.Running, Schedules = page.Schedules ?? [],
-            Row = page.WatchtowerRow, Setting = page.WatchtowerSetting, Pairs = page.WatchtowerChoices, SwitchWaits = page.SwitchWaits, CompactShare = page.CompactShare, CompactIdleMinutes = page.CompactIdleMinutes, CompactAbove = page.CompactAbove };
+            Down = page.WatchtowerDown, Row = page.WatchtowerRow, Setting = page.WatchtowerSetting, Pairs = page.WatchtowerChoices, SwitchWaits = page.SwitchWaits, CompactShare = page.CompactShare, CompactIdleMinutes = page.CompactIdleMinutes, CompactAbove = page.CompactAbove };
     }
 
     private async Task FollowAsync(Func<int, CancellationToken, Task<ChatPage>> load, CancellationToken cancellationToken)
@@ -1014,6 +1024,9 @@ internal sealed partial class ChatView<TSurface>(Renderer<TSurface> renderer) : 
     private const string SendKey = "chat:send";
     private const string ChoiceKey = "chat:choice";
     private const string RestartKey = "chat:restart";
+    private const string StartKey = "chat:start";
+
+    private const float DownSize = 13f;
 
     /// <summary>What is told this node's watchtower about a card of another node: the card, its node and its title, and then the words.</summary>
     internal static string AboutOtherNodesCard(CardRow card, NodeMark node, string words) =>
@@ -1271,6 +1284,11 @@ internal sealed partial class ChatView<TSurface>(Renderer<TSurface> renderer) : 
         _entries.Cells = Cells;
         _entries.PictureNode = Node;
         var canSend = CurrentSend() is not null;
+        if (held.Down is not null)
+        {
+            // Nothing is there to stop: an ask left open is dropped with its button.
+            _confirmRestart = false;
+        }
         var buttons = new List<Layout.Node>();
         if (!_scroll.IsFollowingEnd)
         {
@@ -1288,7 +1306,7 @@ internal sealed partial class ChatView<TSurface>(Renderer<TSurface> renderer) : 
         {
             buttons.Add(Layout.Builder.Button("Fleet chat", Layout.ButtonKind.Standard, () => SwitchTo(null), UiThemes.Current, hit: new HitResult.ButtonHit("chat:back")));
         }
-        else if (OnRestart is not null && Load is not null)
+        else if (OnRestart is not null && Load is not null && held.Down is null)
         {
             if (_confirmRestart)
             {
@@ -1482,25 +1500,31 @@ internal sealed partial class ChatView<TSurface>(Renderer<TSurface> renderer) : 
             ? Layout.Builder.Text(held.Problem ?? (CurrentLoad() is null ? "The chat is read from a live node." : !held.Read ? "Loading the conversation…" : EmptyText ?? "Nothing said yet. Tell the watchtower what you want: “let's launch a flight for issue 12”."), 13f, Dim).Selectable().Stretch()
             : Layout.Builder.VStack([.. rows]).WithGap(ToolGap).WithScroll(_scroll).Stretch();
 
+        // The box, and over it (outside the feed's scroll) how a watchtower that does not run stands.
+        var downRow = DownRow(held);
+        Layout.Node FootBlock() => downRow is null ? Foot() : Layout.Builder.VStack(downRow, Foot()).WStar().HAuto();
+
         var allowedPanel = AllowedPanel(held);
         var strip = Strip(schedules);
         var page = !canSend
-            ? (strip is null ? Layout.Builder.VStack(list.HStar()) : Layout.Builder.VStack(strip, list.HStar(FeedWeight)))
+            ? downRow is null
+                ? (strip is null ? Layout.Builder.VStack(list.HStar()) : Layout.Builder.VStack(strip, list.HStar(FeedWeight)))
+                : (strip is null ? Layout.Builder.VStack(list.HStar(), downRow) : Layout.Builder.VStack(strip, list.HStar(FeedWeight), downRow))
             : asked is null && allowedPanel is not null
                 ? (strip is null
-                    ? Layout.Builder.VStack(list.HStarUpToContent(FeedWeight), Layout.Builder.Spacer().HStar(), allowedPanel, Foot())
-                    : Layout.Builder.VStack(strip, list.HStarUpToContent(FeedWeight), Layout.Builder.Spacer().HStar(), allowedPanel, Foot()))
+                    ? Layout.Builder.VStack(list.HStarUpToContent(FeedWeight), Layout.Builder.Spacer().HStar(), allowedPanel, FootBlock())
+                    : Layout.Builder.VStack(strip, list.HStarUpToContent(FeedWeight), Layout.Builder.Spacer().HStar(), allowedPanel, FootBlock()))
             : asked is null
-                ? (strip is null ? Layout.Builder.VStack(list.HStar(), Foot()) : Layout.Builder.VStack(strip, list.HStar(FeedWeight), Foot()))
+                ? (strip is null ? Layout.Builder.VStack(list.HStar(), FootBlock()) : Layout.Builder.VStack(strip, list.HStar(FeedWeight), FootBlock()))
                 // The feed and the card take their content up to their shares; a short feed leaves the room to a spacer, so the
                 // card and the box stay at the page's foot.
                 : allowedPanel is not null
                     ? (strip is null
-                        ? Layout.Builder.VStack(list.HStarUpToContent(FeedWeight), Layout.Builder.Spacer().HStar(), allowedPanel, asked, Foot())
-                        : Layout.Builder.VStack(strip, list.HStarUpToContent(FeedWeight), Layout.Builder.Spacer().HStar(), allowedPanel, asked, Foot()))
+                        ? Layout.Builder.VStack(list.HStarUpToContent(FeedWeight), Layout.Builder.Spacer().HStar(), allowedPanel, asked, FootBlock())
+                        : Layout.Builder.VStack(strip, list.HStarUpToContent(FeedWeight), Layout.Builder.Spacer().HStar(), allowedPanel, asked, FootBlock()))
                     : strip is null
-                        ? Layout.Builder.VStack(list.HStarUpToContent(FeedWeight), Layout.Builder.Spacer().HStar(), asked, Foot())
-                        : Layout.Builder.VStack(strip, list.HStarUpToContent(FeedWeight), Layout.Builder.Spacer().HStar(), asked, Foot());
+                        ? Layout.Builder.VStack(list.HStarUpToContent(FeedWeight), Layout.Builder.Spacer().HStar(), asked, FootBlock())
+                        : Layout.Builder.VStack(strip, list.HStarUpToContent(FeedWeight), Layout.Builder.Spacer().HStar(), asked, FootBlock());
         if (Embedded)
         {
             // A part of another page: the status in words over the feed and the box, no header, no ground and no ? card of its own.
@@ -2078,6 +2102,55 @@ internal sealed partial class ChatView<TSurface>(Renderer<TSurface> renderer) : 
             content = Layout.Builder.Text(" ", 12f, Dim, TextAlign.Center);
         }
         return content.WFixed(StopSlotWidth).HFixed(AboutCard.HeaderButton);
+    }
+
+    // How a watchtower that does not run stands, in the node's words and wrapped whole, and Start it now beside them (#2301). Null while it
+    // runs. Another node's chat shows the words alone, since a message there starts it. The button is there only where a start can be had
+    // (a message would start it too: none while one is under way, with a reboot asked for or on a node that keeps none), and it reads
+    // Starting while this page's own press is with the node.
+    private Layout.Node? DownRow(Held held)
+    {
+        if (held.Down is not { } down)
+        {
+            return null;
+        }
+        var words = WrappedProse.Of(Pilot.Commands.WatchtowerWords.Sentence(down, Time.GetUtcNow(), PageTime.Zone), DownSize, Palette.Current.Bright);
+        var parts = new List<Layout.Node> { words };
+        Layout.Node? refusal = null;
+        if (Node is null && OnStart is { } start)
+        {
+            if (down.MessageStarts == true || Presses.PendingOf(StartKey) is not null)
+            {
+                parts.Add(Presses.Button(StartKey, StartKey,
+                        () => Layout.Builder.Button("Start it now", Layout.ButtonKind.Standard, () => StartTower(start), UiThemes.Current, hit: new HitResult.ButtonHit(StartKey), width: StartSlotWidth),
+                        _ => CardsView<TSurface>.Dead("Starting…"), doneMark: false)
+                    .WFixed(StartSlotWidth).HFixed(AboutCard.HeaderButton));
+            }
+            refusal = Presses.RefusalLine(StartKey, 12f, Failed, 3);
+        }
+        var row = Layout.Builder.HStack([.. parts]).WithGap(8f).Align(Layout.CrossAlign.Center).WStar().HAuto();
+        return (refusal is null ? row : Layout.Builder.VStack(row, refusal).WithGap(4f).WStar().HAuto()).Pad(12f, 6f).Bg(Marked).WStar().HAuto();
+    }
+
+    /// <summary>The width of Start it now, so the words do not move when it reads Starting.</summary>
+    internal const float StartSlotWidth = 104f;
+
+    private void StartTower(Func<Task<string?>> start)
+    {
+        if (Presses.PendingOf(StartKey) is not null)
+        {
+            return;
+        }
+        var run = StartTowerAsync(start);
+        Track?.Invoke(() => run, "start the watchtower");
+    }
+
+    private async Task StartTowerAsync(Func<Task<string?>> start)
+    {
+        await Presses.PressAsync(StartKey, StartKey, _ => start());
+        // The page says how it stands now: read it at once.
+        Refresh();
+        Changed?.Invoke();
     }
 
     // The box: DIR.Lib's multi-line editor, and a line saying how it sends.

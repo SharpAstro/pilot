@@ -182,4 +182,46 @@ public sealed record WatchtowerHealth
 
     /// <summary>The state in a sentence, as the For-you card says it.</summary>
     public string Summary { get; init; } = "";
+
+    /// <summary>How it stands while it does not run (#2301); null while it runs, and from an older node.</summary>
+    public WatchtowerDown? Down { get; init; }
+}
+
+/// <summary>
+/// A watchtower that does not run (#2301): since when, why it ended, whether a start is under way, and when the node starts it, or what it
+/// waits for where that is no clock time. Said in words by <c>WatchtowerWords</c> alone.
+/// </summary>
+public sealed record WatchtowerDown
+{
+    /// <summary>When the last one ended; null when none has.</summary>
+    public DateTimeOffset? Since { get; init; }
+
+    /// <summary>Why it ended, as the node recorded it (<see cref="SessionRow.EndedBecause"/>); null when none has.</summary>
+    public string? EndedBecause { get; init; }
+
+    /// <summary>True only while a process is being started, until it is up or has failed.</summary>
+    public bool? Starting { get; init; }
+
+    /// <summary>When the node starts it; null where no clock time says so (<see cref="WaitsFor"/>).</summary>
+    public DateTimeOffset? StartsAt { get; init; }
+
+    /// <summary>Whether <see cref="StartsAt"/> is the latest it can be: a hold on the window's pace lifts as soon as the pace drops.</summary>
+    public bool? AtLatest { get; init; }
+
+    /// <summary>Whether nothing holds it, so the node's next look starts it; <see cref="StartsAt"/> is then that look, a moment away.</summary>
+    public bool? NextLook { get; init; }
+
+    /// <summary>What it waits for where that is no clock time, as a clause of its own.</summary>
+    public string? WaitsFor { get; init; }
+
+    /// <summary>
+    /// True where a message from the person starts it at once, whatever else it waits for (#2301); null where it does not (a reboot asked
+    /// for, a node that keeps none, a start under way) and from an older node.
+    /// </summary>
+    public bool? MessageStarts { get; init; }
+
+    /// <summary>Whether two say the same: the moment of the next look moves with every look and is left out.</summary>
+    public static bool Same(WatchtowerDown? held, WatchtowerDown? next) => Fixed(held) == Fixed(next);
+
+    private static WatchtowerDown? Fixed(WatchtowerDown? down) => down is { NextLook: true } ? down with { StartsAt = null } : down;
 }

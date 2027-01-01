@@ -203,7 +203,7 @@ public sealed partial class WatchtowerTests : IDisposable
         _workers.Stopped.ShouldBeEmpty();
         _workers.Started.Count.ShouldBe(1);
         _tower.Current().ShouldNotBeNull().Id.ShouldBe("job00001");
-        _tower.TellTarget().Target.ShouldBe(Verbs.SessionTarget("job00001"));
+        (await _tower.BringUpAsync(persons: false, "tests", Ct)).Target.ShouldBe(Verbs.SessionTarget("job00001"));
     }
 
     [Fact]
@@ -907,7 +907,7 @@ public sealed partial class WatchtowerTests : IDisposable
         await _tower.LookAsync(Ct);
 
         (_workers.Started.Count, _said.Count).ShouldBe((0, 0));
-        _tower.TellTarget().ShouldBe(("session/a1b2c3d4", (string?)null));
+        (await _tower.BringUpAsync(persons: false, "tests", Ct)).Target.ShouldBe("session/a1b2c3d4");
 
         // Told as before: a card that opens later is said to it, on the brief it has.
         _state.RaiseCard(CardBin.Ring, "pr-ready", "flight/TIA1", "TIA1's PR #7 is ready to merge");

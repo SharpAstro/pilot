@@ -167,6 +167,7 @@ public sealed class StandingTests
             (Verbs.Update, Verbs.NodeTarget, ["install"]),
             (Verbs.RestartNode, Verbs.NodeTarget, ["settings changed"]),
             (Verbs.RestartWatchtower, Verbs.WatchtowerTarget, []),
+            (Verbs.StartWatchtower, Verbs.WatchtowerTarget, []),
             (Verbs.PostReview, "flight/TIA1", []),
             (Verbs.SyncRepos, Verbs.NodeTarget, []),
             (Verbs.DesignBuild, Verbs.DesignTarget("DSN-1"), []),

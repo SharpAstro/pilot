@@ -1,6 +1,7 @@
 using DIR.Lib;
 using Pilot.Ui;
 using Pilot.Buddy;
+using Pilot.Commands;
 using Pilot.Contracts;
 using Shouldly;
 using Xunit;
@@ -197,6 +198,48 @@ public sealed class BuddyFeedTests
             Row = new NodeRow { Watchtower = new WatchtowerHealth { State = SessionState.Ended, LastEndedBecause = "replaced" } },
         });
         feed.ChatDisabledReason.ShouldBe("The watchtower is not running: replaced");
+    }
+
+    // The chat card is only drawn here: nothing is said to a node or handed to the GUI.
+    private sealed class SilentNode : IBuddyNode
+    {
+        public Task<string?> SayAsync(string text, CancellationToken cancellationToken) => Task.FromResult<string?>(null);
+
+        public Task<string?> AskAsync(string question, CancellationToken cancellationToken) => Task.FromResult<string?>(null);
+
+        public Task<string?> ChatNowAsync(string sendId, CancellationToken cancellationToken) => Task.FromResult<string?>(null);
+
+        public Task<string?> AnswerAskAsync(string requestId, string decision, string? words, CancellationToken cancellationToken) => Task.FromResult<string?>(null);
+
+        public Task<ChatPage?> GetChatAsync(int after, CancellationToken cancellationToken) => Task.FromResult<ChatPage?>(null);
+    }
+
+    private sealed class SilentGui : IGuiHandOff
+    {
+        public bool Open(string link) => true;
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void WhileAMessageStartsTheWatchtowerTheInputTakesWordsUnderTheNodesOwn(bool messageStarts)
+    {
+        var (_, feed) = Make();
+        feed.Apply(Snapshot());
+        var down = new WatchtowerDown { MessageStarts = messageStarts ? true : null, NextLook = true, StartsAt = _clock.GetUtcNow() };
+        feed.Apply(new NodeChangedEvent { Seq = _seq++, At = _clock.GetUtcNow(), Row = new NodeRow { Watchtower = new WatchtowerHealth { Down = down } } });
+        var words = WatchtowerWords.Sentence(down, _clock.GetUtcNow());
+
+        feed.ChatDisabledReason.ShouldBe(messageStarts ? null : words);
+        feed.ChatNotice.ShouldBe(messageStarts ? words : null);
+
+        var chat = new BuddyChat(new SilentNode(), new SilentGui(), () => feed.ChatDisabledReason) { NoticeFrom = () => feed.ChatNotice };
+        chat.Type("are you there?");
+        chat.CanSend.ShouldBe(messageStarts);
+        using var renderer = new RgbaImageRenderer(4, 4);
+        var card = ChatCard.Build(new Pen<RgbaImage>(renderer, SessionsCapture.FontPath, 0, 0, 1f), chat);
+        // Whole, on the card or in its box: wrapped, never cut.
+        string.Concat(card.Lines.Select(l => l.Text)).Replace(" ", "").ShouldContain(words.Replace(" ", ""));
     }
 
     [Fact]

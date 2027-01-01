@@ -121,7 +121,7 @@ public sealed class OneWatchtowerTests : IDisposable
         _workers.Stopped.ShouldContain(oldId);
         _workers.Stopped.ShouldNotContain(freshId);
         _tower.Current().ShouldNotBeNull().Id.ShouldBe(freshId);
-        _tower.TellTarget().Target.ShouldBe(Verbs.SessionTarget(freshId));
+        (await _tower.BringUpAsync(persons: false, "tests", Ct)).Target.ShouldBe(Verbs.SessionTarget(freshId));
     }
 
     [Fact]

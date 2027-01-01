@@ -414,7 +414,8 @@ internal sealed class NodeFeed : IAsyncDisposable
         RenderThread.NoteBuild("NodeFeed.Cards");
         var view = Volatile.Read(ref _view);
         var coming = HistoryComing;
-        return _keptCards.Get(null, [view.Cards, view.Sessions, coming], () => CardsScreen.From(view.Cards, view.Sessions) with { HistoryComing = coming });
+        var down = NodeOf(view)?.Watchtower?.Down;
+        return _keptCards.Get(null, [view.Cards, view.Sessions, coming, down], () => CardsScreen.From(view.Cards, view.Sessions) with { HistoryComing = coming, Down = down });
     }
 
     /// <summary>The flights as of <paramref name="now"/>, with how many sessions each has.</summary>

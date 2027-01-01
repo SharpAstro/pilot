@@ -1379,8 +1379,8 @@ internal sealed class FleetView<TSurface>(Renderer<TSurface> renderer) : PilotWi
                 // A long state (a tunnel's error) ends in an ellipsis with the whole on hover.
                 Layout.Builder.Text(line.Connected || line.Unpaired ? "" : line.StateLines[0], 11f, Dim).Selectable().Whole(line.StateLines[0]).RowH(line.Connected || line.Unpaired ? 0f : 16f),
                 Layout.Builder.Text(line.StateLines.Length > 1 ? line.StateLines[1] : "", 11f, Dim).Selectable().Whole(line.StateLines.Length > 1 ? line.StateLines[1] : "").RowH(line.StateLines.Length > 1 ? 16f : 0f),
-                // Its own line, so a narrow column clips this one and not the marks above.
-                Layout.Builder.Text(line.Watchtower ?? "", 11f, line.WatchtowerChurning ? Ringing : Dim).Selectable().RowH(line.Unpaired ? 0f : 16f),
+                // Its own line, so a narrow column clips this one and not the marks above; the whole is on hover (when a down one starts is at its end).
+                Layout.Builder.Text(line.Watchtower ?? "", 11f, line.WatchtowerChurning ? Ringing : Dim).Selectable().Whole(line.Watchtower ?? "").RowH(line.Unpaired ? 0f : 16f),
                 // A reboot being made ready says its phase and how far on a line of its own, so it reads in full.
                 Layout.Builder.Text(line.RebootWord ?? "", 11f, Ringing).Selectable().Whole(line.RebootWord ?? "").RowH(line.Reboot is null ? 0f : 16f),
                 // A churning one says why, on a line of its own under the words.

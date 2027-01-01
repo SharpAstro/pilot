@@ -128,6 +128,12 @@ public sealed record ChatPage
     public SessionRow? WatchtowerRow { get; init; }
 
     /// <summary>
+    /// How the watchtower stands while it does not run (#2301): since when, why, and when the node starts it. Null while it runs, for a
+    /// design's chat, and from an older node.
+    /// </summary>
+    public WatchtowerDown? WatchtowerDown { get; init; }
+
+    /// <summary>
     /// The pair the node starts and resumes the watchtower on (<c>opus-high</c>, or a bare model), the effort as the node resolves it. Null
     /// with no model set, for a design's chat, for a watchtower that is not a stream one, and from an older node.
     /// </summary>

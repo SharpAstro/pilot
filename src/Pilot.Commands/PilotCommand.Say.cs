@@ -244,7 +244,9 @@ public static partial class PilotCommand
             var restartWhy = Words("why", "Why, for its Handled line", required: false);
             var restart = Action(new Command("restart", "Stop the watchtower and start a fresh one, briefed from the node's state") { Arguments = { restartWhy } },
                 (p, client, ct) => Send(client, Verbs.RestartWatchtower, Verbs.WatchtowerTarget, p.GetValue(restartWhy) ?? [], who, ct));
-            var watchtower = new Command("watchtower", "The node's watchtower session") { Subcommands = { restart } };
+            var start = Action(new Command("start", "Start the watchtower where it does not run, going on with its conversation"),
+                (_, client, ct) => Send(client, Verbs.StartWatchtower, Verbs.WatchtowerTarget, [], who, ct));
+            var watchtower = new Command("watchtower", "The node's watchtower session") { Subcommands = { start, restart } };
             var digest = Action(new Command("digest", "The digest now: what landed, what was handled, what is parked"),
                 (_, client, ct) => Send(client, Verbs.Digest, Verbs.NodeTarget, [], who, ct));
 

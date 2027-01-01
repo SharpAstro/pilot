@@ -255,12 +255,21 @@ public sealed partial class Watchtower : IStreamRoute
     }
 
     /// <inheritdoc />
+    /// <remarks>
+    /// An ended row of a stream watchtower that an earlier start of the node ran is taken too: a say to it goes to a stream process or is
+    /// refused (<see cref="SendAsync"/>), and never starts a background copy by <c>claude --resume</c> (#2301). One that reads live is left to
+    /// the tracker, so that a stop of it still ends a process.
+    /// </remarks>
     public bool Handles(SessionRow row)
     {
         lock (_streamsLock)
         {
-            return _streams.ContainsKey(row.Id);
+            if (_streams.ContainsKey(row.Id))
+            {
+                return true;
+            }
         }
+        return Streams is not null && row.State is SessionState.Ended or SessionState.Failed && Generations().Any(g => g.Stream && g.Job == row.Id);
     }
 
     /// <summary>The words of the watchtower's process, as it runs, for the node log.</summary>
@@ -564,15 +573,12 @@ public sealed partial class Watchtower : IStreamRoute
 
     /// <summary>
     /// The stream session to resume, when there is one: <paramref name="row"/> is one that ended with nobody asking (a crash), or there is
-    /// no row at all and the newest generation on file is a stream one the node's own end left (a node that stopped or went). Not when the brief changed
-    /// since it started (a fresh one is told the new brief, #22), and not when the node or a person ended it (that is an end, not a crash).
+    /// no row at all and the newest generation on file is a stream one the node's own end left (a node that stopped or went). Not when the node
+    /// or a person ended it (that is an end, not a crash). Whether its brief is still the current one is the caller's to ask
+    /// (<see cref="IsBriefCurrent"/>): on a changed brief it is not resumed, but a fresh one takes its place (#22).
     /// </summary>
     private StreamResume? StreamToResume(SessionRow? row)
     {
-        if (Briefed() != BriefFingerprint())
-        {
-            return null;
-        }
         if (row is not null && row.State is not (SessionState.Ended or SessionState.Failed))
         {
             return null;
@@ -605,6 +611,9 @@ public sealed partial class Watchtower : IStreamRoute
         return new StreamResume(baseId, session, first.StartedAt, earlier, null);
     }
 
+    /// <summary>Whether the watchtower last started was told the brief a fresh one would be told now.</summary>
+    private bool IsBriefCurrent => Briefed() == BriefFingerprint();
+
     /// <summary>Whether a stream generation's end was nobody's decision: none noted, the node's own stop, the tracker not finding its process after a restart, or a crash.</summary>
     private static bool EndedUnasked(string? why) =>
         why is null or SessionEndReasons.NodeStopped || why.StartsWith("its process went", StringComparison.Ordinal) || why.StartsWith("it exited", StringComparison.Ordinal);
@@ -631,7 +640,8 @@ public sealed partial class Watchtower : IStreamRoute
             }
             return;
         }
-        if (Gate.Hold(WatchtowerGateKey, Models.StartLimit, Models.WeekLimit, Waits, Verbs.WatchtowerTarget, "The watchtower waits to start", model: Models.Model(RoleModels.Watchtower)))
+        // It ran a moment before: the pace of the window does not hold it (#2301).
+        if (HoldsComeBack())
         {
             return;
         }
@@ -662,6 +672,10 @@ public sealed partial class Watchtower : IStreamRoute
         }
     }
 
+    // The gate for a watchtower that ended with nobody asking, resumed or, on a changed brief, started fresh (#2301).
+    private bool HoldsComeBack() =>
+        Gate.HoldComeBack(WatchtowerGateKey, Models.WeekLimit, Waits, Verbs.WatchtowerTarget, StartWaits, model: Models.Model(RoleModels.Watchtower));
+
     // What the node does by itself about a card of RaiseDown.
     private string TriesAgain => $"the node tries again in {RetryAfter.TotalMinutes:0} minutes, in the same conversation";
 
@@ -684,6 +698,7 @@ public sealed partial class Watchtower : IStreamRoute
                 return running;
             }
         }
+        using var starting = UnderWay();
         // The model and effort are the setting's as of now, not those the process ran on: a restart after a changed setting runs on the new ones.
         var wanted = plan.Entry?.Start ?? StreamStartOf("", SessionStartReasons.WatchtowerStart);
         var start = Prepare(!plan.KeepsModel && Models.Model(RoleModels.Watchtower) is { } model ? wanted with { Model = model, Effort = Models.Effort(RoleModels.Watchtower) } : wanted);
@@ -692,6 +707,8 @@ public sealed partial class Watchtower : IStreamRoute
         {
             _ = old.DisposeAsync().AsTask();
         }
+        // One this node resumed was not running when it started: it has not seen the open cards.
+        _adopted = true;
         // It runs from here on, told something or not: a node that dies before its next turn is followed by one that goes on with it.
         Ledger?.Resumed([plan.SessionId, plan.RowId, .. plan.Earlier], why, runs: true);
         _job = plan.RowId;
@@ -931,6 +948,8 @@ public sealed partial class Watchtower : IStreamRoute
             {
                 entry.StopReason = why;
             }
+            // The restart is under way from the end of the old process until the new one is up or has failed.
+            using var starting = UnderWay();
             // The reader reports the exit as requested before this returns.
             await session.DisposeAsync();
             try
@@ -984,17 +1003,28 @@ public sealed partial class Watchtower : IStreamRoute
             }
             if (entry?.Session is not { ExitCode: null } session)
             {
-                if (entry is null || entry.StopReason is not null || compact)
+                if (compact)
                 {
-                    throw new SessionDeliveryException(compact
-                        ? $"{row.Name} has ended, not idle: a compaction is only ever its next turn"
-                        : $"{row.Name} was ended by the node ({entry?.StopReason ?? "no such stream session"}) and is not woken by a say");
+                    throw new SessionDeliveryException($"{row.Name} has ended, not idle: a compaction is only ever its next turn");
                 }
                 // It ended with nobody asking: a say starts it again on --resume of its session, so a chat never waits for the next look.
-                var owed = entry.OwedRestart is not null;
+                // None in memory is a node that started again, which goes on with the newest generation on file.
+                var plan = entry is null
+                    ? StreamToResume(null) is { } stored && stored.RowId == row.Id ? stored : null
+                    : entry.StopReason is null ? new StreamResume(entry.RowId, row.SessionId, entry.StartedAt, [.. entry.Earlier], entry) : null;
+                if (plan is null)
+                {
+                    throw new SessionDeliveryException($"{row.Name} was ended by the node ({entry?.StopReason ?? row.EndedBecause ?? "no such stream session"}) and is not woken by a say");
+                }
+                if (entry is null && !IsBriefCurrent)
+                {
+                    // Resumed it would go on with the brief of before the update, until the next look replaced it.
+                    throw new SessionDeliveryException($"{row.Name} was told an older brief than the node has now and is not woken by a say: pilot tell starts a fresh one and reaches it");
+                }
+                var owed = entry?.OwedRestart is not null;
                 try
                 {
-                    entry = await ResumeLockedAsync(new StreamResume(entry.RowId, row.SessionId, entry.StartedAt, [.. entry.Earlier], entry) { KeepsModel = owed }, "a say reached it after it ended", cancellationToken);
+                    entry = await ResumeLockedAsync(plan with { KeepsModel = owed }, "a say reached it after it ended", cancellationToken);
                 }
                 catch (Exception ex) when (ex is IOException or InvalidOperationException or System.ComponentModel.Win32Exception)
                 {

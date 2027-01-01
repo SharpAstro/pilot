@@ -124,6 +124,7 @@ public sealed class WatchtowerChat
             Stopped = stream?.LastStop is { } stopped ? new ChatStopped { By = stopped.By, At = stopped.At } : null,
             // What the meter and the switch show, all read from the node's own state; a watchtower that is not a stream one carries none.
             WatchtowerRow = tower.Streams is null ? null : tower.Current(),
+            WatchtowerDown = tower.DownNow(),
             WatchtowerSetting = tower.Streams is not null && tower.Models.Model(RoleModels.Watchtower) is { } model
                 ? new ModelPair(model, tower.Models.Effort(RoleModels.Watchtower)).ToString() : null,
             WatchtowerChoices = tower.Streams is not null && tower.Models.Model(RoleModels.Watchtower) is not null ? [.. RoleRange.Line] : null,

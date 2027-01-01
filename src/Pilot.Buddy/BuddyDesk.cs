@@ -307,7 +307,7 @@ public sealed class BuddyDesk(
     public string ContentKey() => Card switch
     {
         DeskCard.Peek => feed.Peek() is { } peek ? "peek|" + peek.Header + "|" + string.Join('|', peek.Rows.Select(r => $"{r.State},{r.Node},{r.What},{r.Status}")) + "|" + HoveredHit : "peek",
-        DeskCard.Chat => $"chat|{chat.Input}|{chat.Composing}|{chat.Answer}|{chat.Refused}|{chat.DisabledReason}|{chat.Working}|{chat.PendingAsk?.Question}|{chat.PendingAsk?.Keeps}|{chat.Question}|{_scrollTop}|{HoveredHit}|{HoveredNth}|{ChatTipText()}|{RevealKey()}|{_revealedNth}",
+        DeskCard.Chat => $"chat|{chat.Input}|{chat.Composing}|{chat.Answer}|{chat.Refused}|{chat.DisabledReason}|{chat.Notice}|{chat.Working}|{chat.PendingAsk?.Question}|{chat.PendingAsk?.Keeps}|{chat.Question}|{_scrollTop}|{HoveredHit}|{HoveredNth}|{ChatTipText()}|{RevealKey()}|{_revealedNth}",
         DeskCard.Settings => "settings|" + settings(),
         _ when ShownDigest is { } digest => "digest|" + string.Join('|', digest.Items.Select(i => $"{i.Id},{i.Kind},{i.Title},{i.Body}")) + "|" + HoveredHit,
         _ => HoverShows ? "hover|" + feed.Hover().Text : string.Empty,
@@ -323,6 +323,7 @@ public sealed class BuddyDesk(
     // The tooltip the hovered chat hit shows now, so a card that changes in the mirror while hovered repaints and nothing else does.
     private string? ChatTipText() => HoveredHit is null ? null
         : HoveredHit == ChatCard.AskedId ? chat.Question
+        : HoveredHit == ChatCard.StandingId ? chat.DisabledReason ?? chat.Notice
         : HoveredHit == ChatCard.AskTextId ? chat.PendingAsk?.Question
         : HoveredHit == ChatCard.AskKeepsId ? chat.PendingAsk?.Keeps
         : HoveredHit == ChatCard.RevealSummaryId ? RevealedCard is { } shown ? ChatCard.SummaryOf(shown) : null : HoveredHit.StartsWith(ChatMarkdown.CardPrefix, StringComparison.Ordinal) ? feed.CardTip(HoveredHit[ChatMarkdown.CardPrefix.Length..]) : null;
