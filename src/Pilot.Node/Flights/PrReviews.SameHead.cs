@@ -33,8 +33,9 @@ public sealed partial class PrReviews
         }
         var filed = findings.Where(f => verdict == "changes" && !ReviewPoints.SaysNotBlocking(f.Body))
             .Concat(ReviewFindings.Read(report).Blocking.Select(b => PrFinding.Parse(b.TrimStart('-', '*', ' '))).OfType<PrFinding>())
-            .Where(f => !ReviewPoints.IsMustBlock(f.Body));
-        var at = points.Select(p => (Point: p, Finding: PrFinding.Parse(p.Text))).ToArray();
+            // A design question is the owner's to answer, not a call on whether something blocks: neither side of it is held to one.
+            .Where(f => !ReviewPoints.IsMustBlock(f.Body) && !IsDesign(f));
+        var at = points.Where(p => !ReviewPoints.IsDesignQuestion(p)).Select(p => (Point: p, Finding: PrFinding.Parse(p.Text))).ToArray();
         foreach (var finding in filed)
         {
             var same = at.Where(p => p.Finding is { } e && e.Line == finding.Line && string.Equals(e.Path, finding.Path, StringComparison.Ordinal)).ToArray();
