@@ -388,6 +388,8 @@ internal static class CardKindCatalog
     /// </summary>
     public static readonly Dictionary<string, string> TitlesFrom = new()
     {
+        ["Flights/Watchtower.Start.cs|StartWaits"] = "Watchtower.StartWaits, 'The watchtower waits to start': the literal StartGate tells a held start from a held restart by; WatchtowerDownTests pins the card of one and WatchtowerModelSwitchTests of the other",
+        ["Flights/Watchtower.Stream.cs|StartWaits"] = "Watchtower.StartWaits, 'The watchtower waits to start': the literal StartGate tells a held start from a held restart by; WatchtowerDownTests pins the card of one and WatchtowerModelSwitchTests of the other",
         ["Flights/FailureAlerts.cs|title"] = "FailureAlerts.Compose: the failure and what investigates it with the flights held, or how many failures share the card; RetryAndHoldTests and AlertOverTests pin both",
         ["Flights/Watchtower.Tools.cs|title"] = "the parameter of Watchtower.RaiseToolsCard: 'The watchtower lacks its <tool> tool' or 'lacks N of its tools', or that the pilot server did not connect; WatchtowerToolsTests pins each",
         ["Flights/LegCommander.StartCause.cs|title"] = "LegCommander.CauseTitle: the cause and how many starts wait on it; StartCauseCardTests pins both",
