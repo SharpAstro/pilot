@@ -309,6 +309,7 @@ public sealed partial class PrReviews
             await ReopenMovedAsync(cancellationToken);
             // And one the node queued that GitHub's merge queue let go unmerged (#1565).
             await WatchQueuedHandPrsAsync(cancellationToken);
+            await FlagPointsWaitingAsync(cancellationToken);
         }
         finally
         {

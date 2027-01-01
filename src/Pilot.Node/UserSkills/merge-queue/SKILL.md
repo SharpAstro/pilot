@@ -49,7 +49,7 @@ position; if OPEN and checks pass, say it is ready to queue.
   in the same turn, without being asked: run `mq.sh ready <N>` in the background right after `gh pr create` and
   report when it exits.
 - **A PR pilot reviews is the node's to queue, whoever opened it.** While it is labelled `pilot: reviewing`,
-  `pilot: changes` or `pilot: fixing`, or its `pilot/review` status is pending, the node is reading it or a fixer is
+  `pilot: changes`, `pilot: fixing` or `pilot: points`, or its `pilot/review` status is pending, the node is reading it or a fixer is
   making what its review left, and `enqueue` refuses (exit 5). Green checks and a passing review are not enough: a pass can leave notes the node makes before the
   merge. Queued by hand then, the PR merges without them and the fixer's commit needs a PR of its own (tianwen#2788 and
   #2790). `--as-is` queues it all the same; use it only when the person says to merge it as it stands.

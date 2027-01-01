@@ -21,6 +21,9 @@ public static class PilotMarks
     /// </summary>
     public const string Fixing = LabelPrefix + "fixing";
 
+    /// <summary>A review passed a PR no flight owns and left points, and no fixer is on them (pilot #2021): the node still has them to make, so the PR is not ready to queue.</summary>
+    public const string Points = LabelPrefix + "points";
+
     /// <summary>
     /// A review asked for changes and a leg of the flight finished after its verdict: the findings were answered and no review has read the answer yet
     /// (pilot #469: tianwen #1873 read changes after its fix was pushed, and the owner took it for an open request).
@@ -130,6 +133,7 @@ public static class PilotMarks
         Changes => ("d93f0b", "pilot's review asks for changes"),
         Passed => ("0e8a16", "pilot's review passed on its reviewed head"),
         Fixing => ("e4e669", "pilot is making the changes or notes its review left"),
+        Points => ("f9d0c4", "pilot's review passed and left points no fixer is on yet"),
         Addressed => ("bfdadc", "the changes pilot's review asked for were made; no review has read them yet"),
         Conflicts => ("b60205", "this PR conflicts with its base"),
         Queued => ("5319e7", "this PR waits in the merge queue"),

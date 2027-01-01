@@ -37,6 +37,11 @@ public sealed partial class PrReviews
         }
         if (flight is not null && !asksDesign || review.Verdict != "changes" && !asksDesign)
         {
+            // A passing review that left points starts their fixer as soon as it is posted, whatever its checks or merge state say (pilot #2021).
+            if (flight is null)
+            {
+                await FixPointsAfterPostAsync(pr, review, cancellationToken);
+            }
             return;
         }
         // The second read's verdict is about to decide or ring: a comment made since the first review's post, while the read ran (or the node was
@@ -762,6 +767,7 @@ public sealed partial class PrReviews
             FixRound = conflict ? review.FixRound : due ? Math.Max(1, review.FixRound ?? 1) : (review.FixRound ?? 0) + 1,
             FixPushes = conflict ? review.FixPushes : review.FixPushes ?? (review.FixRound is null or 0 ? 0 : null),
             FixingConflict = conflict ? true : null, ConflictTriedHead = conflict ? read.Head : review.ConflictTriedHead,
+            PointsFixerHead = !conflict && MakesPointsWords(review) ? review.Head : review.PointsFixerHead,
             FixWorktreeBorrowed = borrowed ? true : null, FixDetached = detached ? true : null, FixResumedWork = resumedWork, FixLeftWorktree = null, FixLeftSuperseded = null,
             FixEndedBefore = (Of(pr) ?? review).FixEndedBefore, FixSuperseded = (Of(pr) ?? review).FixSuperseded, FixHeldCard = null, FixHeldKey = null,
             // An earlier fixer's patch (pilot #1513) goes into this fixer's brief and is cleared with it, so no later fixer is told of it again.
@@ -769,6 +775,7 @@ public sealed partial class PrReviews
             FixCarriedPatchBase = (Of(pr) ?? review).FixCarriedPatchBase,
         };
         string job;
+        var (baseConflicts, failed) = conflict ? (false, null) : await FixerStartFactsAsync(read, clone, cancellationToken);
         IReadOnlyList<FindingThread> threads = [];
         var counting = new object();
         Slots.Begin("fix-pr:" + fixer, counting, fixer, null, AdmissionRole.Fixer, Models.Model(RoleModels.Worker));
@@ -777,7 +784,7 @@ public sealed partial class PrReviews
             var rebootRead = RebootFileOfPr(fixing, "fixer");
             threads = await ThreadsOfAsync(fixing, clone, cancellationToken);
             job = ReadOnStart(rebootRead, await workers.StartAsync(new WorkerStart(fixer, clone, plane,
-                Briefs.FixPr(fixing, branch, CiShape.Of(worktree), rebootRead is { } rf ? (RebootPrep.ReadPathOf(rf.File), rf.Text) : null, threads),
+                Briefs.FixPr(fixing, branch, CiShape.Of(worktree), rebootRead is { } rf ? (RebootPrep.ReadPathOf(rf.File), rf.Text) : null, threads, baseConflicts, failed),
                 Models.Model(RoleModels.Worker), Models.Effort(RoleModels.Worker), Reason: SessionStartReasons.PrFix, Pr: pr.Number), cancellationToken));
         }
         catch (FlightException)
@@ -802,7 +809,7 @@ public sealed partial class PrReviews
         }
         var answered = chose ?? StoredChoice(review);
         SettleDesign(pr.Repo, pr.Number, AnsweredCause(answered, "the fixer started on it"), review.Url, $"{fixer} is making the changes the answer calls for", answered);
-        state.CloseCardsThatWentThrough(Verbs.PrTarget(pr.Repo, pr.Number), "a fixer started", FixOfferKind, NoFixerKind, DesignKind, FixCappedKind, FixFailedKind, FixEndedKind, conflict ? WaitKind : FixEndedKind);
+        state.CloseCardsThatWentThrough(Verbs.PrTarget(pr.Repo, pr.Number), "a fixer started", FixOfferKind, NoFixerKind, DesignKind, FixCappedKind, FixFailedKind, FixEndedKind, PointsWaitingKind, conflict ? WaitKind : FixEndedKind);
         state.RaiseCard(CardBin.Handled, FixStartedKind, Verbs.PrTarget(pr.Repo, pr.Number),
             conflict ? $"Started {fixer} on {pr}'s branch to resolve its conflict with {read.Base}" : $"Started {fixer} on {pr}'s branch",
             conflict ? $"The review passed, but {read.Base} and the branch conflict. It merges {read.Base} in and resolves the conflict, on branch {branch} in {worktree}; its push is reviewed afresh and queued."

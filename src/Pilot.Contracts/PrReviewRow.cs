@@ -99,6 +99,13 @@ public sealed record PrReviewRow
     /// <summary>The head at which the node tried to take the base into a passed hand PR's branch (merge it, or start the conflict fixer); tried once per head, so a restart does not try again (pilot #1776). Null while none was tried. Optional on the wire.</summary>
     public string? ConflictTriedHead { get; init; }
 
+    /// <summary>
+    /// The head at which the node started the fixer for the points a passing review left (pilot #2021): it starts one by itself once per head, so a fixer that
+    /// ended without a push is not followed by another. A start that did not go sets nothing, and a person's press starts one whatever it reads.
+    /// Null while none was started. Optional on the wire.
+    /// </summary>
+    public string? PointsFixerHead { get; init; }
+
     /// <summary>True while the fixer on the row is the conflict fixer (merge the base, resolve the conflict): it spends no fix round and counts no push (pilot #1776). Null otherwise; optional on the wire.</summary>
     public bool? FixingConflict { get; init; }
 

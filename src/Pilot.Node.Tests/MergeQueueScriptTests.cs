@@ -200,6 +200,7 @@ public sealed class MergeQueueScriptTests : IDisposable
 
     [Theory]
     [InlineData("pilot: fixing")]
+    [InlineData("pilot: points")]
     [InlineData("pilot: reviewing")]
     [Trait("Category", "Slow")] // bash
     public void ReadyGivesUpOnAFailedCheckUnderALabelThatDoesNotTurnPilotsOwnStatusRed(string label)
@@ -232,6 +233,7 @@ public sealed class MergeQueueScriptTests : IDisposable
     [InlineData(PilotMarks.Reviewing)]
     [InlineData(PilotMarks.Changes)]
     [InlineData(PilotMarks.Fixing)]
+    [InlineData(PilotMarks.Points)]
     [Trait("Category", "Slow")] // bash
     public void EveryLabelThatMeansPilotIsBusyIsOneTheScriptKnows(string label)
     {

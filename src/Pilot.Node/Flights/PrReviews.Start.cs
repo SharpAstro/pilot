@@ -136,6 +136,7 @@ public sealed partial class PrReviews
             FixUntouched = fixNow is { FixUntouched: { } untouched, FixUntouchedHead: { } untouchedHead } && string.Equals(untouchedHead, read.Head, StringComparison.OrdinalIgnoreCase) ? untouched : null,
             FixUntouchedHead = fixNow is { FixUntouchedHead: { } carriedHead } && string.Equals(carriedHead, read.Head, StringComparison.OrdinalIgnoreCase) ? carriedHead : null,
             ConflictTriedHead = fixNow?.ConflictTriedHead,
+            PointsFixerHead = fixNow?.PointsFixerHead,
             FixingConflict = fixNow?.FixingConflict,
             FixWorktreeBorrowed = fixNow?.FixWorktreeBorrowed,
             FixDetached = fixNow?.FixDetached,

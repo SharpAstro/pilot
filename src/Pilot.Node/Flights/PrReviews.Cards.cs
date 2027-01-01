@@ -5,7 +5,7 @@ namespace Pilot.Node.Flights;
 public sealed partial class PrReviews
 {
     /// <summary>The cards that belong to the review and the head it read; they close when either is overtaken (pilot #527).</summary>
-    private static readonly string[] ReviewCardKinds = [DesignKind, FixCappedKind, FixOfferKind, FixFailedKind, NoFixerKind, ReadyKind, WaitKind];
+    private static readonly string[] ReviewCardKinds = [DesignKind, FixCappedKind, FixOfferKind, FixFailedKind, NoFixerKind, ReadyKind, WaitKind, PointsWaitingKind];
 
     /// <summary>The label of the design card's Answer choice.</summary>
     public const string AnswerLabel = "Answer in your own words";

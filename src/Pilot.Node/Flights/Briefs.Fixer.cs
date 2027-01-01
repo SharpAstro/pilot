@@ -20,7 +20,7 @@ public static partial class Briefs
     /// rules of working on a branch other people read. It starts in a worktree on the PR's own branch.
     /// </summary>
     /// <param name="build">How CI builds the repo; null when no workflow says.</param>
-    public static string FixPr(PrReviewRow review, string branch, CiShape.Build? build, (string File, string Text)? reboot = null, IReadOnlyList<FindingThread>? threads = null)
+    public static string FixPr(PrReviewRow review, string branch, CiShape.Build? build, (string File, string Text)? reboot = null, IReadOnlyList<FindingThread>? threads = null, bool baseConflicts = false, (string Name, string? Link)? failedCheck = null)
     {
         var text = new StringBuilder();
         var pr = $"{review.Repo}#{review.Number}";
@@ -69,6 +69,16 @@ public static partial class Briefs
             text.AppendLine($"`git fetch origin` then `git merge origin/{review.Base}`; resolve every conflict so that what both sides do stays, then build and test and push plainly (a fast-forward, never force).");
             text.AppendLine("Keep the PR's own change and the base's change both. If the two sides cannot both stay (they contradict each other, or keeping both needs a design choice), push nothing: abort the merge, say so in your PR comment with the files and what each side does, and end your turn; the node then asks the owner.");
             text.AppendLine("Do not change anything else: the review passed the PR as it is, so no other edit is wanted unless the points listed below ask for it.");
+        }
+        if (baseConflicts)
+        {
+            text.AppendLine();
+            text.AppendLine($"GitHub reads this PR as conflicting with its base `{review.Base}`. Take the base in first (`git fetch origin` then `git merge origin/{review.Base}`), resolve what conflicts so that both sides' changes stay, and then make the changes below.");
+        }
+        if (failedCheck is { } failed)
+        {
+            text.AppendLine();
+            text.AppendLine($"A check of the PR has failed: {failed.Name}{(failed.Link is { Length: > 0 } link ? $" ({link})" : "")}. That is information to act on: look at it, and fix it if the PR's own changes caused it.");
         }
         if (review.FixResumedWork is { Length: > 0 } resumed)
         {

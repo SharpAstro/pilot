@@ -93,6 +93,16 @@ public sealed partial class PrReviews
         {
             return held;
         }
+        // Points a passing review left are made first, whatever the checks and the merge state say (pilot #2021); the merge waits for the fixer's push to be reviewed.
+        // No note while they are waited for: a later sweep looks again. A conflict is still taken in while no fixer is on the points.
+        if (!FlightOwns(review) && await PointsStepAsync(review, read, cancellationToken) is var points and not PointsStep.None)
+        {
+            if (points == PointsStep.Waiting && NoteConflict(review, read) && mayStart)
+            {
+                await TakeBaseInAsync(review, read, cancellationToken);
+            }
+            return null;
+        }
         // A conflicting PR waits for a push, before its checks are read: GitHub often runs no CI on one, so a wait for green would never end and say nothing.
         if (!FlightOwns(review) && NoteConflict(review, read))
         {
@@ -243,7 +253,7 @@ public sealed partial class PrReviews
             review = await EnsureFollowUpAsync(review, cancellationToken)
                 ?? throw new FlightException(WhyNoFixerAtHead(Of(pr) ?? review) is { } heldOff
                     ? $"{pr} is not merged yet: its review left points that are made first, and no fixer starts by itself: {heldOff}. A push is reviewed afresh, or pilot review fix {review.Repo}#{review.Number} has them made"
-                    : $"{pr} is not merged yet: its review left points that are made first. A fixer was started on them or is making them now, and the PR merges once its push is reviewed; or no fixer could start, or an earlier point is not addressed (see the node log and the PR's cards)");
+                    : $"{pr} is not merged yet: its review left points that are made first. A fixer was started on them or is making them now, and the PR merges once its push is reviewed; or no fixer could start, its fixer ended without a push (pilot review fix {review.Repo}#{review.Number} starts another), or an earlier point is not addressed (see the node log and the PR's cards)");
         }
         var outcome = await LegCommander.LandPrAsync(github, review.ClonePath, pr.Number, read.Head, Models.MergeMethod, cancellationToken);
         if (outcome.Kind == LandKind.RetryLater)

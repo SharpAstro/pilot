@@ -66,8 +66,8 @@ status() {
       else "OPEN not queued; mergeState \($p.mergeStateStatus) checks \($checks)" end'
 }
 
-# What says pilot is not done with the PR, or nothing: its label (reviewing, a review that asked for changes, or a fixer on
-# it or about to be for what its review left), or its pilot/review status still pending, as a first review sets no label.
+# What says pilot is not done with the PR, or nothing: its label (reviewing, a review that asked for changes, a fixer on
+# it, or points its review left that no fixer is on yet), or its pilot/review status still pending, as a first review sets no label.
 pilot_busy() {
   gh api graphql -f query='
     query($o:String!,$n:String!,$p:Int!){repository(owner:$o,name:$n){pullRequest(number:$p){
@@ -75,7 +75,7 @@ pilot_busy() {
       commits(last:1){nodes{commit{status{context(name:"pilot/review"){state}}}}}}}}' \
     -f o="$owner" -f n="$name" -F p="$1" --jq '
     .data.repository.pullRequest as $p
-    | ([$p.labels.nodes[].name | select(. == "pilot: reviewing" or . == "pilot: changes" or . == "pilot: fixing")] | first)
+    | ([$p.labels.nodes[].name | select(. == "pilot: reviewing" or . == "pilot: changes" or . == "pilot: fixing" or . == "pilot: points")] | first)
       // (if $p.commits.nodes[0].commit.status.context.state == "PENDING" then "pilot/review: pending" else "" end)'
 }
 

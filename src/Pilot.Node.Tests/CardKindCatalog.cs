@@ -59,6 +59,7 @@ internal static class CardKindCatalog
     private const string PrReviewsFixerQueued = "Flights/PrReviews.FixerQueued.cs";
     private const string PrReviewsFixerHold = "Flights/PrReviews.FixerHold.cs";
     private const string PrReviewsQueue = "Flights/PrReviews.Queue.cs";
+    private const string PrReviewsPointsFixer = "Flights/PrReviews.PointsFixer.cs";
     private const string PrReviewsLand = "Flights/PrReviews.Land.cs";
     private const string PrReviewsQueueWait = "Flights/PrReviews.QueueWait.cs";
     private const string PrReviewsMovedHead = "Flights/PrReviews.MovedHead.cs";
@@ -252,6 +253,7 @@ internal static class CardKindCatalog
 
         // PRs of the person's own, reviewed and rechecked.
         new("pr-review-ready", "ForYou", [PrReviewsVerdicts, PrReviewsSweep], "PrReviewTests.OnlyTheReviewersVerdictRaisesTheCardAndTheWorktreeGoesWhenTheCardCloses"),
+        new("pr-points-waiting", "ForYou", [PrReviewsPointsFixer], "PointsWaitingCardTests.PointsWithNoFixerPastASweepRaiseOneCardThatNamesTheHold"),
         new("pr-review-waiting", "Handled|ForYou", [Reviews, PrReviewsSweep, "Flights/PrReviews.Reboot.cs"], "AdmissionReviewTests.APrReviewAtTheOpusCapAnswersQueuedLeavesOneHandledCardAndStartsOnTheSweepAndSaysItOnce"),
         new("pr-fix-pushed-unreviewed", "ForYou", [PrReviewsFixerRounds, PrReviewsFixerUntouched, PrReviewsFixerHold], "PrRecheckTests.TheFixersPushWhoseReviewCouldNotStartStaysAnOpenCardAfterTheSweep", NodePressed: true),
         new("pr-fixer-work-held", "ForYou", [PrReviewsFixerHold, PrReviewsFixerQueued], "FixerHoldTests.FilesLeftUncommittedInTheFixWorktreeHoldThePrWithOneCard"),
@@ -440,6 +442,7 @@ internal static class CardKindCatalog
         ["pr-fixer-work-held"] = "work left in the fixer's worktree: only a person says whether to keep it as a patch or see to the folder by hand",
         ["pr-recheck-conflicts"] = "a PR that conflicts: the person settles it",
         ["pr-review-waiting"] = "a review waiting on a cap: the node starts it itself on its sweep",
+        ["pr-points-waiting"] = "points held by a slot, a usage limit, the merge queue or a failed start: the node's own starts already tried, so only the person presses again",
     };
 
     /// <summary>

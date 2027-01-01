@@ -83,9 +83,9 @@ public sealed partial class PrReviews
 
     /// <summary>
     /// The one rule for the <c>pilot:</c> label of a PR no flight owns: reviewing while it is read; changes; and for a pass,
-    /// <see cref="PilotMarks.Fixing"/> while a fixer is on it or the node is going to start one on the points the review left, as a flight's pass with
-    /// notes reads (#1436), else passed. tianwen#2788 read passed for the ten minutes its CI ran after a pass that left N2.1, so a session queued it by
-    /// hand as the node started the fixer, and it merged without the fix.
+    /// <see cref="PilotMarks.Fixing"/> while a fixer is on it, <see cref="PilotMarks.Points"/> while the node has points to make that no fixer is on (it waits for a
+    /// slot or a usage limit, a start failed, a head is claimed, its fixer ended without a push), else passed. tianwen#2788 read passed for the ten minutes
+    /// its CI ran after a pass that left N2.1, so a session queued it by hand as the node started the fixer, and it merged without the fix (pilot #2021).
     /// </summary>
     internal async Task<string> LabelOfAsync(PrReviewRow review, CancellationToken cancellationToken)
     {
@@ -103,8 +103,11 @@ public sealed partial class PrReviews
         }
         // A repo the node never merges by itself gets its Merge card with the points still open: no fixer comes until the person presses it.
         return !NeverMergedByNode(review) && ReviewFollowUp.ToMake(review).Count > 0 && await MakesPointsAsync(review, cancellationToken)
-            ? PilotMarks.Fixing : PilotMarks.Passed;
+            ? PilotMarks.Points : PilotMarks.Passed;
     }
+
+    /// <summary>Whether a fixer started on this row is one for the points a pass left: not a changes verdict, and points to make.</summary>
+    private static bool MakesPointsWords(PrReviewRow review) => review.Verdict != "changes" && ReviewFollowUp.ToMake(review).Count > 0;
 
     /// <summary>Whether a fixer makes the points a passing review left: the repo is one the node tracks (StartFixerAsync refuses any other), the PR's fix loop is not held, and is the owner's or was fixed before.</summary>
     private async Task<bool> MakesPointsAsync(PrReviewRow review, CancellationToken cancellationToken) =>

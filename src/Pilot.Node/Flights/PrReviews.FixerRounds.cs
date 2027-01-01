@@ -369,7 +369,9 @@ public sealed partial class PrReviews
             }
             // An idle fixer of an approved review with nothing left has done its part (its push was reviewed and passed): ended quietly, no card, since it did
             // not end 'without a push'. Idle with the head unmoved on a changes verdict, or with work left, takes the path of an ended one (pilot #1327).
-            if (left is null && review.FixingConflict != true && string.Equals(review.Verdict, "approve", StringComparison.OrdinalIgnoreCase) && sessions.All(s => s.State == SessionState.Idle))
+            // A points fixer that pushed nothing at the head it started on has not done its part (pilot #2021, tianwen#2859): it takes the resume-once path below.
+            if (left is null && review.FixingConflict != true && string.Equals(review.Verdict, "approve", StringComparison.OrdinalIgnoreCase) && sessions.All(s => s.State == SessionState.Idle)
+                && !string.Equals(review.PointsFixerHead, review.Head, StringComparison.OrdinalIgnoreCase))
             {
                 if (await EndFixerAsync(review, cancellationToken))
                 {

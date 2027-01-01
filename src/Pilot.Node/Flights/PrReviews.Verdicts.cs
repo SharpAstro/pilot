@@ -288,6 +288,8 @@ public sealed partial class PrReviews
             state.UpdatePrReview(review, row => row with { PostRetryAt = null });
             if (posted)
             {
+                // As a post at the verdict does: the fixer of a changes verdict, or of the points a pass left, starts now it is out.
+                await FixAfterPostAsync(pr, cancellationToken);
                 continue;
             }
             var sentUnanswered = Of(pr) is { PostedId: null, PostingAt: not null };
