@@ -61,7 +61,7 @@ public sealed class ChoiceCostsTests
 
     private string? Line(ChoiceCosts costs, CardChoice choice, UsageRow? usage = null)
     {
-        costs.Refresh(() => _legs);
+        costs.Refresh(_legs.ForEach);
         return costs.Line(choice, "worker-ended", Facts(usage));
     }
 
@@ -310,13 +310,13 @@ public sealed class ChoiceCostsTests
         Spend("s0", "PIL1", "parser", round: 0, output: 100_000);
         var costs = Costs();
 
-        costs.Refresh(() => _legs).ShouldBeTrue();
-        costs.Refresh(() => _legs).ShouldBeFalse();
+        costs.Refresh(_legs.ForEach).ShouldBeTrue();
+        costs.Refresh(_legs.ForEach).ShouldBeFalse();
         // The same message again with the same usage is no change; one that grew is.
         Spend("s0", "PIL1", "parser", round: 0, output: 100_000);
-        costs.Refresh(() => _legs).ShouldBeFalse();
+        costs.Refresh(_legs.ForEach).ShouldBeFalse();
         Spend("s0", "PIL1", "parser", round: 0, output: 100_001);
-        costs.Refresh(() => _legs).ShouldBeTrue();
+        costs.Refresh(_legs.ForEach).ShouldBeTrue();
     }
 
     [Fact]
@@ -333,17 +333,42 @@ public sealed class ChoiceCostsTests
         for (var i = 0; i < 2; i++)
         {
             Spend("s0", "PIL0", "leg0", round: 0, output: 5000 + i);
-            costs.Refresh(() => _legs).ShouldBeTrue();
+            costs.Refresh(_legs.ForEach).ShouldBeTrue();
         }
         Spend("s0", "PIL0", "leg0", round: 0, output: 6000);
 
         var before = GC.GetAllocatedBytesForCurrentThread();
-        costs.Refresh(() => _legs).ShouldBeTrue();
+        costs.Refresh(_legs.ForEach).ShouldBeTrue();
         var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
 
         // It was over 5 MB for these, every few seconds of a busy node.
         allocated.ShouldBeLessThan(64 * 1024);
         costs.Line(Redo("PIL7", "leg1"), "worker-ended", Facts()).ShouldNotBeNull().ShouldContain("like its last run.");
+    }
+
+    [Fact]
+    public void TheNodesRefreshReadsItsLegsWithNoCopyOfThem()
+    {
+        var state = new NodeState(new InMemoryJournal(), _time);
+        var costs = Costs();
+        for (var i = 0; i < 1200; i++)
+        {
+            state.PutLeg(Leg("PIL" + (i / 6).ToString(System.Globalization.CultureInfo.InvariantCulture), "leg" + (i % 6).ToString(System.Globalization.CultureInfo.InvariantCulture)));
+        }
+        // Twice, as above: each of the two indexes gets its size once.
+        for (var i = 0; i < 2; i++)
+        {
+            Spend("s0", "PIL0", "leg0", round: 0, output: 5000 + i);
+            costs.Refresh(state.EachLeg).ShouldBeTrue();
+        }
+        Spend("s0", "PIL0", "leg0", round: 0, output: 6000);
+
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        costs.Refresh(state.EachLeg).ShouldBeTrue();
+        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+        // A sorted copy of these legs alone is 9 kB of references, before the sort's own buffers.
+        allocated.ShouldBeLessThan(8 * 1024);
     }
 
     [Fact]

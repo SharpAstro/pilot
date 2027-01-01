@@ -104,11 +104,11 @@ public sealed class ChoiceCosts(SpendLedger ledger, RoleModels models, TimeProvi
     private static LastKey Key(string flight, string leg, string role) => new(flight.ToUpperInvariant(), leg, role);
 
     /// <summary>
-    /// Works the ledger into the index when it changed since the last time (or there is none yet). Call it off the node's lock: it asks
-    /// <paramref name="allLegs"/> once for the legs, which takes it.
+    /// Works the ledger into the index when it changed since the last time (or there is none yet). Call it off the node's lock: it runs
+    /// <paramref name="eachLeg"/> once, which takes it, to be given every leg in no order.
     /// </summary>
     /// <returns>Whether the index was rebuilt, so the open cards are worth reading again.</returns>
-    public bool Refresh(Func<IReadOnlyList<LegRow>> allLegs)
+    public bool Refresh(Action<Action<LegRow>> eachLeg)
     {
         lock (_refreshing)
         {
@@ -124,10 +124,7 @@ public sealed class ChoiceCosts(SpendLedger ledger, RoleModels models, TimeProvi
             {
                 figures.Clear();
             }
-            foreach (var leg in allLegs())
-            {
-                _sizes[(leg.Flight.ToUpperInvariant(), leg.Name)] = leg.Checklist.Length;
-            }
+            eachLeg(leg => _sizes[(leg.Flight.ToUpperInvariant(), leg.Name)] = leg.Checklist.Length);
 
             next.Version = ledger.EachSession(s => Take(s, next.Totals));
             foreach (var (key, run) in _runs)
