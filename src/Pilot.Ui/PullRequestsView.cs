@@ -83,7 +83,8 @@ internal sealed partial class PullRequestsView<TSurface>(Renderer<TSurface> rend
     private const float FlightWidth = 92f;
     private const float AuthorWidth = 120f;
     // As wide as the review's longest word with its link mark, "points left ↗" or "in progress ↗" (PullRequestReview.Word); 84 fitted "reviewing ↗" only.
-    private const float ReviewWidth = 104f;
+    // Every unit over 96 costs an 80 column terminal room: at 104 it cut text there while cells stayed free (TerminalWireframeSweepTests).
+    private const float ReviewWidth = 96f;
     private const float UpdatedWidth = 136f;
 
     // The row's actions sit in three slots of fixed widths, so a row with fewer buttons leaves its gaps and nothing moves: the card's
