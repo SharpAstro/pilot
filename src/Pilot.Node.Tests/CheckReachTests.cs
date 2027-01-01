@@ -54,7 +54,7 @@ public sealed class CheckReachTests : IDisposable
 
     private const string Check = "cd src && dotnet build Pilot.slnx -c Release && dotnet test Other.Tests -c Release --no-build --filter FullyQualifiedName~OtherTests";
 
-    private const string Appended = " && dotnet test Gui.Tests -c Release --filter '((FullyQualifiedName~Gui.Tests.FlightMapStateTests.|FullyQualifiedName~Gui.Tests.FlightPhaseTests.|FullyQualifiedName~Gui.Tests.SlowReadingTests.)&Category!=Slow)|Category=Invariant'";
+    private const string Appended = " && dotnet test Gui.Tests -c Release --filter 'Category=Invariant|Category=AddedByReach|((FullyQualifiedName~Gui.Tests.FlightMapStateTests.|FullyQualifiedName~Gui.Tests.FlightPhaseTests.|FullyQualifiedName~Gui.Tests.SlowReadingTests.)&Category!=Slow)'";
 
     [Fact]
     public void AChangeToATypeInContractsAddsASegmentForTheGuiTestsThatReadItWithTheSlowOnesLeftOutAndTheInvariants()
@@ -146,7 +146,7 @@ public sealed class CheckReachTests : IDisposable
         reached.ClassesLeft.ShouldBe(RowReaders + 2 - CheckReach.MaxClassesPerProject);
         widened.Check.ShouldContain("FullyQualifiedName~Gui.Tests.FlightPhaseTests.");
         widened.Check.ShouldContain("FullyQualifiedName~Gui.Tests.FlightMapStateTests.");
-        widened.Check.ShouldEndWith("&Category!=Slow)|Category=Invariant'");
+        widened.Check.ShouldEndWith("&Category!=Slow)'");
         widened.LeftToCi.ShouldHaveSingleItem().ShouldBe(
             $"Gui.Tests: {RowReaders + 2} test classes read a changed type, over the cap of {CheckReach.MaxClassesPerProject}, so the check runs the {CheckReach.MaxClassesPerProject} reading its rarest changed types and CI runs the other {RowReaders + 2 - CheckReach.MaxClassesPerProject}");
     }
@@ -192,6 +192,45 @@ public sealed class CheckReachTests : IDisposable
         // A group left empty goes with its '|'; the worker's own terms stay.
         const string running = "cd src && dotnet test Gui.Tests -c Release --filter '(FullyQualifiedName~FlightPhaseTests)|((FullyQualifiedName~Gui.Tests.GoneTests.)&Category!=Slow)|(FullyQualifiedName~Gui.Tests.AlsoGone.)'";
         CheckReach.Prune(running, _plane).ShouldBe("cd src && dotnet test Gui.Tests -c Release --filter '(FullyQualifiedName~FlightPhaseTests)'");
+    }
+
+    [Theory]
+    [InlineData("(FullyQualifiedName~N.A.)|Category=Invariant", "FullyQualifiedName~N.A.")]
+    [InlineData("((FullyQualifiedName~N.A.)|Category=Invariant)|((FullyQualifiedName~N.B.)&Category!=Slow)|(FullyQualifiedName~N.C.)", "FullyQualifiedName~N.A.")]
+    [InlineData("((FullyQualifiedName~A|Name~x\\(1\\))|Category=Invariant)|FullyQualifiedName~N.B.Runs", "FullyQualifiedName~A|Name~x\\(1\\)")]
+    [InlineData("((FullyQualifiedName~N.A.)|FullyQualifiedName~B)|Category=Invariant", "(FullyQualifiedName~N.A.)|FullyQualifiedName~B")]
+    [InlineData("FullyQualifiedName~A", "FullyQualifiedName~A")]
+    [InlineData("Category=Invariant|FullyQualifiedName~A", "Category=Invariant|FullyQualifiedName~A")]
+    [InlineData("Category=Invariant|(FullyQualifiedName~N.C.)", "Category=Invariant|(FullyQualifiedName~N.C.)")]
+    [InlineData("(Category=Invariant|(FullyQualifiedName~N.C.))|((FullyQualifiedName~N.B.)&Category!=Slow)", "Category=Invariant|(FullyQualifiedName~N.C.)")]
+    [InlineData("(Category=Invariant)|FullyQualifiedName~A", "(Category=Invariant)|FullyQualifiedName~A")]
+    [InlineData("Category=Invariant|Category=AddedByReach|(FullyQualifiedName~N.C.)", "")]
+    [InlineData("(Category=Invariant|Category=AddedByReach)|(FullyQualifiedName~N.C.)", "")]
+    [InlineData("((Category=Invariant|Category=AddedByReach|(FullyQualifiedName~N.C.))|((FullyQualifiedName~N.B.)&Category!=Slow))|FullyQualifiedName~N.D.Runs", "")]
+    [InlineData("((FullyQualifiedName~N.B.)&Category!=Slow)|(FullyQualifiedName~N.C.)|Category=Invariant", "")]
+    public void ThePlannedPartOfAWidenedFilterIsReadApartFromWhatTheNodeAdded(string expression, string planned)
+    {
+        var (start, length) = CheckReach.Planned(expression);
+
+        expression.Substring(start, length).ShouldBe(planned);
+    }
+
+    [Fact]
+    public void AGoneTermTheCheckWasPlannedWithIsNotPrunedWithTheReachTerms()
+    {
+        Fixture();
+        const string stored = "cd src && dotnet test Gui.Tests -c Release --filter '((FullyQualifiedName~Gui.Tests.GoneTests.)|Category=Invariant)";
+
+        CheckReach.Prune(stored + "|(FullyQualifiedName~Gui.Tests.AlsoGone.)'", _plane).ShouldBe(stored + "'");
+
+        // Planned with the invariants first, in either quotes: as the worker wrote it. The node's own segment says it is.
+        const string first = "cd src && dotnet test Gui.Tests -c Release --filter ";
+        foreach (var planned in new[] { first + "'Category=Invariant|(FullyQualifiedName~Gui.Tests.GoneTests.)'", first + "\"Category=Invariant|(FullyQualifiedName~Gui.Tests.GoneTests.)\"" })
+        {
+            CheckReach.Prune(planned, _plane).ShouldBe(planned);
+        }
+        CheckReach.Prune(first + "'Category=Invariant|Category=AddedByReach|(FullyQualifiedName~Gui.Tests.GoneTests.)'", _plane)
+            .ShouldBe(first + "'Category=Invariant|Category=AddedByReach'");
     }
 
     [Fact]

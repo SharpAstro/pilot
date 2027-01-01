@@ -176,6 +176,9 @@ internal sealed class FakeChecks : ICheckRunner
     /// <summary>Awaited as each run begins: a check that takes as long as the test says. Null answers at once.</summary>
     public Func<Task>? OnRun { get; set; }
 
+    /// <summary>What a run answers from the command it was given and its folder, when set and not null: a check that fails as the job runner fails it.</summary>
+    public Func<string, string, CheckRun?>? Judge { get; set; }
+
     /// <summary>What the node says about its own stopping, as a real runner reads it from its lifetime (pilot #819).</summary>
     public bool Stopping { get; set; }
 
@@ -194,7 +197,7 @@ internal sealed class FakeChecks : ICheckRunner
         {
             await wait();
         }
-        return Script.Count > 0 ? Script.Dequeue() : Next;
+        return Judge?.Invoke(command, cwd) ?? (Script.Count > 0 ? Script.Dequeue() : Next);
     }
 }
 
