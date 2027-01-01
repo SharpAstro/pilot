@@ -508,12 +508,20 @@ label, no flight made then or at the landing, and `--package` holds nothing. A r
 and the merge goes on; an unread file holds the merge, as any failed filing does. `pilot repo setup` still writes to the
 repo, and the labels the node reads are made there.
 
-Two other writes still happen in such a repo. Neither makes a flight, and each starts from something a person asked for:
+The rule is about flights. It does not close such a repo to pilot, which still writes to it for other work that a person
+asked for, or turned on. None of that makes a flight. Among those writes:
 
 - **A design made in the repo** still gets its design issue and the issue's label when its repo id is minted, both as the
   design is made and by the design sweep. The check before a design build only keeps the build itself from minting.
-- **A flight already in the air** whose issue carries the `pilot: human verification` label still files its reviewer's
-  checks as issues, and makes their milestone when the repo has none.
+- **Linking a design to an issue** of the repo adds the design label to that issue, and **editing a design** kept there
+  adds the editing label and the node's label. Pilot makes a label that the repo does not have.
+- **A hand PR review** (`pilot review pr`, or the automatic review of open PRs where the repo has it on) posts its review,
+  sets the `pilot/review` commit status on the head it read and sets a `pilot:` label on the PR, making the label when the
+  repo has none.
+- **Noting an idea** (`pilot idea`) opens an issue in the `Ideas` milestone, and makes the milestone when the repo has none.
+- **A flight already in the air** is written to as any flight is, with its labels, status and PR. One whose issue carries
+  the `pilot: human verification` label also files its reviewer's checks as issues, and makes their milestone when the
+  repo has none.
 
 ### Where a flight is
 
