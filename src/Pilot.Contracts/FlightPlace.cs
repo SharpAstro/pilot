@@ -285,7 +285,8 @@ public static class FlightPlaces
         {
             case FlightPlace.AtTheGate:
             case FlightPlace.Layover:
-                return nextLeg?.Name ?? "its plan";
+                // A leg with a waiting go-around is named by what waits (#1993), not a second time as next.
+                return nextLeg?.PendingRound is not null ? null : nextLeg?.Name ?? "its plan";
             case FlightPlace.Circling:
                 return flight.PullRequest is null && flight.PullRequestUrl is null ? "its PR"
                     : flight.Review is null ? "its review"

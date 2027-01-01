@@ -135,7 +135,7 @@ internal sealed record LegDetail
         Row = leg,
         Name = leg.Name,
         Order = leg.Order,
-        State = leg.Hold is not null ? "holding" : leg.Recheck is { Outcome: null } && leg.State == LegState.Flying ? FlightWaiting.LegState(leg) : leg.Wait is { } wait && leg.State == LegState.Flying ? FlightWaiting.WaitText(wait) : leg.State.ToString().ToLowerInvariant(),
+        State = leg.PendingRound is not null ? FlightWaiting.LegState(leg) : leg.Hold is not null ? "holding" : leg.Recheck is { Outcome: null } && leg.State == LegState.Flying ? FlightWaiting.LegState(leg) : leg.Wait is { } wait && leg.State == LegState.Flying ? FlightWaiting.WaitText(wait) : leg.State.ToString().ToLowerInvariant(),
         GoArounds = leg.GoArounds > 0 ? $"go-around {leg.GoArounds}" : null,
         Attempt = AttemptOf(leg),
         Times = FlightEtas.LegTimes(leg, now),
