@@ -107,8 +107,12 @@ public sealed class WatchtowerStreamTests : IDisposable
         /// <summary>What the next start throws, as claude not being there; null starts it.</summary>
         public Exception? Fail { get; set; }
 
+        /// <summary>Run as a start is being made, before the process is up: what the node says meanwhile.</summary>
+        public Action? Starting { get; set; }
+
         public IStreamProcess Start(IReadOnlyList<string> arguments, string workingFolder)
         {
+            Starting?.Invoke();
             if (Fail is { } fail)
             {
                 throw fail;

@@ -69,6 +69,11 @@ public sealed partial class Watchtower
                 : now < resets + ResetMargin ? down with { StartsAt = resets + ResetMargin }
                 : NextLookOf(down, now);
         }
+        if (!resumes && _startedAt is not null && _job is { } unseen && _failCounted != unseen && state.Sessions().All(s => s.Id != unseen))
+        {
+            // Started and never listed: the next look counts that as a failed start and tries again after the retry time.
+            return down with { StartsAt = now + RetryAfter };
+        }
         var model = Models.Model(RoleModels.Watchtower);
         if (resumes)
         {
