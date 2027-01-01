@@ -38,7 +38,7 @@ public sealed class CheckReachFinishTests : LegCommanderTestsBase
         finished.Ok.ShouldBeTrue(finished.Error);
 
         var ran = _checks.Runs.Single().Command;
-        ran.ShouldContain("dotnet test src/Gui.Tests --filter '((FullyQualifiedName~G.Tests.FlightPhaseTests.)&Category!=Slow)");
+        ran.ShouldContain("dotnet test src/Gui.Tests --filter 'Category=Invariant|Category=AddedByReach|((FullyQualifiedName~G.Tests.FlightPhaseTests.)&Category!=Slow)");
         ran.ShouldNotContain("PageTests");
         L("phases").Check.ShouldBe(ran);
     }
@@ -67,7 +67,7 @@ public sealed class CheckReachFinishTests : LegCommanderTestsBase
         finished.Ok.ShouldBeTrue(finished.Error);
 
         var ran = _checks.Runs.Single().Command;
-        ran.Contains("dotnet test src/Node.Tests --filter '(FullyQualifiedName~N.Tests.HoldingTests.)", StringComparison.OrdinalIgnoreCase).ShouldBeTrue(ran);
+        ran.Contains("dotnet test src/Node.Tests --filter 'Category=Invariant|Category=AddedByReach|(FullyQualifiedName~N.Tests.HoldingTests.)", StringComparison.OrdinalIgnoreCase).ShouldBeTrue(ran);
         _state.Legs("TIA2").Single(l => l.Name == "refuse").Check.ShouldBe(ran);
     }
 }

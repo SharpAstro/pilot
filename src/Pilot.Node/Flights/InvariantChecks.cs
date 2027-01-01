@@ -61,8 +61,11 @@ public static class InvariantChecks
         return (rewritten, plane is null ? [] : [.. names.Where(n => !taken.Contains(n) || !rewritten.Contains("FullyQualifiedName~" + n, StringComparison.Ordinal))]);
     }
 
+    // A test's term as WithTests writes it: a full name, so with a dot inside it, which a planned FullyQualifiedName~FooTests has not.
+    internal const string TestTerm = @"FullyQualifiedName~[^|'()&!\s.]+\.[^|'()&!\s]*[^|'()&!\s.]";
+
     // What WithTests writes: a parenthesised group, then trailing |FullyQualifiedName~<test> terms, the whole filter single-quoted.
-    private static readonly Regex Trailing = new(@"'(\(.*\))((?:\|FullyQualifiedName~[^|'()&!\s]+)+)'", RegexOptions.Compiled);
+    private static readonly Regex Trailing = new($@"'(\(.*\))((?:\|{TestTerm})+)'", RegexOptions.Compiled);
 
     /// <summary>
     /// Repairs a stored check that already holds a failed test <see cref="WithTests(string, IReadOnlyList{string}, string?)"/> put on the wrong project's
