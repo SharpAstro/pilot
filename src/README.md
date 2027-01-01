@@ -2345,6 +2345,15 @@ such a card has no live **Chat about this** button). The header then reads `watc
 watchtower** pill back (`chat:back`) in place of New watchtower, which restarts this node's only. The rail's Chat, its chord
 and the panel's foot always open this node's chat. pilot-tui wires the same.
 
+**While no watchtower runs** (`ChatPage.WatchtowerDown`, #2301) a row sits between the feed and the box, outside the scroll, with
+the node's words wrapped whole (`WatchtowerWords.Sentence`) and **Start it now** beside them (`chat:start`,
+`ChatCommands.StartWatchtowerAsync`, the node's `start-watchtower`): it reads **Starting…** while the node has it, a refusal is
+said under the row, and no button shows while a start is under way. The header has no New watchtower then, as there is nothing
+to stop, so its confirm is asked only of one that runs. Another node's chat shows the words without the button, since a message
+there starts it. The row goes when the page says it runs; a node that sends no standing shows the page as before. The Tasks
+panel's head and foot say the same sentence, from this window's node row (`CardsScreen.Down`), in place of "not running" and
+"no watchtower is running; a message starts one".
+
 The box at the foot sends through the node's `tell` (`ChatCommands.TellAsync`, as the panel's box did): **Enter** sends,
 **Shift+Enter** (Alt+Enter, for a terminal that cannot tell Shift) starts a new line. DIR.Lib's text field is a single
 line, so `ChatComposer` keeps the lines before the one being typed and shows them above the field, read-only: Backspace

@@ -70,6 +70,13 @@ public static class WatchtowerWords
         return $"the watchtower is not running{since}{why}{(Next(down, now, zone) is { } next ? "; " + next : "")}{ByMessage(down)}";
     }
 
+    /// <summary><see cref="Down"/> as a sentence of its own, as the chat and the Tasks panel show it: a capital and a full stop.</summary>
+    public static string Sentence(WatchtowerDown down, DateTimeOffset now, TimeZoneInfo? zone = null)
+    {
+        var said = Down(down, now, zone);
+        return $"{char.ToUpperInvariant(said[0])}{said[1..]}.";
+    }
+
     /// <summary>The summary of the Handled line a held start raises: when the node starts it, whatever holds it.</summary>
     public static string Held(WatchtowerDown down, DateTimeOffset now, TimeZoneInfo? zone = null) =>
         $"The watchtower waits to start{(Next(down, now, zone) is { } next ? "; " + next : "")}{ByMessage(down)}.";

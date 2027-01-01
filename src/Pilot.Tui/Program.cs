@@ -459,6 +459,12 @@ chat.OnRestart = async () =>
     Redraw();
     return refused;
 };
+chat.OnStart = async () =>
+{
+    var refused = await ChatCommands.StartWatchtowerAsync(client, Who, stop.Token);
+    Redraw();
+    return refused;
+};
 chat.Changed = Redraw;
 // A file the watchtower names opens in an editor at its line, never by the shell; off the render thread, and what did not open is said in a toast (PIL1860).
 chat.OpenFileLink = file =>
