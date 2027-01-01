@@ -128,7 +128,7 @@ public sealed class BuddyPeekSettingsCaptureTests
                 };
                 break;
             case "chat-down":
-                down = "The watchtower is not running: replaced by a fresh one, which is starting.";
+                down = "The watchtower is not running since 12:47 (pilot was updated or restarted); the node starts it at 15:00.";
                 break;
             case "chat-typing":
                 typed = string.Join(' ', Enumerable.Repeat("how is flight 42 doing and is CI green on all of its pull requests", 3));

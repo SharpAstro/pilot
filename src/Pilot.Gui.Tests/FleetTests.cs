@@ -767,6 +767,45 @@ public sealed class FleetTests
         }
     }
 
+    /// <summary>
+    /// A watchtower that does not run says since when, why and when the node starts it on its row (#2301): the column cuts that long line with an
+    /// ellipsis, and the whole of it is on hover. PILOT_TEST_CAPTURE_DIR, or a GUI job's PILOT_JOB_ARTIFACTS, keeps the frames.
+    /// </summary>
+    [Theory]
+    [InlineData(700)]
+    [InlineData(1800)]
+    public void AWatchtowerThatDoesNotRunIsSaidOnItsRowWithTheWholeOnHover(int width)
+    {
+        var down = new WatchtowerHealth
+        {
+            State = SessionState.Failed, StartsLast24h = 3,
+            Down = new WatchtowerDown { Since = Live.At.AddMinutes(-40), EndedBecause = "stopped with the node", StartsAt = Live.At.AddHours(2) },
+        };
+        var line = FleetLine.From("10.0.0.9:47731", here: false, canCommand: true, null, WithWatchtower(down), Live.At);
+        var said = line.Watchtower.ShouldNotBeNull();
+        said.ShouldStartWith("the watchtower is not running since ");
+        said.ShouldContain("(pilot was updated or restarted); the node starts it at ");
+        using var renderer = new RgbaImageRenderer((uint)width, 400);
+        var chrome = new PilotChrome<RgbaImage>(renderer, new SessionsView<RgbaImage>(renderer)) { FontPath = SessionsCapture.FontPath };
+        chrome.Show(PilotPage.Fleet);
+
+        var arranged = Layout.Engine.Arrange(chrome.Fleet.Tree(new FleetScreen([line], Live.At)), new Rect<float>(0, 0, width, 400), new PixelMeasureContext<RgbaImage>(renderer, SessionsCapture.FontPath, 1f));
+
+        arranged.Select(a => a.Node).OfType<Layout.Node.Leaf>().Select(l => l.Content).OfType<Layout.Content.Text>().Where(t => t.Value == said).ShouldHaveSingleItem();
+        // Of this line alone: a narrow page cuts the table's own column headers, whatever the row says.
+        TextOverlap.Faults(arranged).Select(f => f.Line).Where(f => f.Contains(said, StringComparison.Ordinal)).ShouldBeEmpty();
+        if ((Environment.GetEnvironmentVariable("PILOT_TEST_CAPTURE_DIR") ?? Environment.GetEnvironmentVariable("PILOT_JOB_ARTIFACTS")) is { Length: > 0 } capture)
+        {
+            Directory.CreateDirectory(capture);
+            foreach (var (name, night) in new[] { ("day", false), ("night", true) })
+            {
+                chrome.Night.On = night;
+                chrome.Render(new SessionsScreen([], "test", Live.At), null, null, null, new FleetScreen([line], Live.At), new RectF32(0, 0, width, 400));
+                File.WriteAllBytes(Path.Combine(capture, $"fleet-watchtower-down-{name}-{width}.png"), PngWriter.Encode(renderer.Surface.Pixels, width, 400));
+            }
+        }
+    }
+
     /// <summary>The marks under a row's account (maintenance, churning watchtower, autopilot, usage) each end a gap before the next starts, live and last known, narrow and wide.</summary>
     [Theory]
     [InlineData(false, 1280)]
