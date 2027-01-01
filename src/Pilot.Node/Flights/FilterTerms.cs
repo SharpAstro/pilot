@@ -317,6 +317,13 @@ public static partial class FilterTerms
         {
             return null;
         }
+        Index(project);
+        return project;
+    }
+
+    // The names of the tests and test classes the read types declare, each under the forms a filter can write.
+    private static void Index(Project project)
+    {
         var byName = project.Types.ToLookup(t => t.Simple, StringComparer.Ordinal);
         foreach (var type in project.Types)
         {
@@ -338,7 +345,6 @@ public static partial class FilterTerms
                 project.FullNames.AddRange(forms.Select(f => $"{f}.{method}"));
             }
         }
-        return project;
     }
 
     // The types a source file declares and its traits, read and lexed once while the file stands (its length and write time): every

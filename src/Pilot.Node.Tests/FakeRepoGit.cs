@@ -1464,6 +1464,10 @@ internal sealed class FakeRepoGit : IGit
         var maxCount = a.FirstOrDefault(x => x.StartsWith("--max-count=", StringComparison.Ordinal) && x.Length > "--max-count=".Length && x["--max-count=".Length..].All(char.IsDigit));
         a.Remove(maxCount ?? "");
         limit ??= maxCount is null ? null : "-" + maxCount["--max-count=".Length..];
+        // -S<text>: the commits that change how often a file holds the text, against the first parent (a merge shows none).
+        var pickaxe = a.FirstOrDefault(x => x.Length > 2 && x.StartsWith("-S", StringComparison.Ordinal));
+        a.Remove(pickaxe ?? "");
+        _ = a.Remove("--no-renames");
         // A pathspec after -- keeps the commits that change one of those files (or folders).
         var dash = a.IndexOf("--");
         var pathspec = dash < 0 ? [] : a.Skip(dash + 1).ToList();
@@ -1475,7 +1479,7 @@ internal sealed class FakeRepoGit : IGit
         {
             throw new NotSupportedException("log form");
         }
-        if (!oneline && !nameOnly && format is not ("--format=%h %s" or "--format=%P\t%s" or "--format=%s") || a.Any(x => x.StartsWith('-') && x is not ("--not" or "--remotes")))
+        if (!oneline && !nameOnly && format is not ("--format=%h %s" or "--format=%P\t%s" or "--format=%s" or "--format=%H") || a.Any(x => x.StartsWith('-') && x is not ("--not" or "--remotes")))
         {
             throw new NotSupportedException("log form");
         }
@@ -1494,11 +1498,19 @@ internal sealed class FakeRepoGit : IGit
             if (pathspec.Count > 0)
             {
                 // Git's default history simplification: a commit shows when its files under the pathspec differ from every parent's (a root's: when it has any).
-                bool Under(string path) => pathspec.Any(p => path == p || path.StartsWith(p.TrimEnd('/') + "/", StringComparison.Ordinal));
+                bool Under(string path) => pathspec.Any(p => p == "." || path == p || path.StartsWith(p.TrimEnd('/') + "/", StringComparison.Ordinal));
                 IEnumerable<KeyValuePair<string, string>> Of(IReadOnlyDictionary<string, string> tree) => tree.Where(t => Under(t.Key)).OrderBy(t => t.Key, StringComparer.Ordinal);
                 commits = [.. commits.Where(c => c.Parents.Count == 0
                     ? Of(c.Tree).Any()
                     : c.Parents.All(p => !Of(c.Tree).SequenceEqual(Of(_commits[p].Tree))))];
+            }
+            if (pickaxe is not null)
+            {
+                var text = pickaxe[2..];
+                static int Count(string content, string text) => (content.Length - content.Replace(text, "", StringComparison.Ordinal).Length) / text.Length;
+                bool InSpec(string path) => pathspec.Count == 0 || pathspec.Any(p => p == "." || path == p || path.StartsWith(p.TrimEnd('/') + "/", StringComparison.Ordinal));
+                commits = [.. commits.Where(c => c.Parents.Count < 2 && Changes(c.Parents.Count == 1 ? _commits[c.Parents[0]].Tree : new Dictionary<string, string>(), c.Tree)
+                    .Any(ch => InSpec(ch.Path) && Count(ch.Old ?? "", text) != Count(ch.New ?? "", text)))];
             }
             // Git takes the N newest first and reverses them after (log --reverse -2 shows the second-newest, then the newest).
             if (limit is not null)
@@ -1513,6 +1525,7 @@ internal sealed class FakeRepoGit : IGit
             {
                 "--format=%P\t%s" => $"{string.Join(' ', c.Parents)}\t{FirstLine(c.Message)}\n",
                 "--format=%s" => $"{FirstLine(c.Message)}\n",
+                "--format=%H" => $"{c.Id}\n",
                 _ => $"{Short(c.Id)} {FirstLine(c.Message)}\n",
             })));
         }
