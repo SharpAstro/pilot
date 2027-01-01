@@ -33,15 +33,6 @@ public static partial class FilterTerms
         return then;
     }
 
-    /// <summary>The full names of the test classes of <paramref name="project"/> that hold every one of <paramref name="methods"/>.</summary>
-    internal static List<string> ClassesHoldingAll(Project project, IReadOnlySet<string> methods)
-    {
-        var byName = project.Types.ToLookup(t => t.Simple, StringComparer.Ordinal);
-        return [.. project.Types
-            .Where(t => !t.Abstract && methods.Count > 0 && methods.IsSubsetOf(Inherited(t, byName, [])))
-            .Select(t => Forms(t)[0]).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)];
-    }
-
     /// <summary>The last identifier a term's value names (the class of <c>Ns.Class.</c>, the method of <c>Ns.Class.Method(...)</c>); null when it names none.</summary>
     internal static string? LastName(Term term)
     {
@@ -78,14 +69,41 @@ public static partial class FilterTerms
         return found;
     }
 
-    /// <summary>The full names (<c>Ns.Outer+Inner</c>) of the test classes declared in <paramref name="files"/> that hold one of <paramref name="methods"/>.</summary>
-    internal static List<string> ClassesHolding(Project project, IReadOnlyCollection<string> files, IReadOnlySet<string> methods)
+    /// <summary>The test classes of <paramref name="project"/> by full name (<c>Ns.Outer+Inner</c>) that hold one of <paramref name="methods"/>, each with those it holds.</summary>
+    internal static Dictionary<string, HashSet<string>> Holding(Project project, IReadOnlySet<string> methods)
     {
         var byName = project.Types.ToLookup(t => t.Simple, StringComparer.Ordinal);
-        var wanted = new HashSet<string>(files.Select(Path.GetFullPath), StringComparer.OrdinalIgnoreCase);
-        return [.. project.Types
-            .Where(t => !t.Abstract && wanted.Contains(Path.GetFullPath(t.File)) && Inherited(t, byName, []).Any(methods.Contains))
-            .Select(t => Forms(t)[0]).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)];
+        var holding = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+        foreach (var type in project.Types.Where(t => !t.Abstract))
+        {
+            var held = Inherited(type, byName, []).Where(methods.Contains).ToList();
+            if (held.Count == 0)
+            {
+                continue;
+            }
+            // The parts of a partial class are one class.
+            if (!holding.TryGetValue(Forms(type)[0], out var all))
+            {
+                holding[Forms(type)[0]] = all = new HashSet<string>(StringComparer.Ordinal);
+            }
+            all.UnionWith(held);
+        }
+        return holding;
+    }
+
+    /// <summary>The classes that hold one of <paramref name="methods"/> in <paramref name="after"/> and did not in <paramref name="before"/>, each with those it gained.</summary>
+    internal static Dictionary<string, HashSet<string>> Gained(Project before, Project after, IReadOnlySet<string> methods)
+    {
+        var had = Holding(before, methods);
+        var gained = Holding(after, methods);
+        foreach (var (name, held) in gained)
+        {
+            if (had.TryGetValue(name, out var already))
+            {
+                held.ExceptWith(already);
+            }
+        }
+        return gained.Where(g => g.Value.Count > 0).ToDictionary(StringComparer.Ordinal);
     }
 
     // ---- taking terms out of a check ----

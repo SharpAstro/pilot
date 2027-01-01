@@ -503,7 +503,8 @@ public static partial class CheckReach
             if (classes.Count > 0 || slow.Count > 0)
             {
                 SayLeft();
-                var parts = new[] { classes.Count > 0 ? ClassTerm(classes) : null, slow.Count > 0 ? SlowTerm(slow) : null, "Category=" + InvariantChecks.Category };
+                // The invariants first, so the segment is never read as a planned filter they were added to (Planned).
+                var parts = new[] { "Category=" + InvariantChecks.Category, classes.Count > 0 ? ClassTerm(classes) : null, slow.Count > 0 ? SlowTerm(slow) : null };
                 extra.Add((r.Folder, string.Join('|', parts.OfType<string>())));
             }
             else if (r.HasInvariants)
@@ -610,17 +611,94 @@ public static partial class CheckReach
     [GeneratedRegex(@"\(\((?<m>FullyQualifiedName~[^()|&'\s]+\.(?:\|FullyQualifiedName~[^()|&'\s]+\.)*)\)&Category!=Slow\)|(?<!\()\((?<m>FullyQualifiedName~[^()|&'\s]+\.(?:\|FullyQualifiedName~[^()|&'\s]+\.)*)\)(?!&)")]
     private static partial Regex ReachGroup();
 
-    /// <summary>The check without the groups a widening writes: what is left is what it named before.</summary>
-    internal static string WithoutReach(string check) => ReachGroup().Replace(check, "");
+    private const string OrInvariant = "|Category=" + InvariantChecks.Category;
+
+    /// <summary>
+    /// The part of a VSTest filter the check was planned with, as (start, length). The invariants wrap it first, as <c>(planned)|Category=Invariant</c>,
+    /// and each later widening wraps the whole, as <c>(...)|group</c>. Empty for the filter of a segment the node added, which starts with the
+    /// invariants (or, as written before #2288, with a class group that leaves the Slow tests out).
+    /// </summary>
+    internal static (int Start, int Length) Planned(string expression)
+    {
+        var (start, end) = (0, expression.Length);
+        while (true)
+        {
+            var now = expression[start..end];
+            if (now.StartsWith(OrInvariant[1..] + "|", StringComparison.Ordinal) && Added(now[OrInvariant.Length..])
+                || now.EndsWith(OrInvariant, StringComparison.Ordinal) && now.StartsWith("((", StringComparison.Ordinal) && Added(now[..^OrInvariant.Length])
+                    && ReachGroup().Match(now) is { Index: 0 } first && first.Value.EndsWith("&Category!=Slow)", StringComparison.Ordinal))
+            {
+                return (start, 0);
+            }
+            if (Closing(now) is not { } close || close + 1 >= now.Length || now[close + 1] != '|')
+            {
+                return (start, end - start);
+            }
+            var rest = now[(close + 1)..];
+            if (rest != OrInvariant && !Added(rest[1..]))
+            {
+                return (start, end - start);
+            }
+            (start, end) = (start + 1, start + close);
+            if (rest == OrInvariant)
+            {
+                return (start, end - start);
+            }
+        }
+    }
+
+    // Whether the text is only what a widening writes: reach groups, and the tests a failed-checks round named.
+    private static bool Added(string terms) => AddedTest().Replace(ReachGroup().Replace(terms, ""), "").Trim('|').Length == 0;
+
+    [GeneratedRegex(@"(?<=^|\|)FullyQualifiedName~[^|'()&!\s]+(?=\||$)")]
+    private static partial Regex AddedTest();
+
+    // The index of the parenthesis that closes the one the text starts with; null when it starts with none.
+    private static int? Closing(string text)
+    {
+        var depth = 0;
+        for (var i = 0; i < text.Length; i++)
+        {
+            if (text[i] == '\\')
+            {
+                i++;
+                continue;
+            }
+            depth += text[i] == '(' ? 1 : text[i] == ')' ? -1 : 0;
+            if (depth == 0)
+            {
+                return i == 0 ? null : i;
+            }
+        }
+        return null;
+    }
+
+    /// <summary>The name terms a <c>dotnet test</c> segment was planned with, without the classes and tests the node widened it by.</summary>
+    internal static List<FilterTerms.Term> PlannedTerms(string segment)
+    {
+        var tokens = CheckPaths.Tokenize(segment);
+        var start = tokens.Count > 0 && tokens[0].Value == "&" ? 1 : 0;
+        var words = tokens.Skip(start + 2).TakeWhile(t => t.Value != "--").Select(t => t.Value).ToList();
+        var filters = TestFilters.Read(words);
+        return filters.Any(f => TestFilters.IsPlatform(f.Option))
+            ? FilterTerms.TermsOf(words)
+            : [.. filters.Where(f => TestFilters.IsVsTest(f.Option)).SelectMany(f => Planned(f.Value) is var (at, length) ? FilterTerms.Expression(f.Value.Substring(at, length)) : [])];
+    }
+
+    [GeneratedRegex("'([^']*)'")]
+    private static partial Regex Quoted();
 
     /// <summary>
     /// The check with the reach terms dropped whose class no test project of the plane declares any more: a later go-around that renamed or
     /// deleted a class an earlier widening stored would otherwise fail its check on a term the worker never wrote. A group left empty goes
-    /// with its <c>|</c>.
+    /// with its <c>|</c>. A group the check was planned with is never touched: its terms are settled by what removed them (#2288).
     /// </summary>
     internal static string Prune(string check, string plane)
     {
-        var groups = ReachGroup().Matches(check);
+        // A widening single-quotes the filter it writes, so the planned part is read within the quotes.
+        var planned = Quoted().Matches(check).Select(q => (From: q.Groups[1].Index, Part: Planned(q.Groups[1].Value)))
+            .Select(q => (From: q.From + q.Part.Start, To: q.From + q.Part.Start + q.Part.Length)).ToList();
+        var groups = ReachGroup().Matches(check).Where(g => !planned.Any(p => g.Groups["m"].Index >= p.From && g.Groups["m"].Index < p.To)).ToList();
         if (groups.Count == 0)
         {
             return check;
@@ -639,7 +717,7 @@ public static partial class CheckReach
             return known.Contains(name) || known.Any(k => k.StartsWith(name + ".", StringComparison.OrdinalIgnoreCase));
         }
         var result = check;
-        foreach (var group in groups.Reverse())
+        foreach (var group in groups.AsEnumerable().Reverse())
         {
             var inner = group.Groups["m"];
             var members = inner.Value.Split('|');

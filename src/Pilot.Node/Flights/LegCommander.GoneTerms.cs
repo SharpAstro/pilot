@@ -11,7 +11,11 @@ public sealed partial class LegCommander
     // How many commits that change how often the name occurs are looked at for one term.
     private const int RemovalCommits = 20;
 
-    private sealed record Removal(string Commit, HashSet<string> Methods, List<string> Changed);
+    // How many later renames of the classes a term's tests moved to are followed.
+    private const int MovesFollowed = 5;
+
+    // A commit that removed what a term names: the test methods it matched there, and the sources the commit changed as they were and became.
+    private sealed record Removal(string Commit, HashSet<string> Methods, FilterTerms.Project Before, FilterTerms.Project After);
 
     /// <summary>
     /// The check without the terms the base removed, and what to say of each. Git and files only, no state, so it runs off the lock; a git
@@ -75,12 +79,9 @@ public sealed partial class LegCommander
                     {
                         continue;
                     }
-                    var changed = removal.Changed.Select(p => Path.Combine(flight.Worktree, p)).ToList();
-                    var classes = FilterTerms.ClassesHolding(project, changed, removal.Methods);
-                    // Folded and then renamed by a later commit: a class that holds every one of the tests is where they are now.
-                    if (classes.Count == 0 && FilterTerms.ClassesHoldingAll(project, removal.Methods) is { Count: > 0 } found)
+                    var (classes, later) = await MovedToAsync(flight.Worktree, mergeBase, folders, atBase, removal, cancellationToken);
+                    if (later)
                     {
-                        classes = found;
                         elsewhere.Add(term.Text);
                     }
                     gone[term.Text] = classes;
@@ -102,13 +103,17 @@ public sealed partial class LegCommander
                         ? $"commit {commits[term]} of the base removed it, and its tests are declared there now"
                         : $"commit {commits[term]} of the base moved its tests there")
                     : $"check term {term} was dropped: commit {commits[term]} of the base removed its tests"));
+                // The classes the node widened the check with are not ones it named.
+                var named = CheckReach.PlannedTerms(target.Segment);
+                if (named.Count == 0)
+                {
+                    continue;
+                }
                 if (rewritten.NoneLeft)
                 {
                     lines.Add($"no test the check named is left in {project.Name}, so it runs {(project.Files.Any(f => f.Invariant) ? "its invariant tests" : "a build of it")} instead");
                 }
-                // The classes the node widened the check with are not ones it named.
-                else if (CheckReach.WithoutReach(target.Segment) is var named && FilterTerms.Targets(named, flight.Worktree) is [{ Terms: { Count: > 0 } mine }]
-                    && mine.All(t => gone.TryGetValue(t.Text, out var classes) && classes.Count == 0))
+                else if (named.All(t => gone.TryGetValue(t.Text, out var classes) && classes.Count == 0))
                 {
                     lines.Add($"no test the check named is left in {project.Name}, so it runs only what the node added to it");
                 }
@@ -119,6 +124,45 @@ public sealed partial class LegCommander
         {
             return (check, []);
         }
+    }
+
+    // The classes the base has the removed tests in now. Only a class that gained one of them in the removing commit counts, never one that merely
+    // has a test of the same name; one the base renamed since is followed through the commit that removed it. Later says one was.
+    private async Task<(List<string> Classes, bool Later)> MovedToAsync(string plane, string mergeBase, List<string> folders, FilterTerms.Project atBase, Removal removal, CancellationToken cancellationToken)
+    {
+        var classes = new SortedSet<string>(StringComparer.Ordinal);
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var moves = new Queue<(string Class, HashSet<string> Methods, bool Later)>();
+        void Follow(Removal from, HashSet<string> methods, bool since)
+        {
+            foreach (var (name, gained) in FilterTerms.Gained(from.Before, from.After, methods))
+            {
+                moves.Enqueue((name, gained, since));
+            }
+        }
+        Follow(removal, removal.Methods, since: false);
+        var later = false;
+        var followed = 0;
+        while (moves.TryDequeue(out var move))
+        {
+            if (!seen.Add(move.Class))
+            {
+                continue;
+            }
+            if (FilterTerms.Holding(atBase, move.Methods).ContainsKey(move.Class))
+            {
+                later |= move.Later;
+                classes.Add(move.Class);
+                continue;
+            }
+            var term = new FilterTerms.Term($"FullyQualifiedName~{move.Class}.", "fullyqualifiedname", "~", move.Class + ".");
+            if (followed < MovesFollowed && await RemovalAsync(plane, mergeBase, folders, term, cancellationToken) is { } next)
+            {
+                followed++;
+                Follow(next, move.Methods, since: true);
+            }
+        }
+        return ([.. classes], later);
     }
 
     // The newest commit of the merge base's history, changing how often the term's name occurs, after which the term matches no test of what
@@ -140,14 +184,16 @@ public sealed partial class LegCommander
             {
                 return null;
             }
-            if (FilterTerms.MethodsMatched(term, FilterTerms.FromTexts("after", changes.After)).Count > 0)
+            var after = FilterTerms.FromTexts("after", changes.After);
+            if (FilterTerms.MethodsMatched(term, after).Count > 0)
             {
                 return null;
             }
-            var methods = FilterTerms.MethodsMatched(term, FilterTerms.FromTexts("before", changes.Before));
+            var before = FilterTerms.FromTexts("before", changes.Before);
+            var methods = FilterTerms.MethodsMatched(term, before);
             if (methods.Count > 0)
             {
-                return new Removal(commit, methods, [.. changes.After.Select(f => f.Path)]);
+                return new Removal(commit, methods, before, after);
             }
         }
         return null;

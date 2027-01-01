@@ -179,13 +179,81 @@ public sealed class GoneTermFinishTests : LegCommanderTestsBase
     {
         var plane = await Started("FullyQualifiedName~ATests");
         var leg = L("parser");
-        _state.PutLeg(leg with { Check = Project + "'FullyQualifiedName~ATests|((FullyQualifiedName~N.Tests.BTests.)&Category!=Slow)'" });
+        _state.PutLeg(leg with { Check = Project + "'((FullyQualifiedName~ATests)|Category=Invariant)|((FullyQualifiedName~N.Tests.BTests.)&Category!=Slow)'" });
         BaseCommit(plane, () => File.Delete(Path.Combine(Repo, "Tests/ATests.cs")));
 
         var finished = await Finish();
 
         finished.Ok.ShouldBeTrue(finished.Error);
         L("parser").Report.ShouldNotBeNull().ShouldContain("so it runs only what the node added to it");
+    }
+
+    // PILOT.md's form: the segment's project path is read from the folder the cd before it leads to.
+    [Fact]
+    public async Task ACheckWrittenWithCdSaysNoTestItNamedIsLeft()
+    {
+        var plane = await Started("FullyQualifiedName~ATests");
+        _state.PutLeg(L("parser") with { Check = "cd Tests && dotnet test Tests.csproj --filter '((FullyQualifiedName~ATests)|Category=Invariant)|((FullyQualifiedName~N.Tests.BTests.)&Category!=Slow)'" });
+        BaseCommit(plane, () => File.Delete(Path.Combine(Repo, "Tests/ATests.cs")));
+
+        var finished = await Finish();
+
+        finished.Ok.ShouldBeTrue(finished.Error);
+        L("parser").Report.ShouldNotBeNull().ShouldContain("so it runs only what the node added to it");
+    }
+
+    // A planned term that ends in a dot looks like a reach group once the invariants wrap it; the flight's own change makes the finish widen the check.
+    [Fact]
+    public async Task ADotEndedTermTheInvariantsWrapIsReportedAndNotTakenForAReachTerm()
+    {
+        var plane = await Started("FullyQualifiedName~N.Tests.ATests.");
+        L("parser").Check.ShouldNotBeNull().ShouldContain("'(FullyQualifiedName~N.Tests.ATests.)|Category=Invariant'");
+        Write(plane, "Lib/Own.cs", "namespace N;\npublic class Own { }\n");
+        Git(plane, "add", ".");
+        Commit(plane, "the flight's own change");
+        var sha = BaseCommit(plane, () => File.Delete(Path.Combine(Repo, "Tests/ATests.cs")));
+
+        var finished = await Finish();
+
+        finished.Ok.ShouldBeTrue(finished.Error);
+        var report = L("parser").Report.ShouldNotBeNull();
+        report.ShouldContain($"check term FullyQualifiedName~N.Tests.ATests. was dropped: commit {sha}");
+        report.ShouldContain("no test the check named is left in Tests");
+    }
+
+    // CTests has its own RoundTrips, before the base deletes ATests; the commit may even touch its file.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ADeletedClassWhoseMethodNameAnotherClassHasIsDropped(bool touched)
+    {
+        var plane = await Started(Both);
+        BaseCommit(plane, () =>
+        {
+            Write(Repo, "Tests/ATests.cs", Class("ATests", "RoundTrips"));
+            Write(Repo, "Tests/CTests.cs", Class("CTests", "RoundTrips"));
+        });
+        BaseCommit(plane, () =>
+        {
+            File.Delete(Path.Combine(Repo, "Tests/ATests.cs"));
+            if (touched)
+            {
+                Write(Repo, "Tests/CTests.cs", Class("CTests", "RoundTrips", "Another"));
+            }
+        });
+        // Renamed since: still not where the deleted test went.
+        BaseCommit(plane, () =>
+        {
+            File.Delete(Path.Combine(Repo, "Tests/CTests.cs"));
+            Write(Repo, "Tests/DTests.cs", Class("DTests", "RoundTrips"));
+        });
+
+        var finished = await Finish();
+
+        finished.Ok.ShouldBeTrue(finished.Error);
+        _checks.Runs.Single().Command.ShouldNotContain("CTests");
+        _checks.Runs.Single().Command.ShouldNotContain("DTests");
+        L("parser").Report.ShouldNotBeNull().ShouldContain("check term FullyQualifiedName~ATests was dropped");
     }
 
     [Fact]
