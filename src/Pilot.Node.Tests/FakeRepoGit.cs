@@ -1497,12 +1497,13 @@ internal sealed class FakeRepoGit : IGit
             }
             if (pathspec.Count > 0)
             {
-                // Git's default history simplification: a commit shows when its files under the pathspec differ from every parent's (a root's: when it has any).
+                // Git's default history simplification: a commit shows when its files under the pathspec differ from every parent's (a root's: when it has any);
+                // with --first-parent only that one is looked at.
                 bool Under(string path) => pathspec.Any(p => p == "." || path == p || path.StartsWith(p.TrimEnd('/') + "/", StringComparison.Ordinal));
                 IEnumerable<KeyValuePair<string, string>> Of(IReadOnlyDictionary<string, string> tree) => tree.Where(t => Under(t.Key)).OrderBy(t => t.Key, StringComparer.Ordinal);
                 commits = [.. commits.Where(c => c.Parents.Count == 0
                     ? Of(c.Tree).Any()
-                    : c.Parents.All(p => !Of(c.Tree).SequenceEqual(Of(_commits[p].Tree))))];
+                    : (firstParent ? c.Parents.Take(1) : c.Parents).All(p => !Of(c.Tree).SequenceEqual(Of(_commits[p].Tree))))];
             }
             if (pickaxe is not null)
             {
@@ -1799,8 +1800,9 @@ internal sealed class FakeRepoGit : IGit
         var numstat = a.Remove("--numstat");
         var stat = a.Remove("--stat");
         var quiet = a.Remove("--quiet");
-        // -U0: line-precise hunks with no context, as the reach widening reads them (#1635).
+        // -U0: line-precise hunks with no context, as the reach widening reads them (#1635). -U1000000: one hunk of the whole file, every line of it (#2288).
         var noContext = a.Remove("-U0");
+        var wholeFiles = a.Remove("-U1000000");
         // -z with --name-only: NUL-terminated names, never quoted.
         var nul = a.Remove("-z");
         var unmerged = a.Remove("--diff-filter=U");
@@ -1851,7 +1853,7 @@ internal sealed class FakeRepoGit : IGit
             {
                 throw new NotSupportedException("diff against the working tree of the origin, or mid-merge");
             }
-            var changes = Changes(_commits[from].Tree, toTree).Where(c => pathspec.Count == 0 || pathspec.Contains(c.Path)).ToList();
+            var changes = Changes(_commits[from].Tree, toTree).Where(c => pathspec.Count == 0 || pathspec.Any(p => InPathspec(p, c.Path))).ToList();
             if (ignoreSpace)
             {
                 changes = [.. changes.Where(c => c.Old is null || c.New is null || Squash(c.Old) != Squash(c.New))];
@@ -1868,7 +1870,7 @@ internal sealed class FakeRepoGit : IGit
             {
                 return Ok(string.Concat(changes.Select(c => { var (add, del) = Count(c); return $"{add}\t{del}\t{c.Path}\n"; })));
             }
-            return Ok(stat ? Stat(changes) : noContext ? PatchU0(changes) : Patch(changes));
+            return Ok(stat ? Stat(changes) : noContext || wholeFiles ? PrecisePatch(changes, wholeFiles) : Patch(changes));
         }
         catch (FakeGitFailure ex)
         {
@@ -1886,6 +1888,11 @@ internal sealed class FakeRepoGit : IGit
             var words = string.Join(' ', l.Split([' ', '\t', '\r'], StringSplitOptions.RemoveEmptyEntries));
             return words.Length > 0 && l[0] is ' ' or '\t' ? " " + words : words;
         }).Where(l => l.Length > 0));
+
+    // A file, or *.ext below a folder (or anywhere): git's star crosses slashes.
+    private static bool InPathspec(string spec, string path) => spec.IndexOf('*') is var star and >= 0
+        ? path.StartsWith(spec[..star], StringComparison.Ordinal) && path.EndsWith(spec[(star + 1)..], StringComparison.Ordinal)
+        : path == spec;
 
     private static string[] Lines(string? text) => string.IsNullOrEmpty(text) ? [] : text.TrimEnd('\n').Split('\n');
 
@@ -1980,8 +1987,9 @@ internal sealed class FakeRepoGit : IGit
     /// <summary>
     /// <c>git diff -U0</c>: one hunk per run of changed lines, found as the longest common subsequence of the lines says. A hunk header follows git's
     /// rule: a count of 1 is left out, and a side with no lines names the line before the position (0 for the top of the file).
+    /// With <paramref name="whole"/>, as a context longer than the file gives: one hunk, the unchanged lines in it.
     /// </summary>
-    private static string PatchU0(List<Change> changes)
+    private static string PrecisePatch(List<Change> changes, bool whole)
     {
         var text = new StringBuilder();
         foreach (var c in changes)
@@ -2012,10 +2020,18 @@ internal sealed class FakeRepoGit : IGit
             }
             string Side(int start, int count) => count == 0 ? $"{start},0" : count == 1 ? $"{start + 1}" : $"{start + 1},{count}";
             int x = 0, y = 0;
+            if (whole)
+            {
+                text.Append($"@@ -{Side(0, old.Length)} +{Side(0, now.Length)} @@\n");
+            }
             while (x < old.Length || y < now.Length)
             {
                 if (x < old.Length && y < now.Length && old[x] == now[y] && table[x, y] == table[x + 1, y + 1] + 1)
                 {
+                    if (whole)
+                    {
+                        text.Append(' ').Append(old[x]).Append('\n');
+                    }
                     x++;
                     y++;
                     continue;
@@ -2037,7 +2053,10 @@ internal sealed class FakeRepoGit : IGit
                         y++;
                     }
                 }
-                text.Append($"@@ -{Side(startOld, x - startOld)} +{Side(startNew, y - startNew)} @@\n");
+                if (!whole)
+                {
+                    text.Append($"@@ -{Side(startOld, x - startOld)} +{Side(startNew, y - startNew)} @@\n");
+                }
                 for (var k = startOld; k < x; k++)
                 {
                     text.Append('-').Append(old[k]).Append('\n');

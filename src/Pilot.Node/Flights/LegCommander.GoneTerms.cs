@@ -11,10 +11,10 @@ public sealed partial class LegCommander
     // How many commits that change how often the name occurs are looked at for one term.
     private const int RemovalCommits = 20;
 
-    // How many later renames of the classes a term's tests moved to are followed.
+    // How many later moves of the tests a term named are followed.
     private const int MovesFollowed = 5;
 
-    // A commit that removed what a term names: the test methods it matched there, and the sources the commit changed as they were and became.
+    // A commit after which tests are no longer where they were: their method names, and the whole test project before and after it.
     private sealed record Removal(string Commit, HashSet<string> Methods, FilterTerms.Project Before, FilterTerms.Project After);
 
     /// <summary>
@@ -63,11 +63,11 @@ public sealed partial class LegCommander
                 var commits = new Dictionary<string, string>(StringComparer.Ordinal);
                 var elsewhere = new HashSet<string>(StringComparer.Ordinal);
                 // The project as the base the plane holds has it: the plane's sources with what the flight changed put back.
-                if (await ChangesAsync(flight.Worktree, mergeBase, "HEAD", folders, cancellationToken) is not { } own)
+                if (await AsItWasAsync(git, project, flight.Worktree, mergeBase, "HEAD", folders, cancellationToken) is not { } atBase)
                 {
                     return (check, []);
                 }
-                var atBase = FilterTerms.AtBase(project, own.Paths.Select(p => Path.Combine(flight.Worktree, p)), own.Before);
+                var past = new BasePast(git, flight.Worktree, mergeBase, folders, atBase, cancellationToken);
                 foreach (var term in unmatched)
                 {
                     // A term the base still matches is the flight's own doing, whatever an older commit removed (#1157).
@@ -75,11 +75,11 @@ public sealed partial class LegCommander
                     {
                         continue;
                     }
-                    if (await RemovalAsync(flight.Worktree, mergeBase, folders, term, cancellationToken) is not { } removal)
+                    // Nor is one whose tests cannot be followed to the base dropped: they may still run there, under a name nobody would be told.
+                    if (await past.RemovalAsync(term) is not { } removal || await past.MovedToAsync(removal) is not var (classes, later))
                     {
                         continue;
                     }
-                    var (classes, later) = await MovedToAsync(flight.Worktree, mergeBase, folders, atBase, removal, cancellationToken);
                     if (later)
                     {
                         elsewhere.Add(term.Text);
@@ -102,7 +102,9 @@ public sealed partial class LegCommander
                     ? $"check term {term} was replaced by {string.Join(", ", classes.Select(c => $"FullyQualifiedName~{c}."))}: " + (elsewhere.Contains(term)
                         ? $"commit {commits[term]} of the base removed it, and its tests are declared there now"
                         : $"commit {commits[term]} of the base moved its tests there")
-                    : $"check term {term} was dropped: commit {commits[term]} of the base removed its tests"));
+                    : $"check term {term} was dropped: commit {commits[term]} of the base " + (elsewhere.Contains(term)
+                        ? "moved its tests, and a later one removed them"
+                        : "removed its tests")));
                 // The classes the node widened the check with are not ones it named.
                 var named = CheckReach.PlannedTerms(target.Segment);
                 if (named.Count == 0)
@@ -126,120 +128,150 @@ public sealed partial class LegCommander
         }
     }
 
-    // The classes the base has the removed tests in now. Only a class that gained one of them in the removing commit counts, never one that merely
-    // has a test of the same name; one the base renamed since is followed through the commit that removed it. Later says one was.
-    private async Task<(List<string> Classes, bool Later)> MovedToAsync(string plane, string mergeBase, List<string> folders, FilterTerms.Project atBase, Removal removal, CancellationToken cancellationToken)
+    // The project at the commit, read from the same project at a later one: the files that differ between the two get the text they had. Null when git fails.
+    private static async Task<FilterTerms.Project?> AsItWasAsync(IGit git, FilterTerms.Project project, string plane, string commit, string later, List<string> folders, CancellationToken cancellationToken)
     {
-        var classes = new SortedSet<string>(StringComparer.Ordinal);
-        var seen = new HashSet<string>(StringComparer.Ordinal);
-        var moves = new Queue<(string Class, HashSet<string> Methods, bool Later)>();
-        void Follow(Removal from, HashSet<string> methods, bool since)
-        {
-            foreach (var (name, gained) in FilterTerms.Gained(from.Before, from.After, methods))
-            {
-                moves.Enqueue((name, gained, since));
-            }
-        }
-        Follow(removal, removal.Methods, since: false);
-        var later = false;
-        var followed = 0;
-        while (moves.TryDequeue(out var move))
-        {
-            if (!seen.Add(move.Class))
-            {
-                continue;
-            }
-            if (FilterTerms.Holding(atBase, move.Methods).ContainsKey(move.Class))
-            {
-                later |= move.Later;
-                classes.Add(move.Class);
-                continue;
-            }
-            var term = new FilterTerms.Term($"FullyQualifiedName~{move.Class}.", "fullyqualifiedname", "~", move.Class + ".");
-            if (followed < MovesFollowed && await RemovalAsync(plane, mergeBase, folders, term, cancellationToken) is { } next)
-            {
-                followed++;
-                Follow(next, move.Methods, since: true);
-            }
-        }
-        return ([.. classes], later);
+        // The whole file as context, so one call gives every old text.
+        var diff = await git.RunAsync(["-c", "core.quotepath=false", "diff", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames", "--src-prefix=a/", "--dst-prefix=b/",
+            "-U1000000", commit, later, "--", .. folders.Select(f => f == "." ? "*.cs" : f + "/*.cs")], plane, cancellationToken);
+        return diff.Ok && FilterTerms.OldSides(diff.Output) is { } then
+            ? FilterTerms.AsItWas(project, [.. then.Select(f => (Path.Combine(plane, f.Path), f.Text))])
+            : null;
     }
 
-    // The newest commit of the merge base's history, changing how often the term's name occurs, after which the term matches no test of what
-    // it changed and before which it did. A commit that leaves it matching ends the search: nothing newer removed it.
-    private async Task<Removal?> RemovalAsync(string plane, string mergeBase, List<string> folders, FilterTerms.Term term, CancellationToken cancellationToken)
+    // The history one test project has in the base the plane holds: where the tests a term named went, commit by commit.
+    private sealed class BasePast(IGit git, string plane, string mergeBase, List<string> folders, FilterTerms.Project atBase, CancellationToken cancellationToken)
     {
-        if (FilterTerms.LastName(term) is not { } name)
+        private readonly Dictionary<string, FilterTerms.Project?> _at = new(StringComparer.Ordinal);
+
+        private async Task<FilterTerms.Project?> AtAsync(string commit)
         {
-            return null;
+            if (!_at.TryGetValue(commit, out var project))
+            {
+                _at[commit] = project = await AsItWasAsync(git, atBase, plane, commit, mergeBase, folders, cancellationToken);
+            }
+            return project;
         }
-        var log = await git.RunAsync(["log", "--no-renames", "--format=%H", $"--max-count={RemovalCommits}", $"-S{name}", mergeBase, "--", .. folders], plane, cancellationToken);
-        if (!log.Ok)
+
+        /// <summary>
+        /// The commit that left the term, which the base does not match, without a test. It is looked for among those that change how often the term's
+        /// last name occurs: one of them, or, after one that leaves it matching (a namespace renamed in place, a class emptied), a later one.
+        /// </summary>
+        public async Task<Removal?> RemovalAsync(FilterTerms.Term term)
         {
-            return null;
-        }
-        foreach (var commit in log.Output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
-        {
-            if (await ChangesAsync(plane, $"{commit}^", commit, folders, cancellationToken) is not { } changes)
+            if (FilterTerms.LastName(term) is not { } name)
             {
                 return null;
             }
-            var after = FilterTerms.FromTexts("after", changes.After);
-            if (FilterTerms.MethodsMatched(term, after).Count > 0)
+            var log = await git.RunAsync(["log", "--no-renames", "--format=%H", $"--max-count={RemovalCommits}", $"-S{name}", mergeBase, "--", .. folders], plane, cancellationToken);
+            foreach (var commit in log.Ok ? Lines(log.Output) : [])
+            {
+                if (await AtAsync(commit) is not { } after)
+                {
+                    return null;
+                }
+                if (FilterTerms.MethodsMatched(term, after).Count > 0)
+                {
+                    return await LossAsync(commit, p => FilterTerms.MethodsMatched(term, p), 1);
+                }
+                if (await AtAsync($"{commit}^") is not { } before)
+                {
+                    return null;
+                }
+                if (FilterTerms.MethodsMatched(term, before) is { Count: > 0 } methods)
+                {
+                    return new Removal(commit, methods, before, after);
+                }
+            }
+            return null;
+        }
+
+        /// <summary>
+        /// The classes the base has the removed tests in now, none when they are gone. Only a class that gained one of them where it was lost counts, never
+        /// one that merely has a test of the same name, and each is followed to the base. Later says one was moved or removed again since. Null when one
+        /// cannot be followed.
+        /// </summary>
+        public async Task<(List<string> Classes, bool Later)?> MovedToAsync(Removal removal)
+        {
+            var classes = new SortedSet<string>(StringComparer.Ordinal);
+            var moves = new Queue<(string Class, HashSet<string> Methods, string Since)>();
+            void Follow(Removal from)
+            {
+                foreach (var (name, gained) in FilterTerms.Gained(from.Before, from.After, from.Methods))
+                {
+                    moves.Enqueue((name, gained, from.Commit));
+                }
+            }
+            HashSet<string> Held(FilterTerms.Project project, string name, IReadOnlySet<string> methods) => FilterTerms.Holding(project, methods).GetValueOrDefault(name) ?? [];
+            Follow(removal);
+            var followed = 0;
+            while (moves.TryDequeue(out var move))
+            {
+                var here = Held(atBase, move.Class, move.Methods);
+                if (here.Count > 0)
+                {
+                    classes.Add(move.Class);
+                }
+                var gone = move.Methods.Except(here).ToHashSet(StringComparer.Ordinal);
+                if (gone.Count == 0)
+                {
+                    continue;
+                }
+                if (followed++ == MovesFollowed || await LossAsync(move.Since, p => Held(p, move.Class, gone), gone.Count) is not { } next)
+                {
+                    return null;
+                }
+                Follow(next);
+                gone.ExceptWith(next.Methods);
+                if (gone.Count > 0)
+                {
+                    moves.Enqueue((move.Class, gone, next.Commit));
+                }
+            }
+            return ([.. classes], followed > 0);
+        }
+
+        // The commit past since that left fewer than least of the tests, of which the commit at since holds that many and the base fewer. Looked for from
+        // the base back in growing steps, then halved, as it is most often among the newest and each look reads the files changed since.
+        private async Task<Removal?> LossAsync(string since, Func<FilterTerms.Project, HashSet<string>> tests, int least)
+        {
+            var log = await git.RunAsync(["log", "--first-parent", "--format=%H", $"{since}..{mergeBase}", "--", .. folders], plane, cancellationToken);
+            var commits = log.Ok ? Lines(log.Output) : [];
+            if (commits.Length == 0)
             {
                 return null;
             }
-            var before = FilterTerms.FromTexts("before", changes.Before);
-            var methods = FilterTerms.MethodsMatched(term, before);
-            if (methods.Count > 0)
+            var (without, with) = (0, 1);
+            while (with < commits.Length)
             {
-                return new Removal(commit, methods, before, after);
-            }
-        }
-        return null;
-    }
-
-    private sealed record Changes(List<string> Paths, List<(string Path, string Text)> Before, List<(string Path, string Text)> After);
-
-    // The sources under the folders that differ between two commits, each as it was and as it is; null when git fails.
-    private async Task<Changes?> ChangesAsync(string plane, string from, string to, List<string> folders, CancellationToken cancellationToken)
-    {
-        var diff = await git.RunAsync(["diff-tree", "-r", "-z", "--raw", "--no-renames", "--no-abbrev", from, to], plane, cancellationToken);
-        if (!diff.Ok)
-        {
-            return null;
-        }
-        var changes = new Changes([], [], []);
-        var parts = diff.Output.Split('\0', StringSplitOptions.RemoveEmptyEntries);
-        for (var i = 0; i + 1 < parts.Length; i += 2)
-        {
-            var status = parts[i].Trim().Split(' ')[^1];
-            var path = parts[i + 1];
-            if (!path.EndsWith(".cs", StringComparison.OrdinalIgnoreCase) || !folders.Any(f => f == "." || path.StartsWith(f + "/", StringComparison.OrdinalIgnoreCase)))
-            {
-                continue;
-            }
-            changes.Paths.Add(path);
-            if (status != "A")
-            {
-                var old = await git.RunAsync(["show", $"{from}:{path}"], plane, cancellationToken);
-                if (!old.Ok)
+                if (await AtAsync(commits[with]) is not { } project)
                 {
                     return null;
                 }
-                changes.Before.Add((path, old.Output));
+                if (tests(project).Count >= least)
+                {
+                    break;
+                }
+                (without, with) = (with, with * 2);
             }
-            if (status != "D")
+            with = Math.Min(with, commits.Length);
+            while (with - without > 1)
             {
-                var now = await git.RunAsync(["show", $"{to}:{path}"], plane, cancellationToken);
-                if (!now.Ok)
+                var middle = (with + without) / 2;
+                if (await AtAsync(commits[middle]) is not { } project)
                 {
                     return null;
                 }
-                changes.After.Add((path, now.Output));
+                (without, with) = tests(project).Count >= least ? (without, middle) : (middle, with);
             }
+            if (await AtAsync($"{commits[without]}^") is not { } before || await AtAsync(commits[without]) is not { } after || tests(before).Count < least)
+            {
+                return null;
+            }
+            return new Removal(commits[without], tests(before).Except(tests(after)).ToHashSet(StringComparer.Ordinal), before, after);
         }
-        return changes;
+
+        private static string[] Lines(string output) => output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
     }
 
     // The leg with the corrected check, and the lines kept for its done report: a retried finish no longer sees the term.

@@ -674,6 +674,21 @@ public sealed class FakeRepoGitTests : IDisposable
         Ask("plane", "log", "--no-renames", "--format=%s", "--max-count=20", "-SGone", "HEAD", "--", "e.txt"),
         Ask("plane", "log", "--no-renames", "--format=%s", "--max-count=1", "-SGone", "HEAD"),
         Ask("plane", "log", "--no-renames", "--format=%H", "--max-count=20", "-SGone", "HEAD", "--", "d.txt"),
+        // Every old text in one diff, and the commits of a folder between two (#2288): a change, an added file (deleted, read backwards), a name that is no source.
+        Write("plane", "src/keep.cs", "a\nb\nc\nd\n"),
+        Write("plane", "src/note.txt", "note\n"),
+        Do("plane", "add", "."),
+        Save("plane", "commit", "-q", "-m", "the sources"),
+        Write("plane", "src/keep.cs", "a\nB\nc\nd\ne\n"),
+        Write("plane", "src/in/new.cs", "new\n"),
+        Write("plane", "src/note.txt", "noted\n"),
+        Do("plane", "add", "."),
+        Save("plane", "commit", "-q", "-m", "change the sources"),
+        Ask("plane", "-c", "core.quotepath=false", "diff", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames", "--src-prefix=a/", "--dst-prefix=b/", "-U1000000", "HEAD^", "HEAD", "--", "src/*.cs"),
+        Ask("plane", "diff", "--no-renames", "-U1000000", "HEAD", "HEAD~1", "--", "*.cs"),
+        Ask("plane", "diff", "--no-renames", "-U1000000", "HEAD~2", "HEAD", "--", "none/*.cs"),
+        Ask("plane", "log", "--first-parent", "--format=%s", "HEAD~4..HEAD", "--", "src"),
+        Ask("plane", "log", "--first-parent", "--format=%H", "origin/main..HEAD", "--", "."),
         Do("plane", "push", "-u", "origin", "flight/x"),
         Ask("plane", "rev-parse", "--verify", "--quiet", "refs/remotes/origin/flight/x"),
         Ask("plane", "ls-remote", "origin", "flight/x"),
@@ -886,7 +901,9 @@ public sealed class FakeRepoGitTests : IDisposable
         var cwd = step.Where == "plane" ? plane : repo;
         if (step.WriteFile is { } file)
         {
-            File.WriteAllText(Path.Combine(cwd, file), step.Text);
+            var written = Path.Combine(cwd, file);
+            Directory.CreateDirectory(Path.GetDirectoryName(written) ?? cwd);
+            File.WriteAllText(written, step.Text);
             return new GitRun(0, "", "");
         }
         var origin = Path.Combine(Path.GetDirectoryName(repo).ShouldNotBeNull(), "origin.git").Replace('\\', '/');

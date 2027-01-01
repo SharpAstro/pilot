@@ -24,13 +24,75 @@ public static partial class FilterTerms
         return project;
     }
 
-    /// <summary><paramref name="project"/> with the files at <paramref name="changed"/> taken out and <paramref name="before"/>, their texts as they were, put in.</summary>
-    internal static Project AtBase(Project project, IEnumerable<string> changed, IEnumerable<(string Path, string Text)> before)
+    /// <summary>
+    /// <paramref name="project"/> as it was: each file of <paramref name="then"/> (by full path) with the text it had, or without the file when it was not
+    /// there (a null text). The whole project, so a class reads with the tests it inherits from a file nothing changed.
+    /// </summary>
+    internal static Project AsItWas(Project project, IReadOnlyCollection<(string Path, string? Text)> then)
     {
-        var then = FromTexts(project.Name, before);
-        var replaced = new HashSet<string>(changed.Select(Path.GetFullPath), StringComparer.OrdinalIgnoreCase);
-        then.Types.AddRange(project.Types.Where(t => !replaced.Contains(Path.GetFullPath(t.File))));
-        return then;
+        var was = FromTexts(project.Name, then.Where(f => f.Text is not null).Select(f => (f.Path, f.Text ?? "")));
+        var replaced = new HashSet<string>(then.Select(f => Path.GetFullPath(f.Path)), StringComparer.OrdinalIgnoreCase);
+        was.Types.AddRange(project.Types.Where(t => !replaced.Contains(Path.GetFullPath(t.File))));
+        return was;
+    }
+
+    /// <summary>
+    /// The files a <c>git diff</c> written with its whole files as context changes, each with its text on the old side (null for one added since).
+    /// Null when a path is quoted, which none of a project's sources is.
+    /// </summary>
+    internal static List<(string Path, string? Text)>? OldSides(string diff)
+    {
+        var files = new List<(string, string?)>();
+        var text = new StringBuilder();
+        string? path = null;
+        var (added, inHunk) = (false, false);
+        void Close()
+        {
+            if (path is not null)
+            {
+                files.Add((path, added ? null : text.ToString()));
+            }
+            text.Clear();
+            (path, added, inHunk) = (null, false, false);
+        }
+        foreach (var range in diff.AsSpan().Split('\n'))
+        {
+            var line = diff.AsSpan()[range];
+            if (line.StartsWith("diff --git "))
+            {
+                Close();
+            }
+            else if (line.StartsWith("@@"))
+            {
+                inHunk = true;
+            }
+            else if (inHunk)
+            {
+                if (line.Length > 0 && line[0] is ' ' or '-')
+                {
+                    text.Append(line[1..]).Append('\n');
+                }
+            }
+            else if (line.StartsWith("--- ") || line.StartsWith("+++ "))
+            {
+                // A name with a space in it is followed by a tab.
+                var name = line[4..].TrimEnd('\t');
+                if (name.StartsWith("\""))
+                {
+                    return null;
+                }
+                if (name is "/dev/null")
+                {
+                    added |= line[0] == '-';
+                }
+                else
+                {
+                    path = name[2..].ToString();
+                }
+            }
+        }
+        Close();
+        return files;
     }
 
     /// <summary>The last identifier a term's value names (the class of <c>Ns.Class.</c>, the method of <c>Ns.Class.Method(...)</c>); null when it names none.</summary>

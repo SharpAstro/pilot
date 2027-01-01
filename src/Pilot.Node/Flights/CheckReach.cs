@@ -503,8 +503,7 @@ public static partial class CheckReach
             if (classes.Count > 0 || slow.Count > 0)
             {
                 SayLeft();
-                // The invariants first, so the segment is never read as a planned filter they were added to (Planned).
-                var parts = new[] { "Category=" + InvariantChecks.Category, classes.Count > 0 ? ClassTerm(classes) : null, slow.Count > 0 ? SlowTerm(slow) : null };
+                var parts = new[] { AddedSegment, classes.Count > 0 ? ClassTerm(classes) : null, slow.Count > 0 ? SlowTerm(slow) : null };
                 extra.Add((r.Folder, string.Join('|', parts.OfType<string>())));
             }
             else if (r.HasInvariants)
@@ -613,10 +612,15 @@ public static partial class CheckReach
 
     private const string OrInvariant = "|Category=" + InvariantChecks.Category;
 
+    // How the filter of a segment the node added starts. No test has the second category, so it runs nothing: it only says the node wrote the
+    // segment, which a planned filter that starts with the invariants does not (#2288).
+    private const string AddedSegment = "Category=" + InvariantChecks.Category + "|Category=AddedByReach";
+
     /// <summary>
     /// The part of a VSTest filter the check was planned with, as (start, length). The invariants wrap it first, as <c>(planned)|Category=Invariant</c>,
-    /// and each later widening wraps the whole, as <c>(...)|group</c>. Empty for the filter of a segment the node added, which starts with the
-    /// invariants (or, as written before #2288, with a class group that leaves the Slow tests out).
+    /// and each later widening wraps the whole, as <c>(...)|group</c>. Empty for the filter of a segment the node added, which starts with
+    /// <see cref="AddedSegment"/>. One written before #2288 starts with a class group that leaves the Slow tests out and ends with the invariants;
+    /// a check planned in exactly that form cannot be told from it and reads as the node's.
     /// </summary>
     internal static (int Start, int Length) Planned(string expression)
     {
@@ -624,7 +628,7 @@ public static partial class CheckReach
         while (true)
         {
             var now = expression[start..end];
-            if (now.StartsWith(OrInvariant[1..] + "|", StringComparison.Ordinal) && Added(now[OrInvariant.Length..])
+            if (now == AddedSegment || now.StartsWith(AddedSegment + "|", StringComparison.Ordinal)
                 || now.EndsWith(OrInvariant, StringComparison.Ordinal) && now.StartsWith("((", StringComparison.Ordinal) && Added(now[..^OrInvariant.Length])
                     && ReachGroup().Match(now) is { Index: 0 } first && first.Value.EndsWith("&Category!=Slow)", StringComparison.Ordinal))
             {
@@ -650,7 +654,7 @@ public static partial class CheckReach
     // Whether the text is only what a widening writes: reach groups, and the tests a failed-checks round named.
     private static bool Added(string terms) => AddedTest().Replace(ReachGroup().Replace(terms, ""), "").Trim('|').Length == 0;
 
-    [GeneratedRegex(@"(?<=^|\|)FullyQualifiedName~[^|'()&!\s]+(?=\||$)")]
+    [GeneratedRegex($@"(?<=^|\|){InvariantChecks.TestTerm}(?=\||$)")]
     private static partial Regex AddedTest();
 
     // The index of the parenthesis that closes the one the text starts with; null when it starts with none.
@@ -685,7 +689,7 @@ public static partial class CheckReach
             : [.. filters.Where(f => TestFilters.IsVsTest(f.Option)).SelectMany(f => Planned(f.Value) is var (at, length) ? FilterTerms.Expression(f.Value.Substring(at, length)) : [])];
     }
 
-    [GeneratedRegex("'([^']*)'")]
+    [GeneratedRegex("'(?<q>[^']*)'|\"(?<q>[^\"]*)\"")]
     private static partial Regex Quoted();
 
     /// <summary>
@@ -695,8 +699,8 @@ public static partial class CheckReach
     /// </summary>
     internal static string Prune(string check, string plane)
     {
-        // A widening single-quotes the filter it writes, so the planned part is read within the quotes.
-        var planned = Quoted().Matches(check).Select(q => (From: q.Groups[1].Index, Part: Planned(q.Groups[1].Value)))
+        // A filter with a group in it is quoted, so the planned part is read within the quotes.
+        var planned = Quoted().Matches(check).Select(q => (From: q.Groups["q"].Index, Part: Planned(q.Groups["q"].Value)))
             .Select(q => (From: q.From + q.Part.Start, To: q.From + q.Part.Start + q.Part.Length)).ToList();
         var groups = ReachGroup().Matches(check).Where(g => !planned.Any(p => g.Groups["m"].Index >= p.From && g.Groups["m"].Index < p.To)).ToList();
         if (groups.Count == 0)

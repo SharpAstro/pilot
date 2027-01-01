@@ -61,6 +61,42 @@ public sealed class GoneTermTests
         Without(Head + "--filter-class N.Gone", Gone(("--filter-class N.Gone", ["N.One", "N.Two"]))).ShouldBe(Head + "--filter-class N.One N.Two");
     }
 
+    // A removed line that starts with dashes, an added file, a deleted one, and one whose name has a space (git writes a tab after it).
+    [Fact]
+    public void TheOldTextOfEveryChangedFileIsReadFromOneDiff()
+    {
+        const string diff = """
+            diff --git a/T/A.cs b/T/A.cs
+            index 1..2 100644
+            --- a/T/A.cs
+            +++ b/T/A.cs
+            @@ -1,3 +1,3 @@
+             one
+            --- two
+            +++ 2
+             three
+            diff --git a/T/New.cs b/T/New.cs
+            new file mode 100644
+            --- /dev/null
+            +++ b/T/New.cs
+            @@ -0,0 +1 @@
+            +new
+            diff --git a/T/My Old.cs b/T/My Old.cs
+            deleted file mode 100644
+            --- a/T/My Old.cs<tab>
+            +++ /dev/null
+            @@ -1 +0,0 @@
+            -old
+            \ No newline at end of file
+
+            """;
+
+        FilterTerms.OldSides(diff.ReplaceLineEndings("\n").Replace("<tab>", "\t", StringComparison.Ordinal)).ShouldNotBeNull()
+            .ShouldBe([("T/A.cs", "one\n-- two\nthree\n"), ("T/New.cs", null), ("T/My Old.cs", "old\n")]);
+        FilterTerms.OldSides("").ShouldNotBeNull().ShouldBeEmpty();
+        FilterTerms.OldSides("diff --git \"a/\\t.cs\" \"b/\\t.cs\"\n--- \"a/\\t.cs\"\n").ShouldBeNull();
+    }
+
     [Fact]
     public void AnExpressionThatCannotBeRewrittenIsLeftAsItIs()
     {

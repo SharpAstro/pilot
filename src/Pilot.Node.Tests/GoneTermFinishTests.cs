@@ -256,6 +256,171 @@ public sealed class GoneTermFinishTests : LegCommanderTestsBase
         L("parser").Report.ShouldNotBeNull().ShouldContain("check term FullyQualifiedName~ATests was dropped");
     }
 
+    // The finish passes with ATests replaced by the class its tests run in now; the report says so and names the commit.
+    private async Task FinishesWith(string now, string sha)
+    {
+        var finished = await Finish();
+
+        finished.Ok.ShouldBeTrue(finished.Error);
+        _checks.Runs.Single().Command.ShouldContain($"'(FullyQualifiedName~{now}.|FullyQualifiedName~BTests)|Category=Invariant'");
+        L("parser").Report.ShouldNotBeNull().ShouldContain($"check term FullyQualifiedName~ATests was replaced by FullyQualifiedName~{now}.: commit {sha}");
+    }
+
+    private const string Shared = "namespace N.Tests;\npublic abstract class SharedTests\n{\n    [Fact] public void FromShared() { }\n}\n";
+
+    private const string SharedWithA = "namespace N.Tests;\npublic abstract class SharedTests\n{\n    [Fact] public void FromShared() { }\n    [Fact] public void FromA() { }\n}\n";
+
+    // CTests inherits SharedTests from before the move and its own file is not touched by it. The base class may be renamed since.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TestsMovedToTheBaseClassOfAnUntouchedClassAreFoundInIt(bool renamed)
+    {
+        var plane = await Started(Both);
+        BaseCommit(plane, () =>
+        {
+            Write(Repo, "Tests/SharedTests.cs", Shared);
+            Write(Repo, "Tests/CTests.cs", Class("CTests : SharedTests", "FromC"));
+        });
+        var sha = BaseCommit(plane, () =>
+        {
+            File.Delete(Path.Combine(Repo, "Tests/ATests.cs"));
+            Write(Repo, "Tests/SharedTests.cs", SharedWithA);
+        });
+        if (renamed)
+        {
+            BaseCommit(plane, () =>
+            {
+                File.Delete(Path.Combine(Repo, "Tests/SharedTests.cs"));
+                Write(Repo, "Tests/CommonTests.cs", SharedWithA.Replace("SharedTests", "CommonTests", StringComparison.Ordinal));
+                Write(Repo, "Tests/CTests.cs", Class("CTests : CommonTests", "FromC"));
+            });
+        }
+
+        await FinishesWith("N.Tests.CTests", sha);
+    }
+
+    [Fact]
+    public async Task ADeletedClassThatInheritedItsTestsIsDropped()
+    {
+        var plane = await Started(Both);
+        BaseCommit(plane, () =>
+        {
+            Write(Repo, "Tests/SharedTests.cs", Shared);
+            Write(Repo, "Tests/ATests.cs", "namespace N.Tests;\npublic class ATests : SharedTests { }\n");
+        });
+        var sha = BaseCommit(plane, () => File.Delete(Path.Combine(Repo, "Tests/ATests.cs")));
+
+        var finished = await Finish();
+
+        finished.Ok.ShouldBeTrue(finished.Error);
+        L("parser").Report.ShouldNotBeNull().ShouldContain($"check term FullyQualifiedName~ATests was dropped: commit {sha}");
+    }
+
+    private string FoldedIntoC(string plane) => BaseCommit(plane, () =>
+    {
+        File.Delete(Path.Combine(Repo, "Tests/ATests.cs"));
+        Write(Repo, "Tests/CTests.cs", Class("CTests", "FromC", "FromA"));
+    });
+
+    [Fact]
+    public async Task TestsFoldedIntoAClassWhoseNamespaceALaterCommitRenamedInPlaceAreFoundThere()
+    {
+        var plane = await Started(Both);
+        var sha = FoldedIntoC(plane);
+        BaseCommit(plane, () => Write(Repo, "Tests/CTests.cs", Class("CTests", "FromC", "FromA").Replace("N.Tests", "N.Moved", StringComparison.Ordinal)));
+        BaseCommit(plane, () => Write(Repo, "Tests/BTests.cs", Class("BTests", "FromB", "More")));
+
+        await FinishesWith("N.Moved.CTests", sha);
+    }
+
+    // CTests stays, in the same file even: only the test goes on.
+    [Fact]
+    public async Task ATestALaterCommitMovedOnFromTheClassItWasFoldedIntoIsFoundThere()
+    {
+        var plane = await Started(Both);
+        var sha = FoldedIntoC(plane);
+        BaseCommit(plane, () => Write(Repo, "Tests/CTests.cs", Class("CTests", "FromC") + "public class ETests\n{\n    [Fact] public void FromA() { }\n}\n"));
+
+        await FinishesWith("N.Tests.ETests", sha);
+    }
+
+    [Fact]
+    public async Task ATestMovedAndThenDeletedIsDropped()
+    {
+        var plane = await Started(Both);
+        var sha = FoldedIntoC(plane);
+        BaseCommit(plane, () => Write(Repo, "Tests/CTests.cs", Class("CTests", "FromC")));
+
+        var finished = await Finish();
+
+        finished.Ok.ShouldBeTrue(finished.Error);
+        _checks.Runs.Single().Command.ShouldNotContain("CTests");
+        L("parser").Report.ShouldNotBeNull().ShouldContain($"check term FullyQualifiedName~ATests was dropped: commit {sha} of the base moved its tests, and a later one removed them");
+    }
+
+    // Moved on more often than the node follows: it cannot say they are gone, so the term stays.
+    [Fact]
+    public async Task ATermWhoseTestsCannotBeFollowedToTheBaseIsStillRefused()
+    {
+        var plane = await Started(Both);
+        FoldedIntoC(plane);
+        for (var i = 0; i < 6; i++)
+        {
+            var space = $"N.Moved{i}";
+            BaseCommit(plane, () => Write(Repo, "Tests/CTests.cs", Class("CTests", "FromC", "FromA").Replace("N.Tests", space, StringComparison.Ordinal)));
+        }
+
+        await RefusedNaming("ATests");
+    }
+
+    // The commit leaves the name as often in the file as it was: the namespace renamed in place, or the class emptied and kept.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ATermGoneWithItsClassNameStillThereIsReplaced(bool emptied)
+    {
+        var plane = await Started(emptied ? Both : "'FullyQualifiedName~N.Tests.ATests|FullyQualifiedName~BTests'");
+        var sha = BaseCommit(plane, () =>
+        {
+            Write(Repo, "Tests/ATests.cs", emptied ? Class("ATests") : Class("ATests", "FromA").Replace("N.Tests", "N.Moved", StringComparison.Ordinal));
+            Write(Repo, "Tests/CTests.cs", emptied ? Class("CTests", "FromC", "FromA") : Class("CTests", "FromC"));
+        });
+        BaseCommit(plane, () => Write(Repo, "Tests/BTests.cs", Class("BTests", "FromB", "More")));
+
+        var finished = await Finish();
+
+        finished.Ok.ShouldBeTrue(finished.Error);
+        var now = emptied ? "N.Tests.CTests." : "N.Moved.ATests.";
+        _checks.Runs.Single().Command.ShouldContain($"FullyQualifiedName~{now}|FullyQualifiedName~BTests");
+        L("parser").Report.ShouldNotBeNull().ShouldContain($"was replaced by FullyQualifiedName~{now}: commit {sha}");
+    }
+
+    // A check that names the invariants itself is stored as it was planned, and reads as planned, not as a segment the node added.
+    [Theory]
+    [InlineData("'Category=Invariant|FullyQualifiedName~ATests'")]
+    [InlineData("'Category=Invariant|(FullyQualifiedName~N.Tests.ATests.)'")]
+    [InlineData("'(Category=Invariant)|FullyQualifiedName~ATests'")]
+    public async Task ACheckPlannedWithTheInvariantsFirstSaysNoTestItNamedIsLeft(string filter)
+    {
+        Write(Repo, "Tests/Guards.cs", "namespace N.Tests;\n[Trait(\"Category\", \"Invariant\")]\npublic class Guards\n{\n    [Fact] public void Holds() { }\n}\n");
+        var plane = await Started(filter);
+        L("parser").Check.ShouldBe(Project + filter);
+        // The flight's own change makes the finish widen the check, which first takes out the reach terms that are gone.
+        Write(plane, "Lib/Own.cs", "namespace N;\npublic class Own { }\n");
+        Git(plane, "add", ".");
+        Commit(plane, "the flight's own change");
+        var sha = BaseCommit(plane, () => File.Delete(Path.Combine(Repo, "Tests/ATests.cs")));
+
+        var finished = await Finish();
+
+        finished.Ok.ShouldBeTrue(finished.Error);
+        _checks.Runs.Single().Command.ShouldBe(Project + "Category=Invariant");
+        var report = L("parser").Report.ShouldNotBeNull();
+        report.ShouldContain($"was dropped: commit {sha}");
+        report.ShouldContain("no test the check named is left in Tests, so it runs its invariant tests instead");
+    }
+
     [Fact]
     public async Task ALegWhoseOnlyTermIsGoneFinishesOnWhatIsLeft()
     {
