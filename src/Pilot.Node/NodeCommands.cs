@@ -629,7 +629,7 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
         var (target, why) = Get<Watchtower>().TellTarget();
         if (target is null)
         {
-            return state.Complete(command, null, made: $"{seen.Seen}; no watchtower is running to tell ({why})");
+            return state.Complete(command, null, made: $"{seen.Seen}; nobody was told: {why}");
         }
         var said = await Get<SessionMessenger>().SayAsync(command with { Verb = Verbs.Say, Target = target, Args = [message] }, cancellationToken);
         return state.Complete(command, said.Error, said.Way, said.SessionId, made: seen.Seen);

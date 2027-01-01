@@ -1,3 +1,4 @@
+using Pilot.Commands;
 using Pilot.Contracts;
 
 namespace Pilot.Node.Flights;
@@ -641,6 +642,7 @@ public sealed partial class Watchtower(
             LastEndedBecause = lastEnded,
             Churning = churning,
             Summary = summary,
+            Down = DownNow(),
         };
     }
 
@@ -790,6 +792,8 @@ public sealed partial class Watchtower(
         string.Join(' ', (text ?? "").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)).ToLowerInvariant();
 
     private DateTimeOffset? _wokeAt;
+    // The row a say resumed in place at _wokeAt, once it went through: the listing may show it ended a moment longer.
+    private string? _wokeIn;
 
     private static bool Live(SessionRow row) => row.State is SessionState.Working or SessionState.Waiting or SessionState.Idle;
 
@@ -947,7 +951,13 @@ public sealed partial class Watchtower(
                         _job = row.Id;
                         _wokeAt = now;
                         var runsBefore = _sayRuns;
-                        if (await TellNewCardsAsync(row, cancellationToken) == false)
+                        bool? told;
+                        using (UnderWay())
+                        {
+                            told = await TellNewCardsAsync(row, cancellationToken);
+                            _wokeIn = told == true ? row.Id : null;
+                        }
+                        if (told == false)
                         {
                             if (!_lastSayTransient)
                             {
@@ -1036,6 +1046,7 @@ public sealed partial class Watchtower(
         }
         finally
         {
+            NoteDown();
             _one.Release();
         }
     }
@@ -1081,7 +1092,7 @@ public sealed partial class Watchtower(
         var row = Current();
         return row is not null && (Live(row) || row.State == SessionState.Ended)
             ? (Verbs.SessionTarget(row.Id), null)
-            : (null, options.Watchtower ? "the watchtower is not running; the node is starting one" : "this node keeps no watchtower (--no-watchtower)");
+            : (null, options.Watchtower && DownNow() is { } down ? WatchtowerWords.Down(down, time.GetUtcNow()) : KeepsNone);
     }
 
     private async Task StoppedAsync(SessionRow row, string error, DateTimeOffset now, CancellationToken cancellationToken)
@@ -1222,6 +1233,8 @@ public sealed partial class Watchtower(
 
     private async Task<bool> StartLockedAsync(string why, CancellationToken cancellationToken, SessionRow? replacing)
     {
+        // Under way from here until it is up or has failed: disposed as this returns, after all is noted of it.
+        using var starting = UnderWay();
         if (replacing is not null)
         {
             // Never taken as current again, ended or not. An idle one is ended now, through the node's end-session path (stop confirmed,

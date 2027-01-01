@@ -1,3 +1,4 @@
+using Pilot.Commands;
 using Pilot.Ui;
 using Pilot.Contracts;
 
@@ -373,6 +374,12 @@ public sealed class BuddyFeed(BuddyModel model, TimeProvider time, Func<BuddySet
             {
                 return "Connecting to the node.";
             }
+            if (_mirror.Node?.Watchtower?.Down is { } down)
+            {
+                var words = WatchtowerWords.Down(down, time.GetUtcNow());
+                return $"{char.ToUpperInvariant(words[0])}{words[1..]}.";
+            }
+            // An older node says no more than that it ended.
             if (_mirror.Node?.Watchtower is { State: SessionState.Ended or SessionState.Failed } health)
             {
                 return health.LastEndedBecause is { Length: > 0 } because ? $"The watchtower is not running: {because}" : "The watchtower is not running.";

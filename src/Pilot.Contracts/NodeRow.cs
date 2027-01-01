@@ -51,7 +51,7 @@ public sealed record NodeRow
 
     /// <summary>
     /// Whether <paramref name="next"/> says something the held row does not: the watchtower's context size, median lifetime and
-    /// summary move with the clock and are left out, so only a state, start, count, churn or end reason is a change.
+    /// summary move with the clock and are left out, so only a state, start, count, churn, end reason or how it stands while down is a change.
     /// </summary>
     public static bool Differs(NodeRow held, NodeRow next) =>
         held.Maintenance != next.Maintenance || held.Autopilot != next.Autopilot || held.AcceptsFleetFlights != next.AcceptsFleetFlights
@@ -64,7 +64,7 @@ public sealed record NodeRow
         held is null || next is null
             ? (held is null) != (next is null)
             : held.State != next.State || held.Id != next.Id || held.StartedAt != next.StartedAt || held.StartsLastHour != next.StartsLastHour
-              || held.StartsLast24h != next.StartsLast24h || held.Churning != next.Churning || held.LastEndedBecause != next.LastEndedBecause;
+              || held.StartsLast24h != next.StartsLast24h || held.Churning != next.Churning || held.LastEndedBecause != next.LastEndedBecause || !WatchtowerDown.Same(held.Down, next.Down);
 }
 
 /// <summary>The node's own settings, account or watchtower changed meaningfully: the whole row, as it is now.</summary>

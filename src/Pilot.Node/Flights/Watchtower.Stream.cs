@@ -689,6 +689,7 @@ public sealed partial class Watchtower : IStreamRoute
                 return running;
             }
         }
+        using var starting = UnderWay();
         // The model and effort are the setting's as of now, not those the process ran on: a restart after a changed setting runs on the new ones.
         var wanted = plan.Entry?.Start ?? StreamStartOf("", SessionStartReasons.WatchtowerStart);
         var start = Prepare(!plan.KeepsModel && Models.Model(RoleModels.Watchtower) is { } model ? wanted with { Model = model, Effort = Models.Effort(RoleModels.Watchtower) } : wanted);
@@ -936,6 +937,8 @@ public sealed partial class Watchtower : IStreamRoute
             {
                 entry.StopReason = why;
             }
+            // The restart is under way from the end of the old process until the new one is up or has failed.
+            using var starting = UnderWay();
             // The reader reports the exit as requested before this returns.
             await session.DisposeAsync();
             try

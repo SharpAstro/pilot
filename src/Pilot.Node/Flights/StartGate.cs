@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Globalization;
+using Pilot.Commands;
 using Pilot.Contracts;
 
 namespace Pilot.Node.Flights;
@@ -360,7 +361,7 @@ public sealed class StartGate(NodeState state, TimeProvider time)
         }
         if (rank > said.Rank)
         {
-            var card = state.RaiseCard(CardBin.Handled, kind, subject, $"{what}: {held.Say}", summary: kind == LegCommander.NextStepKind ? HeldStepSummary(subject) : null, cause: $"{key}:{identity.ToString(CultureInfo.InvariantCulture)}:{rank.ToString(CultureInfo.InvariantCulture)}");
+            var card = state.RaiseCard(CardBin.Handled, kind, subject, $"{what}: {held.Say}", summary: kind == LegCommander.NextStepKind ? HeldStepSummary(subject) : kind == Watchtower.Waits ? WatchtowerWords.Held(Watchtower.HeldBy(held, new WatchtowerDown(), time.GetUtcNow()), time.GetUtcNow()) : null, cause: $"{key}:{identity.ToString(CultureInfo.InvariantCulture)}:{rank.ToString(CultureInfo.InvariantCulture)}");
             Track(key, card);
             said = said with { Rank = rank };
         }

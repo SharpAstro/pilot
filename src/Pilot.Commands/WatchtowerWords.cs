@@ -18,18 +18,27 @@ public static class WatchtowerWords
         {
             return null;
         }
-        var parts = new List<string> { health.State is { } state ? $"watchtower {state.ToString().ToLowerInvariant()}" : "no watchtower now" };
-        if (health.Id is { Length: > 0 } id)
+        var parts = new List<string>();
+        if (health.Down is { } down)
         {
-            parts.Add(id.Length > 8 ? id[..8] : id);
+            // The id, age and context of one that has ended say nothing about what comes.
+            parts.Add(Down(down, now));
         }
-        if (health.StartedAt is { } started)
+        else
         {
-            parts.Add(Age(now - started));
-        }
-        if (health.ContextWindow > 0)
-        {
-            parts.Add($"{health.ContextTokens / 1000}k/{health.ContextWindow / 1000}k");
+            parts.Add(health.State is { } state ? $"watchtower {state.ToString().ToLowerInvariant()}" : "no watchtower now");
+            if (health.Id is { Length: > 0 } id)
+            {
+                parts.Add(id.Length > 8 ? id[..8] : id);
+            }
+            if (health.StartedAt is { } started)
+            {
+                parts.Add(Age(now - started));
+            }
+            if (health.ContextWindow > 0)
+            {
+                parts.Add($"{health.ContextTokens / 1000}k/{health.ContextWindow / 1000}k");
+            }
         }
         parts.Add($"{health.StartsLast24h} started in 24 h");
         if (health.Churning)
@@ -38,13 +47,40 @@ public static class WatchtowerWords
             {
                 parts.Add($"typically ends {Age(lifetime)} after its last reply");
             }
-            if (health.LastEndedBecause is { Length: > 0 } because)
+            if (health.Down is null && health.LastEndedBecause is { Length: > 0 } because)
             {
                 parts.Add($"last ended: {because}");
             }
         }
         return string.Join(" · ", parts);
     }
+
+    /// <summary>
+    /// A watchtower that does not run, in one sentence with no full stop: <c>the watchtower is not running since 12:47 (pilot was updated
+    /// or restarted); the node starts it at 15:00</c>. It says that one is starting only while one is (#2301).
+    /// </summary>
+    public static string Down(WatchtowerDown down, DateTimeOffset now, TimeZoneInfo? zone = null)
+    {
+        var since = down.Since is { } at ? $" since {LocalMoment.Of(at, now, zone)}" : "";
+        var why = down.EndedBecause is { Length: > 0 } because ? $" ({Because(because)})" : "";
+        if (down.Starting == true)
+        {
+            return $"the watchtower is starting; it was not running{since}{why}";
+        }
+        return $"the watchtower is not running{since}{why}{(Next(down, now, zone) is { } next ? "; " + next : "")}";
+    }
+
+    /// <summary>The summary of the Handled line a held start raises: when the node starts it, whatever holds it.</summary>
+    public static string Held(WatchtowerDown down, DateTimeOffset now, TimeZoneInfo? zone = null) =>
+        $"The watchtower waits to start{(Next(down, now, zone) is { } next ? "; " + next : "")}.";
+
+    private static string? Next(WatchtowerDown down, DateTimeOffset now, TimeZoneInfo? zone) =>
+        down.NextLook == true ? "the node starts it at its next look"
+        : down.StartsAt is { } at ? $"the node starts it at {LocalMoment.Of(at, now, zone)}{(down.AtLatest == true ? " at the latest" : "")}"
+        : down.WaitsFor;
+
+    private static string Because(string endedBecause) =>
+        endedBecause.StartsWith(SessionEndReasons.NodeStopped, StringComparison.Ordinal) ? "pilot was updated or restarted" : endedBecause;
 
     /// <summary>The line a node that did not answer gets.</summary>
     public const string NotReached = "—";
