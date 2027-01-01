@@ -170,12 +170,14 @@ public sealed partial class FlightCommander
         // consumers wait for is refused, never half done. A folded flight released nothing.
         // Its recorded follow-ups in other repos get their flights first, connected to it, so they are consumers like any other (PIL1340).
         // Said and left for the next try on any failure: a land is never refused for them.
+        // One whose PILOT.md could not be read is asked of no peer further down, so its row keeps the read's words.
+        var unread = new List<CrossRepoFollowUp>();
         if (foldedInto is null && github is not null && flight.RepoFollowUps.Any(f => f is { Flight: null, NoFlight: null }))
         {
             // GitHub, git and peers are asked with the lock let go (PIL338), as the rest of the landing does.
             await OffLockAsync(async () =>
             {
-                await EnsureLocalFollowUpFlightsAsync(flight, true, null, cancellationToken);
+                await EnsureLocalFollowUpFlightsAsync(flight, true, null, cancellationToken, unread);
                 return true;
             });
         }
@@ -503,7 +505,7 @@ public sealed partial class FlightCommander
             {
                 await OffLockAsync(async () =>
                 {
-                    await EnsurePeerFollowUpFlightsAsync(flight.Code, null, cancellationToken);
+                    await EnsurePeerFollowUpFlightsAsync(flight.Code, null, cancellationToken, unread);
                     return true;
                 });
                 await ChainFollowUpsAsync(flight.Code, cancellationToken);

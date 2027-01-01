@@ -508,6 +508,13 @@ label, no flight made then or at the landing, and `--package` holds nothing. A r
 and the merge goes on; an unread file holds the merge, as any failed filing does. `pilot repo setup` still writes to the
 repo, and the labels the node reads are made there.
 
+Two other writes still happen in such a repo. Neither makes a flight, and each starts from something a person asked for:
+
+- **A design made in the repo** still gets its design issue and the issue's label when its repo id is minted, both as the
+  design is made and by the design sweep. The check before a design build only keeps the build itself from minting.
+- **A flight already in the air** whose issue carries the `pilot: human verification` label still files its reviewer's
+  checks as issues, and makes their milestone when the repo has none.
+
 ### Where a flight is
 
 One function, `FlightPlaces.Of` (`Pilot.Contracts`), says where a flight is, and every surface (`pilot status`, the digest, the watchtower's briefs, the Flights page, the map, Home and the Fleet line) takes its words from it (#1891). A flight whose legs none flies is never *flying*.

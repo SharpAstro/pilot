@@ -151,6 +151,23 @@ public sealed class NoPilotMdFollowUpTests : ReviewTestsBase
     }
 
     [Fact]
+    public async Task AReadThatFailsAtTheLandingIsSaidOnTheRowAndAsksNoPeer()
+    {
+        var flight = await Filing();
+        Record(flight, new CrossRepoFollowUp { Repo = Plain, Issue = 9, Title = "Old one", At = DateTimeOffset.UtcNow });
+        var peer = new FakePeer("DE1", "plainrepo");
+        _flights.Fleet = new FakeFleet(peer);
+        FailReads(true);
+
+        await Landed(flight.Code);
+
+        var row = F(flight.Code).RepoFollowUps.ShouldHaveSingleItem();
+        row.NoFlight.ShouldBeNull();
+        row.Problem.ShouldNotBeNull().ShouldContain("PILOT.md could not be read");
+        peer.Sent.ShouldBeEmpty();
+    }
+
+    [Fact]
     public async Task APeerThatRefusesForNoPilotMdMarksTheRowAndNoOtherPeerIsAsked()
     {
         const string There = "the repo has no PILOT.md on origin/main, so it does not fly; run pilot repo setup there and commit the file through a PR";

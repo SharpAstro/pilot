@@ -335,7 +335,7 @@ public sealed partial class FlightCommander
         var left = rows.Where(f => f is { Flight: null, NoFlight: null }).ToList();
         var plain = rows.Count(f => f is { Flight: null, NoFlight: not null });
         return left.Count == 0
-            ? $"every follow-up of {flight.Code} has a flight{(plain == 0 ? "" : $", but {plain.ToString(CultureInfo.InvariantCulture)} that is a plain issue no flight will make")}"
+            ? $"every follow-up of {flight.Code} has a flight{(plain == 0 ? "" : " or is a plain issue no flight will make")}"
             : $"{left.Count.ToString(CultureInfo.InvariantCulture)} follow-up(s) of {flight.Code} still have no flight: {string.Join("; ", left.Select(f => $"{f.Repo}#{f.Issue.ToString(CultureInfo.InvariantCulture)} ({f.Problem ?? "not tried"})"))}";
     }
 
