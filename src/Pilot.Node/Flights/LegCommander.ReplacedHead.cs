@@ -39,7 +39,7 @@ public sealed partial class LegCommander
             || FailedHeadOf(review.Report) is not { } failed
             || state.Legs(flight.Code) is not { Length: > 0 } legs || legs.Any(l => l.State != LegState.Done)
             || Starting(flight.Code) || ReviewLoopHeld(flight)
-            || (_goAroundsWaiting.TryGetValue(flight.Code, out var waiting) && !IsFailedChecksRound(waiting)))
+            || PendingRound.Of(legs)?.PendingRound is { } waiting && !IsFailedChecksRound(waiting))
         {
             return null;
         }
@@ -51,8 +51,8 @@ public sealed partial class LegCommander
 
     // The node's own round for failed checks, and nothing else it sends as itself: an answered design question's round (AnsweredDesignAsync)
     // is sent as the node too, and dropping it would lose the answer.
-    private static bool IsFailedChecksRound(CommandRequest waiting) =>
-        waiting is { Who: LegWatch.Who, PersonsWord: null } && FailedHeadOf(waiting.Args?.FirstOrDefault()) is not null;
+    private static bool IsFailedChecksRound(PendingRound waiting) =>
+        waiting is { Who: LegWatch.Who, PersonsWord: null } && FailedHeadOf(waiting.Args.FirstOrDefault()) is not null;
 
     private static bool IsHead(string head, string shortSha) => head.StartsWith(shortSha, StringComparison.OrdinalIgnoreCase);
 
@@ -63,7 +63,7 @@ public sealed partial class LegCommander
             return;
         }
         var legs = LegsAsJudged(seen.Code);
-        _goAroundsWaiting.TryGetValue(seen.Code, out var waiting);
+        var waiting = PendingRound.Of(state.Legs(seen.Code))?.PendingRound;
         // The sweep holds no lock, so GitHub is asked plainly here.
         if (await github.PullRequestAsync(seen.RepoPath, seen.Branch, cancellationToken) is not { State: "OPEN" } pr || pr.Number != number
             || pr.Head.Length == 0 || IsHead(pr.Head, failed)
@@ -82,14 +82,17 @@ public sealed partial class LegCommander
         var call = Calling(seen.Code, "having a replaced head's fix round dropped");
         try
         {
-            _goAroundsWaiting.TryGetValue(seen.Code, out var waitingNow);
+            var roundNow = PendingRound.Of(state.Legs(seen.Code));
+            var waitingNow = roundNow?.PendingRound;
             if (state.Flights().FirstOrDefault(f => f.Code == seen.Code) is not { } now || FailedHeadToJudge(now) != failed
                 || now.Review?.Report != seen.Review?.Report || !LegsAsJudged(seen.Code).SequenceEqual(legs) || !ReferenceEquals(waitingNow, waiting))
             {
                 return;
             }
-            _goAroundsWaiting.TryRemove(seen.Code, out _);
-            _findingsRoundsWaiting.TryRemove(seen.Code, out _);
+            if (roundNow is not null)
+            {
+                ForgetRound(seen.Code, roundNow.Name);
+            }
             // Queued is left as it is: the review's own start rewrites or clears it, so the flight keeps its place.
             state.UpdateFlight(seen.Code, f => f with { Review = null, FailedTests = null });
             var target = Verbs.FlightTarget(seen.Code);

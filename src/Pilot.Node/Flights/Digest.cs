@@ -251,7 +251,9 @@ public sealed class Digest(NodeState state, TimeProvider time) : BackgroundServi
         // already: neither is a parked line (#713).
         var inPlay = flights.Where(f => f.State != FlightState.Landed).Select(f => f.Code).ToHashSet(StringComparer.Ordinal);
         bool Settled(LegRow leg) => cards.Where(c => c.Subject == Verbs.LegTarget(leg.Flight, leg.Name)).ToList() is { Count: > 0 } about && about.All(c => c.State != CardState.Open);
-        var failed = state.Legs().Where(l => l.State == LegState.Failed && inPlay.Contains(l.Flight) && !Settled(l)).ToList();
+        var failed = state.Legs().Where(l => l.State == LegState.Failed && l.PendingRound is null && inPlay.Contains(l.Flight) && !Settled(l)).ToList();
+        // A go-around that waits (#1993) is parked work too, never a failed leg; a held flight's line says its own.
+        var waitingRounds = state.Legs().Where(l => l.PendingRound is not null && flights.Any(f => f.Code == l.Flight && f.State == FlightState.Flying && f.OnHold is null)).ToList();
         var places = FlightPlaceCounts.Of(flights, state.Legs()).Text();
 
         var stale = StaleSection.Read(state, now, Bounds(), time.LocalTimeZone);
@@ -282,7 +284,7 @@ public sealed class Digest(NodeState state, TimeProvider time) : BackgroundServi
             text.AppendLine(line);
         }
         var followUps = state.FollowUps()?.Lines().ToList() ?? [];
-        if (onHold.Count + held.Count + failed.Count + open.Count + followUps.Count > 0)
+        if (onHold.Count + held.Count + failed.Count + waitingRounds.Count + open.Count + followUps.Count > 0)
         {
             text.AppendLine("Parked:");
             foreach (var flight in onHold)
@@ -296,6 +298,10 @@ public sealed class Digest(NodeState state, TimeProvider time) : BackgroundServi
             foreach (var leg in failed)
             {
                 text.AppendLine($"- {leg.Flight}/{leg.Name} failed: {leg.Report?.Split('\n')[0] ?? "no report"}");
+            }
+            foreach (var leg in waitingRounds)
+            {
+                text.AppendLine($"- {leg.Flight} {PendingRound.Says(leg, "not started yet")}");
             }
             foreach (var card in open)
             {

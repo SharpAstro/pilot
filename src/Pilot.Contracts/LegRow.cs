@@ -140,6 +140,14 @@ public sealed record LegRow
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? CheckUrl { get; init; }
 
+    /// <summary>A go-around accepted that cannot start yet (pilot #1993); null when none waits. Cleared when its worker is recorded, and when the leg is done or put back to planned.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public PendingRound? PendingRound { get; init; }
+
+    /// <summary>Whether to show it as failed: one with a go-around waiting (<see cref="PendingRound"/>) goes round again, so it is not.</summary>
+    [JsonIgnore]
+    public bool IsFailed => State == LegState.Failed && PendingRound is null;
+
     /// <summary>
     /// The line the last check rerun left for this leg's done report when failed tests (a CI round's, or a stored check's misplaced ones) were
     /// left out of the check because no project it runs defines them (#1767), naming each with its defining project. Kept on the leg, so a

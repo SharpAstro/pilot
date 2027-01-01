@@ -77,7 +77,7 @@ internal static class ChipBrief
     {
         var legs = line.LegRows;
         // A failed, flying or held leg is already named at the end of line.Legs (FlightsView.LegsText), so it is said once, there.
-        if (legs.Any(l => l.State == LegState.Failed || l.State == LegState.Flying || l.Hold is not null))
+        if (legs.Any(l => l.IsFailed || l.State == LegState.Flying || l.Hold is not null))
         {
             return line.Legs;
         }

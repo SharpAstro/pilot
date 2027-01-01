@@ -564,7 +564,7 @@ internal sealed partial class FlightsView<TSurface>
     private RGBAColor32 LegColor(LegRow leg) =>
         leg.Hold is not null || (leg.Wait is not null && leg.State == LegState.Flying)
             ? Held
-            : leg.State switch { LegState.Done => Landed, LegState.Flying => Flying, LegState.Failed => Failed, _ => Dim };
+            : leg.State switch { LegState.Done => Landed, LegState.Flying => Flying, LegState.Failed when leg.IsFailed => Failed, _ => Dim };
 
     /// <summary>
     /// The page's lead: the flight's legs as a checklist, one line each in the flight's order (a tick, the leg, its state in words,

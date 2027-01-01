@@ -110,7 +110,7 @@ public sealed partial class LegCommander
         string? waits;
         try
         {
-            waits = await GoAroundAsync(command, cancellationToken);
+            waits = await GoAroundAsync(command, cancellationToken, findings: changes);
         }
         catch (FlightException)
         {
@@ -118,9 +118,8 @@ public sealed partial class LegCommander
         }
         if (waits is not null)
         {
-            _findingsRoundsWaiting[flight.Code] = changes;
-            state.RaiseCard(CardBin.Handled, NodeFixRoundWaitingKind, Verbs.FlightTarget(flight.Code), $"{flight.Code}'s findings: a fix round waits for the repo",
-                $"The node sends {last.Name} round with the review's findings as the brief once admission lets it ({waits}); the sweep sends it, and says so when its worker starts. Findings:\n{changes}");
+            state.RaiseCard(CardBin.Handled, NodeFixRoundWaitingKind, Verbs.FlightTarget(flight.Code), $"{flight.Code}'s findings: a fix round waits",
+                $"The node sends {last.Name} round with the review's findings as the brief once it may start ({waits}); the sweep sends it, and says so when its worker starts. Findings:\n{changes}");
             return true;
         }
         SayFindingsRoundStarted(flight, last, changes);
@@ -135,10 +134,9 @@ public sealed partial class LegCommander
     private async Task SendChecksFailedRoundAsync(string code, string changes, CancellationToken cancellationToken)
     {
         var now = FlightOf(Verbs.FlightTarget(code));
-        if (_goAroundsWaiting.TryGetValue(code, out var waiting) && _findingsRoundsWaiting.TryGetValue(code, out var findings))
+        if (PendingRound.Of(state.Legs(code)) is { PendingRound: { Findings: { } findings } round } waiting)
         {
-            _goAroundsWaiting[code] = waiting with { Args = [.. waiting.Args, changes] };
-            _findingsRoundsWaiting[code] = $"{findings}\n{changes}";
+            state.PutLeg(waiting with { PendingRound = round with { Args = [.. round.Args, changes], Findings = $"{findings}\n{changes}" } });
             return;
         }
         if (!await TrySendFindingsRoundAsync(now, changes, cancellationToken, checksFailed: true))
@@ -166,7 +164,7 @@ public sealed partial class LegCommander
         state.RaiseCard(CardBin.Handled, NodeFixRoundKind, Verbs.FlightTarget(flight.Code), $"{flight.Code}'s findings: the node started a fix round",
             $"The node had a fresh worker go around {last.Name} with the review's findings as the brief, round {last.ReviewGoArounds + 1} of at most {MaxReviewGoArounds}, as pressing \"Fix the review's findings\" would. Findings:\n{changes}");
 
-    private void RaiseReviewChanges(FlightRow flight, string changes, SendBackReason reason = SendBackReason.Findings)
+    private void RaiseReviewChanges(FlightRow flight, string changes, SendBackReason reason = SendBackReason.Findings, string? note = null)
     {
         // The card is the person's to press: the node brings no fix by itself from here.
         EndFixDue(flight.Code);
@@ -204,6 +202,11 @@ public sealed partial class LegCommander
             // The findings first: a card shows its first lines, and this note there hid the problem it was about (PIL294's #357, 2026-10-27).
             detail = $"{changes}\n{last.Name} has been sent back {last.ReviewGoArounds} times: this is yours to decide (another round, or change what is asked).";
         }
+        if (note is not null)
+        {
+            // First, as a card shows its first lines; not in the go-around's args, which are the next worker's brief.
+            detail = $"{note}\n{detail}";
+        }
         var choices = new List<CardChoice>();
         if (reason == SendBackReason.ReviewNotStarted)
         {
@@ -229,6 +232,6 @@ public sealed partial class LegCommander
                     : $"Have a worker on {last.Name} put it right on top of the leg's work. {said}",
             // Each round on a new head, or after a further send-back, is a new cause even when the first line of the findings reads the
             // same (#853); the title no longer carries that first line, so the cause names it itself.
-            cause: $"{title}: {changes.Split('\n', 2)[0].Trim()}|{flight.Review?.ReviewedHead}|{last?.ReviewGoArounds}|{last?.GoArounds}");
+            cause: $"{title}: {changes.Split('\n', 2)[0].Trim()}|{flight.Review?.ReviewedHead}|{last?.ReviewGoArounds}|{last?.GoArounds}{(note is null ? "" : $"|{note}")}");
     }
 }

@@ -114,7 +114,7 @@ public static class VerbPreconditions
     /// <summary>
     /// A leg's go-around: the owner's hold, then a leg flying or failed (a done leg only for <paramref name="doneLegGoesRound"/>, the
     /// command's own reasons it knows, the review asking for changes, or an open PR-ready or merge-failed card of the flight offering
-    /// a go-around), then the flight flying.
+    /// a go-around), then the flight flying or held.
     /// </summary>
     public static VerbRefusal? GoAround(FlightRow flight, LegRow leg, IEnumerable<CardRow> openCards, bool doneLegGoesRound = false)
     {
@@ -131,7 +131,8 @@ public static class VerbPreconditions
         {
             return new VerbRefusal($"{flight.Code}/{leg.Name} is {Lower(leg.State)}; a go-around is for a leg flying or failed, or done when the review asked for changes");
         }
-        return flight.State != FlightState.Flying ? new VerbRefusal(NotFlying(flight)) : null;
+        // A held flight takes it as a waiting round (#1993).
+        return flight.State is not (FlightState.Flying or FlightState.Held) ? new VerbRefusal(NotFlying(flight)) : null;
     }
 
     /// <summary>A leg's start: the flight flying, the leg planned, no other leg flying, no earlier leg not done. Another leg flying clears by itself.</summary>

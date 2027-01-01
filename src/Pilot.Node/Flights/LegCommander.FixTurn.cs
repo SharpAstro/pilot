@@ -52,7 +52,7 @@ public sealed partial class LegCommander
     private void SettleLostFixTurns()
     {
         foreach (var lost in state.Flights().Where(f => f is { State: FlightState.Flying, Review.FixDue: true }
-            && !_fixComing.ContainsKey(f.Code) && !_goAroundsWaiting.ContainsKey(f.Code) && !Starting(f.Code)).ToList())
+            && !_fixComing.ContainsKey(f.Code) && PendingRound.Of(state.Legs(f.Code)) is null && !Starting(f.Code)).ToList())
         {
             if (lost.Review is { State: ReviewState.Changes } review && LastLegOf(lost.Code) is { State: LegState.Done })
             {

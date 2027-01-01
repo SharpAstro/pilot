@@ -262,7 +262,6 @@ public sealed class ChoicePreconditionTests
     [Theory]
     [InlineData(Verbs.StartReview, "flight/TIA1", "landed", "none", "parser:done", false, "TIA1 has landed")]
     [InlineData(Verbs.OpenPr, "flight/TIA1", "landed", "none", "parser:done", false, "TIA1 has landed")]
-    [InlineData(Verbs.GoAround, "flight/TIA1/parser", "held", "passed", "parser:flying", false, "TIA1 is held")]
     [InlineData(Verbs.GoAround, "flight/TIA1/parser", "landed", "passed", "parser:flying", false, "TIA1 is landed")]
     [InlineData(Verbs.StartLeg, "flight/TIA1/parser", "held", "none", "parser:planned", false, "TIA1 is held")]
     [InlineData(Verbs.StartLeg, "flight/TIA1/parser", "landed", "none", "parser:planned", false, "TIA1 is landed")]

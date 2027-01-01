@@ -720,6 +720,12 @@ public sealed partial class FlightCommander
         {
             var now = state.Legs(flight.Code).FirstOrDefault(l => l.Name == leg.Name) ?? leg;
             state.PutLeg(now with { State = LegState.Done, FinishedAt = time.GetUtcNow(), Wait = null, HeldFinish = null, Report = now.Report is { Length: > 0 } was ? $"{report}\n{was}" : report });
+            // The write above takes a waiting go-around with it (#1993): said, as nothing else would.
+            if (now.PendingRound is { } round)
+            {
+                state.RaiseCard(CardBin.Handled, LegCommander.RoundDroppedKind, Verbs.LegTarget(flight.Code, now.Name), $"{flight.Code}/{now.Name}: the waiting fresh worker was dropped",
+                    $"{report}, so no worker is started. Asked by {round.Who} at {round.Since:u}: {string.Join(' ', round.Args)}");
+            }
         }
     }
 

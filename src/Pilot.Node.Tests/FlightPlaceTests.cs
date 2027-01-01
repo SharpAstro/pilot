@@ -52,6 +52,25 @@ public class FlightPlaceTests
     }
 
     [Fact]
+    public void AGoAroundThatWaitsIsSaidAsGoingRoundAgainNotAsAFailedLeg()
+    {
+        var held = Flight(f => f with { State = FlightState.Held, Connections = ["PIL5"] }, "PIL6");
+        var waiting = Leg("parser", 1, LegState.Failed, l => l with { PendingRound = new PendingRound { Args = ["again"], Who = "cli", Since = At(9, 0) } }, "PIL6");
+
+        var words = FlightPlaces.StateWords(held, [waiting], [], [], Zone, Now, [held]);
+        words.ShouldContain("leg parser goes round again, waiting for PIL5 to land");
+        words.ShouldNotContain("failed");
+        FlightPhases.Of(held, [waiting]).ShouldNotBe(FlightPhase.Failed);
+        FlightWaiting.LegState(waiting).ShouldBe("goes round again");
+        waiting.IsFailed.ShouldBeFalse();
+
+        var failing = Flight(code: "PIL5");
+        var waitedFor = Flight(f => f with { State = FlightState.Held, Connections = ["PIL5"] }, "PIL6");
+        FlightPlaces.StateWords(waitedFor, [waiting with { Flight = "PIL5" }], [], [], Zone, Now, [waitedFor, failing])
+            .ShouldContain("waiting for PIL5 to land; PIL5: leg parser goes round again");
+    }
+
+    [Fact]
     public void LandedAndMovedAndOnHoldComeFirst()
     {
         var legs = new[] { Leg("a", 1, LegState.Flying) };

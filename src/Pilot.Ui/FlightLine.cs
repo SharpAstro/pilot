@@ -332,7 +332,8 @@ internal sealed record FlightLine
             return ("no legs yet", null);
         }
         var text = $"{legs.Count} {(legs.Count == 1 ? "leg" : "legs")} · {legs.Count(l => l.State == LegState.Done)} done";
-        return legs.FirstOrDefault(l => l.State == LegState.Failed) is { } failed ? ($"{text} · {failed.Name} failed", failed)
+        return legs.FirstOrDefault(l => l.IsFailed) is { } failed ? ($"{text} · {failed.Name} failed", failed)
+            : PendingRound.Of(legs) is { State: not LegState.Flying } again ? ($"{text} · {again.Name} goes round again", again)
             : legs.FirstOrDefault(l => l.State == LegState.Flying) is { } flying ? ($"{text} · {flying.Name} {(flying.Recheck is { Outcome: null } ? FlightWaiting.LegState(flying) : flying.Wait is { } wait ? FlightWaiting.WaitText(wait) : "flying")}{(flying.GoArounds > 0 ? $" (go-around {flying.GoArounds})" : "")}", flying)
             : legs.FirstOrDefault(l => l.Hold is not null) is { } held ? ($"{text} · {held.Name} {FlightWaiting.LegState(held)}", held)
             : (text, null);

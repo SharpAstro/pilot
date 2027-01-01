@@ -142,6 +142,7 @@ public static partial class CardSummaries
             LegCommander.NodeFixRoundKind => "The node had a fresh worker go around the flight's last leg to fix what its review asked for. The detail lists the findings. Nothing to do.",
             LegCommander.ReplacedHeadKind => "A newer head of the flight's PR passed its checks, so the node dropped the fix round for the old head's failure and reviews the new head instead. Nothing to do.",
             LegCommander.NodeFixRoundWaitingKind => "The node sends the flight's last leg round to fix what its review asked for once the repo is free; the detail says what it waits for. Nothing to do.",
+            LegCommander.RoundDroppedKind => "A fresh worker was asked for and was still waiting when its flight's work landed, so none is started. The detail says what was asked. Nothing to do.",
             LegCommander.SelfFinishedKind => $"The node finished {what} itself: its work was pushed and its check passed. Nothing to do.",
             LegCommander.RetiredKind => $"{what} was stopped on the word of the controller or the owner, so it ends retired, not failed. The flight goes on with its next leg; nothing to do.",
             Watchtower.PushUnsentKind => "The watchtower asked Claude Code to push to your phone and Claude Code did not send it; the detail has its words and the push. Nothing to do unless you want pushes: then switch Remote Control on.",

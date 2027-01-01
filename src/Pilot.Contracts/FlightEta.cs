@@ -110,7 +110,7 @@ public static class FlightEtas
         {
             return "on hold";
         }
-        if (own.Any(l => l.State == LegState.Failed))
+        if (own.Any(l => l.State == LegState.Failed && l.PendingRound is null))
         {
             return "a leg failed";
         }

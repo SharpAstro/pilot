@@ -404,6 +404,8 @@ public static partial class NodeApp
         {
             var legs = ActivatorUtilities.CreateInstance<LegCommander>(services);
             legs.Models = services.GetRequiredService<RoleModels>();
+            // A stored go-around another machine asked for is sent only while that machine may still command this node (#1993).
+            legs.MayCommand = async (machine, ct) => LanPeerKey.TryParse(machine, out var peer) && await services.GetRequiredService<NodeLan>().NameOfPairedAsync(peer, ct) is not null;
             legs.Gate = services.GetRequiredService<StartGate>();
             legs.DesignRecord = services.GetRequiredService<Pilot.Node.Designs.DesignRecord>();
             legs.DesignFiles = services.GetRequiredService<Pilot.Node.Designs.DesignStore>();

@@ -188,7 +188,7 @@ internal sealed record FlightDetail
     /// <summary>The checklist the page leads with: one line per leg, in the flight's order, read from the legs so the two cannot disagree.</summary>
     public IReadOnlyList<ChecklistLine> Checklist =>
     [
-        .. Legs.Select(l => new ChecklistLine(l.Order, l.Name, l.Row.State == LegState.Done, l.Row.State == LegState.Failed, l.State, l.StepsText,
+        .. Legs.Select(l => new ChecklistLine(l.Order, l.Name, l.Row.State == LegState.Done, l.Row.IsFailed, l.State, l.StepsText,
             l.Row.SubTask is { Url: { Length: > 0 } url } ? url : null)),
     ];
 

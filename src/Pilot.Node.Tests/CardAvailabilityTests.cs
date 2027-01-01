@@ -66,7 +66,8 @@ public sealed class CardAvailabilityTests
 
         var card = Only(state);
         Says(card, "Merge").ShouldBe((ChoiceStatus.Unavailable, "TIA1 is held: waiting for TIA0"));
-        Says(card, "Redo leg parser").ShouldBe((ChoiceStatus.Unavailable, "TIA1 is held: waiting for TIA0"));
+        // A held flight takes a go-around as a waiting round (#1993): it is not marked.
+        Says(card, "Redo leg parser").ShouldBe((null, null));
         // Landing a held flight is not refused for being held: its choice is as it was.
         Says(card, "Land it").ShouldBe((null, null));
         card.State.ShouldBe(CardState.Open);
@@ -139,7 +140,7 @@ public sealed class CardAvailabilityTests
 
         var fresh = state.RaiseCard(CardBin.Ring, "pr-conflicts", "flight/TIA1", "TIA1's PR #63 conflicts", null, MergeChoices());
 
-        Says(fresh, "Redo leg parser").ShouldBe((ChoiceStatus.Unavailable, "TIA1 is held: waiting for TIA0"));
+        Says(fresh, "Redo leg parser").ShouldBe((null, null));
         Says(state.Cards().Single(c => c.Id == fresh.Id), "Merge").ShouldBe((ChoiceStatus.Unavailable, "TIA1 is held: waiting for TIA0"));
     }
 
@@ -168,7 +169,7 @@ public sealed class CardAvailabilityTests
         state.RaiseCard(CardBin.Ring, "pr-ready", "flight/TIA1", "TIA1's PR #63 is ready", null,
         [
             new CardChoice { Label = "Merge", Verb = Verbs.Merge, Target = "flight/TIA1", Args = ["abc1234"], Status = ChoiceStatus.Armed, Note = "6 of 7" },
-            new CardChoice { Label = "Redo leg parser", Verb = Verbs.GoAround, Target = Parser, Args = ["redo it"] },
+            new CardChoice { Label = "Start parser", Verb = Verbs.StartLeg, Target = Parser },
         ]);
 
         state.PutFlight(Flight("TIA1", FlightState.Held));
@@ -176,7 +177,7 @@ public sealed class CardAvailabilityTests
         var card = Only(state);
         // An armed merge is waited on, not pressed: it says so, never "unavailable".
         Says(card, "Merge").ShouldBe((ChoiceStatus.Armed, "6 of 7"));
-        Says(card, "Redo leg parser").ShouldBe((ChoiceStatus.Unavailable, "TIA1 is held"));
+        Says(card, "Start parser").ShouldBe((ChoiceStatus.Unavailable, "TIA1 is held"));
     }
 
     [Theory]
@@ -259,17 +260,17 @@ public sealed class CardAvailabilityTests
         node.State.PutLeg(new LegRow { Flight = "TIA1", Name = "parser", Order = 1, Goal = "g", DoneWhen = "d", State = LegState.Flying, Worker = "du1-tia1-parser" });
         var card = node.State.RaiseCard(CardBin.Ring, "leg-stalled", Parser, "TIA1/parser's worker stopped", null,
         [
-            new CardChoice { Label = "Redo leg parser", Verb = Verbs.GoAround, Target = Parser, Args = ["the worker stalled"] },
+            new CardChoice { Label = "Start parser", Verb = Verbs.StartLeg, Target = Parser },
         ]);
         node.State.PutFlight(Flight("TIA1", FlightState.Held, "TIA0"));
         var reason = node.State.Cards().Single().Choices.Single().Note.ShouldNotBeNull();
         // A client that has not yet seen the mark (the card as it was raised) presses it: the answer reads the flight as it is now.
         var stale = card;
 
-        var result = await node.App.Services.GetRequiredService<NodeCommands>().RunAsync(Answer(stale, "Redo leg parser"), Ct);
+        var result = await node.App.Services.GetRequiredService<NodeCommands>().RunAsync(Answer(stale, "Start parser"), Ct);
 
         result.Ok.ShouldBeFalse();
-        result.Error.ShouldBe($"Redo leg parser was refused: {reason}");
+        result.Error.ShouldBe($"Start parser was refused: {reason}");
         reason.ShouldBe("TIA1 is held: waiting for TIA0");
         var after = node.State.Cards().Single();
         (after.State, after.Answering).ShouldBe((CardState.Open, null), "refused, the card stays open and nothing is underway");

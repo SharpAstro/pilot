@@ -205,6 +205,11 @@ public sealed partial class NodeState
             {
                 // Before the comparison: the rounds the state holds are carried over, the same array when nothing changed.
                 leg = LegRounds.Record(known, leg, _time.GetUtcNow());
+                // A leg done, or put back to planned by a hold, has no round left to send (#1993).
+                if (known.State != leg.State && leg.State is LegState.Done or LegState.Planned && leg.PendingRound is not null)
+                {
+                    leg = leg with { PendingRound = null };
+                }
                 if (known with { Checklist = [], Artifacts = [] } == leg with { Checklist = [], Artifacts = [] }
                     && known.Checklist.SequenceEqual(leg.Checklist) && known.Artifacts.SequenceEqual(leg.Artifacts))
                 {

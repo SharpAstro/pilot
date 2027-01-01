@@ -12,8 +12,8 @@ namespace Pilot.Node;
 /// </summary>
 internal static class ChoiceAvailability
 {
-    /// <summary>The verbs whose node-side command refuses a flight that is not flying (<c>StartAsync</c>, <c>GoAroundAsync</c>, <c>Mergeable</c>).</summary>
-    internal static bool NeedsFlyingFlight(string verb) => verb is Verbs.StartLeg or Verbs.GoAround or Verbs.Merge or Verbs.RerunChecks;
+    /// <summary>The verbs whose node-side command refuses a flight that is not flying (<c>StartAsync</c>, <c>Mergeable</c>). A go-around is not one: a held flight takes it as a waiting round (#1993).</summary>
+    internal static bool NeedsFlyingFlight(string verb) => verb is Verbs.StartLeg or Verbs.Merge or Verbs.RerunChecks;
 
     /// <summary>
     /// What the marks are read from, taken once per pass (a raise, a sync of every open card, an answer): the flights by code, the legs by

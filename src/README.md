@@ -584,7 +584,13 @@ A flight's legs fly in their order on its plane, one at a time, each by a fresh 
 house rules (work in the plane, commit, never push). A leg is done only with every step ticked and its `check`, rerun
 by the node in the plane, passing. A go-around stops the worker and starts a fresh one told why and what the plane
 holds (its commits and diff), never the last worker's conversation. A worker's row is measured against its leg's
-budget.
+budget. A go-around that is accepted and cannot start yet (its flight held for a connected flight or on the owner's
+hold, or held by admission) is stored on its leg (`LegRow.PendingRound`, written with the acceptance, so a restart
+keeps it) and the sweep starts it once the wait ends, asked by the same sender with the same person's word, so caps
+and holds judge it as they would have. A held flight takes a new one; one on the owner's hold refuses it. A round a
+machine asked for under a grant is not sent once that machine may no longer command the node. One the node then
+refuses for good raises the leg-failed or review-changes card again with why, and the flight's lines say the leg goes
+round again and what it waits for, not that it failed.
 
 **Go-around cap.** A leg's go-arounds are capped whatever their reason (a failed check, a conflict, red CI, a review): 5 by
 default, set with `pilot set node max-go-arounds <n>` (1 to 50, in force at once). Each round's reason and sender is kept on the

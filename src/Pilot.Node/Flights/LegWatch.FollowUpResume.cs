@@ -49,7 +49,8 @@ public sealed partial class LegWatch
             }
             var codes = string.Join(", ", made.Select(u => u.Flight));
             var issues = string.Join(", ", made.Select(u => $"{u.Repo}#{u.Issue.ToString(CultureInfo.InvariantCulture)}"));
-            foreach (var leg in state.Legs(row.Code).Where(l => wasWaiting.Contains(l.Name)).ToList())
+            // A leg with a go-around stored (accepted while the flight was held) is sent by the sweep: a second round beside it is none of this one's.
+            foreach (var leg in state.Legs(row.Code).Where(l => wasWaiting.Contains(l.Name) && l.PendingRound is null).ToList())
             {
                 var target = Verbs.LegTarget(row.Code, leg.Name);
                 var landedNames = string.Join(", ", made.Select(u => $"{u.Flight} landed"));

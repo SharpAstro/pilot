@@ -171,6 +171,9 @@ github-unreachable [ForYou]
 go-around-cap [Ring]
   go-around: Stops the worker and flies the leg again with a fresh one, from the leg's brief and your committed work. You see it flying.
 
+go-around-dropped [Handled]
+  (no choice names a verb in its raising call)
+
 grounded-sessions-ended [Handled]
   (no choice names a verb in its raising call)
 

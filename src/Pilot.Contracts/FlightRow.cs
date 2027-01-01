@@ -978,7 +978,8 @@ public static class FlightPhases
         {
             return changes && own.Any(l => l.State == LegState.Flying && Fixing(l)) ? FlightPhase.MakingChanges : FlightPhase.Flying;
         }
-        if (own.Any(l => l.State == LegState.Failed))
+        // A failed leg with a go-around stored (#1993) goes round again: the flight is not failed.
+        if (own.Any(l => l.State == LegState.Failed && l.PendingRound is null))
         {
             return FlightPhase.Failed;
         }
@@ -1113,7 +1114,8 @@ public static class FlightWaiting
 
     /// <summary>Where a leg is in a line of words: its state, or what it holds for (<c>holding for Drawboard.Core 1.2.7</c>).</summary>
     public static string LegState(LegRow leg) =>
-        leg.Hold is { } hold ? $"holding for {hold.Id} {hold.Wanted ?? hold.Line}"
+        leg.PendingRound is not null ? "goes round again"
+        : leg.Hold is { } hold ? $"holding for {hold.Id} {hold.Wanted ?? hold.Line}"
         : leg.Queued is { } queued && leg.State == Pilot.Contracts.LegState.Planned ? AdmissionReasons.Short(queued)
         : leg.HeldFinish is { } held && leg.State == Pilot.Contracts.LegState.Flying ? $"finish held until {held.Until.ToLocalTime():yyyy-MM-dd HH:mm}"
         : leg.Recheck is { Outcome: null } recheck && leg.State == Pilot.Contracts.LegState.Flying ? RecheckText(recheck)

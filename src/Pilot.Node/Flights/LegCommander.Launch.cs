@@ -153,9 +153,10 @@ public sealed partial class LegCommander
     /// <paramref name="after"/> runs once it did, with the lock let go: it may ask GitHub.
     /// </summary>
     /// <param name="replacing">Takes the reservation over from a start still out, which then gives itself up silently.</param>
+    /// <param name="failed">Runs under the lock when the start threw (not when the flight merely moved on), whoever is told of it.</param>
     /// <param name="quietFailure">Says a failure itself (its text), under the lock, where the command is never told it.</param>
     private void Launching(string key, string what, string subject, CardChoice? again, Func<Action, Task<string>> start, Func<string, string?> record,
-        Func<Task>? after = null, bool replacing = false, Func<string, Task>? quietFailure = null, string? model = null)
+        Func<Task>? after = null, bool replacing = false, Func<string, Task>? quietFailure = null, string? model = null, Action? failed = null)
     {
         RefuseIfRebooting();
         RefuseIfMoving(key, what);
@@ -176,6 +177,7 @@ public sealed partial class LegCommander
             StartCauseException? cause = null;
             var current = true;
             var recorded = false;
+            var threw = false;
             try
             {
                 job = await start(() => launch.Entered.TrySetResult());
@@ -225,6 +227,7 @@ public sealed partial class LegCommander
                 EndStart(key, token);
                 Slots.End(key, token);
                 failure = ex.Message;
+                threw = true;
                 cause = ex as StartCauseException;
                 if (job is not null)
                 {
@@ -234,6 +237,18 @@ public sealed partial class LegCommander
             if (failure is null || !current)
             {
                 return null;
+            }
+            if (threw && failed is not null)
+            {
+                await _one.WaitAsync(CancellationToken.None);
+                try
+                {
+                    failed();
+                }
+                finally
+                {
+                    _one.Release();
+                }
             }
             // A start that failed: the ledger counts the second and later ones of a session as waste, by the session the start made (its
             // Claude session id, as the spend is kept by), or none (empty) when no session came up or it is not listed yet (#533).

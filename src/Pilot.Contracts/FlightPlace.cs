@@ -217,6 +217,10 @@ public static class FlightPlaces
                 break;
             case FlightPlace.OnHold:
                 waits = flight.OnHold is { } hold ? $"by {hold.By}: {hold.Reason}" : null;
+                if (waits is not null && PendingRound.Of(own) is { } afterHold)
+                {
+                    waits = $"{waits}; {PendingRound.Says(afterHold, "after the release")}";
+                }
                 since = flight.OnHold?.Since;
                 break;
             default:
@@ -320,6 +324,16 @@ public static class FlightPlaces
         {
             return (MergeWait(flight), null);
         }
+        // #1993: a go-around accepted and not started yet is what the flight waits for, never a failed leg.
+        if (PendingRound.Of(own) is { } round)
+        {
+            if (flight.State == FlightState.Held)
+            {
+                return (PendingRound.Says(round, HeldText(flight, known, legs)), null);
+            }
+            var queued = FlightPhases.QueuedWhy(flight, own);
+            return (PendingRound.Says(round, queued is null ? null : AdmissionReasons.Short(queued)), queued is null ? null : PendingRound.Says(round, queued));
+        }
         if (flight.State == FlightState.Held)
         {
             return (HeldText(flight, known, legs), null);
@@ -389,6 +403,10 @@ public static class FlightPlaces
             return $"{other.Code} is on hold";
         }
         var own = Own(other, legs);
+        if (PendingRound.Of(own) is { } round && !own.Any(l => l.State == LegState.Flying))
+        {
+            return $"{other.Code}: {PendingRound.Says(round, null)}";
+        }
         return !own.Any(l => l.State == LegState.Flying) && own.FirstOrDefault(l => l.State == LegState.Failed) is { } failed
             ? $"{other.Code}: leg {AdmissionReasons.Unbracket(failed.Name)} failed"
             : null;

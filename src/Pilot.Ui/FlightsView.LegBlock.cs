@@ -124,7 +124,7 @@ internal sealed partial class FlightsView<TSurface>
         }
         if (leg.Report is { } report)
         {
-            rows.Add(Field(leg.Row.State == LegState.Failed ? "Why it failed" : leg.Row.Hold is not null ? "Holding" : "Report", report, names, leg.Row.State == LegState.Failed ? Failed : leg.Row.Hold is not null ? Held : Body));
+            rows.Add(Field(leg.Row.IsFailed ? "Why it failed" : leg.Row.Hold is not null ? "Holding" : "Report", report, names, leg.Row.IsFailed ? Failed : leg.Row.Hold is not null ? Held : Body));
         }
         foreach (var artifact in leg.Artifacts)
         {

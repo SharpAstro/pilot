@@ -327,7 +327,7 @@ internal sealed class FlightMap
         var airports = new List<MapAirport>();
         foreach (var leg in line.LegRows.OrderBy(l => l.Order))
         {
-            var state = leg.State switch { LegState.Done => AirportState.Done, LegState.Flying => AirportState.Flying, LegState.Failed => AirportState.Failed, _ => AirportState.Planned };
+            var state = leg.State switch { LegState.Done => AirportState.Done, LegState.Flying => AirportState.Flying, LegState.Failed when leg.IsFailed => AirportState.Failed, _ => AirportState.Planned };
             airports.Add(new MapAirport(line.Code, leg.Name, leg.Order, state, at, y, leg.Checklist.Count(i => i.Done), leg.Checklist.Length));
             at += Slot;
         }
@@ -356,7 +356,7 @@ internal sealed class FlightMap
     {
         FlightPhase.Queued or FlightPhase.BetweenLegs or FlightPhase.OnHold when line.Place is not (FlightPlace.Flying or FlightPlace.Landed or FlightPlace.Moved)
             => new(line.StateOneLine, $"{line.StateTip}\n{line.Queued ?? line.StateLine}"),
-        FlightPhase.Failed when line.LegRows.Where(l => l.State == LegState.Failed).OrderBy(l => l.Order).FirstOrDefault() is { } leg
+        FlightPhase.Failed when line.LegRows.Where(l => l.IsFailed).OrderBy(l => l.Order).FirstOrDefault() is { } leg
             => new($"leg failed: {leg.Name}", $"Leg {leg.Name} failed; no leg flies. Go around or ground it.", leg.Name),
         FlightPhase.Failed => new("a leg failed", "A leg failed; no leg flies."),
         FlightPhase.MakingChanges => new("fixing", "Making the changes or notes the review left: the PR changes again before it merges, and its label reads pilot: fixing."),
