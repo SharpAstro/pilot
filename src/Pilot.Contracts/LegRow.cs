@@ -149,6 +149,13 @@ public sealed record LegRow
     public string? LeftOutTests { get; init; }
 
     /// <summary>
+    /// What became of the check's terms whose tests the base removed (pilot #2288), a line each, for the done report: a retried finish no longer sees
+    /// the term. Kept with the corrected <see cref="Check"/>; null when none were.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? GoneTerms { get; init; }
+
+    /// <summary>
     /// A <c>leg finish done</c> that only GitHub's pause refused, held by the node (pilot #1414): the node runs that same finish itself once
     /// the pause is over, so its worker has nothing to schedule. Null when no finish is held.
     /// </summary>

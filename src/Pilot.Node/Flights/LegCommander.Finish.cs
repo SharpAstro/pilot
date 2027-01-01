@@ -195,6 +195,7 @@ public sealed partial class LegCommander
                 }
                 var said = report.Length > 0 ? report : leg.Report;
                 if (leg.LeftOutTests is { Length: > 0 } leftOutLine) { notOurs = notOurs is null ? leftOutLine : $"{notOurs}\n{leftOutLine}"; }
+                if (leg.GoneTerms is { Length: > 0 } goneLine) { notOurs = notOurs is null ? goneLine : $"{notOurs}\n{goneLine}"; }
                 _conflictLadder.TryRemove(flight.Code, out _);
                 await RecordDoneAsync(flight, leg, notOurs is null ? said : string.IsNullOrWhiteSpace(said) ? notOurs : $"{said}\n{notOurs}", push: true, cancellationToken);
                 break;
@@ -376,6 +377,7 @@ public sealed partial class LegCommander
             return false;
         }
         var seen = leg;
+        var lines = new List<string>();
         var found = await OffLockAsync(null, async Task<(string Head, string Origin, CheckRun Run)?> () =>
         {
             if (await planes.UncommittedAsync(flight.Worktree, cancellationToken) is not null)
@@ -390,6 +392,7 @@ public sealed partial class LegCommander
             {
                 return null;
             }
+            (check, lines) = await WithoutGoneTermsAsync(flight, seen.DoneWhen, check, cancellationToken);
             return (head.Output.Trim(), remote.Output.Trim(), await checks.RunAsync(check, flight.Worktree, cancellationToken));
         });
         if (found is not { Run.Passed: true } blocked)
@@ -399,6 +402,7 @@ public sealed partial class LegCommander
         leg = UnchangedFinishing(flight.Code, seen) is { } current
             ? current
             : throw new FlightException($"{flight.Code}/{seen.Name} changed while its branch was looked at: nothing was recorded, look again and finish again");
+        leg = WithGoneTerms(leg, check, lines);
         var target = Verbs.LegTarget(flight.Code, leg.Name);
         state.PutLeg(leg with { State = LegState.Failed, FinishedAt = time.GetUtcNow(), Report = report.Length > 0 ? report : "branch needs a force push", Wait = null, HeldFinish = null });
         state.RaiseCard(CardBin.Ring, PushBlockedKind, target,
@@ -434,6 +438,8 @@ public sealed partial class LegCommander
         var seen = leg;
         string? conflict = null;
         string? problem;
+        var goneCheck = leg.Check ?? "";
+        var goneLines = new List<string>();
         using (Calling(flight.Code, $"having {leg.Name}'s branch pushed"))
         {
             problem = await OffLockAsync(null, async Task<string?> () =>
@@ -450,7 +456,11 @@ public sealed partial class LegCommander
                         return null;
                     }
                 }
-                if (leg.Check is { Length: > 0 } check && await checks.RunAsync(check, flight.Worktree, cancellationToken) is { Passed: false } run)
+                if (goneCheck.Length > 0)
+                {
+                    (goneCheck, goneLines) = await WithoutGoneTermsAsync(flight, leg.DoneWhen, goneCheck, cancellationToken);
+                }
+                if (goneCheck is { Length: > 0 } check && await checks.RunAsync(check, flight.Worktree, cancellationToken) is { Passed: false } run)
                 {
                     return $"{(UnknownSwitch.In(run.Tail) is { } wrongHere ? wrongHere.Text + "\n\n" : "")}{flight.Code}/{leg.Name}'s check `{check}` failed ({run.ExitCode}); nothing was pushed. Last of its output:\n{run.Tail}";
                 }
@@ -466,12 +476,16 @@ public sealed partial class LegCommander
         }
         if (problem is not null)
         {
+            // The corrected check is what the next run reads, so it is kept even when this one failed.
+            if (goneLines.Count > 0 && UnchangedFinishing(flight.Code, seen) is { } unchanged) { state.PutLeg(WithGoneTerms(unchanged, goneCheck, goneLines)); }
             throw new FlightException(problem);
         }
         leg = UnchangedFinishing(flight.Code, seen) is { } current
             ? current
             : throw new FlightException($"{flight.Code}/{seen.Name} changed while its branch was pushed: it is up, look again and finish again");
+        leg = WithGoneTerms(leg, goneCheck, goneLines);
         var done = leased is null ? $"origin/{flight.Branch} merged into the plane and pushed, check passing" : $"rebased branch pushed with lease over origin/{flight.Branch} at {CommitRefs.Short(leased)}, check passing";
+        if (leg.GoneTerms is { Length: > 0 } goneSaid) { done = $"{done}\n{goneSaid}"; }
         state.PutLeg(leg with { State = LegState.Done, FinishedAt = time.GetUtcNow(), Report = leg.Report is { Length: > 0 } was ? $"{done}\n{was}" : done });
         state.CloseCardsAbout(target, $"{flight.Code}/{leg.Name} pushed and done", PushBlockedKind, "leg-failed");
     }
@@ -535,6 +549,9 @@ public sealed partial class LegCommander
             var leftOutLine = InvariantChecks.MergeLeftOut(leg.LeftOutTests, fresh);
             if (leg.LeftOutTests != leftOutLine) { state.PutLeg(leg = leg with { LeftOutTests = leftOutLine }); }
         }
+        // A term whose tests the merged base removed since the check was planned is taken out or replaced, and kept so (#2288). Last, so the node's own terms are settled.
+        var (kept, goneLines) = await OffLockAsync(null, () => WithoutGoneTermsAsync(flight, leg.DoneWhen, check, cancellationToken));
+        if (goneLines.Count > 0) { state.PutLeg(leg = WithGoneTerms(leg, check = kept, goneLines)); }
         // Recorded on the leg while it runs, so pilot status, the GUI and the TUI show it, and cleared whichever way it ends.
         // A rerun whose answer may not have reached its worker (it outlasted the reply deadline, or a retry was refused meanwhile)
         // keeps its outcome on the leg for the leg watch to tell the worker, which was told to end its turn (pilot #487).
@@ -803,7 +820,8 @@ public sealed partial class LegCommander
         var seen = $"finished by the node: its plane matched origin/{flight.Branch} at {CommitRefs.Short(head)} and its check passed";
         var asked = who is null ? "The worker said it failed" : $"Verified on {who}'s word, the leg had failed";
         var was = who is not null && leg.Report is { Length: > 0 } old ? $"\n{old}" : "";
-        await RecordDoneAsync(flight, leg, (report.Length > 0 ? $"{seen}. {asked}: {report}" : seen) + was, push: false, cancellationToken);
+        var gone = leg.GoneTerms is { Length: > 0 } g ? $"\n{g}" : "";
+        await RecordDoneAsync(flight, leg, (report.Length > 0 ? $"{seen}. {asked}: {report}" : seen) + gone + was, push: false, cancellationToken);
         state.RaiseCard(CardBin.Handled, SelfFinishedKind, Verbs.LegTarget(flight.Code, leg.Name), $"{flight.Code}/{leg.Name} finished by the node",
             $"{(who is null ? "The worker reported it failed" : $"{who} asked the node to verify it, after it failed")}{(report.Length > 0 ? $": {report}" : "")}. Its checklist was ticked, its plane was clean and matched origin/{flight.Branch} at {CommitRefs.Short(head)}, and its check passed there, so the node finished {flight.Code}/{leg.Name} itself.");
         return (true, null, false);

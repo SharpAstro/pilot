@@ -202,7 +202,7 @@ public sealed class VerbReachTests : IDisposable
         const string running = "cd src && dotnet test Node.Tests -c Release --filter FullyQualifiedName~PlainTests";
 
         CheckReach.Widen(check, _plane, Diff(LegDiff, 22)).Check
-            .ShouldBe(check + " && dotnet test Node.Tests -c Release --filter '(FullyQualifiedName~Node.Tests.FinishTests.)|Category=Invariant'");
+            .ShouldBe(check + " && dotnet test Node.Tests -c Release --filter 'Category=Invariant|Category=AddedByReach|(FullyQualifiedName~Node.Tests.FinishTests.)'");
         CheckReach.Widen(running, _plane, Diff(LegDiff, 22)).Check
             .ShouldBe("cd src && dotnet test Node.Tests -c Release --filter '(FullyQualifiedName~PlainTests)|(FullyQualifiedName~Node.Tests.FinishTests.)'");
     }
