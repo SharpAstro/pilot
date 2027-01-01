@@ -18,6 +18,9 @@ namespace Pilot.Node.Flights;
 /// again, so the sweep starts it once the outage ends. One start, the oldest asking, is let through every <see cref="TurnOutage.ProbeEvery"/>
 /// as a probe: the node has no other way to find out that turns are back than a session taking one (PIL791).
 /// </para>
+/// <para>
+/// A session that ran a moment before (a watchtower that ended with nobody asking) is held by less (<see cref="HoldComeBack"/>, #2301).
+/// </para>
 /// </summary>
 public sealed class StartGate(NodeState state, TimeProvider time)
 {
@@ -299,6 +302,54 @@ public sealed class StartGate(NodeState state, TimeProvider time)
         {
             return null;
         }
+        Say(key, held, outage, kind, subject, what);
+        return held;
+    }
+
+    /// <summary>
+    /// Whether a session that ran a moment before waits to come back (#2301): the watchtower that ended with nobody asking. The pace of the
+    /// window does not hold it, as it is the person's way to reach pilot and one resumed takes no turn until it is told something. It waits
+    /// only on what <see cref="CheckLimit"/> holds (a reboot asked for, the account on its limit, a cap of <paramref name="model"/>) and on a
+    /// 5-hour or 7-day window read at 100 %. Never on the start limit, the projection, the blind hold, the week's pace or a turn outage, whose
+    /// probe it leaves alone. Said on a Handled card once per start and window, as <see cref="Hold"/> says it.
+    /// </summary>
+    public bool HoldComeBack(string key, double weekLimit, string kind, string subject, string what, string? model = null)
+    {
+        RingWeek(weekLimit);
+        state.RefreshHold();
+        Prune(time.GetUtcNow());
+        if (WouldHoldComeBack(model) is not { } held)
+        {
+            return false;
+        }
+        Say(key, held, false, kind, subject, what);
+        return true;
+    }
+
+    /// <summary>What <see cref="HoldComeBack"/> would hold on right now, read-only as <see cref="WouldHold"/> is.</summary>
+    public StartHeld? WouldHoldComeBack(string? model = null) => CheckLimit(model) ?? CheckSpent();
+
+    // A window read at 100 % with its reset ahead: the account has reached its limit, though no session has run into it yet. The later reset
+    // when both are, as that is when it ends.
+    private StartHeld? CheckSpent()
+    {
+        var now = time.GetUtcNow();
+        if (state.Usage() is not { } usage || now - usage.ReadAt >= FreshFor)
+        {
+            return null;
+        }
+        StartHeld? Spent(UsageWindow? window, string name) =>
+            window is { UsedPercent: >= 100, ResetsAt: { } resets } && resets > now
+                ? new StartHeld($"the {name} window is spent to 100 %; it goes on after {ClockSay(resets)}", resets)
+                : null;
+        var five = Spent(usage.FiveHour, "5-hour");
+        var seven = Spent(usage.SevenDay, "7-day");
+        return five is null || seven is not null && seven.Resets > five.Resets ? seven : five;
+    }
+
+    // Says the hold on a Handled card, once per start and window: again only when it rises in rank (blind, then projection, then plain).
+    private void Say(string key, StartHeld held, bool outage, string kind, string subject, string what)
+    {
         var identity = (held.Window ?? held.Resets).ToUnixTimeSeconds();
         var rank = held.Blind ? 0 : held.Projected ? 1 : 2;
         if (!_said.TryGetValue(key, out var said) || said.Identity != identity)
@@ -314,7 +365,6 @@ public sealed class StartGate(NodeState state, TimeProvider time)
             said = said with { Rank = rank };
         }
         _said[key] = said;
-        return held;
     }
 
     /// <summary>The summary of a gate hold of a flight's next step (#1505): said by the gate, so a refused-step ring with no choices (GH006, a refused create) keeps its own words.</summary>
@@ -440,9 +490,15 @@ public sealed class StartGate(NodeState state, TimeProvider time)
         {
             return $"held: {held.Say}";
         }
-        var at = held.Resets.ToLocalTime();
-        var when = at.Date == time.GetLocalNow().Date ? at.ToString("HH:mm", CultureInfo.InvariantCulture) : at.ToString("ddd HH:mm", CultureInfo.InvariantCulture);
+        var when = ClockSay(held.Resets);
         return held.Projected ? $"held, at the latest until {when}: {held.Say}" : $"held until {when}: {held.Say}";
+    }
+
+    // A time as local HH:mm, or ddd HH:mm when it is not today.
+    private string ClockSay(DateTimeOffset moment)
+    {
+        var at = moment.ToLocalTime();
+        return at.ToString(at.Date == time.GetLocalNow().Date ? "HH:mm" : "ddd HH:mm", CultureInfo.InvariantCulture);
     }
 
     /// <summary>

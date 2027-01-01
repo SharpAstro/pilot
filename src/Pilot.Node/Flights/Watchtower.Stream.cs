@@ -564,15 +564,12 @@ public sealed partial class Watchtower : IStreamRoute
 
     /// <summary>
     /// The stream session to resume, when there is one: <paramref name="row"/> is one that ended with nobody asking (a crash), or there is
-    /// no row at all and the newest generation on file is a stream one the node's own end left (a node that stopped or went). Not when the brief changed
-    /// since it started (a fresh one is told the new brief, #22), and not when the node or a person ended it (that is an end, not a crash).
+    /// no row at all and the newest generation on file is a stream one the node's own end left (a node that stopped or went). Not when the node
+    /// or a person ended it (that is an end, not a crash). Whether its brief is still the current one is the caller's to ask
+    /// (<see cref="IsBriefCurrent"/>): on a changed brief it is not resumed, but a fresh one takes its place (#22).
     /// </summary>
     private StreamResume? StreamToResume(SessionRow? row)
     {
-        if (Briefed() != BriefFingerprint())
-        {
-            return null;
-        }
         if (row is not null && row.State is not (SessionState.Ended or SessionState.Failed))
         {
             return null;
@@ -605,6 +602,9 @@ public sealed partial class Watchtower : IStreamRoute
         return new StreamResume(baseId, session, first.StartedAt, earlier, null);
     }
 
+    /// <summary>Whether the watchtower last started was told the brief a fresh one would be told now.</summary>
+    private bool IsBriefCurrent => Briefed() == BriefFingerprint();
+
     /// <summary>Whether a stream generation's end was nobody's decision: none noted, the node's own stop, the tracker not finding its process after a restart, or a crash.</summary>
     private static bool EndedUnasked(string? why) =>
         why is null or SessionEndReasons.NodeStopped || why.StartsWith("its process went", StringComparison.Ordinal) || why.StartsWith("it exited", StringComparison.Ordinal);
@@ -631,7 +631,8 @@ public sealed partial class Watchtower : IStreamRoute
             }
             return;
         }
-        if (Gate.Hold(WatchtowerGateKey, Models.StartLimit, Models.WeekLimit, Waits, Verbs.WatchtowerTarget, "The watchtower waits to start", model: Models.Model(RoleModels.Watchtower)))
+        // It ran a moment before: the pace of the window does not hold it (#2301).
+        if (HoldsComeBack())
         {
             return;
         }
@@ -661,6 +662,10 @@ public sealed partial class Watchtower : IStreamRoute
             }
         }
     }
+
+    // The gate for a watchtower that ended with nobody asking, resumed or, on a changed brief, started fresh (#2301).
+    private bool HoldsComeBack() =>
+        Gate.HoldComeBack(WatchtowerGateKey, Models.WeekLimit, Waits, Verbs.WatchtowerTarget, "The watchtower waits to start", model: Models.Model(RoleModels.Watchtower));
 
     // What the node does by itself about a card of RaiseDown.
     private string TriesAgain => $"the node tries again in {RetryAfter.TotalMinutes:0} minutes, in the same conversation";
