@@ -610,6 +610,9 @@ public static partial class CheckReach
     [GeneratedRegex(@"\(\((?<m>FullyQualifiedName~[^()|&'\s]+\.(?:\|FullyQualifiedName~[^()|&'\s]+\.)*)\)&Category!=Slow\)|(?<!\()\((?<m>FullyQualifiedName~[^()|&'\s]+\.(?:\|FullyQualifiedName~[^()|&'\s]+\.)*)\)(?!&)")]
     private static partial Regex ReachGroup();
 
+    /// <summary>The check without the groups a widening writes: what is left is what it named before.</summary>
+    internal static string WithoutReach(string check) => ReachGroup().Replace(check, "");
+
     /// <summary>
     /// The check with the reach terms dropped whose class no test project of the plane declares any more: a later go-around that renamed or
     /// deleted a class an earlier widening stored would otherwise fail its check on a term the worker never wrote. A group left empty goes

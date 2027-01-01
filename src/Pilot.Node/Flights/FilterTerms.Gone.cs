@@ -24,6 +24,24 @@ public static partial class FilterTerms
         return project;
     }
 
+    /// <summary><paramref name="project"/> with the files at <paramref name="changed"/> taken out and <paramref name="before"/>, their texts as they were, put in.</summary>
+    internal static Project AtBase(Project project, IEnumerable<string> changed, IEnumerable<(string Path, string Text)> before)
+    {
+        var then = FromTexts(project.Name, before);
+        var replaced = new HashSet<string>(changed.Select(Path.GetFullPath), StringComparer.OrdinalIgnoreCase);
+        then.Types.AddRange(project.Types.Where(t => !replaced.Contains(Path.GetFullPath(t.File))));
+        return then;
+    }
+
+    /// <summary>The full names of the test classes of <paramref name="project"/> that hold every one of <paramref name="methods"/>.</summary>
+    internal static List<string> ClassesHoldingAll(Project project, IReadOnlySet<string> methods)
+    {
+        var byName = project.Types.ToLookup(t => t.Simple, StringComparer.Ordinal);
+        return [.. project.Types
+            .Where(t => !t.Abstract && methods.Count > 0 && methods.IsSubsetOf(Inherited(t, byName, [])))
+            .Select(t => Forms(t)[0]).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)];
+    }
+
     /// <summary>The last identifier a term's value names (the class of <c>Ns.Class.</c>, the method of <c>Ns.Class.Method(...)</c>); null when it names none.</summary>
     internal static string? LastName(Term term)
     {

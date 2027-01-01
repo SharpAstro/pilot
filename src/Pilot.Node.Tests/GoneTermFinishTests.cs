@@ -131,6 +131,63 @@ public sealed class GoneTermFinishTests : LegCommanderTestsBase
         await RefusedNaming("ATests");
     }
 
+    // An older base commit removed something else the term matches; the flight's own commit then deletes the class.
+    private async Task RefusedAfterTheBaseRemoved(string other, string text)
+    {
+        var plane = await Started(Both);
+        BaseCommit(plane, () => Write(Repo, other, text));
+        BaseCommit(plane, () => File.Delete(Path.Combine(Repo, other)));
+        File.Delete(Path.Combine(plane, "Tests/ATests.cs"));
+        Git(plane, "add", ".");
+        Commit(plane, "the flight deletes a class");
+
+        await RefusedNaming("ATests");
+    }
+
+    [Fact]
+    public Task TheFlightsOwnDeletionIsRefusedWhenTheBaseOnceRemovedALongerName() =>
+        RefusedAfterTheBaseRemoved("Tests/PushATests.cs", Class("PushATests", "FromPush"));
+
+    [Fact]
+    public Task TheFlightsOwnDeletionIsRefusedWhenTheBaseOnceRemovedAPartOfTheClass() =>
+        RefusedAfterTheBaseRemoved("Tests/ATests.More.cs", "namespace N.Tests;\npublic partial class ATests\n{\n    [Fact] public void More() { }\n}\n");
+
+    [Fact]
+    public async Task TestsFoldedIntoAClassALaterCommitRenamedAreFoundThere()
+    {
+        var plane = await Started(Both);
+        BaseCommit(plane, () =>
+        {
+            File.Delete(Path.Combine(Repo, "Tests/ATests.cs"));
+            Write(Repo, "Tests/CTests.cs", Class("CTests", "FromC", "FromA"));
+        });
+        BaseCommit(plane, () =>
+        {
+            File.Delete(Path.Combine(Repo, "Tests/CTests.cs"));
+            Write(Repo, "Tests/DTests.cs", Class("DTests", "FromC", "FromA"));
+        });
+
+        var finished = await Finish();
+
+        finished.Ok.ShouldBeTrue(finished.Error);
+        _checks.Runs.Single().Command.ShouldContain("FullyQualifiedName~N.Tests.DTests.|FullyQualifiedName~BTests");
+        L("parser").Report.ShouldNotBeNull().ShouldContain("its tests are declared there now");
+    }
+
+    [Fact]
+    public async Task AWidenedCheckStillSaysNoTestItNamedIsLeft()
+    {
+        var plane = await Started("FullyQualifiedName~ATests");
+        var leg = L("parser");
+        _state.PutLeg(leg with { Check = Project + "'FullyQualifiedName~ATests|((FullyQualifiedName~N.Tests.BTests.)&Category!=Slow)'" });
+        BaseCommit(plane, () => File.Delete(Path.Combine(Repo, "Tests/ATests.cs")));
+
+        var finished = await Finish();
+
+        finished.Ok.ShouldBeTrue(finished.Error);
+        L("parser").Report.ShouldNotBeNull().ShouldContain("so it runs only what the node added to it");
+    }
+
     [Fact]
     public async Task ALegWhoseOnlyTermIsGoneFinishesOnWhatIsLeft()
     {
