@@ -916,7 +916,7 @@ public sealed class SessionTracker : BackgroundService
     // Whether a session tracked since the last RefreshSpentCosts had a new message; under the gate, as the tracking is.
     private bool _spent;
 
-    // What the choices cost, read again once for a whole look at the sessions and not once a session (each read copies every session's sum): the
+    // What the choices cost, read again once for a whole look at the sessions and not once a session (each read goes over every session's sum): the
     // open cards are written only where their text moved.
     private void RefreshSpentCosts()
     {

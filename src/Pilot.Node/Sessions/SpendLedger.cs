@@ -1,4 +1,6 @@
 using System.Globalization;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -13,7 +15,6 @@ public sealed record SpendMessage(string Id, MessageUsage Usage, DateTimeOffset?
 
 /// <summary>One message in the ledger: its usage against the session, flight, leg, role, model, effort and round it was spent under.</summary>
 public sealed record SpendEntry(
-    string Id,
     string Session,
     string? Name,
     string? Flight,
@@ -109,7 +110,13 @@ public sealed partial class SpendLedger
     private readonly object _lock = new();
     private readonly string? _file;
     private readonly TimeProvider _clock;
-    private readonly Dictionary<string, SpendEntry> _entries = new(StringComparer.Ordinal);
+
+    // The held messages by their id's hash. A busy week is some 90,000 of them, but they come from a couple of thousand turns' worth of sessions, so what a
+    // message shares with its neighbours is one SpendOrigin, and a message costs its key, its usage and its time: no object and no string of its own.
+    private readonly Dictionary<SpendKey, SpendHeld> _entries = [];
+
+    // Every origin once, as the held messages refer to it; rebuilt with the string pool. Under _lock.
+    private readonly Dictionary<SpendOrigin, SpendOrigin> _origins = [];
     private readonly Dictionary<string, int> _rounds = new(StringComparer.Ordinal);
     private readonly Dictionary<string, string> _pool = new(StringComparer.Ordinal);
     private DateTimeOffset _nextPrune = DateTimeOffset.MinValue;
@@ -140,23 +147,44 @@ public sealed partial class SpendLedger
         }
     }
 
+    /// <summary>How many different origins the held messages have, and how many messages there is room for: what the ledger's memory is made of.</summary>
+    internal (int Origins, int Room) Footprint
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return (_origins.Count, _entries.Capacity);
+            }
+        }
+    }
+
     /// <summary>
-    /// The held messages at or after <paramref name="from"/>: a copy of just those. Only the window is held, so a <paramref name="from"/> older than
-    /// <see cref="Window"/> reads the window; the sums answer anything about the whole history.
+    /// The held messages at or after <paramref name="from"/>: a copy of just those, of the sessions whose id begins with <paramref name="sessionStart"/> when it is
+    /// given. Only the window is held, so a <paramref name="from"/> older than <see cref="Window"/> reads the window; the sums answer anything about the whole history.
     /// </summary>
-    public IReadOnlyList<SpendEntry> Since(DateTimeOffset from)
+    public IReadOnlyList<SpendEntry> Since(DateTimeOffset from, string sessionStart = "")
     {
         lock (_lock)
         {
             var found = new List<SpendEntry>();
-            foreach (var entry in _entries.Values)
+            foreach (var held in _entries.Values)
             {
-                if (entry.At >= from)
+                if (!held.IsBefore(from) && held.Origin.Session.StartsWith(sessionStart, StringComparison.Ordinal))
                 {
-                    found.Add(entry);
+                    found.Add(held.Entry());
                 }
             }
             return found;
+        }
+    }
+
+    /// <summary>The held message of <paramref name="id"/>, or null.</summary>
+    internal SpendEntry? Find(string id)
+    {
+        lock (_lock)
+        {
+            return _entries.TryGetValue(SpendKey.Of(id), out var held) ? held.Entry() : null;
         }
     }
 
@@ -180,8 +208,9 @@ public sealed partial class SpendLedger
             }
             foreach (var message in messages)
             {
-                _entries.TryGetValue(message.Id, out var held);
-                if (held is not null && held.Usage == message.Usage)
+                var key = SpendKey.Of(message.Id);
+                SpendHeld? held = _entries.TryGetValue(key, out var known) ? known : null;
+                if (held is { } same && same.Is(message.Usage))
                 {
                     continue;
                 }
@@ -190,11 +219,10 @@ public sealed partial class SpendLedger
                 {
                     continue;
                 }
-                var entry = new SpendEntry(message.Id, Pooled(sessionId) ?? sessionId, Pooled(name), Pooled(role.Flight), Pooled(role.Leg), Pooled(roleName) ?? roleName,
-                    Pooled(message.Model), Pooled(message.Effort), kept, message.Usage, at);
-                _entries[message.Id] = entry;
+                var entry = new SpendHeld(Shared(new SpendOrigin(sessionId, name, role.Flight, role.Leg, roleName, message.Model, message.Effort, kept)), message.Usage, at);
+                _entries[key] = entry;
                 Account(held, entry);
-                text.Append(Line(entry)).Append('\n');
+                text.Append(Line(message.Id, entry)).Append('\n');
             }
             Prune();
             if (text.Length > 0)
@@ -239,6 +267,17 @@ public sealed partial class SpendLedger
         }
         _nextPrune = now + PruneEvery;
         FoldBefore(now - Window);
+        Fit();
+    }
+
+    // Gives back the room a dictionary that doubled left empty (it can be as much as the messages take), with an eighth to spare, so it is not made again
+    // for each day's messages. Under _lock.
+    private void Fit()
+    {
+        if (_entries.Capacity > Math.Max(4096, _entries.Count + _entries.Count / 2))
+        {
+            _entries.TrimExcess(_entries.Count + _entries.Count / 8);
+        }
     }
 
     private void FoldBefore(DateTimeOffset cut)
@@ -246,7 +285,7 @@ public sealed partial class SpendLedger
         var dropped = false;
         foreach (var (id, entry) in _entries)
         {
-            if (entry.At < cut)
+            if (entry.IsBefore(cut))
             {
                 _entries.Remove(id);
                 dropped = true;
@@ -259,15 +298,20 @@ public sealed partial class SpendLedger
             return;
         }
         _pool.Clear();
+        _origins.Clear();
         foreach (var entry in _entries.Values)
         {
-            _pool.TryAdd(entry.Session, entry.Session);
-            Keep(entry.Name);
-            Keep(entry.Flight);
-            Keep(entry.Leg);
-            Keep(entry.Role);
-            Keep(entry.Model);
-            Keep(entry.Effort);
+            if (!_origins.TryAdd(entry.Origin, entry.Origin))
+            {
+                continue;
+            }
+            Keep(entry.Origin.Session);
+            Keep(entry.Origin.Name);
+            Keep(entry.Origin.Flight);
+            Keep(entry.Origin.Leg);
+            Keep(entry.Origin.Role);
+            Keep(entry.Origin.Model);
+            Keep(entry.Origin.Effort);
         }
         _poolLive = _pool.Count;
 
@@ -295,13 +339,13 @@ public sealed partial class SpendLedger
         {
             foreach (var e in _entries.Values)
             {
-                if (e.At < from || e.At >= to)
+                if (e.IsBefore(from) || !e.IsBefore(to))
                 {
                     continue;
                 }
                 all.Add(e);
-                Bump(flights, e.Flight ?? "-", e);
-                Bump(roles, e.Role, e);
+                Bump(flights, e.Origin.Flight ?? "-", e);
+                Bump(roles, e.Origin.Role, e);
             }
         }
         return new SpendReport
@@ -324,7 +368,7 @@ public sealed partial class SpendLedger
         public long Tokens;
         public long Twentieths;
 
-        public void Add(SpendEntry e)
+        public void Add(in SpendHeld e)
         {
             Count++;
             Tokens += e.Tokens;
@@ -332,7 +376,8 @@ public sealed partial class SpendLedger
         }
     }
 
-    private static void Bump(Dictionary<string, Tally> by, string key, SpendEntry e)
+    private static void Bump<TKey>(Dictionary<TKey, Tally> by, TKey key, in SpendHeld e)
+        where TKey : notnull
     {
         by.TryGetValue(key, out var tally);
         tally.Add(e);
@@ -351,31 +396,31 @@ public sealed partial class SpendLedger
         }
         long total = 0;
         Tally mine = default;
-        SpendEntry? last = null;
+        SpendHeld? last = null;
         lock (_lock)
         {
             foreach (var e in _entries.Values)
             {
-                if (e.At < from || e.At >= to)
+                if (e.IsBefore(from) || !e.IsBefore(to))
                 {
                     continue;
                 }
                 total += e.Usage.WeightedTwentieths;
-                if (string.Equals(e.Flight, flight, StringComparison.OrdinalIgnoreCase) && string.Equals(e.Leg, leg, StringComparison.Ordinal))
+                if (string.Equals(e.Origin.Flight, flight, StringComparison.OrdinalIgnoreCase) && string.Equals(e.Origin.Leg, leg, StringComparison.Ordinal))
                 {
                     mine.Add(e);
-                    if (last is null || e.At >= last.At)
+                    if (last is not { } before || e.At >= before.At)
                     {
                         last = e;
                     }
                 }
             }
         }
-        if (last is null || total <= 0)
+        if (last is not { } latest || total <= 0)
         {
             return null;
         }
-        return new LegSpend(mine.Tokens, mine.Twentieths * 100.0 / total, last.Model, last.Effort);
+        return new LegSpend(mine.Tokens, mine.Twentieths * 100.0 / total, latest.Origin.Model, latest.Origin.Effort);
     }
 
     private Dictionary<string, long>? _byFlight;
@@ -483,13 +528,12 @@ public sealed partial class SpendLedger
                             _marks.Add(mark);
                         }
                     }
-                    else if (Parse(doc.RootElement) is { } entry)
+                    else if (Parse(doc.RootElement) is var (key, entry))
                     {
-                        entry = Shared(entry);
-                        _entries.TryGetValue(entry.Id, out var heldBefore);
-                        _entries[entry.Id] = entry;
+                        SpendHeld? heldBefore = _entries.TryGetValue(key, out var known) ? known : null;
+                        _entries[key] = entry;
                         Account(heldBefore, entry);
-                        _rounds.TryAdd(entry.Session, entry.Round);
+                        _rounds.TryAdd(entry.Origin.Session, entry.Origin.Round);
                         if (entry.At > newest)
                         {
                             newest = entry.At;
@@ -509,13 +553,23 @@ public sealed partial class SpendLedger
         lock (_lock)
         {
             FoldBefore(_clock.GetUtcNow() - Window);
+            Fit();
             _nextPrune = _clock.GetUtcNow() + PruneEvery;
         }
     }
 
-    // A loaded entry with its repeated strings taken from the pool.
-    private SpendEntry Shared(SpendEntry e) =>
-        e with { Session = Pooled(e.Session) ?? e.Session, Name = Pooled(e.Name), Flight = Pooled(e.Flight), Leg = Pooled(e.Leg), Role = Pooled(e.Role) ?? e.Role, Model = Pooled(e.Model), Effort = Pooled(e.Effort) };
+    // The one copy of an origin, its strings the pool's: the held messages of a turn all refer to it. Under _lock.
+    private SpendOrigin Shared(SpendOrigin origin)
+    {
+        if (_origins.TryGetValue(origin, out var shared))
+        {
+            return shared;
+        }
+        shared = new SpendOrigin(Pooled(origin.Session) ?? origin.Session, Pooled(origin.Name), Pooled(origin.Flight), Pooled(origin.Leg), Pooled(origin.Role) ?? origin.Role,
+            Pooled(origin.Model), Pooled(origin.Effort), origin.Round);
+        _origins[shared] = shared;
+        return shared;
+    }
 
     private void Append(string text)
     {
@@ -534,21 +588,21 @@ public sealed partial class SpendLedger
         }
     }
 
-    private static string Line(SpendEntry e)
+    private static string Line(string id, in SpendHeld e)
     {
         using var stream = new MemoryStream();
         using (var json = new Utf8JsonWriter(stream))
         {
             json.WriteStartObject();
-            json.WriteString("id", e.Id);
-            json.WriteString("session", e.Session);
-            WriteOptional(json, "name", e.Name);
-            WriteOptional(json, "flight", e.Flight);
-            WriteOptional(json, "leg", e.Leg);
-            json.WriteString("role", e.Role);
-            WriteOptional(json, "model", e.Model);
-            WriteOptional(json, "effort", e.Effort);
-            json.WriteNumber("round", e.Round);
+            json.WriteString("id", id);
+            json.WriteString("session", e.Origin.Session);
+            WriteOptional(json, "name", e.Origin.Name);
+            WriteOptional(json, "flight", e.Origin.Flight);
+            WriteOptional(json, "leg", e.Origin.Leg);
+            json.WriteString("role", e.Origin.Role);
+            WriteOptional(json, "model", e.Origin.Model);
+            WriteOptional(json, "effort", e.Origin.Effort);
+            json.WriteNumber("round", e.Origin.Round);
             json.WriteNumber("input", e.Usage.Input);
             json.WriteNumber("output", e.Usage.Output);
             json.WriteNumber("cacheRead", e.Usage.CacheRead);
@@ -567,7 +621,7 @@ public sealed partial class SpendLedger
         }
     }
 
-    private static SpendEntry? Parse(JsonElement root)
+    private (SpendKey Key, SpendHeld Held)? Parse(JsonElement root)
     {
         if (root.ValueKind != JsonValueKind.Object || Text(root, "id") is not { } id || Text(root, "session") is not { } session
             || Text(root, "role") is not { } role || Text(root, "at") is not { } at
@@ -575,11 +629,70 @@ public sealed partial class SpendLedger
         {
             return null;
         }
-        return new SpendEntry(id, session, Text(root, "name"), Text(root, "flight"), Text(root, "leg"), role, Text(root, "model"), Text(root, "effort"),
-            (int)Count(root, "round"), new MessageUsage(Count(root, "input"), Count(root, "cacheWrite"), Count(root, "cacheRead"), Count(root, "output")), when);
+        var origin = Shared(new SpendOrigin(session, Text(root, "name"), Text(root, "flight"), Text(root, "leg"), role, Text(root, "model"), Text(root, "effort"), (int)Count(root, "round")));
+        return (SpendKey.Of(id), new SpendHeld(origin, new MessageUsage(Count(root, "input"), Count(root, "cacheWrite"), Count(root, "cacheRead"), Count(root, "output")), when));
     }
 
     private static string? Text(JsonElement e, string name) => e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
 
     private static long Count(JsonElement e, string name) => e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetInt64(out var n) ? n : 0;
+}
+
+/// <summary>What the messages of one session's turns share: one object for all of them.</summary>
+internal sealed record SpendOrigin(string Session, string? Name, string? Flight, string? Leg, string Role, string? Model, string? Effort, int Round);
+
+/// <summary>
+/// A held message: where it was spent, what and when. A value, so holding one makes no object, and a small one, as the ledger holds a week of them: the time in
+/// UTC ticks, the counts in 32 bits (a count past four billion, which no message has, is held as the most that fits).
+/// </summary>
+internal readonly record struct SpendHeld
+{
+    private readonly long _at;
+    private readonly uint _input;
+    private readonly uint _creation;
+    private readonly uint _read;
+    private readonly uint _output;
+
+    public SpendHeld(SpendOrigin origin, MessageUsage usage, DateTimeOffset at)
+    {
+        Origin = origin;
+        _at = at.UtcTicks;
+        _input = Fit(usage.Input);
+        _creation = Fit(usage.CacheCreation);
+        _read = Fit(usage.CacheRead);
+        _output = Fit(usage.Output);
+    }
+
+    public SpendOrigin Origin { get; }
+
+    public MessageUsage Usage => new(_input, _creation, _read, _output);
+
+    public DateTimeOffset At => new(_at, TimeSpan.Zero);
+
+    /// <summary>Whether <see cref="At"/> is before <paramref name="when"/>, asked of every held message at each prune and report, so without making a date of the ticks.</summary>
+    public bool IsBefore(DateTimeOffset when) => _at < when.UtcTicks;
+
+    public long Tokens => (long)_input + _creation + _read + _output;
+
+    /// <summary>Whether this is what a message with <paramref name="usage"/> is held as.</summary>
+    public bool Is(MessageUsage usage) => Usage == new MessageUsage(Fit(usage.Input), Fit(usage.CacheCreation), Fit(usage.CacheRead), Fit(usage.Output));
+
+    private static uint Fit(long count) => (uint)Math.Clamp(count, 0, uint.MaxValue);
+
+    public SpendEntry Entry() => new(Origin.Session, Origin.Name, Origin.Flight, Origin.Leg, Origin.Role, Origin.Model, Origin.Effort, Origin.Round, Usage, At);
+}
+
+/// <summary>
+/// A message id as the ledger keys it: the first 128 bits of its SHA-256, so an id of any length costs 16 bytes. The id itself stays in <c>spend.jsonl</c>;
+/// in memory it only says whether a message was seen before.
+/// </summary>
+internal readonly record struct SpendKey(ulong High, ulong Low)
+{
+    public static SpendKey Of(string id)
+    {
+        Span<byte> hash = stackalloc byte[SHA256.HashSizeInBytes];
+        SHA256.HashData(MemoryMarshal.AsBytes(id.AsSpan()), hash);
+        var parts = MemoryMarshal.Cast<byte, ulong>(hash);
+        return new SpendKey(parts[0], parts[1]);
+    }
 }

@@ -95,8 +95,11 @@ public sealed class RunReview(IReadOnlyDictionary<string, NoModelReview?> jobs)
     /// <summary>Each job the log names, with its verdict.</summary>
     public IReadOnlyDictionary<string, NoModelReview?> Jobs { get; } = jobs;
 
-    /// <summary>The run's failed log as gh printed it, kept with the verdicts so one read serves every reader of the attempt (pilot #1992).</summary>
-    public string? Log { get; internal set; }
+    /// <summary>
+    /// What the same log says of the runner's network, kept with the verdicts so one read serves every reader of the attempt (pilot #1992). The log
+    /// itself is not kept: five of them were 6 MB of the node's memory, each for a day.
+    /// </summary>
+    public NetworkSetupReading Network { get; internal set; } = new([]);
 
     /// <summary>The verdict of the failed job (or check) named <paramref name="job"/>: null when the log names it without the marker, or not at all.</summary>
     public NoModelReview? Job(string job) => Jobs.GetValueOrDefault(job);
@@ -187,9 +190,9 @@ public sealed class OutsideReviews(IGitHub github, TimeProvider? time = null)
     public async Task<OutsideReviewAnswer> AskJobAsync(string repoPath, long runId, int attempt, string job, CancellationToken cancellationToken) =>
         await ReadAsync(repoPath, runId, attempt, cancellationToken) is { } review ? new OutsideReviewAnswer(true, review.Job(job)) : OutsideReviewAnswer.Unknown;
 
-    /// <summary>The failed log of attempt <paramref name="attempt"/> of run <paramref name="runId"/>, read once per attempt; null when gh could not read it.</summary>
-    public async Task<string?> AskLogAsync(string repoPath, long runId, int attempt, CancellationToken cancellationToken) =>
-        (await ReadAsync(repoPath, runId, attempt, cancellationToken))?.Log;
+    /// <summary>What the failed log of attempt <paramref name="attempt"/> of run <paramref name="runId"/> says of the network, read once per attempt; null when gh could not read it.</summary>
+    public async Task<NetworkSetupReading?> AskNetworkAsync(string repoPath, long runId, int attempt, CancellationToken cancellationToken) =>
+        (await ReadAsync(repoPath, runId, attempt, cancellationToken))?.Network;
 
     /// <summary>The verdict of attempt <paramref name="attempt"/> of run <paramref name="runId"/> as a whole: <see cref="RunReview.Run"/> over <paramref name="failedJobs"/>.</summary>
     public async Task<OutsideReviewAnswer> AskRunAsync(string repoPath, long runId, int attempt, IReadOnlyCollection<string>? failedJobs, CancellationToken cancellationToken) =>
@@ -216,7 +219,7 @@ public sealed class OutsideReviews(IGitHub github, TimeProvider? time = null)
         }
         var now = _time.GetUtcNow();
         var review = OutsideReview.Jobs(log, now);
-        review.Log = log;
+        review.Network = NetworkSetupFailure.Jobs(log);
         lock (_lock)
         {
             Prune(now);

@@ -3,9 +3,9 @@ namespace Pilot.Node.Sessions;
 /// <summary>
 /// One session's spend as the ledger holds it (#955): its tokens as the flight page counts them (<see cref="SpendEntry.Tokens"/>), its weighted
 /// twentieths, and the dollars of the messages whose model has a price (<see cref="ModelPrices"/>). The leg, role, round and model are those of
-/// the session's latest message.
+/// the session's latest message. A value: a reader of every session makes no object for each.
 /// </summary>
-public sealed record SessionSpend(
+public readonly record struct SessionSpend(
     string Session,
     string? Flight,
     string? Leg,
@@ -49,7 +49,7 @@ public sealed partial class SpendLedger
         public long Tokens;
         public long Twentieths;
 
-        public void Add(SpendEntry e, int sign)
+        public void Add(in SpendHeld e, int sign)
         {
             Messages += sign;
             Tokens += sign * e.Tokens;
@@ -96,68 +96,69 @@ public sealed partial class SpendLedger
     }
 
     // Takes the entry the ledger held (if any) off its session's sum and puts the new one on. Under _lock.
-    private void Account(SpendEntry? held, SpendEntry now)
+    private void Account(SpendHeld? held, in SpendHeld now)
     {
         _version++;
         _byFlight = null;
         AccountFlight(held, now);
-        if (held is not null && _sessionSums.TryGetValue(held.Session, out var old))
+        var of = now.Origin;
+        if (held is { } before && _sessionSums.TryGetValue(before.Origin.Session, out var old))
         {
-            Add(old, held, -1);
+            Add(old, before, -1);
         }
-        if (!_sessionSums.TryGetValue(now.Session, out var sum))
+        if (!_sessionSums.TryGetValue(of.Session, out var sum))
         {
-            _sessionSums[now.Session] = sum = new SessionSum();
+            _sessionSums[of.Session] = sum = new SessionSum();
         }
         Add(sum, now, 1);
         if (now.At < sum.FirstAt)
         {
             sum.FirstAt = now.At;
-            sum.HeadName = now.Name;
-            sum.HeadFlight = now.Flight;
-            sum.HeadLeg = now.Leg;
-            sum.HeadRole = now.Role;
-            sum.HeadRound = now.Round;
+            sum.HeadName = of.Name;
+            sum.HeadFlight = of.Flight;
+            sum.HeadLeg = of.Leg;
+            sum.HeadRole = of.Role;
+            sum.HeadRound = of.Round;
         }
         if (now.At >= sum.LastAt)
         {
             sum.LastAt = now.At;
-            sum.Flight = now.Flight;
-            sum.Leg = now.Leg;
-            sum.Role = now.Role;
-            sum.Round = now.Round;
-            sum.Model = now.Model;
+            sum.Flight = of.Flight;
+            sum.Leg = of.Leg;
+            sum.Role = of.Role;
+            sum.Round = of.Round;
+            sum.Model = of.Model;
         }
     }
 
-    private void AccountFlight(SpendEntry? held, SpendEntry now)
+    private void AccountFlight(SpendHeld? held, in SpendHeld now)
     {
-        if (held?.Flight is not null && _flightSums.TryGetValue(held.Flight, out var old))
+        if (held is { Origin.Flight: { } was } before && _flightSums.TryGetValue(was, out var old))
         {
-            AddTo(old, held, -1);
+            AddTo(old, before, -1);
         }
-        if (now.Flight is null)
+        if (now.Origin.Flight is not { } flight)
         {
             return;
         }
-        if (!_flightSums.TryGetValue(now.Flight, out var sum))
+        if (!_flightSums.TryGetValue(flight, out var sum))
         {
-            _flightSums[now.Flight] = sum = new FlightSum();
+            _flightSums[flight] = sum = new FlightSum();
         }
         AddTo(sum, now, 1);
         if (now.At < sum.FirstAt)
         {
             sum.FirstAt = now.At;
-            sum.Name = now.Flight;
+            sum.Name = flight;
         }
     }
 
-    private static void AddTo(FlightSum sum, SpendEntry e, int sign)
+    private static void AddTo(FlightSum sum, in SpendHeld e, int sign)
     {
         sum.Messages += sign;
         sum.Tokens += sign * e.Tokens;
         sum.Twentieths += sign * e.Usage.WeightedTwentieths;
-        var leg = e.Leg ?? "-";
+        var leg = e.Origin.Leg ?? "-";
         if (!sum.Legs.TryGetValue(leg, out var legSum))
         {
             sum.Legs[leg] = legSum = new LegSum();
@@ -165,18 +166,18 @@ public sealed partial class SpendLedger
         legSum.Messages += sign;
         legSum.Tokens += sign * e.Tokens;
         legSum.Twentieths += sign * e.Usage.WeightedTwentieths;
-        if (!legSum.Rounds.TryGetValue(e.Round, out var round))
+        if (!legSum.Rounds.TryGetValue(e.Origin.Round, out var round))
         {
-            legSum.Rounds[e.Round] = round = new RoundSum();
+            legSum.Rounds[e.Origin.Round] = round = new RoundSum();
         }
         round.Add(e, sign);
     }
 
-    private static void Add(SessionSum sum, SpendEntry entry, int sign)
+    private static void Add(SessionSum sum, in SpendHeld entry, int sign)
     {
         sum.Tokens += sign * entry.Tokens;
         sum.Twentieths += sign * entry.Usage.WeightedTwentieths;
-        if (ModelPrices.Dollars(entry.Usage.WeightedTwentieths, entry.Model) is { } dollars)
+        if (ModelPrices.Dollars(entry.Usage.WeightedTwentieths, entry.Origin.Model) is { } dollars)
         {
             sum.Dollars += sign * dollars;
             sum.PricedMessages += sign;
@@ -186,10 +187,26 @@ public sealed partial class SpendLedger
     /// <summary>Every session's sum, in no order: a copy, built from the per-session sums and never from the messages.</summary>
     public IReadOnlyList<SessionSpend> Sessions()
     {
+        var all = new List<SessionSpend>();
+        EachSession(all.Add);
+        return all;
+    }
+
+    /// <summary>
+    /// Gives <paramref name="read"/> every session's sum, one after the other, in no order and with no copy of them all: the ledger has thousands of
+    /// sessions, and the cost of a choice reads them after every message. Called under the ledger's lock, so <paramref name="read"/> takes no lock and asks the ledger nothing.
+    /// </summary>
+    /// <returns>The <see cref="Version"/> the sums are of.</returns>
+    public long EachSession(Action<SessionSpend> read)
+    {
         lock (_lock)
         {
-            return [.. _sessionSums.Select(p => new SessionSpend(p.Key, p.Value.Flight, p.Value.Leg, p.Value.Role, p.Value.Round, p.Value.Model,
-                p.Value.Tokens, p.Value.Twentieths, p.Value.Dollars, p.Value.PricedMessages > 0, p.Value.LastAt, p.Value.FirstAt))];
+            foreach (var (session, sum) in _sessionSums)
+            {
+                read(new SessionSpend(session, sum.Flight, sum.Leg, sum.Role, sum.Round, sum.Model,
+                    sum.Tokens, sum.Twentieths, sum.Dollars, sum.PricedMessages > 0, sum.LastAt, sum.FirstAt));
+            }
+            return _version;
         }
     }
 }
