@@ -37,7 +37,7 @@ public sealed class SpendTests : IDisposable
     private static LegRow Leg(int goArounds) =>
         new() { Flight = "PIL515", Name = "ledger", Order = 1, Goal = "g", DoneWhen = "d", State = LegState.Flying, GoArounds = goArounds };
 
-    private SpendEntry Entry(SpendLedger ledger, string id) => ledger.Since(DateTimeOffset.MinValue).Single(e => e.Id == id);
+    private static SpendEntry Entry(SpendLedger ledger, string id) => ledger.Find(id).ShouldNotBeNull(id);
 
     [Fact]
     public async Task EveryMessageIsCountedOnceByIdSubagentsIncludedAndAttributed()
@@ -65,7 +65,7 @@ public sealed class SpendTests : IDisposable
         await tracker.PollAsync(Ct);
         await tracker.PollAsync(Ct);
 
-        ledger.Since(DateTimeOffset.MinValue).Select(e => e.Id).Order().ShouldBe(["f1", "m1", "m2", "s1", "w1"]);
+        ledger.Held.ShouldBe(5, "f1, m1, m2, s1 and w1, each once");
         var m1 = Entry(ledger, "m1");
         m1.Usage.ShouldBe(new MessageUsage(10, 0, 1_000, 50));
         m1.Session.ShouldBe(AgentRows.SessionA);
@@ -119,7 +119,11 @@ public sealed class SpendTests : IDisposable
 
         // The node starts again: a new tracker reads the same transcripts, and the ledger holds what it held.
         var restarted = new SpendLedger(_ledgerFile, _time);
-        restarted.Since(DateTimeOffset.MinValue).Select(e => (e.Id, e.Flight, e.Role)).Order().ShouldBe([("m1", "PIL515", "worker"), ("m2", "PIL515", "worker")]);
+        restarted.Held.ShouldBe(2);
+        foreach (var id in new[] { "m1", "m2" })
+        {
+            (Entry(restarted, id).Flight, Entry(restarted, id).Role).ShouldBe(("PIL515", "worker"), id);
+        }
         await Tracker(restarted).PollAsync(Ct);
         File.ReadAllLines(_ledgerFile).ShouldBe(written);
 
@@ -146,7 +150,9 @@ public sealed class SpendTests : IDisposable
         await tracker.PollAsync(Ct);
 
         _state.Sessions().ShouldBeEmpty();
-        new SpendLedger(_ledgerFile, _time).Since(DateTimeOffset.MinValue).ShouldHaveSingleItem().Id.ShouldBe("m1");
+        var again = new SpendLedger(_ledgerFile, _time);
+        again.Held.ShouldBe(1);
+        Entry(again, "m1").Session.ShouldBe(AgentRows.SessionA);
     }
 
     private SpendLedger Filled()

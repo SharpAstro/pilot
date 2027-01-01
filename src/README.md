@@ -1169,8 +1169,14 @@ The node watches every flying leg's worker (`LegWatch`, every 30 s) and never le
 | stopped by the usage limit, with a reset time | A For-you card saying when it resumes; 2 min after the reset, says "carry on" to it (resumed as a real turn) and closes the card. Stopped again on the same reset, it rings. |
 | stopped by the API with no reset time | Rings, with **Resume** and **Redo leg**. |
 | idle (or ended) with its leg unfinished, 3 min past its last answer | Nudges it, twice at most, with what is left and how to finish or give up; then rings, with **Nudge** and **Redo leg**. |
-| waiting on a person | Rings with what it waits on; it is answered in its own session, or gone around. |
+| waiting on a person | It is answered on its card, or gone around (**How a waiting session is answered**). A permission prompt rings only once it is 2 min 30 s old. |
 | failed, or never showed up 3 min after its start | Rings, with **Redo leg**. |
+
+A permission prompt may end with nobody there: Claude Code's built-in safety check denies its own prompt after 2 minutes
+(measured 120.0 s on 2.1.358) and the worker goes on. A prompt of an ask rule has no such limit, and the
+PermissionRequest hook does not say which kind it is, so every permission prompt gets the same patience
+(`LegWatch.PromptPatience`): a younger one raises no card and starts no investigator, and the card for one that outlasted
+it says how long it has stood. A question to the person rings at the first look.
 
 Each nudge and resume is a Handled card. The watch's cards close by themselves once the worker works again, and a
 go-around or a finished leg closes every card about the leg. What it resumed and nudged is kept in memory, so a node
@@ -2738,7 +2744,8 @@ is tried again in 10 min. Five refusals in a row for one reason, over at least t
   lists, a card told before it rang, in a wake, or with no room in the brief is said again, marked, once its push is due, and a restart
   marks none twice.
   - *Pushed as soon as the card rings:* a question for you (from For you too: `assistant-ask`, `session-waiting`, `worker-waiting`,
-    `pair-asked`, `pair-code`), a ring raised by hand, and a failure only you
+    `pair-asked`, `pair-code`), a session's held question or permission prompt once its card rings (`session-ask`, never from
+    For you), a ring raised by hand, and a failure only you
     can decide (`leg-failed`, `conflict-decision`, `go-around-cap`, the review loop and its caps, a refusal, work that would be
     lost, your machine or money).
   - *A ring the watchtower raises*, new or on an existing card (`ring card/<id>`), is answered with the word to push it, once per card. While the
@@ -3584,8 +3591,24 @@ it is encrypted, and of a machine of the fleet that either button takes it out o
 
 Every job a session, an assistant, the lookout or the watchtower hands the node (`run`, a kept job's `--restart-if` line, `bench`'s fetch and
 command) and every leg check is reviewed before it runs (#224). `ScriptGate` asks `IScriptReviewer`: the shell's own parser first, then one Haiku
-call with a fixed prompt. A destructive line (`rm -rf`, `Remove-Item -Recurse`, `git branch -D`, a force push, `git reset --hard`, `gh pr close`, a
-kill) needs an `# evidence:` comment naming the thing and how it was shown safe, or a guard that exits before it.
+call with a fixed prompt. A destructive line (`rm -rf`, `Remove-Item -Recurse`, `git branch -D`, a force push, `git reset --hard`,
+`git checkout -f` or `--force`, `git switch -f`, `--force` or `--discard-changes`, `gh pr close`, a kill) needs an `# evidence:` comment naming the
+thing and how it was shown safe, or a guard that exits before it.
+**The node's scan knows only certain commands** (#2246). It hands the model what it found and says that a line it does not list may still delete or
+overwrite, so is the model's to judge; a guard it did not see is named "none seen". Some things it lists and never refuses by itself: a bash or sh
+`>|`, `1>|` or `2>|` to anything but `/dev/null`, since an overwrite in some folders needs no evidence (below). `git checkout -- <path>` and
+`git restore` are not in its list.
+**A guard** is an exit that runs when a check fails: `test || exit 1`, `cmd -or exit`, or an `exit` in the block such a check opens
+(`|| { echo no; exit 1; }`, `if ...; then echo no; exit 1; fi`, `if (...) { Write-Output no; exit 1 }`, an `else` too), on one line or several,
+with other plain commands before it. No guard is an exit in quoted text on one line, or one behind `&&` or `||` or in a nested `if`, loop or
+function inside the block. **A guard counts up to the end of what holds its check:** inside an `if`, `else`, `case`, `switch`, `catch` or `&&`/`||`
+block, a `( ... )`, a `$( ... )` or a pwsh `@( ... )`, only for the lines up to where that ends; a loop or a function body does not end it. A line that holds a destructive
+operation is no guard.
+**The text of `bash -c` and `sh -c`** (also `-lc`, a path or `.exe`, and nested a few deep) is read on top of the lines, at the script's own line
+numbers, with that line's evidence.
+**A text of more than one line in quotes or a heredoc** (what `ssh`, `wsl` or `bash <<'EOF'` is given) has its own guards read too. They count for
+that text's lines alone, since its exit leaves only the shell that runs it. The text is read as the shell named before it, else as the one whose
+block words it has (`then`, `fi`, `done`, `esac` for bash), so a block that ends inside it ends its guards there.
 **An overwrite in the scratch folder needs none** (#2152): `>`, `2>`, `Set-Content`, `Out-File`, a file opened to write or a program's `-o`, when
 the text shows by full path that the target is inside the scratch folder of the session that hands the script over
 (`<Claude profile>/jobs/<id>/tmp`), or inside a folder the script itself makes new in this run (`mktemp -d`, `tempfile.mkdtemp`, a `mkdir` that
@@ -3663,8 +3686,8 @@ result is taken over only when it read the same files with the same text. The fi
 - **Cache:** run and refuse verdicts are kept by SHA-256 of shell, folder and text (for a script file also its path and command; `script-reviews.json`, at most 500), so a repeat of the same
   text in the same folder makes no call. A kept refusal of a parser or of one of the node's scans is looked at again, so a fix to them frees a script.
   Beside each verdict is what it was judged under (`judged`, today a rules number, `ScriptJudged`): a kept refusal judged under other rules is
-  asked again once. A kept run judged under rules older than the last change that refuses more (the search rule, #2256) is asked again once too; an
-  overrule stands. Raise the number when the rules loosen or tighten, and the oldest a run stands under (`RunsStandFrom`) only when they tighten.
+  asked again once. A kept run judged under rules older than the last change that refuses more (the forced checkout and the text of `bash -c`,
+  #2246; the number is now 4) is asked again once too; an overrule stands. Raise the number when the rules loosen or tighten, and the oldest a run stands under (`RunsStandFrom`) only when they tighten.
   `judged` also names the scratch folders the model was told of (#2152): a kept refusal stands only for the same folders, and a kept run that had
   folders only for the same ones, so the same text from another session is reviewed again. The key and the card's detail do not hold them.
   `ScriptReviewLiveTests` asks the real model the rules' pairs (`PILOT_LIVE_CLAUDE=1`).
@@ -4006,6 +4029,108 @@ Claude Code's hooks tell the node the moment a session changes, where the agents
 working on a prompt or a tool call, waiting on a permission prompt (with its words), idle after a turn, stopped by an
 API error or a usage limit. They run in every session, interactive, `--bg` and `-p` alike.
 
+A permission prompt's Notification comes about 6 s after its PermissionRequest and keeps the call, the words and the start
+of the wait the request gave. An `AskUserQuestion` call waits on its first question's own words. Claude Code runs no hook
+when it ends a prompt by itself, so a PermissionRequest wait more than 10 s old gives way to a listing that says the
+session is busy or in a shell, and the row reads as working before the session's next hook.
+
+### How a waiting session is answered
+
+A session the node started (its row's `nodeStarted`, from the session ledger; one the node only adopted is not) has nobody
+at it, so it is answered on its card, in the watchtower's chat or from the phone through the watchtower, and no card or
+page leads into it: its card has no link, the Sessions page and the transcript's banner have no **Answer in the browser**,
+and the banner has **Show the card** instead. A person's own session keeps its link and its **Open** button.
+
+| It waits | Its card | An answer |
+| --- | --- | --- |
+| on a permission prompt or an `AskUserQuestion` call the node holds | `session-ask` (**Held prompts**) | the card's buttons |
+| on a question in words: it ended its turn with `pilot session report blocked` (a worker, a planner or any other) | `worker-waiting` or `session-waiting`, with **Answer it** | a say to it |
+| on a prompt the node holds no answer to | `worker-waiting` or `session-waiting`, with no answer | none: it ends by itself or the session is ended |
+
+**Answer it** takes words and sends them as a `say`. A session that waits by its own blocked report has ended its turn and is
+idle in the agents listing, so it is resumed with the words as an idle one is, and they are its next turn (a say relayed to
+one at a standing prompt changes nothing); one whose turn has not ended yet gets them relayed into it. The blocked report is dropped with the answer, also when the watchtower pressed
+it with the person's words, so the card does not come back. The answer is the person's: the watchtower's press is refused
+unless `--why` quotes what the person said to it in that turn, any other session's is refused, and so is one over a remote
+connection. The card's other choices and its dismissal go as before.
+
+**Held prompts** (pilot #2243). The node holds the PermissionRequest hook of a session it started and answers it with
+what the person decides, so nobody opens the session:
+
+```bash
+# <row id> is the session's row; <ask id> names the held ask
+answer-ask session/<row id> <ask id> allow | deny [words] | answer <json of question to answer> | words <own words>
+```
+
+`allow` runs the call, `deny` gives the model the words as the tool's result, and `answer` allows an `AskUserQuestion`
+with its input's own fields and an `answers` object. There is no `always`: always-allow rules are the watchtower's. It is
+the person's command (or their grant's from another node), never a session's. `words` reads the person's own words
+against the questions (one question takes them whole; several take a `question => answer` line each, or tags such as
+`1A 2B`).
+
+**The card** (`session-ask`, one per ask, subject `session/<row id>/ask/<ask id>`). Its detail names the session, its
+flight and leg, and holds the whole call uncut, or every question. A permission prompt's card stands in For you at once,
+silently, and says until when an answer surely counts (Claude Code's safety check ends its own prompt after 2 minutes);
+it moves to the ring, and to the phone, only once the prompt is 2 min 30 s old. A question rings at once. Its buttons
+are **Allow once** and **Deny it**; for one single-choice question a button per option and **Answer in your words**; for
+several questions or answers the lists a reviewer's design card has. **Dismiss** denies the ask with the words that
+nobody answers it. Answering and dismissing are the person's: the watchtower presses them only with the person's words in
+`--why`. While an ask has its card, no `worker-waiting`, `session-waiting` or stall card stands beside it, no
+investigator is started for it, and the time an investigator itself waits at one does not count toward its 45 minutes.
+A card closes when its ask is answered or its session went on; one the node merely stopped holding stays.
+
+**An answer that comes late.** Open asks, and those that ended without an answer, are kept in `session-asks.json` in the
+data folder (owner-only, and the input, which can hold a secret, goes to no log), so a restarted node knows the exact call.
+
+- **Claude Code ended the prompt itself** (its safety check, 2 minutes) or the session otherwise went on: the card closes
+  as `ended by itself at HH:MM, the session went on`. For 30 minutes an answer to that card is still taken (`pilot
+  answer`, or the watchtower with the person's words) and goes to the session as a say that says it came late.
+- **The hold is gone but the prompt still stands** (the node restarted, the 12 hour bound passed, the request was closed,
+  or a session started before the update cancelled its hook at 2 s): the card stays, and at the next look that finds the
+  session still `waiting` it says that the request ended without a decision. It rings by the same patience as a held one:
+  a permission prompt once it is 2 min 30 s old, a question at once. If a look finds that the session went on or is gone,
+  or the same session asks something else 10 s or more after it, the card closes as above.
+- **Why a plain say is not enough:** `pilot say` to a background session at a prompt reports `relayed` and the session
+  stays blocked (measured on 2.1.358). Ending its process and resuming it with the words frees it: the call reads as
+  `[Tool call interrupted: ...]` and the words are its next turn. So an answer to such an ask stops the session's process
+  and resumes it, by the same path as for an idle one, so its name, model, options and jobs stay (never end-session,
+  which cancels its jobs). Only such an answer does that; any other say to a waiting session goes as before. Dismissing
+  such a card denies the same way.
+- **A late Allow once** also lets the very same call through once: the next PermissionRequest of that session (under
+  its new id after a resume) with the same tool and byte-equal input is allowed without asking, for 30 minutes. It is
+  kept in memory only, so a node restart in between asks again.
+- **An answer that does not arrive** (the say is refused or fails) leaves the card open with the reason on it, to press
+  again; no allowance is kept.
+
+- **Held:** a PermissionRequest the node does not allow itself, from a session on the node's roster (`SessionRoster`, or
+  `PILOT_SESSION`), its subagents included, as the parent stands still meanwhile. Several asks of a session can be open at
+  once. A person's own session and the watchtower (whose prompts come over its stream) get their 204 at once.
+- **For how long:** a minute under the 12 hours that the entry's `timeout` allows, on the HTTP and the command form
+  alike; `pilot-node hook` waits that long for this event only, and every other event keeps 2 s. An install made before
+  has the 2 s timeout until setup or `hooks install` writes the new entry: Claude Code then closes the request after 2 s,
+  which ends the ask, and the prompt stays in the session. The setup check says so and offers **Replace hooks**.
+- **How it ends, once each:** answered; the request closed; a `Stop`, `StopFailure`, `UserPromptSubmit`, `SessionStart`
+  or `SessionEnd` hook of the session (not a subagent's; a `PreToolUse` is no sign, as calls run side by side); two looks
+  of the tracker in a row, each more than 10 s after the hook, that find the session unlisted, without a process or with a
+  status other than `waiting`; the bound; the node stopping, which answers every held request with 204 as it begins to
+  stop. Only an answer says anything to Claude Code: the rest are a 204, which leaves the prompt as it was.
+- **After an answer** the hooks' state says working at once, as for a call the node allows itself, unless another ask of
+  the session is still open.
+
+Measured with Claude Code 2.1.358, `claude --bg --permission-mode auto`, HTTP hooks:
+
+1. An answer after 20 s, 40 s and 390 s of holding is taken: allow runs the call, deny gives the model the message as the
+   tool result.
+2. That includes the prompt of the built-in safety check in auto mode: allow after 20 s ran the call, though the docs say
+   that Claude Code can ignore it there.
+3. The safety check's 2 minute clock runs on while the hook is held: the call was denied at 120.0 s, and Claude Code did
+   **not** close the HTTP request, so an open connection does not mean that the prompt still stands.
+4. `claude agents --json` says status `waiting` for as long as the prompt stands, held or not.
+5. PermissionRequest alone answers `AskUserQuestion` too: `decision: {behavior: allow, updatedInput: {<the input's own
+   fields>, answers: {<question text>: <label>}}}`, and the session reads as waiting meanwhile (under a PreToolUse hook
+   it reads as busy).
+6. The input has no `tool_use_id` and nothing that says which kind of prompt it is.
+
 ```bash
 pilot-node hooks install [--settings <file>] [--node-socket <path>] [--data <folder>] [--hooks-port <port>]   # default: ~/.claude/settings.json
 pilot-node hooks remove  [--settings <file>]
@@ -4014,7 +4139,8 @@ pilot-node hooks remove  [--settings <file>]
 `install` adds one handler per event (SessionStart, UserPromptSubmit, PreToolUse, PermissionRequest, Notification,
 Stop, StopFailure, SessionEnd), beside whatever hooks the file has, and a second install changes nothing; `remove`
 takes out only pilot's, of both kinds below. Every event but SessionStart is an **HTTP hook** to the node's hooks port
-(`http://127.0.0.1:47733/api/v1/hooks`, `--hooks-port`) with `Authorization: Bearer <token>`, timeout 2 s, so a hook
+(`http://127.0.0.1:47733/api/v1/hooks`, `--hooks-port`) with `Authorization: Bearer <token>`, timeout 2 s (PermissionRequest:
+12 hours, see **Held prompts**), so a hook
 starts no process: before this each tool call started one to two `pilot-node` processes, and a Bash call waited for
 one. The token is the `hook-token` file in the data folder (made on first use, owner-only on Unix) and is written
 literally in the header, not through settings' `env`, which would export it to every tool process. A running node makes
@@ -4052,7 +4178,8 @@ per turn: a stop Claude Code marks `stop_hook_active` (one a Stop hook already s
 files are still there the node rings (`stopped-uncommitted`, about the flying leg, with **Tell it to commit**, **Tell it to revert them** when every file is a tracked modification, and **Tell it to delete them** when every file is untracked); a later
 stop with the plane clean closes the ring. Commits not yet pushed are not the flying leg's own worker or ticker's to be nudged or rung for at all (#1834): its leg's finish pushes them, and `LegWatch`'s idle ladder (`IdleGrace`, its nudges, `worker-idle`) catches a worker that stopped without finishing; an open `stopped-unpushed` ring is left as it is and a push closes it. A `stopped-unpushed` ring closes once its branch is on origin, whatever pushed it: at once on the node's own push (open-pr, leg finish, early push, review start), and at the next minute sweep for any other push (by hand or from another clone), the sweep also closing the ring of a landed flight or a gone plane (#2024). A session the node has no row for or a non-current session keeps the nudge then ring, once per newest unpushed commit (a later stop at the same commits is let through and the open card stays until a push closes it; new commits start a fresh nudge then ring). With no leg flying and every leg done, a session the node started for the flight (a worker, validator, ticker or planner of any leg) is never nudged or rung for, whatever `LegCommander.OpensPrItself` says, since the node's own open-PR step (pending, or held by the start gate) or its review start pushes; any other session is let through while the node opens the PR itself, and keeps the `flight_pr` nudge then ring only while it will not (the PR is open, the flight is on the owner's hold, the node is in maintenance or does not advance flights, or someone took out the last planned leg) (pilot #2024). The ring's choice is 'Tell it once more' and never tells a worker to push. The idle ladder also waits out a running background task of the worker (the same transcript reading, the same bound) as it does a job of its own: no nudge, no ring, one Handled line. A held stop is logged and recorded with its reason, `files not committed` or `commits not pushed` (a failed job's `EndedBecause` reads `stop held: <reason>`). Three exceptions let the flying leg's own worker or ticker stop in a dirty plane with no nudge, no ring, and an open ring left as it is: a job of the leg queued or running (#1533), one that ended during the session's current turn (since its previous stop) whose end is relayed to the session or still to be told (#1705), or a Claude Code background task of the session's own (a `run_in_background` Bash or PowerShell, a Monitor) that its transcript shows started and not ended (#1834): the node reads the transcript by offset (`BackgroundTasks`), a task's `<task-notification>` with a status or a successful `TaskStop` ends it, and it counts as live work for 15 minutes from its start (a Monitor's own timeout when shorter), so a task a crash left without a notification holds nothing for long. Only a plane the node flies counts, not Claude Code's own worktrees beside
 it under `.claude/worktrees`; every other session, a subagent and any other event get no answer. This is why Stop's
-handler is not `async`: Claude Code never reads an async hook's output. It waits for the node at most 2 s, and no
+handler is not `async`: Claude Code never reads an async hook's output. It waits for the node at most 2 s (a
+PermissionRequest longer, see **Held prompts**), and no
 node, a slow one or a hook it cannot read prints nothing, which lets the stop through.
 
 **The merge guard: merges lead back to the node.** `pilot-node merge-guard` is a second hook, installed user-wide by

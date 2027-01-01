@@ -2,6 +2,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Pilot.Contracts;
+using Pilot.Node.Sessions;
 
 namespace Pilot.Node;
 
@@ -25,7 +26,7 @@ public static class HookCommands
     /// <summary>
     /// Events whose handler runs in step with the session rather than async: Claude Code reads an async hook's output
     /// never, so a Stop the node holds, or a permission it allows, only counts when the session waits for the answer. It waits at most
-    /// <see cref="HookBudget"/>.
+    /// <see cref="HookBudget"/>, but for a PermissionRequest (<see cref="TimeoutOf"/>).
     /// </summary>
     private static readonly HashSet<string> Answered = ["Stop", "PermissionRequest"];
 
@@ -40,6 +41,26 @@ public static class HookCommands
     private static readonly TimeSpan HookBudget = TimeSpan.FromSeconds(2);
 
     /// <summary>
+    /// How long Claude Code may wait for the hook of <paramref name="name"/>: <see cref="HookBudget"/>, but for a PermissionRequest
+    /// <see cref="SessionAsks.HookTimeout"/>, as the node holds it until the person answers (pilot #2243).
+    /// </summary>
+    private static TimeSpan TimeoutOf(string name) => name == "PermissionRequest" ? SessionAsks.HookTimeout : HookBudget;
+
+    /// <summary>How long <c>pilot-node hook</c> waits for the node's answer to <paramref name="hook"/>: <paramref name="usual"/>, but for a PermissionRequest.</summary>
+    internal static TimeSpan WaitFor(ReadOnlyMemory<byte> hook, TimeSpan usual)
+    {
+        try
+        {
+            using var read = JsonDocument.Parse(hook);
+            return ClaudeAgentsJson.Text(read.RootElement, "hook_event_name") is "PermissionRequest" ? SessionAsks.HookTimeout : usual;
+        }
+        catch (JsonException)
+        {
+            return usual;
+        }
+    }
+
+    /// <summary>
     /// <c>pilot-node hook [--node-socket &lt;path&gt;]</c>: posts stdin to the node and returns 0, whatever happened. A hook
     /// runs inside every session on the machine, so it is fail-open by rule: no node, a slow node or a bad payload costs
     /// the session nothing, and it prints nothing, since a SessionStart hook's output would land in the model's context.
@@ -48,7 +69,8 @@ public static class HookCommands
     /// <paramref name="stdout"/> for Claude Code to read.
     /// </summary>
     /// <param name="budget">How long it waits for the node: <see cref="HookBudget"/> unless a test, which must not depend on how
-    /// busy the machine is, gives it more (StopGateTests waited past 2 s on a loaded machine and read no decision).</param>
+    /// busy the machine is, gives it more (StopGateTests waited past 2 s on a loaded machine and read no decision). A
+    /// PermissionRequest waits <see cref="SessionAsks.HookTimeout"/> (no node still returns at once).</param>
     public static async Task<int> HookAsync(string? socket, Stream stdin, TextWriter stdout, TimeSpan? budget = null)
     {
         var wait = budget ?? HookBudget;
@@ -57,6 +79,9 @@ public static class HookCommands
             using var limit = new CancellationTokenSource(wait);
             using var body = new MemoryStream();
             await stdin.CopyToAsync(body, limit.Token);
+            // The node holds a PermissionRequest until the person answers: that one hook waits as long as Claude Code does.
+            wait = WaitFor(body.ToArray(), wait);
+            limit.CancelAfter(wait);
             using var handler = NodeSocket.CreateHandler(NodeSocket.Resolve(socket));
             using var http = new HttpClient(handler) { BaseAddress = NodeSocket.BaseAddress, Timeout = wait };
             using var content = new ByteArrayContent(body.ToArray());
@@ -146,6 +171,26 @@ public static class HookCommands
         return Equivalent(settings, updated) ? settings : updated;
     }
 
+    /// <summary>
+    /// Whether <paramref name="settings"/> lack nothing of what <see cref="Install"/> writes but the PermissionRequest entry's timeout: an
+    /// install made before the node held prompts (pilot #2243), whose requests Claude Code closes after seconds.
+    /// </summary>
+    public static bool OnlyHoldsTooShort(string settings, string nodePath, string? socket, int port = 0, string? token = null)
+    {
+        const string Held = "PermissionRequest";
+        var root = Parse(settings);
+        if (root["hooks"] is not JsonObject hooks || hooks[Held] is not JsonArray entries)
+        {
+            return false;
+        }
+        foreach (var handler in entries.OfType<JsonObject>().Select(e => e["hooks"]).OfType<JsonArray>().SelectMany(a => a).Where(IsOurs).OfType<JsonObject>())
+        {
+            handler["timeout"] = (int)TimeoutOf(Held).TotalSeconds;
+        }
+        var held = Write(root);
+        return !Equivalent(settings, held) && ReferenceEquals(Install(held, nodePath, socket, port, token), held);
+    }
+
     /// <summary><paramref name="settings"/> without pilot's hooks, an event left with none dropped, and nothing else touched.</summary>
     public static string Remove(string settings)
     {
@@ -196,7 +241,7 @@ public static class HookCommands
                 ["type"] = "http",
                 ["url"] = HooksUrl(port, NodeWire.HooksRoute),
                 ["headers"] = new JsonObject { ["Authorization"] = "Bearer " + token },
-                ["timeout"] = (int)HookBudget.TotalSeconds,
+                ["timeout"] = (int)TimeoutOf(name).TotalSeconds,
             };
             var httpEntry = new JsonObject();
             if (Matched.Contains(name))
@@ -219,7 +264,7 @@ public static class HookCommands
             ["type"] = "command",
             ["command"] = nodePath,
             ["args"] = args,
-            ["timeout"] = 10,
+            ["timeout"] = name == "PermissionRequest" ? (int)SessionAsks.HookTimeout.TotalSeconds : 10,
         };
         if (!Answered.Contains(name))
         {

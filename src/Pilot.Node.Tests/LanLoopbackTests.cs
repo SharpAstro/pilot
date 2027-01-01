@@ -1,6 +1,5 @@
 using System.Net;
 using System.Net.NetworkInformation;
-using System.Net.Sockets;
 using Microsoft.Extensions.DependencyInjection;
 using Pilot.Commands;
 using Pilot.Contracts;
@@ -17,13 +16,6 @@ namespace Pilot.Node.Tests;
 public sealed class LanLoopbackTests
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
-
-    private static int FreePort()
-    {
-        using var listener = new TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-        return ((IPEndPoint)listener.LocalEndpoint).Port;
-    }
 
     [Theory]
     [InlineData("on", true)]
@@ -74,7 +66,7 @@ public sealed class LanLoopbackTests
     [Fact]
     public async Task ANodeSoStartedListensOnLoopbackOnlyAndAnswersOnIt()
     {
-        var port = FreePort();
+        var port = TestPorts.Free();
         await using var node = await NodeHarness.StartAsync(Ct, lanPort: port);
 
         node.Options.LanLoopbackOnly.ShouldBeTrue();
@@ -88,7 +80,7 @@ public sealed class LanLoopbackTests
     [Fact]
     public async Task NoLanDiscoveryIsRegistered()
     {
-        await using var node = await NodeHarness.StartAsync(Ct, lanPort: FreePort(), lanAnnounce: true);
+        await using var node = await NodeHarness.StartAsync(Ct, lanPort: TestPorts.Free(), lanAnnounce: true);
 
         // Asked to announce, a loopback-only node still starts no discovery (it would also fail NetworkBinds.Check in a test process).
         node.App.Services.GetService<LAN.Lib.LanDiscovery>().ShouldBeNull();

@@ -6,8 +6,8 @@ namespace Pilot.Node.Flights;
 /// <summary>
 /// The node's watch on every flying leg's worker, the reason v2 exists: a flight never derails silently. A worker the
 /// usage limit stopped is resumed once the limit resets; one that went idle with its leg unfinished is nudged, and rung
-/// for when nudging did not help; one that waits on a person, failed, or never showed up is rung for at once. Every
-/// such card closes by itself when the worker is working again, and a go-around or a finished leg closes them too.
+/// for when nudging did not help; one that waits on a person, failed, or never showed up is rung for at once (a
+/// permission prompt only past <see cref="LegWatch.PromptPatience"/>). Every such card closes by itself when the worker is working again, and a go-around or a finished leg closes them too.
 /// </summary>
 /// <remarks>
 /// What it has resumed and nudged is kept in memory only: a node restarted mid-flight may nudge a worker once more than
@@ -177,6 +177,17 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
     /// </summary>
     public TimeSpan CardAfter { get; init; } = TimeSpan.FromMinutes(2);
 
+    /// <summary>
+    /// How long a worker's permission prompt stands before it rings. Claude Code's built-in safety check (a removal it cannot read)
+    /// denies its own prompt after 2 minutes and the worker goes on (measured on 2.1.358: 120.0 s after the prompt). An ask rule's
+    /// prompt has no limit, but the PermissionRequest hook's input does not say which kind a prompt is, so every one gets those
+    /// 2 minutes and a margin. A question to the person rings at the first look.
+    /// </summary>
+    public TimeSpan PromptPatience { get; init; } = TimeSpan.FromSeconds(150);
+
+    /// <summary>The cards of held asks, which this watch rings once they have outlasted <see cref="PromptPatience"/>; null in a test with none.</summary>
+    public SessionAskCards? AskCards { get; set; }
+
     /// <summary>How many times one worker is nudged before the watch rings instead.</summary>
     public int MaxNudges { get; init; } = 2;
 
@@ -258,6 +269,7 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
         }
         // A leg left flying on a landed flight (by a landing of an earlier version, or any path that lands without ending its legs) ends here.
         state.EndFlyingLegsOfLanded();
+        AskCards?.Look(now, PromptPatience);
         // A reboot request that stands (#916): every ladder below nudges, restarts or rings a session the request just ended, so none runs.
         if (Gate?.Reboot?.Stands == true)
         {
@@ -276,6 +288,7 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
         LookAtHeldFinishes(now, cancellationToken);
         await LookAtStaleLegsAsync(now, cancellationToken);
         await LookAtPlannersAsync(sessions, now, cancellationToken);
+        var asking = SessionAskCards.Asking(state.Cards(openOnly: true));
         foreach (var leg in LegsInPlay().Where(l => l.State == LegState.Flying && l.WorkerJob is not null))
         {
             if (OnHold(leg.Flight))
@@ -294,6 +307,12 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
             if (leg.TickerJob is not null)
             {
                 await LookAtTickerAsync(leg, sessions, now, cancellationToken);
+                continue;
+            }
+            // A worker whose ask has a card of its own (#2243) is at that card: no other card says it waits or has stopped.
+            if (asking.Contains(workerJob))
+            {
+                state.CloseCardsAbout(subject, "it is answered on its card", Kinds);
                 continue;
             }
             // A session that owns a job queued or running by its own row id has plainly started (it ran the command that made the job), whatever
@@ -370,18 +389,31 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
                     {
                         break;
                     }
+                    // A permission prompt may still end by itself: nothing is raised until it has outlasted Claude Code's own limit. One
+                    // with no time to it (no hook told of it) rings at once.
+                    var prompt = IsPermissionPrompt(worker);
+                    if (prompt && worker.WaitingSince is { } asked && Quiet(now, asked) < PromptPatience)
+                    {
+                        break;
+                    }
+                    // What a ring says of the wait's end: the worker cannot go on past a question, while a prompt may end by itself. Nobody is sent
+                    // into a session the node started (#2243): a question in words is answered on the card, and a prompt it holds no answer to is not.
+                    var where = Where(worker);
+                    var held = !prompt ? null
+                        : worker.WaitingSince is { } stood ? $"the prompt has stood {Ago(now, stood)} and outlasted Claude Code's own limit{where.Prompt}"
+                        : $"the prompt waits for an answer{where.Waiting}";
                     // A real question keeps its own words; a permission prompt is said by the call it asks leave for, when that is known.
                     await NotePlaneAsync(leg, cancellationToken, Waiting);
                     if (WantedCall(leg, worker) is { } wants)
                     {
                         Ring(leg, Waiting, $"{Name(leg)}'s worker wants to {wants}",
-                            $"it wants to {wants}; it cannot go on until the prompt is answered in its own session ({PlaneState(leg)})", worker,
+                            $"it wants to {wants}; {held ?? "it cannot go on until it is answered" + where.Waiting} ({PlaneState(leg)})", worker,
                             lead: $"The worker of {Name(leg)} wants to {wants}.", cause: WaitCause(worker, wants));
                         break;
                     }
                     var asks = worker.WaitingFor is { Length: > 0 } what ? what : "a question or a permission";
                     Ring(leg, Waiting, $"{Name(leg)}'s worker waits on you for {Clip(asks)}",
-                        $"{asks}; the worker cannot go on until it is answered in its own session ({PlaneState(leg)})", worker, cause: WaitCause(worker, asks));
+                        $"{asks}; {held ?? "the worker cannot go on until it is answered" + where.Waiting} ({PlaneState(leg)})", worker, cause: WaitCause(worker, asks));
                     break;
                 case SessionState.Failed:
                     // A worker that died while its finish is the node's to run, or while work of its own is open, is not failed in a way that
@@ -1388,6 +1420,16 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
     private static bool AsksThePerson(SessionRow worker) =>
         worker.WaitingFor?.Contains('?') == true || worker.Asking is not null || worker.WaitingFor == SessionStates.BlockedWaitingFor;
 
+    /// <summary>
+    /// Whether a Waiting worker sits at a permission prompt, not at a question or a report of its own: it names a call it asks leave
+    /// for, or what it waits on is a permission.
+    /// </summary>
+    private static bool IsPermissionPrompt(SessionRow worker) =>
+        worker.Reported != ReportBook.Blocked
+        && worker.WaitingFor?.Contains('?') != true
+        && worker.WaitingFor != SessionStates.BlockedWaitingFor
+        && (worker.Asking is not null || worker.WaitingFor?.Contains("permission", StringComparison.OrdinalIgnoreCase) == true);
+
     /// <summary>The words for what a worker waits on, used in the outcome of the card closed for it.</summary>
     private static string DescribeOwnWait(OwnWait wait) => wait switch
     {
@@ -1667,13 +1709,14 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
     private void LookAtWaiting(SessionRow[] sessions, DateTimeOffset now)
     {
         var workers = state.Legs().Where(l => l.State == LegState.Flying && l.WorkerJob is not null).Select(l => l.WorkerJob).ToHashSet(StringComparer.Ordinal);
-        var waiting = sessions.Where(s => s is { State: SessionState.Waiting, Gone: false, ApiError: null, Archived: false } && !workers.Contains(s.Id))
-            .ToDictionary(s => Verbs.SessionTarget(s.Id), StringComparer.Ordinal);
         var cards = state.Cards();
+        var asking = SessionAskCards.Asking(cards);
+        var waiting = sessions.Where(s => s is { State: SessionState.Waiting, Gone: false, ApiError: null, Archived: false } && !workers.Contains(s.Id) && !asking.Contains(s.Id))
+            .ToDictionary(s => Verbs.SessionTarget(s.Id), StringComparer.Ordinal);
         foreach (var card in cards.Where(c => c.State == CardState.Open && c.Kind == CardKinds.SessionWaiting && !waiting.ContainsKey(c.Subject)))
         {
             var row = sessions.FirstOrDefault(s => Verbs.SessionTarget(s.Id) == card.Subject);
-            state.CloseCardsAbout(card.Subject, row is null ? "the session is gone" : row.Gone ? "its process is gone" : "it stopped waiting", CardKinds.SessionWaiting);
+            state.CloseCardsAbout(card.Subject, row is null ? "the session is gone" : row.Gone ? "its process is gone" : asking.Contains(row.Id) ? "it is answered on its card" : "it stopped waiting", CardKinds.SessionWaiting);
         }
         foreach (var (subject, session) in waiting)
         {
@@ -1697,16 +1740,23 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
                 state.CloseCardsAbout(subject, "it has waited over " + Waited.Say(RingAfter) + ", so it rings", CardKinds.SessionWaiting);
             }
             var age = session.WaitingSince is { } started ? $" · since {Waited.Say(now - started)}" : "";
+            // A session the node started has no link into it (#2243): it is answered on this card, in words when it asked in words.
+            var nodeStarted = session.NodeStarted == true;
+            var link = nodeStarted ? null : session.RemoteControlUrl;
+            var answer = nodeStarted && SessionMessenger.AsksInWords(session) ? new[] { AnswerChoice(session) } : [];
+            var summary = !nodeStarted ? null
+                : answer.Length > 0 ? "A session the node started asks you a question. Your answer on this card reaches it as its next turn, and the card closes once it works."
+                : "A session the node started waits at a prompt the node holds no answer to. It ends by itself at Claude Code's limit, or end the session.";
             // The same words as a leg's worker gets: the call it asks leave for, unless it asks a real question.
             var wants = session.WaitingFor?.Contains('?') == true ? null : PermissionAsks.FromAsking(session.Asking);
             if (wants is not null)
             {
                 state.RaiseCard(rings ? CardBin.Ring : CardBin.ForYou, CardKinds.SessionWaiting, subject, $"{session.Name} wants to {wants}{age}",
-                    "answering in its own session lets it go on with the call", link: session.RemoteControlUrl, cause: cause);
+                    nodeStarted ? null : "answering in its own session lets it go on with the call", answer, link: link, summary: summary, cause: cause);
                 continue;
             }
             var what = session.WaitingFor is { Length: > 0 } w ? w : "a question or a permission";
-            state.RaiseCard(rings ? CardBin.Ring : CardBin.ForYou, CardKinds.SessionWaiting, subject, $"{session.Name} waits on {what}{age}", session.Asking, link: session.RemoteControlUrl, cause: cause);
+            state.RaiseCard(rings ? CardBin.Ring : CardBin.ForYou, CardKinds.SessionWaiting, subject, $"{session.Name} {(answer.Length > 0 ? "asks you:" : "waits on")} {what}{age}", answer.Length > 0 ? session.WaitingFor : session.Asking, answer, link: link, summary: summary, cause: cause);
         }
     }
 
@@ -2856,6 +2906,12 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
         return (ended is { } e && e > card.At) || (worker.PersonPromptAt is { } p && p > card.At) ? null : card;
     }
 
+    // Where a waiting worker is answered, as the words after "answered" and after a prompt's age (#2243).
+    private static (string Waiting, string Prompt) Where(SessionRow worker) =>
+        worker.NodeStarted != true ? (" in its own session", ", so answer it in its own session")
+        : SessionMessenger.AsksInWords(worker) ? (" on this card", ", so answer it on this card")
+        : ("", ", and the node holds no answer to it");
+
     private void Ring(LegRow leg, string kind, string title, string? detail, SessionRow? worker = null, string? lead = null, string? cause = null)
     {
         // A leg of a landed flight raises no card, whichever path got here.
@@ -2870,12 +2926,14 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
         }
         var choices = Choices(leg, worker, kind);
         // What the next worker runs on is for the detail, not the button that starts it.
-        var card = state.RaiseCard(CardBin.Ring, kind, Subject(leg), title, detail is null ? null : detail + NextWorker(leg, detail), choices, summary: RingSummary(leg, kind, choices, lead), cause: cause);
+        var nodeStarted = worker?.NodeStarted == true;
+        var card = state.RaiseCard(CardBin.Ring, kind, Subject(leg), title, detail is null ? null : detail + NextWorker(leg, detail), choices, summary: RingSummary(leg, kind, choices, lead, nodeStarted), cause: cause);
         // An open card of this kind and subject comes back unchanged, so one raised before Claude Code refused the resume still carries the
         // say to a worker that can no longer be resumed (#1766): it loses the button and its summary follows the choices.
-        if (card.State == CardState.Open && card.Choices.Any(c => c.Verb == Verbs.Say) && choices.All(c => c.Verb != Verbs.Say))
+        if (card.State == CardState.Open && card.Choices.Any(c => c.Verb == Verbs.Say) != choices.Any(c => c.Verb == Verbs.Say)
+            && (card.Choices.Any(c => c.Verb == Verbs.Say) || kind == Waiting))
         {
-            state.UpdateCard(card.Id, card.Title, card.Detail, choices, card.Link, summary: RingSummary(leg, kind, choices, lead));
+            state.UpdateCard(card.Id, card.Title, card.Detail, choices, card.Link, summary: RingSummary(leg, kind, choices, lead, nodeStarted));
         }
     }
 
@@ -2883,7 +2941,7 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
     /// What a stall ring says, built from the kind and the choices the card really carries: the say to the worker is named only when
     /// the card has one (a waiting or missing worker gets the fresh start alone). It never repeats a button's own words (#797 rule 5).
     /// </summary>
-    internal static string RingSummary(LegRow leg, string kind, IReadOnlyList<CardChoice> choices, string? lead = null)
+    internal static string RingSummary(LegRow leg, string kind, IReadOnlyList<CardChoice> choices, string? lead = null, bool nodeStarted = false)
     {
         var what = Name(leg);
         var say = choices.FirstOrDefault(c => c.Verb == Verbs.Say)?.Label;
@@ -2895,13 +2953,29 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
         return kind switch
         {
             Stopped => $"{lead ?? $"The worker of {what} was stopped by the API and no reset time is known."} {then}",
-            Waiting => $"{lead ?? $"The worker of {what} waits on you for an answer."} Answering in its own session lets this worker go on with the call; a fresh start stops this one and starts another on the leg from the branch.",
+            Waiting => $"{lead ?? $"The worker of {what} waits on you for an answer."} {WaitingAnswer(choices, nodeStarted)}a fresh start stops this one and starts another on the leg from the branch.",
             Failed => $"The worker of {what} failed. {then}",
             Missing => $"The worker of {what} never showed up. {then}",
             Idle => $"The worker of {what} stopped with its leg unfinished. {then}",
             _ => $"The worker of {what} stalled. {then}",
         };
     }
+
+    private static string WaitingAnswer(IReadOnlyList<CardChoice> choices, bool nodeStarted) =>
+        choices.Any(c => c.Verb == Verbs.Say) ? "Your answer on this card reaches this worker as its next turn; "
+        : nodeStarted ? "There is no answer to give here; "
+        : "Answering in its own session lets this worker go on with the call; ";
+
+    /// <summary>The button that answers a waiting session in words (#2243).</summary>
+    internal const string AnswerLabel = "Answer it";
+
+    /// <summary>Whether <paramref name="choice"/> of <paramref name="card"/> is the answer in words to a question a session asked in words (#2243): the person's to give.</summary>
+    internal static bool IsAnswerInWords(CardRow card, CardChoice choice) =>
+        card.Kind is CardKinds.SessionWaiting or Waiting && choice is { Verb: Verbs.Say, AsksFor: not null } && choice.Target.StartsWith(Verbs.SessionTargetPrefix, StringComparison.Ordinal);
+
+    /// <summary>The words' choice of a session the node started that asks in words: a say to it, which is its next turn.</summary>
+    private static CardChoice AnswerChoice(SessionRow session) =>
+        new() { Label = AnswerLabel, Verb = Verbs.Say, Target = Verbs.SessionTarget(session.Id), AsksFor = "Your answer" };
 
     /// <summary>The button that nudges an idle worker to finish its leg or say why not.</summary>
     private const string NudgeLabel = "Nudge the worker";
@@ -2911,7 +2985,7 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
 
     /// <summary>
     /// A say to the worker when there is one to say it to (a nudge for an idle one, a carry on otherwise), and a go-around, which starts a
-    /// fresh one; a waiting worker is answered in its own session, so it gets the go-around only. The buttons say only what they do: why the
+    /// fresh one; a waiting worker gets the go-around, and an answer in words when the node started it and it asks in words (#2243). The buttons say only what they do: why the
     /// last worker is let go, and what the next one runs on, are in the card's detail.
     /// </summary>
     private CardChoice[] Choices(LegRow leg, SessionRow? worker, string kind)
@@ -2924,9 +2998,10 @@ public sealed partial class LegWatch(NodeState state, Func<CommandRequest, Cance
             Args = [$"the last worker stalled ({worker?.ApiError ?? worker?.State.ToString().ToLowerInvariant() ?? "never showed up"})"],
         };
         // A worker Claude Code refused to resume for its missing saved state cannot be told anything (#1766): the fresh start only, as for no worker.
-        if (worker is null || worker.State == SessionState.Waiting || Ledger?.IsResumeRefused([worker.SessionId, worker.Id, .. worker.EarlierSessionIds ?? []]) == true)
+        var refused = worker is not null && Ledger?.IsResumeRefused([worker.SessionId, worker.Id, .. worker.EarlierSessionIds ?? []]) == true;
+        if (worker is null || worker.State == SessionState.Waiting || refused)
         {
-            return [goAround];
+            return worker is { NodeStarted: true } && !refused && SessionMessenger.AsksInWords(worker) ? [AnswerChoice(worker), goAround] : [goAround];
         }
         var nudge = kind == Idle;
         var text = nudge ? Nudge(leg) : "Carry on with your leg from where you left off.";

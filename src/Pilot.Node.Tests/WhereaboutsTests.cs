@@ -35,7 +35,7 @@ public sealed class WhereaboutsTests : IAsyncLifetime
     public async ValueTask InitializeAsync()
     {
         HeldGrants.ForgetNames();
-        _node = await NodeHarness.StartAsync(Ct, lanPort: PairedTestMachine.FreePort(), machine: "SE7");
+        _node = await NodeHarness.StartAsync(Ct, lanPort: TestPorts.Free(), machine: "SE7");
         Environment.SetEnvironmentVariable("PILOT_CLIENT_GRANTS", _de7.Held);
         Environment.SetEnvironmentVariable(SshNodeFile.EnvironmentVariable, Path.Combine(_de7.Folder, "ssh-nodes.json"));
     }

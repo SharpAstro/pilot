@@ -1,6 +1,5 @@
 using System.Diagnostics;
 using System.Net;
-using System.Net.Sockets;
 using Pilot.Contracts;
 using Pilot.Node.Flights;
 using Pilot.Node.Tests.Sessions;
@@ -34,13 +33,6 @@ public sealed class AttachmentTests : IAsyncDisposable
         {
             TestDirs.DeleteTree(_plane);
         }
-    }
-
-    private static int FreePort()
-    {
-        using var listener = new TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-        return ((IPEndPoint)listener.LocalEndpoint).Port;
     }
 
     private string Shot(string name = "shot.png", byte[]? bytes = null)
@@ -145,7 +137,7 @@ public sealed class AttachmentTests : IAsyncDisposable
     [Fact]
     public async Task ALanRequestWithoutAGrantIsRefusedAndOneWithAGrantIsServed()
     {
-        var port = FreePort();
+        var port = TestPorts.Free();
         var node = await NodeWithLegAsync(port);
         await AddAsync(node, "flight/TIA1/parser", Shot(), "The shot");
         var id = node.State.Legs("TIA1").Single().Artifacts.Single().Attachment.ShouldNotBeNull();

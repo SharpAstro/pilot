@@ -20,6 +20,10 @@ public sealed class RemoteAuditTests : IDisposable
         No = 0, At = default, Kind = RemoteAuditKinds.Request, Device = "LE1", Key = "a1b2 c3d4", What = what, Sent = "GET /api/v1/sessions", Result = result, Why = why,
     };
 
+    private static RemoteAuditEntry Connected(string device) => Request("Connected") with { Kind = RemoteAuditKinds.Connect, Device = device, Sent = null };
+
+    private static RemoteAuditEntry Disconnected(string device, long no) => Request("Disconnected") with { Kind = RemoteAuditKinds.Disconnect, Device = device, Sent = null, Of = no };
+
     private static RemoteAuditEntry Change(string what) => new() { No = 0, At = default, Kind = RemoteAuditKinds.Change, What = what, Result = RemoteAuditResults.Changed };
 
     private string FileOf(string month) => Path.Combine(_folder, "audit", $"remote-{month}.jsonl");
@@ -104,18 +108,57 @@ public sealed class RemoteAuditTests : IDisposable
     [InlineData("tablet", null, "Tried to connect")]
     [InlineData("NOT PAIRED", null, "Tried to connect")]
     [InlineData(null, "refused", "Tried to connect,Merge PIL12")]
-    [InlineData(null, "change", "Remote connections switched on")]
+    [InlineData(null, "change", "SE1 paired,Remote connections switched on")]
+    [InlineData("the fleet", null, "SE1 paired")]
+    [InlineData("helper", null, "Remote connections switched on")]
     [InlineData("pil12", "refused", "Merge PIL12")]
     [InlineData("nothing like it", null, "")]
     public void ItIsSearched(string? search, string? only, string found)
     {
         var audit = New();
-        audit.Write(Change("Remote connections switched on"));
+        audit.Write(Change("Remote connections switched on") with { By = "helper" });
+        audit.Write(Change("SE1 paired") with { Doer = RemoteAuditDoers.Fleet });
         audit.Write(Request("Viewed the sessions"));
         audit.Write(Request("Merge PIL12", RemoteAuditResults.Failed));
         audit.Write(Request("Tried to connect", RemoteAuditResults.Refused, "it is not paired with DU1") with { Kind = RemoteAuditKinds.Connect, Device = "Kitchen tablet" });
 
         audit.Read(search: search, only: only).Entries.Select(e => e.What).ShouldBe(found.Split(',', StringSplitOptions.RemoveEmptyEntries));
+    }
+
+    [Fact]
+    public void ItKnowsWhichConnectionsHaveNoEnd()
+    {
+        var audit = New();
+        var (first, second, other) = (audit.Write(Connected("LE1")), audit.Write(Connected("LE1")), audit.Write(Connected("PX9")));
+        // One that was not let in is no connection.
+        audit.Write(Connected("tablet") with { Result = RemoteAuditResults.Refused });
+        audit.WithoutEnd.Select(e => (e.No, e.Device)).ShouldBe([(first, "LE1"), (second, "LE1"), (other, "PX9")]);
+
+        audit.Write(Disconnected("LE1", second));
+        audit.WithoutEnd.Select(e => e.No).ShouldBe([first, other]);
+
+        // So does another node on these files, a month later.
+        _time.Pass(TimeSpan.FromDays(31));
+        var next = New();
+        next.WithoutEnd.Select(e => e.No).ShouldBe([first, other]);
+        next.Write(Disconnected("LE1", first));
+        next.WithoutEnd.Select(e => e.No).ShouldBe([other]);
+        New().WithoutEnd.Select(e => e.No).ShouldBe([other]);
+    }
+
+    [Fact]
+    public void AnEndCountsWhateverTheClockSaid()
+    {
+        var audit = New();
+        _time.Pass(TimeSpan.FromDays(31));
+        var no = audit.Write(Connected("LE1"));
+        // Set right in between: the end is in the file of a month before that of its beginning.
+        _time.Pass(TimeSpan.FromDays(-31));
+
+        audit.Write(Disconnected("LE1", no));
+
+        File.ReadAllLines(FileOf("2026-12")).ShouldHaveSingleItem().ShouldContain("Disconnected");
+        New().WithoutEnd.ShouldBeEmpty();
     }
 
     [Fact]

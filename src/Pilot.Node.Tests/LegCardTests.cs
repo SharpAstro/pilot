@@ -138,7 +138,7 @@ public sealed class LegCardTests
 
         var card = Open().ShouldHaveSingleItem();
         card.Title.ShouldBe("TIA1/parser's worker waits on you for permission to run rm -rf build");
-        card.Detail.ShouldStartWith("permission to run rm -rf build; the worker cannot go on until it is answered in its own session");
+        card.Detail.ShouldStartWith("permission to run rm -rf build; the prompt waits for an answer in its own session");
         card.Choices.Select(c => c.Label).ShouldBe([Verbs.RestartWorker]);
     }
 
@@ -165,7 +165,7 @@ public sealed class LegCardTests
         var card = Open().ShouldHaveSingleItem();
         card.Title.ShouldBe(title);
         card.Detail.ShouldNotBeNull().ShouldStartWith(title["TIA1/parser's worker ".Length..].Insert(0, "it ") + ";");
-        card.Detail.ShouldContain("answered in its own session");
+        card.Detail.ShouldContain("the prompt waits for an answer in its own session");
         var summary = card.Summary.ShouldNotBeNull();
         summary.ShouldContain("Answering in its own session lets this worker go on with the call");
         summary.ShouldContain("stops this one and starts another on the leg from the branch");

@@ -22,13 +22,6 @@ public sealed class SshNodesCliTests
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private static int FreePort()
-    {
-        using var listener = new TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-        return ((IPEndPoint)listener.LocalEndpoint).Port;
-    }
-
     /// <summary>The in-process stand-in for <c>ssh -L</c>: listens on the entry's local port and copies bytes both ways to the far node's port; ending it closes both sides.</summary>
     private sealed class RelayLauncher(int farPort) : ITunnelLauncher
     {
@@ -199,12 +192,12 @@ public sealed class SshNodesCliTests
             var folder = Path.Combine(Path.GetTempPath(), "p2t", "ssh-" + Guid.NewGuid().ToString("N")[..8]);
             Directory.CreateDirectory(folder);
             Environment.SetEnvironmentVariable(SshNodeFile.EnvironmentVariable, Path.Combine(folder, "ssh-nodes.json"));
-            var farPort = FreePort();
+            var farPort = TestPorts.Free();
             var far = await NodeHarness.StartAsync(Ct, lanPort: farPort, machine: farName, onTheNetwork: farOnTheNetwork);
             var relay = new RelayLauncher(relayTo ?? farPort);
             var home = await NodeHarness.StartAsync(Ct, tunnelLauncher: relay);
             Environment.SetEnvironmentVariable("PILOT_CLIENT_GRANTS", TokensOf(home));
-            return new Rig(folder, home, far, relay, FreePort());
+            return new Rig(folder, home, far, relay, TestPorts.Free());
         }
 
         public async Task<(int Exit, string Output)> CliAsync(params string[] args)
@@ -417,7 +410,7 @@ public sealed class SshNodesCliTests
         await using var rig = await Rig.StartAsync();
         var (added, text) = await rig.AddPairedAsync("VM1", "me@vm1");
         added.ShouldBe(0, text);
-        await using var other = await NodeHarness.StartAsync(Ct, lanPort: FreePort(), machine: "VM1");
+        await using var other = await NodeHarness.StartAsync(Ct, lanPort: TestPorts.Free(), machine: "VM1");
         await using var heard = new RecordingRelay(other.Options.LanPort);
 
         var (exit, said) = await rig.CliAsync("--node", heard.Endpoint, "note", "for the first VM1 only");

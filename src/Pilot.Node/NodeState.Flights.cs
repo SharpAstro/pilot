@@ -181,6 +181,21 @@ public sealed partial class NodeState
         }
     }
 
+    /// <summary>
+    /// Gives <paramref name="read"/> every leg, in no order and with no copy of them all (<see cref="Legs"/> makes a sorted one). Called under the
+    /// node's lock, so <paramref name="read"/> takes no lock and asks the state nothing.
+    /// </summary>
+    internal void EachLeg(Action<LegRow> read)
+    {
+        lock (_gate)
+        {
+            foreach (var leg in _legs.Values)
+            {
+                read(leg);
+            }
+        }
+    }
+
     /// <summary>Adds a leg, or replaces the one of its flight and name; an unchanged row makes no delta.</summary>
     public void PutLeg(LegRow leg)
     {

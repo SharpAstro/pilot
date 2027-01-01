@@ -19,16 +19,7 @@ public sealed class OwnUserOnlyTests
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    internal static (int Mcp, int Hooks) FreePorts()
-    {
-        var (first, second) = (new TcpListener(IPAddress.Loopback, 0), new TcpListener(IPAddress.Loopback, 0));
-        first.Start();
-        second.Start();
-        var ports = (((IPEndPoint)first.LocalEndpoint).Port, ((IPEndPoint)second.LocalEndpoint).Port);
-        first.Stop();
-        second.Stop();
-        return ports;
-    }
+    internal static (int Mcp, int Hooks) FreePorts() => (TestPorts.Free(), TestPorts.Free());
 
     /// <summary>Posts as a session does, with the token of its configuration, over a connection of its own; the status, or null when the node took none.</summary>
     internal static async Task<HttpStatusCode?> PostAsync(int port, string route, string token, string body)

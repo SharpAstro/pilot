@@ -1,5 +1,3 @@
-using System.Net;
-using System.Net.Sockets;
 using Pilot.Commands;
 using Pilot.Contracts;
 using Shouldly;
@@ -28,19 +26,12 @@ public sealed class HeldGrantsTests : IDisposable
         _machine.Dispose();
     }
 
-    private static int FreePort()
-    {
-        using var listener = new TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-        return ((IPEndPoint)listener.LocalEndpoint).Port;
-    }
-
     private static CommandRequest Note(string text) => new() { Verb = Verbs.Note, Target = Verbs.NodeTarget, Args = [text], Who = "tests" };
 
     [Fact]
     public async Task APairedNodeIsFoundAtANewAddressOnlyOnceItHasProvedItselfThere()
     {
-        var (portA, portB, portC) = (FreePort(), FreePort(), FreePort());
+        var (portA, portB, portC) = (TestPorts.Free(), TestPorts.Free(), TestPorts.Free());
         var node = await NodeHarness.StartAsync(Ct, lanPort: portA, machine: "SE7");
         var held = NodeTargets.Held(HeldFile);
         held.SavePaired("SE7", $"127.0.0.1:{portA}", await _machine.PairWithAsync(node, "LE2"));
@@ -69,7 +60,7 @@ public sealed class HeldGrantsTests : IDisposable
     [Fact]
     public async Task TheForwardOfANodeTakesNotThePlaceOfItsAddress()
     {
-        var port = FreePort();
+        var port = TestPorts.Free();
         await using var node = await NodeHarness.StartAsync(Ct, lanPort: port, machine: "SE7");
         var held = NodeTargets.Held(HeldFile);
         held.SavePaired("SE7", "192.168.1.20:47731", await _machine.PairWithAsync(node, "LE2"));
@@ -235,7 +226,7 @@ public sealed class HeldGrantsTests : IDisposable
     [Fact]
     public async Task ANodeThatLetsThisMachineInNoMoreIsReportedAndNothingElseIsTried()
     {
-        var (portA, portB, portC) = (FreePort(), FreePort(), FreePort());
+        var (portA, portB, portC) = (TestPorts.Free(), TestPorts.Free(), TestPorts.Free());
         await using var a = await NodeHarness.StartAsync(Ct, lanPort: portA, machine: "SE7");
         await using var b = await NodeHarness.StartAsync(Ct, lanPort: portB, machine: "SE8");
         var held = NodeTargets.Held(HeldFile);

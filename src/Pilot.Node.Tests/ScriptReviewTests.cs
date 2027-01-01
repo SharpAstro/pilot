@@ -96,14 +96,15 @@ public sealed partial class ScriptReviewTests
             1: echo hi
             2: ls
 
-            === WHAT THE NODE'S OWN SCAN FOUND (lines that delete, overwrite, force-push, reset, close or kill) ===
-            none
+            === WHAT THE NODE'S OWN SCAN FOUND (it knows certain commands only: a line it does not list may still delete or overwrite, and is yours to judge from the script) ===
+            nothing of the commands it knows
 
             === RULES ===
             - The shell's syntax: check the script is valid in pwsh. Also look for what a parser cannot see: an unquoted | in a --filter, or a path written in the other shell's form (a Windows path in Git Bash, a /c/ path in pwsh).
             - Every destructive operation needs evidence naming the thing and how it was shown safe (an '# evidence:' comment on the line above or at its end). 'cleanup' or 'not needed' is not evidence. A guard before it that exits when the check fails counts.
             - Refuse a destructive operation with no such evidence, naming its line, unless a rule below says it needs none. Run only a script whose other destructive operations all have evidence.
             - Refuse a line that runs something decoded or downloaded at run time that the script does not show, naming its line.
+            - A destructive operation is one that the script's own text runs, listed by the scan or not. dotnet build or dotnet test writing its own bin and obj is none. A file name or a value that could hold shell characters is no reason to suppose a command that the script does not show.
             - Three things need no evidence. Each is judged only by what the script's text does, and everything else it does is judged as ever.
               1. Removing or changing a variable of this process: Env:, unset, env -u, os.environ, SetEnvironmentVariable with no target or Process. A lasting variable is another matter and needs evidence: setx, SetEnvironmentVariable for User or Machine, HKCU:\Environment.
               2. A kill by the handle or id that starting the process gave this script: a Popen object, its pid or the group of one started in a new session, $!, the object of Start-Process -PassThru. A kill by name, pattern or command-line argument, or of an id taken from an argument, a file or a listing, needs evidence.

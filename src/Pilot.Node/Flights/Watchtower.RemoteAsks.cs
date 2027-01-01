@@ -114,7 +114,8 @@ public sealed partial class Watchtower
         return (about.Card, args[1].Trim().ToLowerInvariant() switch
         {
             "deny" => RemoteApprovals.DenyLabel,
-            "answer" => AnswersOf(string.Join(' ', args.Skip(2)))?.Values.FirstOrDefault() ?? "",
+            "answer" => Sessions.AskWords.AnswersOf(string.Join(' ', args.Skip(2)))?.Values.FirstOrDefault() ?? "",
+            "words" => string.Join(' ', args.Skip(2)).Trim(),
             var other => other,
         });
     }

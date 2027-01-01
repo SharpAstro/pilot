@@ -1,4 +1,3 @@
-using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Net.WebSockets;
@@ -19,7 +18,7 @@ internal sealed class RemoteWorld : IAsyncDisposable
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private readonly List<IDisposable> _with = [];
+    private readonly List<PairedTestMachine> _with = [];
 
     private RemoteWorld(FakeRelay relay, FakeLogins google, FakeSignInServers servers, MemoryCredentialStore secrets, TimeProvider time) =>
         (Relay, Google, Servers, Secrets, Time, Jobs) = (relay, google, servers, secrets, time, new FakeJobLauncher(time));
@@ -47,7 +46,8 @@ internal sealed class RemoteWorld : IAsyncDisposable
     /// <param name="signedIn">Whether this machine is signed in with GitHub.</param>
     /// <param name="folder">The folder of a node that was here before.</param>
     /// <param name="keyIsGone">Whether the key it was paired with cannot be read any more.</param>
-    public static async Task<RemoteWorld> StartAsync(bool on = true, bool signedIn = true, TimeProvider? time = null, string? folder = null, bool keyIsGone = false)
+    /// <param name="signInTime">The clock of the node's own sign-in, which asks GitHub every five seconds; the world's unless given.</param>
+    public static async Task<RemoteWorld> StartAsync(bool on = true, bool signedIn = true, TimeProvider? time = null, string? folder = null, bool keyIsGone = false, TimeProvider? signInTime = null)
     {
         time ??= TimeProvider.System;
         var secrets = new MemoryCredentialStore();
@@ -71,40 +71,54 @@ internal sealed class RemoteWorld : IAsyncDisposable
         {
             await DeviceKeys.For(data).ReadOrMakeAsync(Ct);
         }
-        world._node = await NodeHarness.StartAsync(Ct, lanPort: PairedTestMachine.FreePort(), machine: "DU1", folder: folder, time: time == TimeProvider.System ? null : time, saved: new NodeSettings { RemoteConnections = on }, jobLauncher: world.Jobs,
+        world._node = await NodeHarness.StartAsync(Ct, lanPort: TestPorts.Free(), machine: "DU1", folder: folder, time: time == TimeProvider.System ? null : time, saved: new NodeSettings { RemoteConnections = on }, jobLauncher: world.Jobs,
             services: services =>
             {
                 // The harness reads each command before the node does, and then the node sets no limit any more to how long one may be.
                 services.Remove(services.Single(s => s.ImplementationInstance?.GetType().Name == "SentFilter"));
-                services.AddSingleton(FakeSignIn.With(secrets, servers, time));
+                services.AddSingleton(FakeSignIn.With(secrets, servers, signInTime ?? time));
                 services.AddSingleton(world.Google.Check());
                 services.AddSingleton(provider => new RelayLine(world.Relay.Address, provider.GetRequiredService<NodeOptions>(), provider.GetRequiredService<RemoteAccess>(),
                     provider.GetRequiredService<GitHubSignIn>(), provider.GetRequiredService<RelayPass>(), time));
             });
+        if (on)
+        {
+            // It writes that beside all else as it starts, and whatever a test does comes after it.
+            await world.AuditSaysAsync("pilot started");
+        }
         return world;
     }
 
     /// <summary>Pairs a device with the node, called <paramref name="name"/>, as its person does at home.</summary>
-    public async Task<RemoteTestDevice> PairAsync(string name = "LE1")
+    /// <param name="again">One that was paired before; null for a new one.</param>
+    public async Task<RemoteTestDevice> PairAsync(string name = "LE1", RemoteTestDevice? again = null)
     {
-        var machine = new PairedTestMachine();
-        _with.Add(machine);
+        var machine = again?.Machine ?? New();
         await machine.PairWithAsync(Node, name);
-        return await DeviceOfAsync(machine);
+        return again ?? await DeviceOfAsync(machine);
+    }
+
+    /// <summary>Takes the pairing of the device called <paramref name="name"/> back, as the person at the node does.</summary>
+    public async Task UnpairAsync(string name)
+    {
+        var grants = (await Node.Client.GrantsAsync(Ct)).Response.ShouldNotBeNull();
+        (await AtNodeAsync(Verbs.RevokeGrant, grants.Single(g => g.Name == name).Id)).Error.ShouldBeNull();
     }
 
     /// <summary>A device that was never paired with the node, and knows its key all the same.</summary>
-    public Task<RemoteTestDevice> StrangerAsync()
+    public Task<RemoteTestDevice> StrangerAsync() => DeviceOfAsync(New());
+
+    private PairedTestMachine New()
     {
         var machine = new PairedTestMachine();
         _with.Add(machine);
-        return DeviceOfAsync(machine);
+        return machine;
     }
 
     private async Task<RemoteTestDevice> DeviceOfAsync(PairedTestMachine machine)
     {
         var node = (await DeviceKeys.For(Node.Options.DataFolder).ReadOrMakeAsync(Ct)).Public;
-        return new RemoteTestDevice(this, await machine.Keys.ReadOrMakeAsync(Ct), node);
+        return new RemoteTestDevice(this, machine, await machine.Keys.ReadOrMakeAsync(Ct), node);
     }
 
     /// <summary>Waits until the node waits at the relay.</summary>
@@ -159,9 +173,11 @@ internal sealed class RemoteWorld : IAsyncDisposable
 }
 
 /// <summary>A device on another network, which reaches the node through the relay: what a pilot on it does.</summary>
-internal sealed class RemoteTestDevice(RemoteWorld world, LanDeviceKey own, LanPeerKey node)
+internal sealed class RemoteTestDevice(RemoteWorld world, PairedTestMachine machine, LanDeviceKey own, LanPeerKey node)
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    public PairedTestMachine Machine => machine;
 
     public LanPeerKey Key => own.Public;
 
@@ -169,12 +185,14 @@ internal sealed class RemoteTestDevice(RemoteWorld world, LanDeviceKey own, LanP
     public string? Login { get; set; }
 
     /// <summary>Connects as far as the node's answer: whether it may go on.</summary>
-    public async Task<(Stream Connection, RemoteAnswer Answer)> AskAsync(LanPeerKey? to = null)
-    {
-        var stream = await JoinAsync();
-        var sealedOne = await SealedConnection.AskAsync(stream, own, to ?? node, "DU1", Ct);
-        return (sealedOne, await RemoteStart.AskAsync(sealedOne, new RemoteGreeting { Login = Login ?? world.Google.Of() }, Ct));
-    }
+    public async Task<(Stream Connection, RemoteAnswer Answer)> AskAsync(LanPeerKey? to = null) => await GreetAsync(await ProveAsync(await JoinAsync(), to));
+
+    /// <summary>Proves its key on <paramref name="way"/>, and says nothing more.</summary>
+    public Task<SealedStream> ProveAsync(Stream way, LanPeerKey? to = null) => SealedConnection.AskAsync(way, own, to ?? node, "DU1", Ct);
+
+    /// <summary>Shows its login on <paramref name="connection"/>, and hears what the node says to it.</summary>
+    public async Task<(Stream Connection, RemoteAnswer Answer)> GreetAsync(Stream connection) =>
+        (connection, await RemoteStart.AskAsync(connection, new RemoteGreeting { Login = Login ?? world.Google.Of() }, Ct));
 
     /// <summary>Connects as far as the relay: from here on what it says is the node's to hear.</summary>
     public async Task<Stream> JoinAsync()

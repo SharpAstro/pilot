@@ -107,7 +107,7 @@ public sealed class WhoSpeaksTests
     [Fact]
     public async Task APairingIsAllowedFromWhereThePersonIs()
     {
-        await using var rig = await Rig.StartAsync(lanPort: PairedTestMachine.FreePort());
+        await using var rig = await Rig.StartAsync(lanPort: TestPorts.Free());
         using var se2 = new PairedTestMachine();
         var (_, who) = await se2.AskAsync(rig.Node, "SE2");
         CardRow Asked() => rig.Node.State.Cards(openOnly: true).Single(c => c.Kind == CardKinds.PairAsked);
@@ -496,7 +496,7 @@ public sealed class WhoSpeaksTests
     public async Task ACommandToAnotherMachineSaysThereWhoThisMachinesNodeSaw()
     {
         await using var here = await Rig.StartAsync();
-        await using var there = await NodeHarness.StartAsync(Ct, lanPort: PairedTestMachine.FreePort(), machine: "SE1");
+        await using var there = await NodeHarness.StartAsync(Ct, lanPort: TestPorts.Free(), machine: "SE1");
         using var machine = new PairedTestMachine();
         Environment.SetEnvironmentVariable("PILOT_CLIENT_GRANTS", machine.Held);
         HeldGrants.ForgetNames();
@@ -529,7 +529,7 @@ public sealed class WhoSpeaksTests
     public async Task AWindowsCommandToAnotherMachineSaysThereWhoThisMachinesNodeSaw()
     {
         await using var here = await Rig.StartAsync();
-        await using var there = await NodeHarness.StartAsync(Ct, lanPort: PairedTestMachine.FreePort(), machine: "SE1");
+        await using var there = await NodeHarness.StartAsync(Ct, lanPort: TestPorts.Free(), machine: "SE1");
         using var machine = new PairedTestMachine();
         var held = await machine.PairWithAsync(there, "DU1");
 
@@ -551,7 +551,7 @@ public sealed class WhoSpeaksTests
     [Fact]
     public async Task WhoSpeaksIsSaidOnThisMachineOnly()
     {
-        await using var node = await NodeHarness.StartAsync(Ct, lanPort: PairedTestMachine.FreePort(), machine: "SE1");
+        await using var node = await NodeHarness.StartAsync(Ct, lanPort: TestPorts.Free(), machine: "SE1");
         using var de1 = new PairedTestMachine();
         using var there = NodeClient.Remote($"127.0.0.1:{node.Options.LanPort}", await de1.PairWithAsync(node, "DE1"), "SE1", de1.Keys);
 

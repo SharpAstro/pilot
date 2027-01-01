@@ -335,6 +335,20 @@ public sealed class RemoteApprovalTests
     }
 
     [Fact]
+    public async Task ASessionsQuestionInWordsIsNotAnsweredRemotely()
+    {
+        await using var world = await RemoteWorld.StartAsync();
+        var card = world.Node.State.RaiseCard(CardBin.ForYou, CardKinds.SessionWaiting, "session/s1", "du1-x waits on you: which of the two?", "Which of the two?",
+            [new CardChoice { Label = LegWatch.AnswerLabel, Verb = Verbs.Say, Target = "session/s1", AsksFor = "Your answer" }]);
+        using var client = await ConnectedAsync(world);
+
+        (await client.SendAsync(Verbs.Answer, Verbs.CardTarget(card.Id), LegWatch.AnswerLabel, "the", "left", "one")).ShouldSatisfyAllConditions(
+            r => r.Status.ShouldBe(403), r => r.Error.ShouldBe("it needs your approval, and nothing can be added to it remotely"));
+        StateOf(world, card).ShouldBe(CardState.Open);
+        Asked(world).ShouldBeEmpty();
+    }
+
+    [Fact]
     public async Task WithoutItsLineInTheLogAnApprovalIsNotCarriedOut()
     {
         await using var world = await RemoteWorld.StartAsync();
@@ -361,7 +375,7 @@ public sealed class RemoteApprovalTests
         (await client.SendAsync(Verbs.Dismiss, Verbs.CardTarget(card.Id))).Status.ShouldBe(202);
         var asked = TheAsk(world);
 
-        world.Get<RemoteAccess>().Switch(on: false, by: null).ShouldBeNull();
+        (await world.Get<RemoteAccess>().SwitchAsync(on: false, by: null, Ct)).ShouldBeNull();
 
         StateOf(world, asked).ShouldBe(CardState.Closed);
         (await SayHereAsync(world, Verbs.Answer, asked, RemoteApprovals.AllowLabel)).ShouldNotBeNull();
@@ -380,7 +394,7 @@ public sealed class RemoteApprovalTests
         var left = world.Node.State.RaiseCard(CardBin.Ring, CardKinds.RemoteAsk, "flight/OLD1", "LE1 asks remotely to land OLD1", choices: [new CardChoice { Label = RemoteApprovals.AllowLabel, Verb = Verbs.Land, Target = "flight/OLD1" }], thisMachineOnly: true);
 
         (await SayHereAsync(world, Verbs.Answer, left, RemoteApprovals.AllowLabel)).ShouldNotBeNull().ShouldContain("it does not wait any more");
-        world.Get<RemoteAccess>().SayStarted();
+        await world.Get<RemoteAccess>().SayStartedAsync(Ct);
 
         StateOf(world, left).ShouldBe(CardState.Closed);
         world.Audit.ShouldContain("LE1: Dismissed a card: Which name for the release? (refused, pilot was started anew)");

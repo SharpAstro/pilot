@@ -277,7 +277,9 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
         {
             if (command.Verb is Verbs.Answer or Verbs.Dismiss
                 && command.Target.StartsWith(Verbs.CardTargetPrefix, StringComparison.Ordinal)
-                && state.FindCard(command.Target[Verbs.CardTargetPrefix.Length..]) is { State: CardState.Open } named
+                && state.FindCard(command.Target[Verbs.CardTargetPrefix.Length..]) is { } named
+                // A session's ask that ended by itself takes a late answer on its closed card, with the same word (#2243).
+                && (named.State == CardState.Open || command.Verb == Verbs.Answer && named.Kind == CardKinds.SessionAsk && Get<SessionAskCards>().TakesAnswer(named))
                 && watchtower.PersonsWord(command) is { } words)
             {
                 command = command with { PersonsWord = words };
@@ -729,9 +731,13 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
         }
         if (command.Verb == Verbs.AnswerAsk)
         {
+            if (command.Target.StartsWith(Verbs.SessionTargetPrefix, StringComparison.Ordinal))
+            {
+                return state.Complete(command, await AnswerSessionAskAsync(command, cancellationToken));
+            }
             if (command.Target != Verbs.WatchtowerTarget)
             {
-                return state.Complete(command, $"{Verbs.AnswerAsk} takes the watchtower as its target, not {command.Target}");
+                return state.Complete(command, $"{Verbs.AnswerAsk} takes the watchtower or session/<id> as its target, not {command.Target}");
             }
             return state.Complete(command, await Get<Watchtower>().AnswerAskAsync(command.Args ?? [], cancellationToken));
         }
@@ -796,7 +802,7 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
             {
                 return state.Complete(command, "revoke-grant takes the grant's id (pilot grants lists them)");
             }
-            var (error, way) = await Get<NodeLan>().RevokeAsync(id, cancellationToken);
+            var (error, way) = await Get<NodeLan>().RevokeAsync(id, Standing.SessionOf(command), cancellationToken);
             return state.Complete(command, error, way: way);
         }
         NoteWork(command);
@@ -1249,7 +1255,9 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
         {
             return state.Complete(command, id is null ? $"this verb takes a card target, {Verbs.CardTargetPrefix}<id>, not {command.Target}" : state.NoCardText(id));
         }
-        if (card.State != CardState.Open)
+        // A session's ask that ended without an answer takes a late one, closed card or not (#2243).
+        var late = card.Kind == CardKinds.SessionAsk ? Get<SessionAskCards>().LateOf(card) : null;
+        if (card.State != CardState.Open && (command.Verb != Verbs.Answer || late is null))
         {
             return ClosedAlready(command, card, args);
         }
@@ -1267,10 +1275,24 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
                 return state.Complete(command, $"card {card.Id} is being answered ({underway.Choice}, pressed by {underway.By} at {LocalTime(underway.At)}): wait for its answer, then dismiss");
             }
             var why = string.Join(' ', args).Trim();
+            // A session still at a prompt nobody holds is freed by the denial, so the card stays if that does not reach it.
+            if (late is { MayStand: true } && await AnswerLateAsync(command, late.Ask, AskAnswer.Denied(CardKinds.SessionAskDismissedWords), cancellationToken) is { } undelivered)
+            {
+                return state.Complete(command, undelivered);
+            }
+            if (late is not null)
+            {
+                Get<SessionAsks>().Finish(late.Ask.Id);
+            }
             // A raiser closing its own card takes it back (#2220): not the person's dismissal, which would keep the same title from being raised again for a day.
             var closedAs = Standing.TakesBack(command, state) ? "taken back" : "dismissed";
             state.CloseCard(card.Id, why.Length > 0 ? $"{closedAs}: {why}" : closedAs, command.Who);
             RecordCardDecision(command, card, DecisionKinds.Dismiss, closedAs, why);
+            // A session's ask dismissed is denied, so no session is left standing at it (#2243).
+            if (card.Kind == CardKinds.SessionAsk)
+            {
+                Get<SessionAskCards>().Dismissed(card);
+            }
             // A PR review's card closed: its worktree goes now, not at the next sweep.
             if (card.Kind == PrReviews.ReadyKind)
             {
@@ -1366,6 +1388,13 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
             || choice.Verb == Verbs.RunAnyway
             // A start pressed on a start-cause card leaves the others listed: its line goes when it comes up (PIL191).
             || card.Kind == CardKinds.StartCause;
+        // A late answer is a say, which takes seconds and may fail: its card is open while it goes.
+        var sendsLate = late is not null && choice.Verb == Verbs.AnswerAsk;
+        if (sendsLate && card.State != CardState.Open)
+        {
+            state.ReopenCard(card.Id, refusedAnswer: false);
+        }
+        inProgress |= sendsLate;
         // An in-progress choice is taken before it runs, so the card says on every client that it is underway, by whom and since when,
         // instead of offering its buttons again: a second press of the same choice joins it with an ok answer (the controller's CLI press
         // that sat queued, and the owner's press of the same button two minutes later, was told "refused", #792), and another choice
@@ -1531,10 +1560,21 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
     private async Task<CommandResult> RunChoiceCommandAsync(CommandRequest command, CardRow card, CardChoice choice, CancellationToken cancellationToken)
     {
         CommandResult result;
+        // A waiting session answered in words on its card (#2243): taken before the say, which resumes it under a new row state.
+        var answered = LegWatch.IsAnswerInWords(card, choice)
+            ? state.Sessions().FirstOrDefault(s => s.Id == choice.Target[Verbs.SessionTargetPrefix.Length..])
+            : null;
+        var answeredAt = answered is null ? default : Get<TimeProvider>().GetUtcNow();
         try
         {
             _fromCard.Value = card;
             result = await RunAsync(command with { Verb = choice.Verb, Target = choice.Target, Args = choice.Args, Why = command.Why is { Length: > 0 } ? command.Why : choice.Why ?? command.Why, RequestId = null }, cancellationToken);
+            // The blocked report goes with the answer, also when the watchtower pressed it: its words are voiced as a session's, so no hook
+            // drops it (ReportBook.Heard), and the card would come back.
+            if (result.Ok && answered is not null)
+            {
+                Get<ReportBook>().Answered(answered.SessionId, answeredAt);
+            }
         }
         catch
         {
@@ -1848,6 +1888,98 @@ public sealed partial class NodeCommands(IServiceProvider services, NodeState st
             }
         }
         return $"the node holds no image {wanted}.{kind}: upload it first ({upload})";
+    }
+
+    // answer-ask session/<row id>: what a session of the node's asks, whose PermissionRequest hook the node holds (pilot #2243).
+    private async Task<string?> AnswerSessionAskAsync(CommandRequest command, CancellationToken cancellationToken)
+    {
+        var id = command.Target[Verbs.SessionTargetPrefix.Length..];
+        if (SessionMessenger.Find(state.Sessions(), id) is not { } row)
+        {
+            return $"{command.Target} is not a session the node knows: {Verbs.AnswerAsk} takes the watchtower or session/<id>";
+        }
+        var (words, error) = AskWords.Read(command.Args ?? [], "allow, deny or answer");
+        if (words is not { } read)
+        {
+            return error;
+        }
+        if (read.Always)
+        {
+            return $"{Verbs.AnswerAsk} {command.Target} takes no always: the rules it keeps are the watchtower's, and a session asks by its own permission settings. Allow it once, or deny it";
+        }
+        var answer = read.Answer;
+        var asks = Get<SessionAsks>();
+        var held = asks.Pending().FirstOrDefault(a => a.Id == read.Id);
+        var late = held is null ? asks.Late(read.Id) : null;
+        if (read.Words is { } said)
+        {
+            var asked = held ?? late?.Ask;
+            if (asked is { Questions: null })
+            {
+                return $"ask {read.Id} is leave for {asked.Tool}, not a question: allow or deny it";
+            }
+            // An ask that is not waiting any more is said by Answer, as for every other word.
+            if (asked?.Questions is { } questions)
+            {
+                answer = new AskAnswer(true, Answers: SessionAskCards.AnswersFrom(questions, said));
+            }
+        }
+        string[] ids = [row.SessionId, .. row.EarlierSessionIds ?? []];
+        return late is not null && ids.Contains(late.Ask.SessionId)
+            ? await AnswerLateAsync(command, late.Ask, answer, cancellationToken)
+            : asks.Answer(ids, read.Id, answer);
+    }
+
+    // An answer to an ask nobody holds goes as a say (#2243): null once it is with the session, else why not, on the card too.
+    private async Task<string?> AnswerLateAsync(CommandRequest command, SessionAsk ask, AskAnswer answer, CancellationToken cancellationToken)
+    {
+        var asks = Get<SessionAsks>();
+        var cards = Get<SessionAskCards>();
+        if (SessionAsks.Refusal(ask, answer) is { } refused)
+        {
+            return refused;
+        }
+        if (state.Sessions().FirstOrDefault(s => s.SessionId == ask.SessionId || s.EarlierSessionIds?.Contains(ask.SessionId) == true) is not { } row)
+        {
+            return $"the session that asked is not known to the node any more, so ask {ask.Id} cannot be answered";
+        }
+        string[] ids = [row.SessionId, .. row.EarlierSessionIds ?? []];
+        if (asks.Claim(ids, ask.Id) is not { } late)
+        {
+            return $"ask {ask.Id} is being answered already";
+        }
+        var sent = false;
+        try
+        {
+            if (answer.Allow && !ask.IsQuestion)
+            {
+                // Before the say: the resumed session may ask before the say returns.
+                asks.Grant(ask, ids);
+            }
+            var say = command with { Verb = Verbs.Say, Target = Verbs.SessionTarget(row.Id), Args = [cards.LateWords(late, answer)], RequestId = null };
+            var messenger = Get<SessionMessenger>();
+            // A session with a held ask stands at that one, not at this: its process is not stopped for this answer.
+            var said = late.MayStand && !asks.Pending().Any(a => ids.Contains(a.SessionId))
+                ? await messenger.AnswerPromptAsync(say, cancellationToken)
+                : await messenger.SayAsync(say, cancellationToken);
+            if (!said.Ok)
+            {
+                cards.Failed(ask.Id, said.Error ?? "no reason given");
+                return said.Error;
+            }
+            sent = true;
+            asks.Finish(ask.Id);
+            cards.SentLate(ask.Id, "answered late, sent to the session as words");
+            return null;
+        }
+        finally
+        {
+            if (!sent)
+            {
+                asks.Revoke(ask.Id);
+                asks.Release(ask.Id);
+            }
+        }
     }
 
     private T Get<T>() where T : notnull => services.GetRequiredService<T>();

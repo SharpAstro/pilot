@@ -56,7 +56,7 @@ public sealed partial class NodeState
         {
             return;
         }
-        costs.Refresh(() => Legs());
+        costs.Refresh(EachLeg);
         lock (_gate)
         {
             SyncChoiceAvailability();

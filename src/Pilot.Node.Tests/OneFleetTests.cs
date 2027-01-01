@@ -4,6 +4,7 @@ using LAN.Lib;
 using Pilot.Commands;
 using Pilot.Contracts;
 using Pilot.Node.Flights;
+using Pilot.Node.Remote;
 using Shouldly;
 using Xunit;
 
@@ -228,11 +229,11 @@ public sealed class OneFleetTests : IDisposable
         }
     }
 
-    private async Task<string> RevokeAsync(Machine on, Machine whom)
+    private async Task<string> RevokeAsync(Machine on, Machine whom, string? session = null)
     {
         _time.Advance(TimeSpan.FromMinutes(1));
         var key = (await whom.KeyAsync()).Public.ToString();
-        var (error, way) = await on.Lan.RevokeAsync((await on.Lan.GrantsAsync(Ct)).Single(g => g.Key == key).Id, Ct);
+        var (error, way) = await on.Lan.RevokeAsync((await on.Lan.GrantsAsync(Ct)).Single(g => g.Key == key).Id, session, Ct);
         error.ShouldBeNull();
         return way ?? "";
     }
@@ -258,6 +259,45 @@ public sealed class OneFleetTests : IDisposable
         (line.Kind, line.Bin, line.State, line.Choices.Length).ShouldBe((CardKinds.FleetChanged, CardBin.Handled, CardState.Closed, 0));
         line.Detail.ShouldBe("It may run any command here, as LE1/…, and this machine any command on LE1, until it is taken out of the fleet (pilot grants on any machine of it).");
         de1.Held.ByName("SE2").ShouldNotBeNull().ShouldSatisfyAllConditions(h => h.Address.ShouldBe(se2.Endpoint), h => h.Host.ShouldBe("SE2-HOST"));
+    }
+
+    [Fact]
+    public async Task TheLogOfTheRemoteConnectionsHasWhoCameWithTheFleetAndWhoWentWithIt()
+    {
+        var (de1, se1, le1) = (Start("DE1"), Start("SE1"), Start("LE1"));
+        var log = new RemoteAudit(de1.Folder, _time);
+        using var http = new HttpClient();
+        using var remote = new RemoteAccess(new NodeOptions("/s", de1.Folder, MachinePrefix: "DE1") { Saved = new NodeSettings { RemoteConnections = true } }, de1.State, de1.Lan, FakeSignIn.None, log,
+            new RemoteDevices(de1.Folder), new LoginCheck(http, _time), new RemoteListener(), _time);
+
+        await PairAsync(de1, se1);
+        await PairAsync(le1, se1);
+        await SettleAsync();
+        // Again with the same key is nothing new.
+        await PairAsync(de1, se1);
+        await SettleAsync();
+        AllowJobs();
+        await RevokeAsync(se1, le1);
+        await SettleAsync();
+        await RevokeAsync(de1, se1, session: "helper");
+
+        // Neither is there for what the person did on this machine.
+        log.Read(only: RemoteAuditKinds.Change).Entries.Reverse().Select(e => (e.What.Split(", until")[0], e.Doer, e.By)).ShouldBe(
+        [
+            ("SE1 paired, so it may connect", null, null), ("LE1 paired, so it may connect", RemoteAuditDoers.Fleet, null), ("LE1 may run jobs for this session", null, null),
+            ("LE1 has to ask again to run jobs: its pairing was taken back", RemoteAuditDoers.Fleet, null), ("LE1 unpaired", RemoteAuditDoers.Fleet, null), ("SE1 unpaired", null, "helper"),
+        ]);
+
+        // Allows LE1 to run jobs for its session, as the person at DE1 does.
+        void AllowJobs()
+        {
+            var (at, line) = (_time.GetUtcNow(), "git status");
+            var device = new RemotePeer(de1.Lan.PairedNow().Single(d => d.Name == "LE1").Key, "LE1", at, at.AddHours(1));
+            var no = log.Write(new RemoteAuditEntry { No = 0, At = default, Kind = RemoteAuditKinds.Request, Device = "LE1", What = "Run a job", Result = RemoteAuditResults.Waiting });
+            remote.Approvals.Ask(device, new CommandRequest { Verb = Verbs.Run, Target = Verbs.NodeTarget, Args = ["/w", "0", line], Who = "LE1/gui (remote)", Remote = "LE1" }, no,
+                new RemoteQuestion("run a job in widget") { Line = line, ForSession = RemoteLeave.Jobs }).Waiting.ShouldNotBeNull();
+            remote.Approvals.Approve(de1.State.Cards(openOnly: true).Single(c => c.Kind == CardKinds.RemoteAsk).Id, "ada", forSession: true).ShouldBeNull();
+        }
     }
 
     [Fact]
@@ -749,8 +789,12 @@ public sealed class OneFleetTests : IDisposable
         de1.Held.Forget("LE1").ShouldBeTrue();
         File.Delete(Path.Combine(de1.Folder, "grants.json"));
         de1.Restart();
+        var paired = new List<(string, PairingDoer)>();
+        de1.Lan.Paired += (_, name, by) => paired.Add((name, by));
         await RoundAsync(de1);
         await ShouldBeOneFleetAsync(de1, se1, le1);
+        // It is not known any more who paired them, here or elsewhere.
+        paired.ShouldBe([("SE1", PairingDoer.Pilot), ("LE1", PairingDoer.Pilot)], ignoreOrder: true);
 
         // LE1 has moved, which SE1 has seen; DE1 lost where it is.
         var pairing = se1.Held.ByName("LE1").ShouldNotBeNull();
@@ -1128,11 +1172,15 @@ public sealed class OneFleetTests : IDisposable
         book.Keep(book.Roll.TakeOut(own, key, "DE1", _time.GetUtcNow()), ending: [key]);
         de1.Restart();
         (await TiesAsync(de1)).ShouldBe(("LE1 SE1", "LE1 SE1"));
+        var ended = new List<(string, PairingDoer)>();
+        de1.Lan.Unpaired += (_, name, by) => ended.Add((name, by));
 
         await RoundAsync(de1);
 
         (await TiesAsync(de1)).ShouldBe(("LE1", "LE1"));
         (await TiesAsync(le1)).ShouldBe(("DE1", "DE1"));
+        // Whoever took it out is not known any more, so nobody is named.
+        ended.ShouldBe([("SE1", PairingDoer.Pilot)]);
         // One that a person lets in again before that stays.
         book = new FleetBook(FleetBook.FileIn(de1.Folder));
         book.Keep(book.Roll, ending: [key]);

@@ -36,6 +36,7 @@ public static class VerbPreconditions
         [Verbs.Disconnect] = "it ends a connection between flights, whatever state either is in",
         [Verbs.ExtendBudget] = "it raises a leg's budget, which any leg may have",
         [Verbs.RemoveLeg] = "the command's checks read the leg's own rows as it removes it, with nothing to mark beforehand",
+        [Verbs.AnswerAsk] = "a held ask's card: the ask is the state it is offered in, and the card closes when it ends",
         [Verbs.PlanFlight] = "it asks for a plan, which a flight with no legs or a refused plan is offered",
         [Verbs.FinishLeg] = "the command judges the leg's worker and plane as it runs",
         [Verbs.Fold] = "an overlap answer: the overlap card is the state it is offered in",

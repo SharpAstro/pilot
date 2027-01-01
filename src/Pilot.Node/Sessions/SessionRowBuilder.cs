@@ -45,12 +45,15 @@ public static class SessionStates
         };
     }
 
+    /// <summary>Whether <paramref name="status"/> says the session is mid-turn: busy, or running a shell command.</summary>
+    public static bool IsMidTurn(string? status) => status is Busy or Shell;
+
     /// <summary>Whether <paramref name="status"/> is one Claude Code status this code knows by name.</summary>
     public static bool IsKnown(string status) => status is Busy or WaitingStatus or Idle or Shell;
 
     private const string Busy = "busy";
     private const string Shell = "shell";
-    private const string WaitingStatus = "waiting";
+    internal const string WaitingStatus = "waiting";
     private const string Idle = "idle";
 
     /// <summary>What a blocked background session waits on, when nothing more precise says.</summary>
@@ -60,6 +63,12 @@ public static class SessionStates
 /// <summary>A session's row from its parts. Pure: the same parts always make the same row.</summary>
 public static class SessionRowBuilder
 {
+    /// <summary>
+    /// How old a PermissionRequest hook must be before a listing that says busy or shell has the word over it: older than any listing
+    /// read before the prompt opened.
+    /// </summary>
+    private static readonly TimeSpan PromptSettles = TimeSpan.FromSeconds(10);
+
     /// <summary>The start of <see cref="SessionRow.EndedBecause"/> for a background job Claude Code ended by design once its turn was over (PIL815).</summary>
     public const string TurnFinishedEnd = "Claude Code ended the job after its turn finished";
 
@@ -73,16 +82,23 @@ public static class SessionRowBuilder
     /// <param name="report">What the session reported of itself: applied only while its process lives and it is newer than the hook.</param>
     /// <param name="started">What the node started it with: its model and effort stand in until the transcript has its first response (#1654).</param>
     /// <param name="job">Claude Code's record of the job (its state.json): one whose turn finished and whose process is gone says it ended by design.</param>
-    public static SessionRow Build(ClaudeAgentRow agent, TranscriptFacts transcripts, SessionRecord? record, string? repo, SessionRoleInfo role, HookState? hook = null, SessionReport? report = null, ClaudeJobRecord? job = null, SessionStartOptions? started = null)
+    /// <param name="now">When the row is built. A permission prompt that has ended has no hook of its own until the session's next one, so
+    /// past <see cref="PromptSettles"/> the listing's busy or shell ends the wait; null leaves the hook the last word.</param>
+    public static SessionRow Build(ClaudeAgentRow agent, TranscriptFacts transcripts, SessionRecord? record, string? repo, SessionRoleInfo role, HookState? hook = null, SessionReport? report = null, ClaudeJobRecord? job = null, SessionStartOptions? started = null, DateTimeOffset? now = null)
     {
-        var state = SessionStates.Map(agent.Status ?? record?.Status, agent.State, agent.Pid is not null);
+        var status = agent.Status ?? record?.Status;
+        var state = SessionStates.Map(status, agent.State, agent.Pid is not null);
+        // The listing says waiting for as long as a prompt stands, also while a hook is held, and busy once it has ended: by Claude
+        // Code's own limit, by an answer in the terminal or otherwise, none of which fires a hook before the call's own.
+        var promptEnded = hook is { Event: "PermissionRequest", State: SessionState.Waiting } && now - hook.At > PromptSettles
+            && agent.Pid is not null && SessionStates.IsMidTurn(status);
         string? hookWaiting = null;
         DateTimeOffset? hookWaitingAt = null;
         string? hookAsking = null;
         // A live process is never ended, whatever a hook said: a background session resumed in place sends its SessionEnd
         // after the resumed process is up, and that once left every watchtower the node told something as ended while it
         // ran on, so the node started another (eleven alive at once on DE1, 2026-10-23).
-        if (hook?.State is { } hooked && (agent.Pid is not null ? hooked != SessionState.Ended : hooked == SessionState.Ended))
+        if (!promptEnded && hook?.State is { } hooked && (agent.Pid is not null ? hooked != SessionState.Ended : hooked == SessionState.Ended))
         {
             state = hooked;
             hookWaiting = hook.WaitingFor;

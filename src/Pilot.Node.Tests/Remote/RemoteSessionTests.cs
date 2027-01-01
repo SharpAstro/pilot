@@ -203,10 +203,10 @@ public sealed class RemoteSessionTests
                 (await away.World.AtNodeAsync(Verbs.Setup, RemoteKeys.Disconnect, "LE1")).Error.ShouldBeNull();
                 break;
             case "off":
-                away.World.Get<RemoteAccess>().Switch(on: false, by: null).ShouldBeNull();
+                (await away.World.Get<RemoteAccess>().SwitchAsync(on: false, by: null, Ct)).ShouldBeNull();
                 // Else the device is sent to one of the connections that are just going.
                 await RemoteWorld.UntilAsync(() => away.World.Relay.Has == 0, () => $"{away.World.Relay.Has} still wait at the relay");
-                away.World.Get<RemoteAccess>().Switch(on: true, by: null).ShouldBeNull();
+                (await away.World.Get<RemoteAccess>().SwitchAsync(on: true, by: null, Ct)).ShouldBeNull();
                 break;
             default:
                 (await away.World.AtNodeAsync(Verbs.Setup, RemoteKeys.Block, "LE1")).Error.ShouldBeNull();
@@ -223,6 +223,8 @@ public sealed class RemoteSessionTests
         (await away.RunAsync("git status")).Status.ShouldBe(202);
 
         away.World.Audit.ShouldContain($"-: LE1 has to ask again to run jobs: {why} (changed)");
+        // Nobody did it where it was over by itself.
+        away.World.Get<RemoteAudit>().Read(search: "has to ask again").Entries.ShouldHaveSingleItem().Doer.ShouldBe(how is "an hour" or "away" ? RemoteAuditDoers.Pilot : null);
         (await away.World.PageAsync()).Devices.ShouldHaveSingleItem().May.ShouldBeEmpty();
         if (how == "disconnected")
         {
@@ -230,21 +232,39 @@ public sealed class RemoteSessionTests
             away.World.Audit.Where(l => l.StartsWith("-: LE1 has to ask again", StringComparison.Ordinal) || l.StartsWith("-: LE1 disconnected", StringComparison.Ordinal) || l.StartsWith("LE1: Disconnected", StringComparison.Ordinal))
                 .First().ShouldStartWith("-: LE1 has to ask again");
         }
-        // Only a device that was blocked has its jobs ended: a long one goes on when its person closes the lid.
-        away.Jobs.ShouldHaveSingleItem().State.ShouldBe(how == "blocked" ? JobState.Cancelled : JobState.Running);
+        // Only a device that was blocked has its jobs ended: a long one goes on when its person closes the lid. One that was cancelled as it waited to begin never runs.
+        var comesTo = how == "blocked" ? JobState.Cancelled : JobState.Running;
+        await RemoteWorld.UntilAsync(() => away.Jobs.Single().State == comesTo, () => $"its job is {away.Jobs.Single().State}, not {comesTo}");
         away.World.Audit.Count(a => a.StartsWith("-: LE1 switched off, and its jobs were ended: j", StringComparison.Ordinal)).ShouldBe(how == "blocked" ? 1 : 0);
     }
 
     [Fact]
-    public async Task WithItsPairingItsPermissionAndItsJobsEnd()
+    public async Task ItEndsWithPilotAndTheLogSaysSo()
+    {
+        await using var away = await Away.StartAsync();
+        await away.AllowJobsAsync();
+
+        await away.World.Node.App.StopAsync(Ct);
+
+        away.World.Audit.ShouldContain("-: LE1 has to ask again to run jobs: pilot stopped (changed)");
+        away.World.Get<RemoteAudit>().Read(search: "has to ask again").Entries.ShouldHaveSingleItem().Doer.ShouldBe(RemoteAuditDoers.Pilot);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("helper")]
+    public async Task WithItsPairingItsPermissionAndItsJobsEnd(string? session)
     {
         await using var away = await Away.StartAsync();
         await away.AllowJobsAsync();
 
         var grant = (await away.World.Node.Client.GrantsAsync(Ct)).Response.ShouldNotBeNull().ShouldHaveSingleItem();
-        (await away.World.AtNodeAsync(Verbs.RevokeGrant, grant.Id)).Error.ShouldBeNull();
+        (await away.World.Node.Client.SendAsync(new CommandRequest { Verb = Verbs.RevokeGrant, Target = Verbs.NodeTarget, Args = [grant.Id], Who = session ?? "gui", Agent = session is not null }, Ct))
+            .Response.ShouldNotBeNull().Error.ShouldBeNull();
 
-        await away.World.AuditSaysAsync("-: LE1 has to ask again to run jobs: its pairing was taken back (changed)");
+        // Both lines say who it was: a session that did it for the person, or the person.
+        away.World.Get<RemoteAudit>().Read(only: RemoteAuditKinds.Change, most: 2).Entries.Reverse().Select(e => (e.What, e.By, e.Doer)).ShouldBe(
+            [("LE1 has to ask again to run jobs: its pairing was taken back", session, null), ("LE1 unpaired", session, null)]);
         away.World.Get<RemoteAccess>().Approvals.MayOf(away.Device.Key).ShouldBeEmpty();
         await RemoteWorld.UntilAsync(() => away.Jobs.Single().State == JobState.Cancelled, () => $"its job is {away.Jobs.Single().State}");
     }

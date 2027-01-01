@@ -2,6 +2,7 @@ using Console.Lib;
 using DIR.Lib;
 using Layout = DIR.Lib.Layout;
 using Pilot.Contracts;
+using SharpAstro.Png;
 using Shouldly;
 using Xunit;
 
@@ -143,6 +144,67 @@ public sealed class WaitingCardTests
         var (background, backgroundCards, backgroundSessions, _) = Window(renderer, SessionKind.Background);
         Described(background, backgroundCards, backgroundSessions);
         Has(background, "card:c7:open").ShouldBeFalse();
+    }
+
+    // The card of a session the node started that asks in words, as its node raises it: an answer on the card, no link.
+    private static CardRow Started(string? link) => Card(link) with
+    {
+        Id = "c8", Subject = "session/b1b2c3d4", Title = "de1-pil7-plan asks you: Which of the two ways should the parser read a file with no header line? · since 12 m",
+        Summary = "A session the node started asks you a question. Your answer on this card reaches it as its next turn, and the card closes once it works.",
+        Detail = "Which of the two ways should the parser read a file with no header line?",
+        Choices = [new CardChoice { Label = "Answer it", Verb = Verbs.Say, Target = "session/b1b2c3d4", AsksFor = "Your answer" }],
+    };
+
+    private static SessionsScreen WithStarted() => new(SessionLine.Order([
+        SessionLine.From(Row(SessionKind.Interactive), Now),
+        SessionLine.From(Row(SessionKind.Background) with { Id = "b1b2c3d4", SessionId = "b1b2c3d4-0000-4000-8000-000000000000", Name = "de1-pil7-plan", NodeStarted = true }, Now),
+    ]), "test", Now);
+
+    [Fact]
+    public void ASessionTheNodeStartedIsAnsweredOnItsCardWithNoWayIntoItEvenWhereTheCardHasALink()
+    {
+        using var renderer = new RgbaImageRenderer(1280, 800);
+        var chrome = new PilotChrome<RgbaImage>(renderer, new SessionsView<RgbaImage>(renderer)) { FontPath = SessionsCapture.FontPath };
+        var rows = WithStarted();
+        chrome.LinkCardTranscripts(() => rows, () => new FlightsScreen([], "test", Now));
+
+        // A link as an older node gives it: the window knows from the session's row that the node started it.
+        var described = Described(chrome, CardsScreen.From([Started(Url)]), rows);
+
+        Says(described, "Answer in the browser").ShouldBeFalse(described);
+        Has(chrome, "card:c8:answer").ShouldBeFalse();
+        Has(chrome, "card:c8:open").ShouldBeFalse();
+        Has(chrome, "card:c8:1").ShouldBeTrue();
+        Says(described, "Answer it").ShouldBeTrue(described);
+    }
+
+    // With PILOT_TEST_CAPTURE set: the person's waiting card above that of a session the node started, at both widths, dark and light.
+    [Fact]
+    public void ACaptureOfTheWaitingCards()
+    {
+        if (Environment.GetEnvironmentVariable("PILOT_TEST_CAPTURE") is not { Length: > 0 } capture)
+        {
+            return;
+        }
+        var theirs = Card();
+        var started = Started(link: null);
+        var rows = WithStarted();
+        foreach (var (width, dark) in new[] { (420, true), (420, false), (1280, true), (1280, false) })
+        {
+            const int height = 620;
+            using var palette = Pilot.Ui.Palette.StandardForCapture(null, dark);
+            using var renderer = new RgbaImageRenderer((uint)width, height);
+            var chrome = new PilotChrome<RgbaImage>(renderer, new SessionsView<RgbaImage>(renderer)) { FontPath = SessionsCapture.FontPath };
+            chrome.Cards.OnOpen = _ => { };
+            chrome.Cards.OnDismiss = _ => { };
+            chrome.LinkCardTranscripts(() => rows, () => new FlightsScreen([], "test", Now));
+            var cards = CardsScreen.From([theirs, started]);
+            chrome.Render(rows, null, cards, new RectF32(0, 0, width, height));
+            renderer.Surface.Clear(Pilot.Ui.Palette.Current.PanelBg);
+            chrome.Cards.Render(cards, new RectF32(0, 0, width, height));
+            File.WriteAllBytes(Path.Combine(Path.GetDirectoryName(capture) ?? ".", $"waiting-cards-{width}-{(dark ? "dark" : "light")}.png"),
+                PngWriter.Encode(renderer.Surface.Pixels, width, height));
+        }
     }
 
     [Fact]

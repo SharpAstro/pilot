@@ -449,6 +449,18 @@ public static class CardKinds
     public const string WatchtowerAsk = "watchtower-ask";
 
     /// <summary>
+    /// The card of a permission prompt or a question of a session the node started, whose <c>PermissionRequest</c> hook the node holds
+    /// (pilot #2243): one card per ask, subject <c>session/&lt;row id&gt;/ask/&lt;ask id&gt;</c>, its detail the whole call, drawn whole.
+    /// </summary>
+    public const string SessionAsk = "session-ask";
+
+    /// <summary>What Dismiss does to a <see cref="SessionAsk"/> card whose ask is open, as its button says it.</summary>
+    public const string SessionAskDismissConsequence = "Denies what the session asks: nobody answers it, and the session goes on another way.";
+
+    /// <summary>What the session is told when its <see cref="SessionAsk"/> card is dismissed.</summary>
+    public const string SessionAskDismissedWords = "Nobody is going to answer this. Do not wait for an answer and do not ask again: go on another way.";
+
+    /// <summary>
     /// An edit of an idea that contradicts what GitHub has got since (<see cref="Verbs.EditIdea"/>): a For-you card naming the idea
     /// (<c>I381: title</c>) with both versions in its detail, offering <c>Keep mine</c>, <c>Keep GitHub's</c> and <c>Keep the merge</c>
     /// (the default, first). Its subject is the idea's target; nothing is written until it is answered.

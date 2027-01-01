@@ -41,7 +41,7 @@ public sealed class BuddyChatCardIdTests
         }
     }
 
-    private sealed class FakeGui : IGuiHandOff
+    internal sealed class FakeGui : IGuiHandOff
     {
         public List<string> Links { get; } = [];
 
@@ -52,7 +52,7 @@ public sealed class BuddyChatCardIdTests
         }
     }
 
-    private sealed class PageNode(ChatPage page, string? refusal = null) : IBuddyNode
+    internal sealed class PageNode(ChatPage page, string? refusal = null) : IBuddyNode
     {
         public List<(string CardId, string Choice)> Answers { get; } = [];
 
@@ -93,7 +93,7 @@ public sealed class BuddyChatCardIdTests
         return feed;
     }
 
-    private static ChatPage PageOf(string question, string answer) => new()
+    internal static ChatPage PageOf(string question, string answer) => new()
     {
         Total = 1,
         Entries =

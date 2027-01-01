@@ -4,6 +4,9 @@ using LAN.Lib;
 
 namespace Pilot.Contracts;
 
+/// <summary>What arrived on an encrypted connection is not what the other machine sealed: it was changed on the way, left out or sent twice. Nothing after it is read.</summary>
+public sealed class SealedAlteredException(string message) : IOException(message);
+
 /// <summary>
 /// A connection between two paired machines, encrypted with their <see cref="LanSession"/>: what is written goes out sealed, and
 /// only what opens is read. HTTP and its WebSockets run over it as over a plain connection, so no route and no caller knows of it.
@@ -34,7 +37,9 @@ public sealed class SealedStream : Stream
 
     // What was opened and not handed out yet.
     private ReadOnlyMemory<byte> _plain;
+    private volatile bool _isOver;
     private bool _cut;
+    private Exception? _broke;
 
     /// <param name="from">Where the other machine's frames arrive.</param>
     /// <param name="to">Where this one's go; the same stream as <paramref name="from"/> for a socket.</param>
@@ -55,6 +60,12 @@ public sealed class SealedStream : Stream
     /// <summary>The machine at the other end, which proved that it holds this key.</summary>
     public LanPeerKey Peer => _session.Peer;
 
+    /// <summary>
+    /// What broke it, for whoever only hears that it is over: a <see cref="SealedAlteredException"/>, or what went wrong on the way. Null while it holds, and when one of the two ended it: what was just being
+    /// written to a machine that has ended it fails too.
+    /// </summary>
+    public Exception? Broke => _isOver ? null : Volatile.Read(ref _broke);
+
     public override bool CanRead => true;
 
     public override bool CanWrite => true;
@@ -70,34 +81,52 @@ public sealed class SealedStream : Stream
     }
 
     /// <summary>Reads what the other machine sent, or 0 once it has ended the connection. An empty <paramref name="buffer"/> waits until there is something to read.</summary>
-    /// <exception cref="IOException">What arrived does not open (it was changed on the way, left out or sent twice), or the connection was cut inside a frame.</exception>
+    /// <exception cref="SealedAlteredException">What arrived does not open.</exception>
+    /// <exception cref="IOException">The connection was cut inside a frame.</exception>
     public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
     {
-        while (_plain.IsEmpty)
+        try
         {
-            if (TryOpenNext())
+            while (_plain.IsEmpty)
             {
-                continue;
+                if (_isOver)
+                {
+                    // Kestrel reads on after the end, and a web socket that is closed answers that with an error.
+                    return 0;
+                }
+                if (TryOpenNext())
+                {
+                    continue;
+                }
+                // The rest of a frame needs the room of those before it.
+                if (_start > 0)
+                {
+                    _sealed.AsSpan(_start, _end - _start).CopyTo(_sealed);
+                    _end -= _start;
+                    _start = 0;
+                }
+                var arrived = await _from.ReadAsync(_sealed.AsMemory(_end), cancellationToken).ConfigureAwait(false);
+                if (arrived == 0)
+                {
+                    _isOver = _end == 0;
+                    return _isOver ? 0 : throw new IOException("The encrypted connection was cut in the middle of a message");
+                }
+                _end += arrived;
             }
-            // The rest of a frame needs the room of those before it.
-            if (_start > 0)
-            {
-                _sealed.AsSpan(_start, _end - _start).CopyTo(_sealed);
-                _end -= _start;
-                _start = 0;
-            }
-            var arrived = await _from.ReadAsync(_sealed.AsMemory(_end), cancellationToken).ConfigureAwait(false);
-            if (arrived == 0)
-            {
-                return _end == 0 ? 0 : throw new IOException("The encrypted connection was cut in the middle of a message");
-            }
-            _end += arrived;
+        }
+        catch (Exception ex) when (IsBreak(ex))
+        {
+            Interlocked.CompareExchange(ref _broke, ex, null);
+            throw;
         }
         var count = Math.Min(buffer.Length, _plain.Length);
         _plain[..count].CopyTo(buffer);
         _plain = _plain[count..];
         return count;
     }
+
+    // Not a read or write that was called off, nor one on a connection that this end has closed.
+    private static bool IsBreak(Exception ex) => ex is not (OperationCanceledException or ObjectDisposedException);
 
     public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) =>
         ReadAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
@@ -113,7 +142,7 @@ public sealed class SealedStream : Stream
         var length = BinaryPrimitives.ReadInt32BigEndian(arrived);
         if (length is < 0 or > LanSession.Overhead + MostInOne)
         {
-            throw new IOException("What arrived on the encrypted connection is no message of it");
+            throw new SealedAlteredException("What arrived on the encrypted connection is no message of it");
         }
         if (arrived.Length < LengthBytes + length)
         {
@@ -121,7 +150,7 @@ public sealed class SealedStream : Stream
         }
         if (!_session.TryOpen(arrived.Slice(LengthBytes, length), out var message, out var why))
         {
-            throw new IOException($"A message on the encrypted connection does not open ({why})");
+            throw new SealedAlteredException($"A message on the encrypted connection does not open ({why})");
         }
         _start += LengthBytes + length;
         _plain = message;
@@ -151,6 +180,11 @@ public sealed class SealedStream : Stream
                 _cut = false;
                 buffer = buffer[piece.Length..];
             }
+        }
+        catch (Exception ex) when (IsBreak(ex))
+        {
+            Interlocked.CompareExchange(ref _broke, ex, null);
+            throw;
         }
         finally
         {

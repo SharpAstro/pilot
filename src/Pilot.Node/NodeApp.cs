@@ -104,6 +104,24 @@ public static partial class NodeApp
         builder.Services.AddSingleton<MergeGuard.GitQuery>(MergeGuard.RunGit);
         builder.Services.AddSingleton<ShellLines>();
         builder.Services.AddSingleton(SearchPlaces.Real());
+        builder.Services.AddSingleton(services =>
+        {
+            var tracker = services.GetRequiredService<SessionTracker>();
+            var asks = new SessionAsks(services.GetRequiredService<HookBook>(), services.GetRequiredService<TimeProvider>(), SessionAsks.FileIn(options.DataFolder), logWriter)
+            {
+                IdsOf = id => services.GetRequiredService<NodeState>().Sessions().FirstOrDefault(r => r.SessionId == id || r.EarlierSessionIds?.Contains(id) == true)
+                    is { } row ? [row.SessionId, .. row.EarlierSessionIds ?? []] : [id],
+                Kick = tracker.Kick,
+                IsWatchtower = id => services.GetRequiredService<Watchtower>().IsWatchtowerSession(id),
+            };
+            tracker.ListingApplied += asks.Looked;
+            // One card per held ask (SessionAskCards).
+            asks.Changed += change => services.GetRequiredService<SessionAskCards>().Changed(change);
+            // A held request is answered as the node begins to stop, so its shutdown waits for none.
+            services.GetRequiredService<IHostApplicationLifetime>().ApplicationStopping.Register(asks.Stop);
+            return asks;
+        });
+        builder.Services.AddSingleton(services => new SessionAskCards(services.GetRequiredService<NodeState>(), services.GetRequiredService<SessionAsks>(), services.GetRequiredService<TimeProvider>()));
         builder.Services.AddSingleton<HookHttp>();
         builder.Services.AddSingleton<IsOwnUsers>(OwnUserOnly.Asked);
         configure?.Invoke(builder);

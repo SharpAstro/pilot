@@ -32,11 +32,10 @@ internal sealed class RemoteSettings(NodeOptions options, NodeState state, Remot
 
     public async Task<CommandResult> RunAsync(CommandRequest command, CancellationToken cancellationToken)
     {
-        // Who it was, for the audit log; nobody for the person.
-        var by = Standing.IsThePersons(command) && !command.InClaude ? null : command.Who;
+        var by = Standing.SessionOf(command);
         if (command.Verb == Verbs.Set)
         {
-            return KeyOf(command) == NodeSettings.RemoteInClaudeKey ? SetInClaude(command, by) : Set(command, by);
+            return KeyOf(command) == NodeSettings.RemoteInClaudeKey ? SetInClaude(command, by) : await SetAsync(command, by, cancellationToken);
         }
         var name = string.Join(' ', command.Args.Skip(1)).Trim();
         var (why, done) = KeyOf(command) switch
@@ -78,7 +77,7 @@ internal sealed class RemoteSettings(NodeOptions options, NodeState state, Remot
         return state.Complete(command, null, setting: settings.RowOf(NodeSettings.RemoteInClaudeKey), way: on ? "what needs your approval is asked in the Claude app too" : "what needs your approval is asked at this computer only");
     }
 
-    private CommandResult Set(CommandRequest command, string? by)
+    private async Task<CommandResult> SetAsync(CommandRequest command, string? by, CancellationToken cancellationToken)
     {
         var (updated, error) = NodeSettings.With(NodeSettings.Read(options.SettingsFile), NodeSettings.RemoteConnectionsKey, command.Args[1..]);
         if (updated is null)
@@ -91,7 +90,7 @@ internal sealed class RemoteSettings(NodeOptions options, NodeState state, Remot
             return state.Complete(command, $"{missing}; after that, remote connections can be allowed");
         }
         // Off is in force before anything else is tried, and on once it has its line in the audit log.
-        if (access.Switch(on, by) is { } why)
+        if (await access.SwitchAsync(on, by, cancellationToken) is { } why)
         {
             return state.Complete(command, $"{why}, so remote connections stay off");
         }
@@ -103,7 +102,7 @@ internal sealed class RemoteSettings(NodeOptions options, NodeState state, Remot
         {
             if (on)
             {
-                access.Switch(false, by);
+                await access.SwitchAsync(false, by, cancellationToken);
                 return state.Complete(command, $"{options.SettingsFile} could not be written, so remote connections stay off: {ex.Message}");
             }
             return state.Complete(command, $"remote connections are off now, but {options.SettingsFile} could not be written, so they are on again when pilot starts anew: {ex.Message}");

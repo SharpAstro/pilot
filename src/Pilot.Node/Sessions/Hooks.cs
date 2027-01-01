@@ -89,18 +89,43 @@ public sealed class HookBook
         return sessionId;
     }
 
-    private static HookState PermissionRequest(JsonElement hook, string name, DateTimeOffset at)
+    /// <summary>The node answered a prompt it held (<see cref="SessionAsks"/>): the session goes on, so it is working, not waiting.</summary>
+    public void Answered(string sessionId, DateTimeOffset at) => Set(sessionId, new HookState("PermissionRequest", at, SessionState.Working, null, null));
+
+    /// <summary>The session waits on another prompt that is still held, since <paramref name="at"/>.</summary>
+    public void Asks(string sessionId, string tool, JsonElement input, DateTimeOffset at) => Set(sessionId, Waits(tool, input, "PermissionRequest", at));
+
+    private void Set(string sessionId, HookState state)
     {
-        var tool = ClaudeAgentsJson.Text(hook, "tool_name");
-        var summary = tool is not null && hook.TryGetProperty("tool_input", out var input) ? TranscriptTail.Summarize(tool, input) : null;
-        return new HookState(name, at, SessionState.Waiting, tool is not null ? $"permission to use {tool}" : "a permission", null, Asking: PermissionAsks.Asking(tool, summary));
+        _bySession[sessionId] = state;
+        Reports?.Heard(sessionId, state);
     }
+
+    private static HookState PermissionRequest(JsonElement hook, string name, DateTimeOffset at) =>
+        Waits(ClaudeAgentsJson.Text(hook, "tool_name"), hook.TryGetProperty("tool_input", out var input) ? input : default, name, at);
+
+    private static HookState Waits(string? tool, JsonElement input, string name, DateTimeOffset at)
+    {
+        var summary = tool is not null && input.ValueKind != JsonValueKind.Undefined ? TranscriptTail.Summarize(tool, input) : null;
+        var waitingFor = tool == PendingAsk.QuestionTool ? Question(summary) : tool is not null ? $"permission to use {tool}" : "a permission";
+        return new HookState(name, at, SessionState.Waiting, waitingFor, null, Asking: PermissionAsks.Asking(tool, summary));
+    }
+
+    /// <summary>
+    /// What an AskUserQuestion waits on: the first question's words, ending in a question mark whatever it was written with, since a
+    /// question mark is how everything that reads a wait tells a question to the person from a permission prompt.
+    /// </summary>
+    private static string Question(string? first) =>
+        first is not { Length: > 0 } words ? "an answer to its question?" : words.Contains('?') ? words : words + "?";
 
     private static HookState? FromNotification(JsonElement hook, string name, DateTimeOffset at, HookState? previous)
     {
         var message = ClaudeAgentsJson.Text(hook, "message");
         return ClaudeAgentsJson.Text(hook, "notification_type") switch
         {
+            // Claude Code notifies of a permission prompt about 6 s after its PermissionRequest hook: the request already says more
+            // (the call it asks leave for, or the question) and when the wait began, so the notification changes nothing.
+            "permission_prompt" when previous is { Event: "PermissionRequest", State: SessionState.Waiting } => null,
             "permission_prompt" or "elicitation_dialog" or "elicitation_url_dialog" or "agent_needs_input"
                 => new HookState(name, at, SessionState.Waiting, message ?? "your answer", null),
             "idle_prompt" => new HookState(name, at, SessionState.Idle, null, previous?.ApiError),

@@ -78,7 +78,7 @@ public static partial class CardSummaries
             TurnOutage.LimitCardKind => "The account is on a usage or spend limit, so the node starts no session of its own and rings nothing for a session that took no turn. Nothing to do; what waited starts at the reset, when the account's figures show the window was reset, or when a person lifts the hold, and this card closes by itself.",
             TurnOutage.ModelCapCardKind => "One model family is on its own 5-hour or weekly cap while the account is not, so only starts on that family wait (and none do on a node where no role's range reaches it, unless a leg plan names it). Nothing to do; other models start as usual, and this card closes by itself at the reset, when a session of that family takes a turn, when the figures show the window was reset, or when a person lifts the cap.",
             LegWatch.Idle => $"The worker of {what} has been idle with its leg unfinished and the node's nudges did not help. One more push may get it going, or a fresh worker can take over the leg.",
-            LegWatch.Waiting => $"The worker of {what} waits on you for an answer. Answering in its own session lets this worker go on with the call; starting a fresh worker stops this one and starts another on the leg from the branch.",
+            LegWatch.Waiting => $"The worker of {what} waits on you for an answer. An answer on this card, where it offers one, reaches this worker as its next turn; starting a fresh worker stops this one and starts another on the leg from the branch.",
             LegWatch.NeverTurned => $"The worker of {what} took no first turn after two starts. Tell it to carry on if it is there, or start a fresh worker on the leg.",
             LegWatch.Failed or LegWatch.Missing => $"The worker of {what} is gone. Tell it to carry on if it is still there, or start a fresh worker on the leg.",
             LegWatch.OverBudget => $"The worker of {what} is past its budget but keeps working. Let it spend more, or start a fresh worker on the leg.",
@@ -352,6 +352,7 @@ public static partial class CardSummaries
             CardKinds.IdeaRepo => "A new idea fits more than one repo equally. Choose the repo to file it in; nothing is filed until you do.",
             CardKinds.SessionWaiting =>"A session waits on you for an answer. Open it and reply; it closes by itself once the session moves on.",
             Watchtower.AskKind => "The watchtower waits on you for leave to run a tool, or for the answer to a question. The buttons answer it, as the chat's panel does; it closes once answered.",
+            CardKinds.SessionAsk => "A session is held at a permission prompt or a question. The buttons answer it, and dismissing the card denies it; the card closes when the ask ends.",
             CardKinds.AssistantAsk => "An assistant asks to run a command only you may run. Allow runs it as you; Deny refuses it.",
             _ => Fallback(title, choices),
         };

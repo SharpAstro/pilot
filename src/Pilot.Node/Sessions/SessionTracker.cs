@@ -290,6 +290,9 @@ public sealed class SessionTracker : BackgroundService
         return role;
     }
 
+    /// <summary>Told each listing a poll applied, with when it was taken: what the sessions' own status said.</summary>
+    public event Action<DateTimeOffset, IReadOnlyList<ClaudeAgentRow>>? ListingApplied;
+
     /// <summary>Polls at the next second rather than at the end of the interval: a hook said something changed.</summary>
     public void Kick() => _kicked = true;
 
@@ -699,6 +702,7 @@ public sealed class SessionTracker : BackgroundService
 
         DropJobsOfEnded();
         CheckModels();
+        ListingApplied?.Invoke(listedAt, listed);
         _logger.LogDebug("Polled {Count} sessions in {Elapsed} ms (listing {Listing} ms)", listed.Count, (long)clock.Elapsed.TotalMilliseconds, (long)listing.TotalMilliseconds);
     }
 
@@ -912,7 +916,7 @@ public sealed class SessionTracker : BackgroundService
     // Whether a session tracked since the last RefreshSpentCosts had a new message; under the gate, as the tracking is.
     private bool _spent;
 
-    // What the choices cost, read again once for a whole look at the sessions and not once a session (each read copies every session's sum): the
+    // What the choices cost, read again once for a whole look at the sessions and not once a session (each read goes over every session's sum): the
     // open cards are written only where their text moved.
     private void RefreshSpentCosts()
     {
@@ -1085,7 +1089,7 @@ public sealed class SessionTracker : BackgroundService
         }
         var built = SessionRowBuilder.Build(agent, facts, record, repo, joined, Hooks.Of(agent.SessionId), Reports.Of(agent.SessionId),
             JobRecordOf(agent),
-            Starts?.Find([agent.SessionId, agent.ShortId], [agent.Name]));
+            Starts?.Find([agent.SessionId, agent.ShortId], [agent.Name]), _time.GetUtcNow());
         if (renamed is not null)
         {
             built = built with { Name = renamed };

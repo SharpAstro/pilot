@@ -209,6 +209,9 @@ public sealed record Standing(StandingKind Kind, string? Flight = null, string? 
     /// </summary>
     public static bool IsThePersons(CommandRequest command) => command.PersonsWord is not null || command is { Agent: false, Autopilot: false, Remote: null } && command.Who != LegWatch.Who;
 
+    /// <summary>The session that gives <paramref name="command"/> for this machine's person, as an audit log names it; null for the person's own.</summary>
+    public static string? SessionOf(CommandRequest command) => IsThePersons(command) && !command.InClaude ? null : command.Who;
+
     /// <summary>Whether <paramref name="command"/> is one of the node's own steps: its name, from no agent and under no grant.</summary>
     public static bool IsNodesOwn(CommandRequest command) => command is { Who: LegWatch.Who, Agent: false, Grant: null };
 
@@ -351,6 +354,12 @@ public sealed record Standing(StandingKind Kind, string? Flight = null, string? 
     /// <summary>What a session is told when it sends <see cref="Verbs.AnswerAsk"/>, by the verb or by the ask's card.</summary>
     public const string AskIsThePersons = $"{Verbs.AnswerAsk} is the person's: the watchtower's permission prompts and questions are theirs to answer, from the chat or its card";
 
+    /// <summary>What a session is told when it sends <see cref="Verbs.AnswerAsk"/> for a session.</summary>
+    public const string SessionAskIsThePersons = $"{Verbs.AnswerAsk} is the person's: a session's permission prompts and questions are theirs to answer, and no session answers its own or another's";
+
+    /// <summary>What a session is told when it answers, by its card, a question that a session asked in words.</summary>
+    public const string WaitingAnswerIsThePersons = "a session's question is the person's to answer: the watchtower gives their words once they said them in its chat, quoted in --why, and no session answers its own or another's";
+
     /// <summary>What a session is told when it sends <see cref="Verbs.RevokeAllow"/>: the always-allow list is the person's, as the answers that grow it are.</summary>
     public const string AllowListIsThePersons = $"{Verbs.RevokeAllow} is the person's: the watchtower's always-allow rules are theirs to keep and to drop";
 
@@ -362,11 +371,23 @@ public sealed record Standing(StandingKind Kind, string? Flight = null, string? 
         command.Verb == Verbs.AnswerAsk || command.Verb == Verbs.Answer && CardOf(command, state) is { State: CardState.Open, Kind: CardKinds.WatchtowerAsk };
 
     /// <summary>
-    /// Whether <paramref name="command"/> decides, by a card, what a session or the script review was not allowed by itself: what the watchtower waits on, a command that was refused to it, or a script to run
+    /// Whether <paramref name="command"/> answers or dismisses the card of a session's ask (#2243): a dismissal denies the
+    /// ask, so it is as much an answer as a button. A closed card too, as one that ended by itself still takes a late answer.
+    /// </summary>
+    private static bool AnswersSessionAsk(CommandRequest command, NodeState state) =>
+        command.Verb is Verbs.Answer or Verbs.Dismiss && CardOf(command, state) is { Kind: CardKinds.SessionAsk };
+
+    /// <summary>Whether <paramref name="command"/> answers, on its open card, a question a session asked in words (#2243); the card's other choices (a fresh worker) and its dismissal answer nothing.</summary>
+    private static bool AnswersInWords(CommandRequest command, NodeState state) =>
+        command.Verb == Verbs.Answer && CardOf(command, state) is { State: CardState.Open } card
+        && NodeCommands.ChoiceOf(card, command.Args ?? []) is { } choice && LegWatch.IsAnswerInWords(card, choice);
+
+    /// <summary>
+    /// Whether <paramref name="command"/> decides, by a card, what a session or the script review was not allowed by itself: what the watchtower or a session's ask or question waits on, a command that was refused to it, or a script to run
     /// anyway. It is the person's, and remotely it needs more than a press (<see cref="Remote.RemoteRules"/>).
     /// </summary>
     public static bool OverrulesOrAnswersForYou(CommandRequest command, NodeState state) =>
-        AnswersWatchtowerAsk(command, state) || IsRefusedRun(command, state) || IsRunAnyway(command, state);
+        AnswersWatchtowerAsk(command, state) || AnswersSessionAsk(command, state) || AnswersInWords(command, state) || IsRefusedRun(command, state) || IsRunAnyway(command, state);
 
     /// <summary>
     /// Whether <paramref name="command"/> dismisses an open card that its own sender raised with <see cref="Verbs.Raise"/> (pilot #2220): never an assistant's
@@ -431,8 +452,12 @@ public sealed record Standing(StandingKind Kind, string? Flight = null, string? 
             // What the watchtower asks leave for is the person's to give: a session that could answer its own prompt would have none.
             // The person at another node's GUI is still the person: their click comes in under that node's grant, and was refused as
             // if a session had sent it (DE1's question answered from SE1's chat, 2026-11-12). A session there says that it is one.
+            case not (StandingKind.Person or StandingKind.Grant) when AnswersSessionAsk(command, state):
+                return SessionAskIsThePersons;
+            case not (StandingKind.Person or StandingKind.Grant) when AnswersInWords(command, state):
+                return WaitingAnswerIsThePersons;
             case not (StandingKind.Person or StandingKind.Grant) when AnswersWatchtowerAsk(command, state):
-                return AskIsThePersons;
+                return command.Target.StartsWith(Verbs.SessionTargetPrefix, StringComparison.Ordinal) ? SessionAskIsThePersons : AskIsThePersons;
             case not (StandingKind.Person or StandingKind.Grant) when command.Verb == Verbs.RevokeAllow:
                 return AllowListIsThePersons;
             // The lookout may answer a ring card (a stall's Resume, Nudge or Go around): the chosen button's command is run again

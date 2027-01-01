@@ -60,7 +60,7 @@ public sealed class ReadsByNodeTests : IAsyncLifetime
     public async ValueTask InitializeAsync()
     {
         _se1OrNull = await StartAsync("SE1", lanPort: null);
-        var port = PairedTestMachine.FreePort();
+        var port = TestPorts.Free();
         _de1OrNull = await StartAsync("DE1", port);
         _machine = new PairedTestMachine(Path.Combine(De1.Folder, "se1"));
         new HeldGrants(_machine.Held).SavePaired("DE1", $"127.0.0.1:{port}", await _machine.PairWithAsync(De1, "SE1"));

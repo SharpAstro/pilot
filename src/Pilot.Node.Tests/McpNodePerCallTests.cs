@@ -38,10 +38,7 @@ public sealed class McpNodePerCallTests : IAsyncLifetime
     /// <summary>Starts a second node on a free LAN port and returns it with the file of a machine that it lets in.</summary>
     internal static async Task<(NodeHarness Second, int Port, string Tokens)> GrantedSecondNodeAsync()
     {
-        using var probe = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
-        probe.Start();
-        var port = ((System.Net.IPEndPoint)probe.LocalEndpoint).Port;
-        probe.Stop();
+        var port = TestPorts.Free();
         var second = await NodeHarness.StartAsync(Ct, lanPort: port);
         // In a folder of its own under the second node's, which goes with that: another machine has a key of its own.
         var machine = new PairedTestMachine(Path.Combine(second.Folder, "te2"));

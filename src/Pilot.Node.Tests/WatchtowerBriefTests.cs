@@ -362,6 +362,23 @@ public class WatchtowerBriefTests
     }
 
     [Fact]
+    public void TheBriefTellsItToSayASessionsAskWholeAndNeverToDecideOne()
+    {
+        var brief = Brief();
+        brief.ShouldContain("A `session-ask` card is a session held at a permission prompt or a question");
+        brief.ShouldContain("say in the chat who asks and the whole call or question as the card has it");
+        brief.ShouldContain("Never decide one yourself: no allow, no deny, and no dismissal, which denies it.");
+    }
+
+    [Fact]
+    public void TheBriefTellsItToAnswerASessionsQuestionInWordsOnlyWithTheirWords()
+    {
+        var brief = Brief();
+        brief.ShouldContain("`mcp__pilot__answer <card> \"Answer it\" <their answer> --why \"<their words, quoted>\"`");
+        brief.ShouldContain("the node refuses it without their words");
+    }
+
+    [Fact]
     public void TheBriefSaysHowToDismissACardAtTheirWord()
     {
         var brief = Brief();

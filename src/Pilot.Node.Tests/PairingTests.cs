@@ -36,7 +36,7 @@ public sealed partial class PairingTests : IAsyncLifetime
     {
         HeldGrants.ForgetNames();
         var starting = NodeHarness.StartAsync(Ct, machine: "DE1");
-        _there = await NodeHarness.StartAsync(Ct, lanPort: PairedTestMachine.FreePort(), machine: "SE1");
+        _there = await NodeHarness.StartAsync(Ct, lanPort: TestPorts.Free(), machine: "SE1");
         _here = await starting;
         Environment.SetEnvironmentVariable("PILOT_CLIENT_GRANTS", Path.Combine(_here.Options.DataFolder, "client-grants.json"));
     }
@@ -626,8 +626,8 @@ public sealed partial class PairingTests : IAsyncLifetime
     [InlineData(true)]
     public async Task ACommandGivenWhereAMachineIsThatWasSetUpAnewSaysToPairThere(bool somebodyWhereItWas)
     {
-        await using var other = await NodeHarness.StartAsync(Ct, lanPort: PairedTestMachine.FreePort(), machine: "NA1");
-        var before = somebodyWhereItWas ? $"127.0.0.1:{other.Options.LanPort}" : $"127.0.0.1:{PairedTestMachine.FreePort()}";
+        await using var other = await NodeHarness.StartAsync(Ct, lanPort: TestPorts.Free(), machine: "NA1");
+        var before = somebodyWhereItWas ? $"127.0.0.1:{other.Options.LanPort}" : $"127.0.0.1:{TestPorts.Free()}";
         await PairAsync();
         NodeTargets.Held().SavePaired("SE1", before, PairedTestMachine.PairingWithSomebody());
 
@@ -658,7 +658,7 @@ public sealed partial class PairingTests : IAsyncLifetime
     {
         var se1 = NodeTargets.Held().Entries.Single(e => e.Name == "SE1");
         // Nor is it known where it was before.
-        NodeTargets.Held().SavePaired(se1.Name, $"127.0.0.1:{PairedTestMachine.FreePort()}", se1.Token, se1.Host);
+        NodeTargets.Held().SavePaired(se1.Name, $"127.0.0.1:{TestPorts.Free()}", se1.Token, se1.Host);
     }
 
     /// <summary>Anybody can announce any name on any computer: it says where to look, and neither which machine that is nor that it is this one.</summary>

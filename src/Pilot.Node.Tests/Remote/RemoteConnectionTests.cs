@@ -15,7 +15,8 @@ public sealed class RemoteConnectionTests
     [Fact]
     public async Task APairedDeviceSeesTheNodeFromAnotherNetworkAndTheRelaySeesNothing()
     {
-        await using var world = await RemoteWorld.StartAsync();
+        // The time stands still: how long a connection lasted is in the log.
+        await using var world = await RemoteWorld.StartAsync(time: new RemoteTime(DateTimeOffset.UtcNow));
         var device = await world.PairAsync("LE1");
 
         using (var client = await device.ConnectAsync())
@@ -23,22 +24,26 @@ public sealed class RemoteConnectionTests
             client.Answer.Until.ShouldNotBeNull();
             var (status, body) = await client.SeeAsync(NodeWire.NodeRoute);
             status.ShouldBe(200, body);
-            body.ShouldContain("DU1");
+            body.ShouldContain("\"machinePrefix\":\"DU1\"");
             (await client.SeeAsync(NodeWire.SessionsRoute)).Status.ShouldBe(200);
         }
         await world.AuditSaysAsync("Disconnected");
 
         world.Audit.ShouldBe(
         [
-            "-: pilot started, with remote connections on (changed)",
+            "-: pilot started, with remote connections on (changed, no device may connect yet; signed in with GitHub as ada)",
+            "-: LE1 paired, so it may connect (changed)",
             "LE1: Connected (allowed)",
             "LE1: Asked which computer this is (allowed)",
             "LE1: Viewed the sessions (allowed)",
             "LE1: Disconnected (allowed, after 0 s, 2 requests)",
         ]);
         world.Relay.Passed.Length.ShouldBeGreaterThan(500);
-        world.Relay.Passed.ShouldNotContain("HTTP/1.1");
-        world.Relay.Passed.ShouldNotContain("DU1");
+        // No short ones: three letters come up in encrypted bytes by chance.
+        foreach (var plain in new[] { "HTTP/1.1", NodeWire.NodeRoute, "machinePrefix" })
+        {
+            world.Relay.Passed.ShouldNotContain(plain);
+        }
     }
 
     [Fact]
@@ -233,7 +238,7 @@ public sealed class RemoteConnectionTests
         time.Pass(TimeSpan.FromSeconds(5));
         (await stranger.RefusedAsync()).ShouldNotBeNull();
         world.Audit.Count(e => e.Contains("Tried to connect", StringComparison.Ordinal)).ShouldBe(Lines + 1);
-        world.Audit[^1].ShouldContain("; 5 more tries were refused since the line before");
+        world.Audit[^1].ShouldContain("; 5 more tries were only counted since the line before");
     }
 
     [Fact]
@@ -259,7 +264,10 @@ public sealed class RemoteConnectionTests
         // It is tried again by itself, and says that there was a gap.
         time.Pass(TimeSpan.FromSeconds(31));
         (await world.PageAsync()).State.ShouldNotBe(RemoteStates.NoLog);
-        world.Audit.ShouldContain("-: The audit log can be written again (changed)");
+        world.Audit.ShouldContain("-: The audit log can be written again (changed, every remote connection was ended when it could not be; LE1 may connect; signed in with GitHub as ada)");
+        // Each of the two has its end, wherever it was by then.
+        await RemoteWorld.UntilAsync(() => world.Get<RemoteAudit>().WithoutEnd.Length == 0, () => string.Join('\n', world.Audit));
+        world.Audit.Count(l => l.StartsWith("LE1: Disconnected", StringComparison.Ordinal)).ShouldBe(2);
         (await device.RefusedAsync()).ShouldBeNull();
     }
 
@@ -280,7 +288,7 @@ public sealed class RemoteConnectionTests
             now.State.ShouldBe(RemoteStates.Connected);
             now.Devices[0].ShouldSatisfyAllConditions(d => d.ConnectedSince.ShouldNotBeNull(), d => d.LastRequest.ShouldNotBeNull(), d => d.Key.ShouldBe(RemoteAccess.ShortOf(laptop.Key)));
             now.Audit[0].What.ShouldBe("Viewed the sessions");
-            now.AuditCount.ShouldBe(3);
+            now.AuditCount.ShouldBe(world.Audit.Length);
         }
 
         await world.AuditSaysAsync("Disconnected");

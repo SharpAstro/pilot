@@ -35,7 +35,7 @@ public sealed partial class UnpairedTests : IDisposable
         _laptop.Dispose();
     }
 
-    private static Task<NodeHarness> StartAsync(string machine = "SE1") => NodeHarness.StartAsync(Ct, lanPort: PairedTestMachine.FreePort(), machine: machine, onTheNetwork: true);
+    private static Task<NodeHarness> StartAsync(string machine = "SE1") => NodeHarness.StartAsync(Ct, lanPort: TestPorts.Free(), machine: machine, onTheNetwork: true);
 
     private static string At(NodeHarness node) => $"127.0.0.1:{node.Options.LanPort}";
 

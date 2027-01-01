@@ -1,7 +1,9 @@
 using System.Text.Json.Nodes;
+using Microsoft.Extensions.DependencyInjection;
 using Pilot.Commands;
 using Pilot.Contracts;
 using Pilot.Node.Flights;
+using Pilot.Node.Sessions;
 using Pilot.Node.Tests.Sessions;
 using Shouldly;
 using Xunit;
@@ -120,7 +122,7 @@ public sealed class PersonsWordTests
     [Fact]
     public async Task TheCodeOfAPairingIsNotTakenAtThePersonsWord()
     {
-        await using var node = await NodeHarness.StartAsync(Ct, lanPort: PairedTestMachine.FreePort());
+        await using var node = await NodeHarness.StartAsync(Ct, lanPort: TestPorts.Free());
         Transcript(node, Said(Words), Replied("on it"));
         await Tower(node, "busy");
         using var laptop = new PairedTestMachine();
@@ -226,6 +228,126 @@ public sealed class PersonsWordTests
         result.Error.ShouldBeNull();
         node.State.Cards().Single(c => c.Id == ask.Id).State.ShouldBe(CardState.Closed);
         node.State.Cards().ShouldContain(c => c.Kind == CardKinds.PersonsWord);
+    }
+
+    private static CardRow SessionAskCard(NodeHarness node) =>
+        node.State.RaiseCard(CardBin.Ring, CardKinds.SessionAsk, SessionAskCards.Subject("a1b2c3d4", "p1"), "du1-x asks leave to run", "the call",
+            [new CardChoice { Label = "Deny it", Verb = Verbs.AnswerAsk, Target = Verbs.SessionTarget("a1b2c3d4"), Args = ["p1", "deny"] }]);
+
+    [Fact]
+    public async Task ASessionsAskIsNotAnsweredOrDismissedWithoutThePersonsWord()
+    {
+        await using var node = await NodeHarness.StartAsync(Ct);
+        Transcript(node, Said(Words), Replied("on it"));
+        await Tower(node, "busy");
+        var card = SessionAskCard(node);
+
+        (await Answer(node, card, "Deny it", null)).Error.ShouldBe(Standing.SessionAskIsThePersons);
+        (await Send(node, new CommandRequest { Verb = Verbs.Dismiss, Target = Verbs.CardTarget(card.Id), Who = Lookout(node), Agent = true })).Error.ShouldBe(Standing.SessionAskIsThePersons);
+
+        node.State.Cards().Single(c => c.Id == card.Id).State.ShouldBe(CardState.Open);
+    }
+
+    [Fact]
+    public async Task ASessionsAskIsDismissedAtThePersonsWordAndRecorded()
+    {
+        await using var node = await NodeHarness.StartAsync(Ct);
+        Transcript(node, Said(Words), Replied("on it"));
+        await Tower(node, "busy");
+        var card = SessionAskCard(node);
+
+        var result = await Send(node, new CommandRequest { Verb = Verbs.Dismiss, Target = Verbs.CardTarget(card.Id), Who = Lookout(node), Agent = true, Why = Quote });
+
+        result.Error.ShouldBeNull();
+        node.State.Cards().Single(c => c.Id == card.Id).State.ShouldBe(CardState.Closed);
+        node.State.Cards().ShouldContain(c => c.Kind == CardKinds.PersonsWord);
+        node.State.Decisions().ShouldContain(d => d.ByKind == DecisionByKinds.Person);
+    }
+
+    [Fact]
+    public async Task ASessionsAskIsAnsweredAtThePersonsWordAndRecorded()
+    {
+        await using var node = await NodeHarness.StartAsync(Ct);
+        Transcript(node, Said(Words), Replied("on it"));
+        await Tower(node, "busy");
+        var card = SessionAskCard(node);
+
+        var result = await Answer(node, card, "Deny it", Quote);
+
+        // No ask p1 is held here, so the choice is refused by the hook's side: past the person-only fence, and the card stays.
+        result.Error.ShouldNotBeNull().ShouldNotBe(Standing.SessionAskIsThePersons);
+        node.State.Cards().Single(c => c.Id == card.Id).State.ShouldBe(CardState.Open);
+    }
+
+    // A session's question in plain words, on the two cards it can have.
+    private static CardRow QuestionInWords(NodeHarness node, string kind) =>
+        node.State.RaiseCard(kind == LegWatch.Waiting ? CardBin.Ring : CardBin.ForYou, kind, Verbs.SessionTarget(AgentRows.SessionB[..8]), "du1-x waits on you: which of the two?", "Which of the two?",
+            [new CardChoice { Label = LegWatch.AnswerLabel, Verb = Verbs.Say, Target = Verbs.SessionTarget(AgentRows.SessionB[..8]), AsksFor = "Your answer" }]);
+
+    [Theory]
+    [InlineData(LegWatch.Waiting)]
+    [InlineData(CardKinds.SessionWaiting)]
+    public async Task AQuestionInWordsIsNotAnsweredWithoutThePersonsWord(string kind)
+    {
+        await using var node = await NodeHarness.StartAsync(Ct);
+        Transcript(node, Said(Words), Replied("on it"));
+        await Tower(node, "busy");
+        var card = QuestionInWords(node, kind);
+
+        (await Answer(node, card, LegWatch.AnswerLabel, null, "the left one")).Error.ShouldBe(Standing.WaitingAnswerIsThePersons);
+        (await Answer(node, card, LegWatch.AnswerLabel, "the left one is plainly right", "the left one")).Error.ShouldBe(Standing.WaitingAnswerIsThePersons);
+        var command = new CommandRequest { Verb = Verbs.Answer, Target = Verbs.CardTarget(card.Id), Args = [LegWatch.AnswerLabel, "the left one"], Who = Lookout(node), Agent = true };
+        foreach (var forPerson in new[] { false, true })
+        {
+            Standing.Of(command, node.State, Lookout(node), forPerson).Refusal(command, node.State).ShouldBe(Standing.WaitingAnswerIsThePersons);
+        }
+
+        node.State.Cards().Single(c => c.Id == card.Id).State.ShouldBe(CardState.Open);
+        node.Delivery.Calls.ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData(LegWatch.Waiting)]
+    [InlineData(CardKinds.SessionWaiting)]
+    public async Task AQuestionInWordsIsAnsweredWithThePersonsWordAndItsReportGoes(string kind)
+    {
+        await using var node = await NodeHarness.StartAsync(Ct);
+        Transcript(node, Said(Words), Replied("on it"));
+        const string name = "du1-tia1-asks";
+        var cwd = node.Folder.Replace("\\", "\\\\", StringComparison.Ordinal);
+        var recent = DateTimeOffset.UtcNow.AddMinutes(-20).ToUnixTimeMilliseconds();
+        // No process has this id, so the node's wait for the stopped one to go ends at once.
+        const int noProcess = int.MaxValue - 7;
+        var tower = AgentRows.Interactive(AgentRows.SessionA, 4242, Lookout(node), status: "busy");
+        node.Agents.Json = AgentRows.List(tower, AgentRows.Background(AgentRows.SessionB, name, "done", pid: noProcess, status: "idle", cwd: cwd, startedAt: recent));
+        node.Delivery.ListingAfterStop = AgentRows.List(tower, AgentRows.Background(AgentRows.SessionB, name, "done", cwd: cwd, startedAt: recent));
+        node.Delivery.ListingAfterResume = AgentRows.List(tower, AgentRows.Background(FakeSessionDelivery.Copy, name, "working", pid: noProcess, status: "busy", cwd: cwd, startedAt: recent));
+        var reports = node.App.Services.GetRequiredService<ReportBook>();
+        reports.Accept(AgentRows.SessionB, ReportBook.Blocked, "Which of the two?", null, DateTimeOffset.UtcNow.AddMinutes(-10)).ShouldBeTrue();
+        await node.App.Services.GetRequiredService<SessionTracker>().PollAsync(Ct);
+        var card = QuestionInWords(node, kind);
+
+        var result = await Answer(node, card, LegWatch.AnswerLabel, Quote, "the left one");
+
+        result.Error.ShouldBeNull();
+        node.Delivery.Resumes.ShouldHaveSingleItem().Text.ShouldEndWith("the left one");
+        reports.Of(AgentRows.SessionB).ShouldBeNull();
+        node.State.Cards().Single(c => c.Id == card.Id).State.ShouldBe(CardState.Closed);
+        node.State.Cards().ShouldContain(c => c.Kind == CardKinds.PersonsWord);
+    }
+
+    // The watchtower acting on the person's message is an assistant, which is no more the person than the watchtower is: it takes their words.
+    [Fact]
+    public async Task ActingOnThePersonsMessageIsNotItselfTheirAnswerToASessionsAsk()
+    {
+        await using var node = await NodeHarness.StartAsync(Ct);
+        var card = SessionAskCard(node);
+        foreach (var verb in new[] { Verbs.Answer, Verbs.Dismiss })
+        {
+            var command = new CommandRequest { Verb = verb, Target = Verbs.CardTarget(card.Id), Args = ["Deny it"], Who = Lookout(node), Agent = true };
+
+            Standing.Of(command, node.State, Lookout(node), lookoutForPerson: true).Refusal(command, node.State).ShouldBe(Standing.SessionAskIsThePersons);
+        }
     }
 
     [Fact]
