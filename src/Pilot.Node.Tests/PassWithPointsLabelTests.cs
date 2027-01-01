@@ -29,7 +29,7 @@ public sealed class PassWithPointsLabelTests : PrFixTestsBase
     {
         await ApproveAsync(NotBlocking, ChoiceStatus.Pending);
 
-        Fixers.ShouldBeEmpty("the fixer waits for green checks");
+        Fixers.ShouldHaveSingleItem("the fixer starts at the verdict, whatever the checks say");
         Labels.ShouldBe([PilotMarks.Fixing]);
         _github.Statuses.Last().State.ShouldBe("success", "the status keeps the verdict");
 
@@ -38,6 +38,7 @@ public sealed class PassWithPointsLabelTests : PrFixTestsBase
 
         Fixers.ShouldHaveSingleItem();
         Labels.ShouldBe([PilotMarks.Fixing]);
+        _github.Merged.ShouldBeEmpty("its points are not made yet");
     }
 
     [Fact]
@@ -64,9 +65,11 @@ public sealed class PassWithPointsLabelTests : PrFixTestsBase
     [Fact]
     public async Task OnceItsFixRoundsAreSpentThePointsGoOnThePrAndItReadsPassed()
     {
-        await ApproveAsync(NotBlocking, ChoiceStatus.Pending);
-        Labels.ShouldBe([PilotMarks.Fixing]);
+        _github.Summary = GhAnswers.ChecksOf(ChoiceStatus.Pending, 0, 1);
+        _github.Queue = GhAnswers.MergeQueue("idle", _github.Prs["acme/widget#7"].Head);
+        (await Run(Verbs.ReviewPr, "acme/widget#7", "controller")).Error.ShouldBeNull();
         _state.PutPrReview(Row with { FixRound = ReviewConvergence.RunawayRounds, Rounds = RunawayHeldOver(Row.Rounds) });
+        (await Run(Verbs.PrVerdict, "acme/widget#7", Row.Reviewer, "approve", NotBlocking)).Error.ShouldBeNull();
         _github.Summary = GhAnswers.ChecksOf(ChoiceStatus.Passing, 1, 1);
 
         await _reviews.SweepAsync(Ct);

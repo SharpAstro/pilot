@@ -430,14 +430,17 @@ public sealed class HandPrConflictFixTests : PrFixTestsBase
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task AConflictFixersNoChangeNeededCountsThePointsItsBriefListed(bool noChange)
+    public async Task AFixerOfAConflictingPassWithPointsCountsThePointsItsBriefListedOnNoChangeNeeded(bool noChange)
     {
         OwnBranch(sameLine: true);
         (await Run(Verbs.ReviewPr, Pr7, "controller")).Error.ShouldBeNull();
         (await Run(Verbs.PrVerdict, Pr7, Row.Reviewer, "approve", "Fine.\n\n## Not blocking\n- the title could be shorter in README.md:2\n")).Error.ShouldBeNull();
         await _reviews.SweepAsync(Ct);
-        Fixers.ShouldHaveSingleItem().Brief.ShouldContain("the title could be shorter");
-        Row.FixingConflict.ShouldBe(true);
+        var brief = Fixers.ShouldHaveSingleItem().Brief;
+        brief.ShouldContain("the title could be shorter");
+        brief.ShouldContain("reads this PR as conflicting with its base");
+        // The points' fixer, started at the verdict, takes the base in; it is not the conflict fixer (pilot #2021).
+        Row.FixingConflict.ShouldBeNull();
 
         (await Run(Verbs.EndFix, Pr7, Row.Fixer.ShouldNotBeNull(), noChange ? [Verbs.NoChangeFlag, "right as it is"] : ["right as it is"])).Error.ShouldBeNull();
         _state.PutSession(FixerSession(SessionState.Ended) with { LastResponseAt = _clock.GetUtcNow() });

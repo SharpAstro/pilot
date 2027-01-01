@@ -273,7 +273,7 @@ internal static class CardKindCatalog
         new("pr-review-no-fixer", "Ring", [PrReviewsFixerDesign], "PrRecheckTests.ARecheckOfAChangesReviewWithNoFixerRingsTheOwnerOnceAndADismissalSticksUntilTheHeadMoves", "the review of the PR asks for changes and no fixer can start", [nameof(Verbs.FixPr)]),
         new("pr-fix-started", "Handled", [PrReviewsFixer], "PrFixTests.AChangesVerdictOnAnOwnPrInATrackedRepoStartsOneFixerOnThePrsBranch"),
         new("pr-fix-offer", "ForYou", [PrReviewsFixer], "PrFixTests.APrByAnotherLoginRaisesAForYouCardWhoseFixItStartsTheSameFixer"),
-        new("pr-fix-failed", "ForYou", [PrReviewsFixer, PrReviewsFixerDesign, "Flights/PrReviews.FollowUp.cs", "Flights/PrReviews.Reboot.cs"], SourcePinned),
+        new("pr-fix-failed", "ForYou", [PrReviewsFixer, PrReviewsFixerDesign, "Flights/PrReviews.PointsFixer.cs", "Flights/PrReviews.Reboot.cs"], SourcePinned),
         new("pr-fix-capped", "Ring", [PrReviewsFixer], "RingCountTests.ThePrRingTitlesTheRoundsInAllAndListsThePointsInThreeGroups", "the PR's fix loop is held (a blocking settled point came back, a blocking point is open after two fix rounds, a fix round touched no named file, or the 8-round guard) with changes still asked", [nameof(Verbs.AllowRound)]),
         new("pr-fix-ended-on-purpose", "Handled", [PrReviewsFixerEnd], "FixerStatedEndTests.AFixerThatSaidItEndsIsEndedWithOneHandledLineAndNoEndedCard"),
         new("pr-fix-claimed", "Handled", [PrReviewsFixClaim], "FixClaimTests.AChangesVerdictAtAClaimedHeadStartsNoFixerAndLeavesOneLine"),
