@@ -420,8 +420,10 @@ public sealed class IdeaCliTests : IDisposable
         var repo = Path.Combine(_root, "tianwen");
         Directory.CreateDirectory(repo);
         HelperGit.Run(repo, ["init", "-q", "-b", "main"]);
-        // Planning makes a flight, whose plane needs a commit to branch from.
-        HelperGit.Run(repo, ["-c", "user.email=t@example.com", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "first"]);
+        // Planning makes a flight, whose plane needs a commit to branch from, one with the PILOT.md a flight asks for.
+        File.WriteAllText(Path.Combine(repo, "PILOT.md"), "# tianwen\n");
+        HelperGit.Run(repo, ["add", "."]);
+        HelperGit.Run(repo, ["-c", "user.email=t@example.com", "-c", "user.name=t", "commit", "-q", "-m", "first"]);
         await using var node = await NodeHarness.StartAsync(Ct);
         node.GitHub.AddMilestone(repo, "v1", new DateTimeOffset(2026, 11, 1, 0, 0, 0, TimeSpan.Zero), "The GPU work", 4);
         node.Milestoner.Answer = new MilestoneAnswer("v1", null, null, "it is about the GPU");

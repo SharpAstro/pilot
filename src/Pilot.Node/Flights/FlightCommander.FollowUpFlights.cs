@@ -44,7 +44,7 @@ public sealed partial class FlightCommander
 
     /// <summary>Whether <paramref name="followUp"/> is one the step makes for <paramref name="filing"/> now: any without a flight once it has landed, only a <c>--package</c> one before.</summary>
     private static bool MadeNow(FlightRow filing, CrossRepoFollowUp followUp) =>
-        followUp.Flight is null && (filing.State == FlightState.Landed || followUp.Package);
+        followUp is { Flight: null, NoFlight: null } && (filing.State == FlightState.Landed || followUp.Package);
 
     /// <summary>Whether <paramref name="followUp"/> is a <c>--package</c> one with a flight that <paramref name="filing"/> failed to connect to (its row says why): the next try connects again.</summary>
     internal static bool Unconnected(FlightRow filing, CrossRepoFollowUp followUp) =>
@@ -57,15 +57,16 @@ public sealed partial class FlightCommander
     /// node's label on the issue. At the landing (<paramref name="atLand"/>) one without <c>--package</c> is connected to the landing flight; a
     /// <c>--package</c> one before the landing is added to <paramref name="toConnect"/>, for the filing flight to be connected to it under the
     /// lock. A flight already on the issue (here or on a peer) is recorded, never doubled. Every failure is said and left for the next try.
+    /// A follow-up whose PILOT.md could not be read is added to <paramref name="unread"/>, so no peer is asked and the row keeps the read's words.
     /// </summary>
-    private async Task EnsureLocalFollowUpFlightsAsync(FlightRow filing, bool atLand, List<FollowUpFlight>? toConnect, CancellationToken cancellationToken)
+    private async Task EnsureLocalFollowUpFlightsAsync(FlightRow filing, bool atLand, List<FollowUpFlight>? toConnect, CancellationToken cancellationToken, List<CrossRepoFollowUp>? unread = null)
     {
         // At the landing the row still reads as flying, yet every follow-up without a flight is made now.
-        foreach (var followUp in filing.RepoFollowUps.Where(f => atLand ? f.Flight is null : MadeNow(filing, f)).ToList())
+        foreach (var followUp in filing.RepoFollowUps.Where(f => atLand ? f is { Flight: null, NoFlight: null } : MadeNow(filing, f)).ToList())
         {
             try
             {
-                if (await EnsureLocalAsync(filing, followUp, atLand, cancellationToken) is { } found && followUp.Package && !atLand && filing.State != FlightState.Landed)
+                if (await EnsureLocalAsync(filing, followUp, atLand, unread, cancellationToken) is { } found && followUp.Package && !atLand && filing.State != FlightState.Landed)
                 {
                     toConnect?.Add(new FollowUpFlight(followUp, found.Code, found.Node));
                 }
@@ -121,7 +122,7 @@ public sealed partial class FlightCommander
     }
 
     /// <summary>The flight of the follow-up (made, or already there and recorded) with its node; null when none could be made here.</summary>
-    private async Task<(string Code, string Node)?> EnsureLocalAsync(FlightRow filing, CrossRepoFollowUp followUp, bool atLand, CancellationToken cancellationToken)
+    private async Task<(string Code, string Node)?> EnsureLocalAsync(FlightRow filing, CrossRepoFollowUp followUp, bool atLand, List<CrossRepoFollowUp>? unread, CancellationToken cancellationToken)
     {
         var path = FollowUpPath(filing, followUp);
         var name = followUp.Repo[(followUp.Repo.LastIndexOf('/') + 1)..];
@@ -145,6 +146,22 @@ public sealed partial class FlightCommander
         if (await OtherNodeOfAsync(path, item, cancellationToken) is not null)
         {
             // Another node's label: a fleet node makes it.
+            return null;
+        }
+        // A repo without a PILOT.md does not fly (pilot #2089): the row says so and nothing more is tried; the issue is not commented.
+        string? never;
+        try
+        {
+            never = await PilotMd.WhyNotAsync(planes, path, cancellationToken);
+        }
+        catch (FlightException)
+        {
+            unread?.Add(followUp);
+            throw;
+        }
+        if (never is not null)
+        {
+            SetFollowUp(filing.Code, followUp, f => f with { NoFlight = never, Problem = null });
             return null;
         }
         var result = await CreateOneAtATimeAsync(new CommandRequest
@@ -224,7 +241,7 @@ public sealed partial class FlightCommander
     /// time (the lock is let go while peers answer, so two could comment twice); a run it skips leaves its follow-ups to the next sweep. Every failure
     /// is said and left for the next try.
     /// </summary>
-    internal async Task EnsurePeerFollowUpFlightsAsync(string code, List<FollowUpFlight>? toConnect, CancellationToken cancellationToken)
+    internal async Task EnsurePeerFollowUpFlightsAsync(string code, List<FollowUpFlight>? toConnect, CancellationToken cancellationToken, List<CrossRepoFollowUp>? unread = null)
     {
         var landing = state.Flights().FirstOrDefault(f => f.Code == code);
         if (landing is null || !_ensuringPeers.TryAdd(code, true))
@@ -233,11 +250,16 @@ public sealed partial class FlightCommander
         }
         try
         {
-            foreach (var followUp in landing.RepoFollowUps.Where(f => MadeNow(landing, f)).ToList())
+            foreach (var followUp in landing.RepoFollowUps.Where(f => MadeNow(landing, f) && unread?.Any(u => Same(u, f)) != true).ToList())
             {
                 try
                 {
-                    var (made, node) = await MakeOnPeerAsync(landing, followUp, cancellationToken);
+                    var (made, node, never) = await MakeOnPeerAsync(landing, followUp, cancellationToken);
+                    if (made is null)
+                    {
+                        SetFollowUp(code, followUp, f => f with { NoFlight = never, Problem = null });
+                        continue;
+                    }
                     SetFollowUp(code, followUp, f => f with { Flight = made, Node = node, Problem = null });
                     await CommentFollowUpAsync(FollowUpPath(landing, followUp), followUp, landing, made, node, false);
                     if (followUp.Package && landing.State != FlightState.Landed)
@@ -286,10 +308,11 @@ public sealed partial class FlightCommander
         var toConnect = new List<FollowUpFlight>();
         // A flight made earlier whose connect failed is connected again.
         toConnect.AddRange(landing.RepoFollowUps.SelectMany(f => Unconnected(landing, f) && f.Flight is { } followUpFlight ? new[] { new FollowUpFlight(f, followUpFlight, f.Node is { Length: > 0 } n ? n : Machine) } : []));
+        var unread = new List<CrossRepoFollowUp>();
         await OffLockAsync(async () =>
         {
-            await EnsureLocalFollowUpFlightsAsync(landing, false, toConnect, cancellationToken);
-            await EnsurePeerFollowUpFlightsAsync(landing.Code, toConnect, cancellationToken);
+            await EnsureLocalFollowUpFlightsAsync(landing, false, toConnect, cancellationToken, unread);
+            await EnsurePeerFollowUpFlightsAsync(landing.Code, toConnect, cancellationToken, unread);
             return true;
         });
         await ConnectFilingAsync(landing.Code, toConnect, cancellationToken);
@@ -308,13 +331,16 @@ public sealed partial class FlightCommander
             throw new FlightException(refused.Why);
         }
         await EnsureFollowUpFlightsLockedAsync(flight, cancellationToken);
-        var left = Find(command.Target).RepoFollowUps.Where(f => f.Flight is null).ToList();
+        var rows = Find(command.Target).RepoFollowUps;
+        var left = rows.Where(f => f is { Flight: null, NoFlight: null }).ToList();
+        var plain = rows.Count(f => f is { Flight: null, NoFlight: not null });
         return left.Count == 0
-            ? $"every follow-up of {flight.Code} has a flight"
+            ? $"every follow-up of {flight.Code} has a flight{(plain == 0 ? "" : " or is a plain issue no flight will make")}"
             : $"{left.Count.ToString(CultureInfo.InvariantCulture)} follow-up(s) of {flight.Code} still have no flight: {string.Join("; ", left.Select(f => $"{f.Repo}#{f.Issue.ToString(CultureInfo.InvariantCulture)} ({f.Problem ?? "not tried"})"))}";
     }
 
-    private async Task<(string Code, string Node)> MakeOnPeerAsync(FlightRow landing, CrossRepoFollowUp followUp, CancellationToken cancellationToken)
+    /// <summary>The flight a peer made or has; a null code, with why, when the peer says the repo does not fly (pilot #2089), which no other peer is asked about.</summary>
+    private async Task<(string? Code, string Node, string? NoFlight)> MakeOnPeerAsync(FlightRow landing, CrossRepoFollowUp followUp, CancellationToken cancellationToken)
     {
         var item = new WorkItem(TrackerKind.GitHub, followUp.Issue);
         var peers = Fleet?.PeersAsking() ?? [];
@@ -356,11 +382,15 @@ public sealed partial class FlightCommander
             var result = ((PeerOutcome.Answered)outcome).Result;
             if (result is { Ok: true, Made: { Length: > 0 } made })
             {
-                return (made, verdict.Name);
+                return (made, verdict.Name, null);
             }
             if (result.Error is { } error && AlreadyHas().Match(error) is { Success: true } has)
             {
-                return (has.Groups[1].Value, verdict.Name);
+                return (has.Groups[1].Value, verdict.Name, null);
+            }
+            if (result.Error is { } refusal && refusal.IndexOf(PilotMd.MissingPhrase, StringComparison.Ordinal) is >= 0 and var at)
+            {
+                return (null, verdict.Name, refusal[at..]);
             }
             refused.Add($"{verdict.Name}: refused it ({result.Error ?? "it made no flight"})");
         }

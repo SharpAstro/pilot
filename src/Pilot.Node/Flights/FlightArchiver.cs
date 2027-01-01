@@ -119,7 +119,7 @@ public sealed class FlightArchiver(NodeState state, RemovalQueue? removals = nul
         {
             return ("an open card", $"{(open.Count == 1 ? "a card is" : $"{open.Count} cards are")} open about it ({string.Join(", ", open.Select(c => c.Id))})");
         }
-        if (flight.RepoFollowUps.Where(f => f.Flight is null).ToList() is { Count: > 0 } unplaced)
+        if (flight.RepoFollowUps.Where(f => f is { Flight: null, NoFlight: null }).ToList() is { Count: > 0 } unplaced)
         {
             return ("a follow-up with no flight", $"{string.Join(", ", unplaced.Select(f => $"{f.Repo}#{f.Issue}"))} recorded as its follow-up still has no flight");
         }

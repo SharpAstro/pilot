@@ -48,6 +48,8 @@ public abstract class OverlapTestsBase : IDisposable
         Directory.CreateDirectory(Repo);
         Git(Repo, "init", "-q", "-b", "main");
         File.WriteAllText(Path.Combine(Repo, "README.md"), "hello\n");
+        // No flight is made in a repo without one (#2089), and the model's repo has it too.
+        File.WriteAllText(Path.Combine(Repo, "PILOT.md"), SeedRepo.PilotMdText);
         Git(Repo, "add", ".");
         Git(Repo, "-c", "user.email=t@example.com", "-c", "user.name=t", "commit", "-q", "-m", "first");
     }

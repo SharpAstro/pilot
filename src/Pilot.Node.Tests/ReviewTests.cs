@@ -55,10 +55,30 @@ public abstract class ReviewTestsBase : IDisposable
     private protected string CloneUnderOtherRoot(string name, string origin)
     {
         var root = Path.Combine(_root, "other-root");
-        var git = Directory.CreateDirectory(Path.Combine(root, name, ".git")).FullName;
-        File.WriteAllText(Path.Combine(git, "config"), $"[remote \"origin\"]\n\turl = {origin}\n");
+        var clone = Path.Combine(root, name);
+        FlyingRepo(clone);
+        // Written by hand, after the model's commit: the catalog reads the origin from the file, and git in the model has no remote to fetch from.
+        File.WriteAllText(Path.Combine(clone, ".git", "config"), $"[remote \"origin\"]\n\turl = {origin}\n");
         _flights.Repos = new RepoCatalog(_state, new NodeOptions(Path.Combine(_root, "node.sock"), Path.Combine(_root, "data"), RepoRootsGiven: [root]));
-        return Path.Combine(root, name);
+        return clone;
+    }
+
+    // Sibling clones of the flight's repo that fly: a follow-up there gets the framework label and a flight, where one without PILOT.md does not (#2089).
+    private protected void FlyingSiblings(params string[] names)
+    {
+        foreach (var name in names)
+        {
+            FlyingRepo(Path.Combine(_root, name));
+        }
+    }
+
+    private static void FlyingRepo(string path)
+    {
+        Directory.CreateDirectory(path);
+        Git(path, "init", "-q", "-b", "main");
+        File.WriteAllText(Path.Combine(path, PilotMd.FileName), "rules\n");
+        Git(path, "add", ".");
+        Git(path, "-c", "user.email=t@example.com", "-c", "user.name=t", "commit", "-q", "-m", "first");
     }
 
     private protected string Repo => Path.Combine(_root, "tianwen");

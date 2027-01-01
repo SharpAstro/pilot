@@ -3,13 +3,16 @@ using System.Diagnostics;
 namespace Pilot.Node.Tests;
 
 /// <summary>
-/// The repo most tests fly in: <c>tianwen</c>, one commit on main, pushed to a bare <c>origin.git</c> beside it, with
+/// The repo most tests fly in: <c>tianwen</c>, one commit on main (with a PILOT.md, without which no flight is made in it), pushed to a bare <c>origin.git</c> beside it, with
 /// origin's HEAD set. Built once per test run and copied into each test's folder: built per test it took about ten git
 /// processes, and with the suite's classes running side by side those starts were most of a test's 3 to 5 seconds
 /// (2026-10-26, the suite at 3 minutes).
 /// </summary>
 internal static class SeedRepo
 {
+    /// <summary>The PILOT.md every seed repo commits: short, since a leg's brief quotes it.</summary>
+    public const string PilotMdText = "# tianwen\n";
+
     private static readonly Lazy<string> Template = new(Build, LazyThreadSafetyMode.ExecutionAndPublication);
 
     /// <summary>Copies the seed into <paramref name="root"/>: <c>root/origin.git</c> and <c>root/&lt;name&gt;</c>, its origin pointing at the copy.</summary>
@@ -26,12 +29,12 @@ internal static class SeedRepo
 
     /// <summary>
     /// The same seed, made in <paramref name="root"/> by <paramref name="git"/>'s commands, for a test on the in-memory model (#952):
-    /// <c>root/origin.git</c> and <c>root/tianwen</c>, as <see cref="Make"/> copies them.
+    /// <c>root/origin.git</c> and <c>root/tianwen</c>, as <see cref="Make"/> copies them. Without <paramref name="withPilotMd"/> the repo does not fly.
     /// </summary>
-    public static string MakeOn(SeededRepos git, string root)
+    public static string MakeOn(SeededRepos git, string root, bool withPilotMd = true)
     {
         Directory.CreateDirectory(root);
-        Lay(git.Run, root);
+        Lay(git.Run, root, withPilotMd);
         return Path.Combine(root, "tianwen");
     }
 
@@ -42,11 +45,11 @@ internal static class SeedRepo
         {
             Git(cwd, args);
             return null;
-        }, root);
+        }, root, withPilotMd: true);
         return root;
     }
 
-    private static void Lay(Func<string, string[], object?> git, string root)
+    private static void Lay(Func<string, string[], object?> git, string root, bool withPilotMd)
     {
         var origin = Path.Combine(root, "origin.git");
         var repo = Path.Combine(root, "tianwen");
@@ -59,6 +62,10 @@ internal static class SeedRepo
         File.WriteAllText(Path.Combine(repo, "README.md"), "hello\n");
         // A check that builds or tests needs a solution where it runs (leg plan refuses one that does not): a stub, in the plane's root.
         File.WriteAllText(Path.Combine(repo, "Tianwen.slnx"), "<Solution />\n");
+        if (withPilotMd)
+        {
+            File.WriteAllText(Path.Combine(repo, "PILOT.md"), PilotMdText);
+        }
         git(repo, ["add", "."]);
         git(repo, ["commit", "-q", "-m", "first"]);
         git(repo, ["remote", "add", "origin", origin]);

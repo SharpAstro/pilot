@@ -13,6 +13,8 @@ namespace Pilot.Node.Tests;
 /// </summary>
 public sealed class FollowUpCommandTests : ReviewTestsBase
 {
+    public FollowUpCommandTests() => FlyingSiblings("pilot", "DIR.Lib");
+
     private async Task<FlightRow> Flight(string issue = "41")
     {
         (await Run(Verbs.CreateFlight, Verbs.RepoTarget(Repo), "controller", issue, "Flight " + issue)).Ok.ShouldBeTrue();

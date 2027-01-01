@@ -172,7 +172,7 @@ public sealed class FollowUpLandTests : PackageWaitTestsBase
     [Fact]
     public async Task ACreateThatFailsNeverRefusesTheLandAndIsRetriedWithoutMakingASecondFlight()
     {
-        // The folder is no git checkout, so the repo counts as not cloned and no peer holds it: nothing can make the flight yet.
+        // The folder is no git checkout, so its PILOT.md cannot be read: nothing can make the flight yet, and the row keeps the read's words.
         Directory.CreateDirectory(Path.Combine(_root, "brokenapp"));
         var node = await ProducerWithFollowUp(Record("SharpAstro/brokenapp", 3));
 
@@ -182,7 +182,7 @@ public sealed class FollowUpLandTests : PackageWaitTestsBase
         node.State.Flights().ShouldNotContain(f => f.Repo == "brokenapp");
         var row = Flight(node, "TIA1").RepoFollowUps.ShouldHaveSingleItem();
         row.Flight.ShouldBeNull();
-        row.Problem.ShouldNotBeNull().ShouldContain("not made here");
+        row.Problem.ShouldNotBeNull().ShouldContain("PILOT.md could not be read");
         row.Line().ShouldContain("last try:");
 
         _repos.Seed("brokenapp");

@@ -28,7 +28,7 @@ internal static class DeferredRoutes
     private static string Marker(string key) => $"<!-- pilot-node-own:{key} -->";
 
     /// <summary>What a flight or PR route needs: where gh runs, who the points are of, and the PR they are on.</summary>
-    public sealed record Context(IGitHub Github, string RepoPath, string Subject, int? PullRequest, RepoCatalog? Catalog = null);
+    public sealed record Context(IGitHub Github, string RepoPath, string Subject, int? PullRequest, RepoCatalog? Catalog = null, Planes? Planes = null);
 
     /// <summary>One line of a record of where a point went: <c>reason|repo|issue|key</c>.</summary>
     public static string Line(string reason, string? repo, int issue, string key) => string.Join('|', reason, repo ?? "", issue.ToString(CultureInfo.InvariantCulture), key);
@@ -157,9 +157,12 @@ internal static class DeferredRoutes
     /// Routes the points deferred to another repo or to the owner. <paramref name="record"/> is told each line as soon as it is filed (the issue
     /// exists, the card is up), so a failure after it never files it twice. Returns the lines of what this call filed.
     /// </summary>
-    /// <exception cref="FlightException">A point names no repo, or gh refused: the points not yet recorded are filed by the next call.</exception>
+    /// <remarks>
+    /// An issue for a repo without a PILOT.md (pilot #2089) is filed with no label, and <paramref name="followUp"/> is told why no flight will make it.
+    /// </remarks>
+    /// <exception cref="FlightException">A point names no repo, a repo's PILOT.md could not be read, or gh refused: the points not yet recorded are filed by the next call.</exception>
     public static async Task<IReadOnlyList<string>> RouteAsync(Context c, IReadOnlyList<ReviewFollowUp.Item> items, string[]? filings, string noFlightNote,
-        Action<string, string> raiseCard, Action<IReadOnlyList<string>> record, Func<Func<Task>, Task> off, CancellationToken cancellationToken, Action<string, IssueInfo, string>? followUp = null,
+        Action<string, string> raiseCard, Action<IReadOnlyList<string>> record, Func<Func<Task>, Task> off, CancellationToken cancellationToken, Action<string, IssueInfo, string, string?>? followUp = null,
         IReadOnlyList<CrossRepoFollowUp>? recorded = null)
     {
         var all = new List<string>(filings ?? []);
@@ -212,13 +215,21 @@ internal static class DeferredRoutes
                 Add([.. keys.Select(k => Line(OwnReason, repo, number, k))]);
                 continue;
             }
+            string? never = null;
+            if (c.Planes is { } planes)
+            {
+                await off(async () => never = await PilotMd.WhyNotAsync(planes, path, cancellationToken));
+            }
+            var title = $"{c.Subject}: {(list.Count == 1 ? "a point its review" : "points its review")} deferred to {repo}";
+            var body = $"{c.Subject} merges with {(list.Count == 1 ? "this point" : "these points")} deferred to this repo, because the change belongs here (pilot #1226).\n\n{ReviewFollowUp.Points(list, ReviewFollowUp.KeyOf(c.Subject))}";
             IssueInfo? createdIssue = null;
-            await off(async () => createdIssue = await c.Github.CreateIssueWithLabelsAsync(path, $"{c.Subject}: {(list.Count == 1 ? "a point its review" : "points its review")} deferred to {repo}",
-                $"{c.Subject} merges with {(list.Count == 1 ? "this point" : "these points")} deferred to this repo, because the change belongs here (pilot #1226).\n\n{ReviewFollowUp.Points(list, ReviewFollowUp.KeyOf(c.Subject))}", [FrameworkLabel], cancellationToken));
+            await off(async () => createdIssue = never is null
+                ? await c.Github.CreateIssueWithLabelsAsync(path, title, body, [FrameworkLabel], cancellationToken)
+                : await c.Github.CreateIssueAsync(path, title, body, cancellationToken));
             var issue = createdIssue ?? throw new InvalidOperationException($"the guard returned without the issue it was asked to create in {repo}");
             number = issue.Number;
             // A flight records the issue as one of its follow-ups, so it flies when the flight lands; a PR no flight owns passes none (PIL1340).
-            followUp?.Invoke(repo, issue, $"{c.Subject}: {(list.Count == 1 ? "a point its review" : "points its review")} deferred to {repo}");
+            followUp?.Invoke(repo, issue, title, never);
             Add([.. keys.Select(k => Line(OwnReason, repo, number, k))]);
             if (c.PullRequest is { } pr)
             {
@@ -237,8 +248,8 @@ internal static class DeferredRoutes
         if (asks.Count > 0)
         {
             // A card asks the question; no issue is made, which nobody would pick up. One card for the points of a flight.
-            var title = asks.Count == 1 ? $"{c.Subject} needs your decision: {Short(asks[0].Found)}" : $"{c.Subject} needs your decision on {asks.Count} review points";
-            raiseCard(title, $"{c.Subject}'s review deferred {(asks.Count == 1 ? "this point" : "these points")} to you, because only you can decide. {noFlightNote}\n\n{ReviewFollowUp.Points(asks)}");
+            var ask = asks.Count == 1 ? $"{c.Subject} needs your decision: {Short(asks[0].Found)}" : $"{c.Subject} needs your decision on {asks.Count} review points";
+            raiseCard(ask, $"{c.Subject}'s review deferred {(asks.Count == 1 ? "this point" : "these points")} to you, because only you can decide. {noFlightNote}\n\n{ReviewFollowUp.Points(asks)}");
             Add([.. asks.Select(i => Line(DecisionReason, null, 0, i.Key))]);
         }
         return made;

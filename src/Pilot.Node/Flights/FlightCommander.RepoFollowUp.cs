@@ -88,7 +88,7 @@ public sealed partial class FlightCommander
             && (string.Equals(f.Title, title, StringComparison.Ordinal) || (point is not null && string.Equals(f.Point, point, StringComparison.OrdinalIgnoreCase))));
         if (already is not null)
         {
-            var notTaken = package && !already.Package
+            var notTaken = package && !already.Package && already.NoFlight is null
                 ? $"; {Verbs.PackageFlag} was not taken, as that record is not a package follow-up: the earlier record stays as it is (its flight is made when {flight.Code} lands), so name {already.Repo}#{already.Issue.ToString(CultureInfo.InvariantCulture)} in your report instead of filing it again"
                 : "";
             // Another row of the repo already holding the point is that point's record: the point is never given to a second row.
@@ -96,9 +96,9 @@ public sealed partial class FlightCommander
                 && string.Equals(f.Point, point, StringComparison.OrdinalIgnoreCase));
             if (point is not null && holder is null && !string.Equals(already.Point, point, StringComparison.OrdinalIgnoreCase))
             {
-                return await GivePointAsync(flight, already, point, cancellationToken) + notTaken;
+                return await GivePointAsync(flight, already, point, cancellationToken) + notTaken + NeverFlownSaid(already, flight.Code, package);
             }
-            return $"{flight.Code} already recorded {(holder ?? already).Repo}#{(holder ?? already).Issue.ToString(CultureInfo.InvariantCulture)} for this: nothing filed{notTaken}";
+            return $"{flight.Code} already recorded {(holder ?? already).Repo}#{(holder ?? already).Issue.ToString(CultureInfo.InvariantCulture)} for this: nothing filed{notTaken}{NeverFlownSaid(holder ?? already, flight.Code, package)}";
         }
 
         // One filing at a time per point (or title): the record is written only once GitHub has made the issue, so a second call meanwhile would pass the check above.
@@ -117,12 +117,15 @@ public sealed partial class FlightCommander
             var ours = origin ?? flight.Repo;
             var pr = flight.PullRequest is { } n ? $", its PR {ours}#{n.ToString(CultureInfo.InvariantCulture)}" : "";
             var about = point is null ? "" : $" Review point {ReviewFollowUp.KeyOf(flight.Code)}:{point}.";
-            issue = await github.CreateIssueWithLabelsAsync(path, title,
-                $"Follow-up of flight {flight.Code} ({ours}#{flight.Issue.ToString(CultureInfo.InvariantCulture)}{pr}), which cannot make this change in its own repo{(package ? " and needs it as a published package" : "")}.{about}\n\n{text}".TrimEnd(),
-                [DeferredRoutes.FrameworkLabel], cancellationToken);
+            // A repo without a PILOT.md does not fly (pilot #2089): its follow-up is a plain issue, with no label and no flight. Asked before the issue is opened.
+            var never = await OffLockAsync(() => PilotMd.WhyNotAsync(planes, path, cancellationToken));
+            var body = $"Follow-up of flight {flight.Code} ({ours}#{flight.Issue.ToString(CultureInfo.InvariantCulture)}{pr}), which cannot make this change in its own repo{(package ? " and needs it as a published package" : "")}.{about}\n\n{text}".TrimEnd();
+            issue = never is null
+                ? await github.CreateIssueWithLabelsAsync(path, title, body, [DeferredRoutes.FrameworkLabel], cancellationToken)
+                : await github.CreateIssueAsync(path, title, body, cancellationToken);
 
             // Recorded as soon as the issue exists, so a failure after it never opens it twice.
-            row = new CrossRepoFollowUp { Repo = repo, Issue = issue.Number, Title = title, Package = package, At = time.GetUtcNow(), Point = point };
+            row = new CrossRepoFollowUp { Repo = repo, Issue = issue.Number, Title = title, Package = package, At = time.GetUtcNow(), Point = point, NoFlight = never };
             recorded = state.UpdateFlight(flight.Code, f => f with { RepoFollowUps = [.. f.RepoFollowUps, row] }) ?? flight with { RepoFollowUps = [.. flight.RepoFollowUps, row] };
         }
         finally
@@ -137,6 +140,10 @@ public sealed partial class FlightCommander
     // The tail both a new issue and a tied one share: with --package the follow-up's flight is made now and this flight waits for it (PIL1552).
     private async Task<string> FinishFollowUpAsync(CommandRequest command, FlightRow flight, FlightRow recorded, CrossRepoFollowUp row, string said, bool package, CancellationToken cancellationToken)
     {
+        if (row.NoFlight is not null)
+        {
+            return said + NeverFlownSaid(row, flight.Code, package);
+        }
         if (!package)
         {
             return said;
@@ -153,12 +160,23 @@ public sealed partial class FlightCommander
         // A leg-failed card already open for this flight gets the hold for it added (PIL1552).
         LegCommander.OfferHoldOnOpenFailedCards(state, Find(command.Target));
         var now = Find(command.Target).RepoFollowUps.FirstOrDefault(f => Same(f, row));
+        // A peer that holds the repo refused it for having no PILOT.md.
+        if (now is { NoFlight: not null })
+        {
+            return said + NeverFlownSaid(now, flight.Code, package);
+        }
         return now is { Flight: { } madeButNot, Problem.Length: > 0 }
             ? $"{said}; flight {madeButNot} on {now.Node} was made for it but {flight.Code} is not connected to it ({now.Problem}), the next sweep tries again"
             : now?.Flight is { } made
             ? $"{said}; flight {made} on {now.Node} was made for it and {flight.Code} waits for it"
             : $"{said}; its flight is not made yet ({now?.Problem ?? "not tried"}), the next sweep tries again";
     }
+
+    /// <summary>What the answer adds for a follow-up no flight will make (pilot #2089); with --package, what the worker does instead of waiting. Empty otherwise.</summary>
+    private static string NeverFlownSaid(CrossRepoFollowUp row, string code, bool package) =>
+        row.NoFlight is not { } why ? ""
+        : $"; it is a plain issue and no flight will make this change, as {why}"
+            + (package ? $". {code} does not wait for it: finish what this repo can do, or report blocked" : "");
 
     /// <summary>
     /// <c>--issue</c> (PIL1783, pilot #1783 cause 3): an issue that already exists in <paramref name="repo"/> is recorded on the flight for its point and none is
@@ -175,9 +193,9 @@ public sealed partial class FlightCommander
             // pilot #1963: a tie on an issue recorded with no point gives it the point, so the merge links it there.
             if (byPoint is null && point is not null)
             {
-                return await GivePointAsync(flight, already, point, cancellationToken);
+                return await GivePointAsync(flight, already, point, cancellationToken) + NeverFlownSaid(already, flight.Code, package);
             }
-            return $"{flight.Code} already recorded {already.Repo}#{already.Issue.ToString(CultureInfo.InvariantCulture)} for this: nothing recorded";
+            return $"{flight.Code} already recorded {already.Repo}#{already.Issue.ToString(CultureInfo.InvariantCulture)} for this: nothing recorded{NeverFlownSaid(already, flight.Code, package)}";
         }
         var filing = $"{flight.Code}|{repo}|{point ?? $"#{numberText}"}";
         if (!_filingFollowUps.TryAdd(filing, 0))
@@ -188,18 +206,21 @@ public sealed partial class FlightCommander
         FlightRow recorded;
         try
         {
+            var path = github is null ? null : RepoCatalog.Locate(github, Repos, flight.RepoPath, repo);
+            // Asked where there is a clone to ask (pilot #2089), before anything is recorded; with none the row is recorded as before.
+            var never = path is null ? null : await OffLockAsync(() => PilotMd.WhyNotAsync(planes, path, cancellationToken));
             if (title.Length == 0)
             {
                 var titleGithub = github ?? throw new FlightException($"this node reads no GitHub, so issue #{numberText}'s title cannot be read: give --title");
-                var path = RepoCatalog.Locate(titleGithub, Repos, flight.RepoPath, repo)
+                var clone = path
                     ?? throw new FlightException($"{repo} is not cloned on this machine (looked {RepoCatalog.LookedIn(flight.RepoPath, Repos)}), so issue #{numberText}'s title cannot be read: give --title");
-                title = (await titleGithub.IssueTitleAsync(path, number, cancellationToken))?.Trim() ?? "";
+                title = (await titleGithub.IssueTitleAsync(clone, number, cancellationToken))?.Trim() ?? "";
                 if (title.Length == 0)
                 {
                     throw new FlightException($"{repo}#{numberText} has no title to read: give --title");
                 }
             }
-            row = new CrossRepoFollowUp { Repo = repo, Issue = number, Title = title, Package = package, At = time.GetUtcNow(), Point = point };
+            row = new CrossRepoFollowUp { Repo = repo, Issue = number, Title = title, Package = package, At = time.GetUtcNow(), Point = point, NoFlight = never };
             recorded = state.UpdateFlight(flight.Code, f => f with { RepoFollowUps = [.. f.RepoFollowUps, row] }) ?? flight with { RepoFollowUps = [.. flight.RepoFollowUps, row] };
         }
         finally

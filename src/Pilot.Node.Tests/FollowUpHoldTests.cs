@@ -227,7 +227,12 @@ public sealed class FollowUpHoldTests() : LegHoldTestsBase(flightsGitHub: true)
         await FlyingParser();
         var card = await FailedCard();
         card.Choices.Select(c => c.Verb).ShouldBe([Verbs.GoAround]);
-        // The flight itself cannot be made here (the model has no such repo), which the record says on its row and goes on.
+        // Core flies: it is a repo of the model with a PILOT.md (a plain issue, which one without it gets, is nothing to hold for).
+        Directory.CreateDirectory(Core);
+        TestGit.Answer(Core, ["init", "-q", "-b", "main"]).ShouldNotBeNull();
+        File.WriteAllText(Path.Combine(Core, "PILOT.md"), "# core\n");
+        TestGit.Answer(Core, ["add", "."]).ShouldNotBeNull();
+        TestGit.Answer(Core, ["-c", "user.email=t@example.com", "-c", "user.name=t", "commit", "-q", "-m", "first"]).ShouldNotBeNull();
 
         var recorded = await _flights.RunAsync(new CommandRequest
         {

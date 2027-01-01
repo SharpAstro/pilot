@@ -75,7 +75,7 @@ public sealed partial class LegWatch
     private bool ChainPending(FlightRow waiter, CrossRepoFollowUp followUp, DateTimeOffset now) =>
         state.Flights().FirstOrDefault(f => f.Code == followUp.Flight) is { State: FlightState.Landed, LandedAt: { } landedAt } landed
         && now - landedAt < ChainGrace
-        && landed.RepoFollowUps.Any(y => y.Flight is { Length: > 0 } code ? !PassedOn(waiter, y, code) : y.Problem is null);
+        && landed.RepoFollowUps.Any(y => y.Flight is { Length: > 0 } code ? !PassedOn(waiter, y, code) : y is { Problem: null, NoFlight: null });
 
     /// <summary>Whether <paramref name="waiter"/> already waits on the flight <paramref name="code"/> made for <paramref name="followUp"/>: a row for its issue or its flight, or a connection.</summary>
     private static bool PassedOn(FlightRow waiter, CrossRepoFollowUp followUp, string code) =>

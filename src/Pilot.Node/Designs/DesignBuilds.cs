@@ -45,6 +45,12 @@ public sealed class DesignBuilds(NodeState state, DesignStore store, RepoCatalog
         string Arg(int at) => at < args.Length ? args[at].Trim() : "";
         var id = DesignStore.Normalise(Verbs.DesignIdOf(command.Target) is { Length: > 0 } given ? given : throw new DesignException($"design-build takes a design target, {Verbs.DesignTargetPrefix}DSN-<n>, not {command.Target}"));
         var design = store.Find(id) ?? throw new DesignException($"There is no design {id}");
+        // A repo without a PILOT.md does not fly (pilot #2089): asked of the repo the build goes into before anything is written, the design's
+        // repo id mint and an idea's milestone included.
+        if (RepoBuiltInto(design, Arg(1)) is { Length: > 0 } into)
+        {
+            await PilotMd.RequireAsync(planes, (await RepoOfAsync(into, cancellationToken)).Path, cancellationToken);
+        }
         if (Mint is { } mint && mint.CanMint(design))
         {
             // A design that cannot be minted now builds under its local key (DSN-3), and the log says which case it was: its issue held, issues off, or GitHub's failure.
@@ -94,11 +100,10 @@ public sealed class DesignBuilds(NodeState state, DesignStore store, RepoCatalog
         string repoName;
         int issue;
         string? way;
-        if (idea is { } from && design.Builds.Length == 0 && !state.Flights().Any(f => f.Designs.Any(d => store.Names(d.Id, design))))
+        if (idea is { } from && PlansItsIdea(design))
         {
             // The first build of an idea-born design: the idea's own issue is the build's: plan-idea makes its flight (and refuses with the open milestones when none is named); no second issue is filed.
-            var repoOfIdea = from.Repo ?? (Arg(1).Length > 0 ? Arg(1) : design.Repo) ?? IdeaIds.DefaultRepo;
-            var (name, path) = await RepoOfAsync(repoOfIdea, cancellationToken);
+            var (name, path) = await RepoOfAsync(RepoBuiltInto(design, Arg(1)) ?? IdeaIds.DefaultRepo, cancellationToken);
             var planned = await ideas.PlanForDesignBuildAsync(command with
             {
                 Verb = Verbs.PlanIdea,
@@ -126,7 +131,7 @@ public sealed class DesignBuilds(NodeState state, DesignStore store, RepoCatalog
         else
         {
             // A later build of an idea-born design (the idea has its flight and has left the Ideas milestone) files a fresh issue in the idea's repo, as a design with no idea does.
-            var repoGiven = Arg(1).Length > 0 ? Arg(1) : design.Repo ?? idea?.Repo;
+            var repoGiven = RepoBuiltInto(design, Arg(1));
             if (repoGiven is not { Length: > 0 })
             {
                 throw new DesignException($"{id} names no repo and none is given: build it into one with --repo <name>");
@@ -161,6 +166,18 @@ public sealed class DesignBuilds(NodeState state, DesignStore store, RepoCatalog
             Builds = [.. row.Builds, new DesignBuildRow { Version = version, Flight = code, Repo = repoName, Issue = issue, At = time.GetUtcNow() }],
         });
         return state.Complete(command, null, way: way, made: code);
+    }
+
+    // Whether this is the first build of an idea-born design, which plans the idea and files no second issue.
+    private bool PlansItsIdea(DesignRow design) =>
+        design.Ideas().FirstOrDefault() is { Length: > 0 } && design.Builds.Length == 0 && !state.Flights().Any(f => f.Designs.Any(d => store.Names(d.Id, design)));
+
+    // The repo a build goes into: the idea's own for the first build of an idea-born design, else the one given, the design's or the idea's. Null when none is named.
+    private string? RepoBuiltInto(DesignRow design, string given)
+    {
+        var idea = design.Ideas().FirstOrDefault() is { Length: > 0 } key ? IdeaIds.Parse(key).Ref : null;
+        var named = given.Length > 0 ? given : design.Repo;
+        return idea is { } from && PlansItsIdea(design) ? from.Repo ?? named ?? IdeaIds.DefaultRepo : named ?? idea?.Repo;
     }
 
     private async Task<(string Name, string Path)> RepoOfAsync(string given, CancellationToken cancellationToken)

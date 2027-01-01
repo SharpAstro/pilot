@@ -72,6 +72,9 @@ public sealed partial class FlightCommander
             throw new FlightException($"{Machine} has no checkout of {gitHub}");
         }
 
+        // A repo without a PILOT.md does not fly: asked before anything is made, so a refused flight stays where it was.
+        await PilotMd.RequireAsync(planes, repoPath, cancellationToken);
+
         // The flight's needs follow it (#255): this node is the authority on its own labels and taints, judged before anything is made.
         if (FleetChoice.NodeFit(new FleetAsk(FlightNeeds.Of(sent), false, OverTaints: move.Named == true), Models.Labels, Models.Taints) is { } unfit)
         {

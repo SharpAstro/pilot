@@ -37,6 +37,9 @@ public sealed class FollowUpSweep(NodeState state, IGitHub? github, TimeProvider
 
     public TextWriter Error { get; set; } = TextWriter.Null;
 
+    /// <summary>Asks whether a repo flies before a ring offers it a flight (pilot #2089); null asks nothing.</summary>
+    public Planes? Planes { get; init; }
+
     private readonly HashSet<string> _rung = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>The node's record of repos with issues disabled (#1763), shared with the design mirror: what either meets, the other skips.</summary>
@@ -185,6 +188,26 @@ public sealed class FollowUpSweep(NodeState state, IGitHub? github, TimeProvider
             rows.Add(new FollowUpRepoRow { Repo = repo, Open = issues.Count, NoFlight = [.. none.Select(i => i.Number)] });
             var owns = OwnsRing(repo);
             var due = owns ? none.Where(i => i.CreatedAt is { } at && now - at > RingAfter).ToList() : [];
+            // A ring offers a flight, which a repo without a PILOT.md is refused (pilot #2089): asked only when an issue is due to ring.
+            if (due.Count > 0 && Planes is { } planes)
+            {
+                string? never;
+                try
+                {
+                    never = await PilotMd.WhyNotAsync(planes, path, cancellationToken);
+                }
+                catch (FlightException ex)
+                {
+                    // An unread file says nothing: the rings stay as they are.
+                    await Error.WriteLineAsync($"follow-up sweep: {repo}: {ex.Message}");
+                    continue;
+                }
+                if (never is not null)
+                {
+                    CloseSettled(repo, new HashSet<int>(), "its repo has no PILOT.md, so it does not fly");
+                    continue;
+                }
+            }
             // A granted peer that did not answer may hold the flight: ring nothing new, and keep the rings already open, until it answers. Not for ever:
             // an issue past RingAfter and PeerGrace rings all the same, as a peer away that long (a laptop shut for the week) holds no flight it will fly
             // soon (#1248 N2.1).
@@ -217,7 +240,7 @@ public sealed class FollowUpSweep(NodeState state, IGitHub? github, TimeProvider
     {
         // A flight still flying with a --package follow-up that has no flight (its create failed at the record, a peer was away): made now, as
         // the filing flight waits for it. No card: the row says what went wrong, and the next cycle tries again.
-        foreach (var flying in state.Flights().Where(f => f.State != FlightState.Landed && f.RepoFollowUps.Any(r => r is { Package: true } && (r.Flight is null || r.Problem is { Length: > 0 }))).ToList())
+        foreach (var flying in state.Flights().Where(f => f.State != FlightState.Landed && f.RepoFollowUps.Any(r => r is { Package: true, NoFlight: null } && (r.Flight is null || r.Problem is { Length: > 0 }))).ToList())
         {
             if (EnsureFlights is { } make)
             {
@@ -234,7 +257,7 @@ public sealed class FollowUpSweep(NodeState state, IGitHub? github, TimeProvider
         foreach (var landed in state.Flights().Where(f => f.State == FlightState.Landed && f.RepoFollowUps.Length > 0).ToList())
         {
             var subject = Verbs.FlightTarget(landed.Code);
-            if (landed.RepoFollowUps.Any(f => f.Flight is null) && EnsureFlights is { } ensure)
+            if (landed.RepoFollowUps.Any(f => f is { Flight: null, NoFlight: null }) && EnsureFlights is { } ensure)
             {
                 try
                 {
@@ -245,7 +268,7 @@ public sealed class FollowUpSweep(NodeState state, IGitHub? github, TimeProvider
                     await Error.WriteLineAsync($"follow-up sweep: {landed.Code}'s follow-ups were not made: {ex.Message}");
                 }
             }
-            var left = (state.Flights().FirstOrDefault(f => f.Code == landed.Code) ?? landed).RepoFollowUps.Where(f => f.Flight is null).ToList();
+            var left = (state.Flights().FirstOrDefault(f => f.Code == landed.Code) ?? landed).RepoFollowUps.Where(f => f is { Flight: null, NoFlight: null }).ToList();
             if (left.Count == 0)
             {
                 state.CloseCardsAbout(subject, "every follow-up has a flight", LandedKind);
@@ -275,14 +298,14 @@ public sealed class FollowUpSweep(NodeState state, IGitHub? github, TimeProvider
     /// Closes this node's open rings for <paramref name="repo"/> whose issue is not in <paramref name="due"/>: it closed, it has a flight somewhere
     /// in the fleet, or another node rings for the repo now. Only after the repo was read, so a failed read closes nothing.
     /// </summary>
-    private void CloseSettled(string repo, IReadOnlySet<int> due)
+    private void CloseSettled(string repo, IReadOnlySet<int> due, string why = "its issue closed, has a flight, or another node rings for it")
     {
         var prefix = $"follow-up:{repo}#";
         foreach (var card in state.Cards(openOnly: true).Where(c => c.Kind == RingKind && c.Subject.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)))
         {
             if (int.TryParse(card.Subject[prefix.Length..], out var number) && !due.Contains(number))
             {
-                state.CloseCardsAbout(card.Subject, "its issue closed, has a flight, or another node rings for it", RingKind);
+                state.CloseCardsAbout(card.Subject, why, RingKind);
                 // Closed by the node, not dismissed: it may ring again if the issue is left without a flight later or ownership returns.
                 _rung.Remove(card.Subject);
             }

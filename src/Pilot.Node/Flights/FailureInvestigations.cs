@@ -94,6 +94,9 @@ public sealed class FailureInvestigations(NodeState state, IGitHub github, Failu
     /// <summary>Makes the flight of an investigation (create-flight, as a person's would); the node sets it to its flights. Null makes none.</summary>
     public Func<CommandRequest, CancellationToken, Task<CommandResult>>? CreateFlight { get; set; }
 
+    /// <summary>Asks whether the repo flies before a Priority or a flight is made for it (pilot #2089); null asks nothing.</summary>
+    public Planes? Planes { get; init; }
+
     /// <summary>The failures kept so far.</summary>
     public FailureLedger Ledger => ledger;
 
@@ -552,13 +555,29 @@ public sealed class FailureInvestigations(NodeState state, IGitHub github, Failu
             }
         }
         var body = again.Length > 0 ? $"{Body(site, run, group)}\n\n{again}" : Body(site, run, group);
+        // A repo without a PILOT.md does not fly (pilot #2089): a plain issue, with no Priority and no flight. Asked before anything is written; an
+        // unread file files nothing, as an issue GitHub would not take, so a later look tries again.
+        string? never = null;
+        if (Planes is { } planes)
+        {
+            try
+            {
+                never = await PilotMd.WhyNotAsync(planes, site.RepoPath, cancellationToken);
+            }
+            catch (FlightException ex)
+            {
+                await Error.WriteLineAsync($"failures: could not file the investigation of {title}: {ex.Message}");
+                return null;
+            }
+        }
+        var high = never is null ? " with priority high" : "";
         IssueInfo issue;
         try
         {
             if (open is { } adopted)
             {
                 issue = adopted;
-                await github.CommentIssueAsync(site.RepoPath, issue.Number, $"{body}\n\nThis issue is now the investigation of this failure, with priority high.", cancellationToken);
+                await github.CommentIssueAsync(site.RepoPath, issue.Number, $"{body}\n\nThis issue is now the investigation of this failure{(never is null ? ", with priority high" : "")}.", cancellationToken);
             }
             else
             {
@@ -571,14 +590,17 @@ public sealed class FailureInvestigations(NodeState state, IGitHub github, Failu
             return null;
         }
         var notes = new List<string>();
-        try
+        if (never is null)
         {
-            await github.SetIssuePriorityAsync(site.RepoPath, issue.Number, IssuePriority.High, cancellationToken);
-            state.NotePriorityWritten(site.Name, issue.Number);
-        }
-        catch (FlightException ex)
-        {
-            notes.Add($"its priority could not be set to high: {ex.Message}");
+            try
+            {
+                await github.SetIssuePriorityAsync(site.RepoPath, issue.Number, IssuePriority.High, cancellationToken);
+                state.NotePriorityWritten(site.Name, issue.Number);
+            }
+            catch (FlightException ex)
+            {
+                notes.Add($"its priority could not be set to high: {ex.Message}");
+            }
         }
         var code = "";
         // An issue adopted as the investigation may be flown already (a person's, or a flight made for it earlier): its flight is the
@@ -587,6 +609,10 @@ public sealed class FailureInvestigations(NodeState state, IGitHub github, Failu
             && string.Equals(f.Repo, site.Name, StringComparison.OrdinalIgnoreCase) && f.State != FlightState.Landed) is { } flying)
         {
             code = flying.Code;
+        }
+        else if (never is not null)
+        {
+            notes.Add($"no flight was made, as {never}");
         }
         else if (CreateFlight is { } create)
         {
@@ -638,9 +664,9 @@ public sealed class FailureInvestigations(NodeState state, IGitHub github, Failu
         }
         state.RaiseCard(CardBin.ForYou, CardKind, subject,
             $"{head}{test}{tail}",
-            failure.CiFault ? $"{Place(site)}: {failure.Message}\n\nIt is a CI fault with a cause to find, not a test: a rerun that passes does not settle it. Filed as {site.Name}#{issue.Number} with priority high."
+            failure.CiFault ? $"{Place(site)}: {failure.Message}\n\nIt is a CI fault with a cause to find, not a test: a rerun that passes does not settle it. Filed as {site.Name}#{issue.Number}{high}."
             + (again.Length > 0 ? $"\n\n{again}" : "") + (notes.Count > 0 ? $"\n\nNot done: {string.Join("; ", notes)}." : "") :
-            $"{Place(site)}: {run}, {WhereWords(site.Where)}.\n\n{(group.Count > 1 ? $"{group.Count} tests of {FailureSignature.ClassOf(failure.Test)} failed:\n{TestLines(group)}" : $"Test: {(failure.Test.Length > 0 ? failure.Test : "none, an error line")}\nAssertion message: {failure.Message}")}\n\nIt is a bug with a cause to find, filed as {site.Name}#{issue.Number} with priority high."
+            $"{Place(site)}: {run}, {WhereWords(site.Where)}.\n\n{(group.Count > 1 ? $"{group.Count} tests of {FailureSignature.ClassOf(failure.Test)} failed:\n{TestLines(group)}" : $"Test: {(failure.Test.Length > 0 ? failure.Test : "none, an error line")}\nAssertion message: {failure.Message}")}\n\nIt is a bug with a cause to find, filed as {site.Name}#{issue.Number}{high}."
             + (again.Length > 0 ? $"\n\n{again}" : "") + (notes.Count > 0 ? $"\n\nNot done: {string.Join("; ", notes)}." : ""),
             link: IssueLink(site, issue.Number));
         return (code, issue.Number);

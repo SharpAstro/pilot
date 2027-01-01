@@ -33,6 +33,7 @@ internal static class PrOrigins
         Git(root, "init", "-q", "--bare", "-b", "main", origin);
         Git(work, "init", "-q", "-b", "main");
         File.WriteAllText(Path.Combine(work, "README.md"), "hello\n");
+        File.WriteAllText(Path.Combine(work, "PILOT.md"), SeedRepo.PilotMdText);
         Commit(work, "first");
         Git(work, "remote", "add", "origin", origin);
         Git(work, "push", "-q", "origin", "HEAD:main");

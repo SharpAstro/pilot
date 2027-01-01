@@ -161,7 +161,7 @@ public sealed class RepoSetupCommand(NodeState state, Planes planes, RepoCatalog
         {
             if (File.Exists(file))
             {
-                return new RepoSetupOutcome { Item = PilotMdItem, Status = RepoSetupStatus.Present, Detail = "the checkout has it" };
+                return new RepoSetupOutcome { Item = PilotMdItem, Status = RepoSetupStatus.Present, Detail = "the checkout has it; the repo flies once it is on the default branch" };
             }
             if (await planes.DefaultRefAsync(main, cancellationToken) is { } defaultRef
                 && (await planes.Git.RunAsync(["cat-file", "-e", $"{defaultRef}:{RepoCatalog.MarkerFile}"], main, cancellationToken)).Ok)
@@ -177,12 +177,12 @@ public sealed class RepoSetupCommand(NodeState state, Planes planes, RepoCatalog
             {
                 Item = PilotMdItem,
                 Status = RepoSetupStatus.Made,
-                Detail = $"wrote a starter to {file}, not committed: fill in its TODO lines and commit it through a PR; briefs quote PILOT.md only from the default branch, and pilot repos sync leaves this checkout alone until then",
+                Detail = $"wrote a starter to {file}, not committed: fill in its TODO lines and commit it through a PR; the repo flies once the file is on the default branch, briefs quote it only from the default branch, and pilot repos sync leaves this checkout alone until then",
             };
         }
         catch (IOException) when (File.Exists(file))
         {
-            return new RepoSetupOutcome { Item = PilotMdItem, Status = RepoSetupStatus.Present, Detail = "the checkout has it" };
+            return new RepoSetupOutcome { Item = PilotMdItem, Status = RepoSetupStatus.Present, Detail = "the checkout has it; the repo flies once it is on the default branch" };
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {

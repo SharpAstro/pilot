@@ -13,6 +13,8 @@ namespace Pilot.Node.Tests;
 /// </summary>
 public sealed class DeferredPointTests : ReviewTestsBase
 {
+    public DeferredPointTests() => FlyingSiblings("widget", "DIR.Lib", "pilot");
+
     private const string FirstReport =
         "## Blocking\n- A is wrong in Parser.cs:10\n- B is missing a guard in Parser.cs:15\n\n## Not blocking\n- C is a nit in Lexer.cs:3\n- D renames Parser.cs:20, a wider change\n";
 

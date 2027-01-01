@@ -2285,6 +2285,7 @@ public abstract class LegCommanderTestsBase : IDisposable
         File.WriteAllText(Path.Combine(Repo, "README.md"), "hello\n");
         // A check that builds or tests needs a solution where it runs (leg plan refuses one that does not): a stub, in the plane's root.
         File.WriteAllText(Path.Combine(Repo, "Tianwen.slnx"), "<Solution />\n");
+        File.WriteAllText(Path.Combine(Repo, "PILOT.md"), SeedRepo.PilotMdText);
         Git(Repo, "add", ".");
         Git(Repo, "-c", "user.email=t@example.com", "-c", "user.name=t", "commit", "-q", "-m", "first");
     }

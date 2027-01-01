@@ -32,7 +32,7 @@ internal sealed record LegWaitsFor(IReadOnlyList<WaitItem> Items, bool Retrying,
             return null;
         }
         // Every --package row is named, one without a flight yet too: it is what the leg still waits for, though the sweep reads only those with a flight.
-        var items = flight.RepoFollowUps.Where(u => u.Package).Select(w => ItemOf(w, flights)).ToList();
+        var items = flight.RepoFollowUps.Where(u => u is { Package: true, NoFlight: null }).Select(w => ItemOf(w, flights)).ToList();
         return new LegWaitsFor(items, items.All(i => i.Landed), restarted);
     }
 

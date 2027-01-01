@@ -275,6 +275,9 @@ public sealed record WorktreeEntry(string Path, string? Branch, bool Prunable, s
 /// <summary>A plane as made: its repo's main checkout, its branch and worktree, and what the branch was made from.</summary>
 public sealed record Plane(string RepoPath, string Branch, string Worktree, string Base);
 
+/// <summary>What a plane is cut from, and why it may be behind origin (null when it is not): <see cref="Planes.ReadRemoteBaseAsync"/>.</summary>
+public sealed record RemoteBase(string Ref, string? FetchFailed);
+
 /// <summary>
 /// Planes: one worktree and one branch per flight, made from the repo's default branch, so a flight's legs fly in order
 /// on one branch and land as one PR, with no merge-order race between a flight's PRs (v1's DIR.Lib #115 and #117,
@@ -327,12 +330,18 @@ public sealed partial class Planes(IGit git, RemovalQueue? queue = null)
     /// from a feature branch whose PR base was then deleted (PIL124 and PIL126, 2026-10-23). With no origin at all, the
     /// main checkout's branch by name (not HEAD, which inside the plane is the plane's own tip).
     /// </summary>
-    public async Task<string> RemoteBaseAsync(string repoPath, CancellationToken cancellationToken)
+    public async Task<string> RemoteBaseAsync(string repoPath, CancellationToken cancellationToken) =>
+        (await ReadRemoteBaseAsync(repoPath, cancellationToken)).Ref;
+
+    /// <summary><see cref="RemoteBaseAsync"/>, saying as well when what it read may be behind origin: its fetch failed, or git could not say whether there is an origin.</summary>
+    public async Task<RemoteBase> ReadRemoteBaseAsync(string repoPath, CancellationToken cancellationToken)
     {
-        if (!(await git.RunAsync(["remote", "get-url", "origin"], repoPath, cancellationToken)).Ok)
+        var origin = await git.RunAsync(["remote", "get-url", "origin"], repoPath, cancellationToken);
+        if (!origin.Ok)
         {
             var current = await git.RunAsync(["symbolic-ref", "--short", "HEAD"], repoPath, cancellationToken);
-            return current.Ok && current.Output.Trim().Length > 0 ? current.Output.Trim() : "HEAD";
+            // Git exits 2 for "no such remote"; any other failure leaves open that there is one.
+            return new RemoteBase(current.Ok && current.Output.Trim().Length > 0 ? current.Output.Trim() : "HEAD", origin.ExitCode == 2 ? null : origin.Why);
         }
         // Said, never dropped (#892): a failed fetch leaves the origin refs of the last fetch that went through, so the plane may be cut from
         // a base that is behind (TIA1993's plane was 167 commits behind origin/main).
@@ -341,16 +350,18 @@ public sealed partial class Planes(IGit git, RemovalQueue? queue = null)
         {
             await Error.WriteLineAsync($"planes: git fetch origin failed in {repoPath} ({fetch.Why}); the base is read from the last fetch that went through, which may be behind");
         }
+        var failed = fetch.Ok ? null : fetch.Why;
         if (await OriginHeadAsync() is { } head)
         {
-            return head;
+            return new RemoteBase(head, failed);
         }
         await git.RunAsync(["remote", "set-head", "origin", "--auto"], repoPath, cancellationToken);
         if (await OriginHeadAsync() is { } set)
         {
-            return set;
+            return new RemoteBase(set, failed);
         }
-        return (await git.RunAsync(["rev-parse", "--verify", "--quiet", "refs/remotes/origin/main"], repoPath, cancellationToken)).Ok ? "origin/main" : "origin/master";
+        var fallback = (await git.RunAsync(["rev-parse", "--verify", "--quiet", "refs/remotes/origin/main"], repoPath, cancellationToken)).Ok ? "origin/main" : "origin/master";
+        return new RemoteBase(fallback, failed);
 
         async Task<string?> OriginHeadAsync()
         {
@@ -362,10 +373,13 @@ public sealed partial class Planes(IGit git, RemovalQueue? queue = null)
     /// <summary>The branch <paramref name="code"/>'s plane gets (flight/bul101645-sc-101645: only the branch carries the tracker's link).</summary>
     public static string BranchOf(string code, WorkItem? item = null) => $"flight/{code.ToLowerInvariant()}{item?.BranchSuffix}";
 
-    /// <summary>Makes the plane for <paramref name="code"/> in <paramref name="repoPath"/>, or throws with git's words.</summary>
-    public async Task<Plane> MakeAsync(string repoPath, string code, CancellationToken cancellationToken, WorkItem? item = null, Action<PlaneStart>? beforeAdd = null)
+    /// <summary>
+    /// Makes the plane for <paramref name="code"/> in <paramref name="repoPath"/>, or throws with git's words. <paramref name="read"/> is the base when
+    /// the caller has read it already, so it is not fetched twice.
+    /// </summary>
+    public async Task<Plane> MakeAsync(string repoPath, string code, CancellationToken cancellationToken, WorkItem? item = null, Action<PlaneStart>? beforeAdd = null, RemoteBase? read = null)
     {
-        var baseRef = await RemoteBaseAsync(repoPath, cancellationToken);
+        var baseRef = read?.Ref ?? await RemoteBaseAsync(repoPath, cancellationToken);
 
         // The folder is the code alone; only the branch carries the tracker's link (flight/bul101645-sc-101645).
         var name = code.ToLowerInvariant();

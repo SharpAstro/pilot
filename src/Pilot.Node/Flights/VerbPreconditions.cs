@@ -77,13 +77,13 @@ public static class VerbPreconditions
 
     /// <summary>Making the follow-ups' flights: a recorded follow-up still has none, and the flight has landed or the follow-up was recorded with --package (its flight is made now).</summary>
     public static VerbRefusal? EnsureFollowUps(FlightRow flight) =>
-        flight.RepoFollowUps.All(f => f.Flight is not null) ? new VerbRefusal($"every follow-up of {flight.Code} has a flight")
-        : flight.State != FlightState.Landed && !flight.RepoFollowUps.Any(f => f is { Flight: null, Package: true })
+        flight.RepoFollowUps.All(f => f.Flight is not null || f.NoFlight is not null) ? new VerbRefusal($"every follow-up of {flight.Code} has a flight{(flight.RepoFollowUps.Any(f => f.Flight is null) ? " or is a plain issue no flight will make" : "")}")
+        : flight.State != FlightState.Landed && !flight.RepoFollowUps.Any(f => f is { Flight: null, NoFlight: null, Package: true })
             ? new VerbRefusal($"{flight.Code} has not landed: a follow-up recorded without --package gets its flight when it does")
         : null;
 
-    /// <summary>The follow-ups a flight recorded with <c>--package</c>: the other repo's release is what the flight needs before it can land.</summary>
-    public static IEnumerable<CrossRepoFollowUp> PackageFollowUps(FlightRow flight) => flight.RepoFollowUps.Where(f => f.Package);
+    /// <summary>The follow-ups a flight recorded with <c>--package</c>: the other repo's release is what the flight needs before it can land. Not one no flight will make (pilot #2089), which nothing waits for.</summary>
+    public static IEnumerable<CrossRepoFollowUp> PackageFollowUps(FlightRow flight) => flight.RepoFollowUps.Where(f => f is { Package: true, NoFlight: null });
 
     /// <summary>Holding a failed leg for its flight's <c>--package</c> follow-up: the leg failed, the flight not landed, and such a follow-up recorded. Whether its flight has landed is the command's to read.</summary>
     public static VerbRefusal? HoldForFollowUp(FlightRow flight, LegRow leg)
