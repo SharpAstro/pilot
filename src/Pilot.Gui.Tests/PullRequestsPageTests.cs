@@ -462,15 +462,15 @@ public sealed class PullRequestsPageTests
             using var scope = Palette.StandardForCapture(null, dark);
             foreach (var marked in new[] { false, true })
             {
-                using var shot = new RgbaImageRenderer(1280, 520);
+                using var shot = new RgbaImageRenderer(1800, 520);
                 var (chrome, _) = Chrome(shot);
                 chrome.Show(PilotPage.PullRequests);
-                chrome.Render(new SessionsScreen([], "test", Now), null, CardsScreen.From([MergeCard("PIL276")]), null, null, null, Screen(MarkedRow(marked)), new RectF32(0, 0, 1280, 520));
+                chrome.Render(new SessionsScreen([], "test", Now), null, CardsScreen.From([MergeCard("PIL276")]), null, null, null, Screen(MarkedRow(marked)), new RectF32(0, 0, 1800, 520));
                 if (dir is { Length: > 0 })
                 {
                     Directory.CreateDirectory(dir);
-                    var name = $"pr-marks-{(marked ? "after" : "before")}-{(dark ? "dark" : "light")}-1280.png";
-                    File.WriteAllBytes(Path.Combine(dir, name), SharpAstro.Png.PngWriter.Encode(shot.Surface.Pixels, 1280, 520));
+                    var name = $"pr-marks-{(marked ? "after" : "before")}-{(dark ? "dark" : "light")}-1800.png";
+                    File.WriteAllBytes(Path.Combine(dir, name), SharpAstro.Png.PngWriter.Encode(shot.Surface.Pixels, 1800, 520));
                 }
             }
         }
