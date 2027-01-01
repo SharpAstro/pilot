@@ -9,7 +9,7 @@ public sealed partial class PrReviews
     /// (<see cref="DeferredRoutes"/>): a node's-own point is made on the PR's body; a point deferred to another repo gets an issue there labelled
     /// <c>framework</c>; an owner's decision becomes a card. The rest (larger than the flight, every point with no reason, or answered left in a
     /// re-review, and the last passed round's not-blocking notes nobody made, pilot #1148) is made on the PR itself, never filed as a follow-up issue:
-    /// a fixer is started on them while the PR is the owner's and its fix loop is not held, and the merge waits for its push to be reviewed afresh. Each
+    /// their fixer starts at the verdict or here (<see cref="PointsStepAsync"/>) while the PR is the owner's and its fix loop is not held, and the merge waits for its push to be reviewed afresh. Each
     /// point gets one fixer round: its key is recorded in <see cref="PrReviewRow.FollowUpPoints"/> when a fixer started on a passing review pushes (TendFixerAsync),
     /// so a point the fixer answered deferred does not start another; the points it deferred go on the PR as one comment before the merge. A fixer that ends without a push records nothing, and the points stay to be made. Past its fix rounds, or on another author's PR (which the node does not fix unasked), the points go on the PR
     /// as one comment and it goes on. This method files no issue for them.

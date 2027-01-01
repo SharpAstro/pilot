@@ -959,10 +959,18 @@ A PR pilot did not make, in a repo it may not fly, is reviewed from its link (#1
   `review pr` of the same PR ends the last review first. The clone, the cache's or the person's, stays, and so does
   the draft.
 
-- **A pass that leaves points is not ready yet.** A PR no flight owns whose review passed with points a fixer is going to
-  make reads `pilot: fixing` from the verdict until they are made and reviewed (the `pilot/review` status keeps the
-  verdict), and `mq.sh enqueue` of the merge-queue skill refuses a PR that reads `pilot: reviewing`, `pilot: changes` or
-  `pilot: fixing`, or whose `pilot/review` is pending (`--as-is`, on the person's word, queues it all the same). The
+- **A pass that leaves points is not ready yet.** On a PR no flight owns whose review passed with points a fixer is going
+  to make, the fixer starts as soon as the verdict is posted (also when the post went out after a rate limit), whatever the
+  checks or the merge state say; its brief names a base the PR conflicts with and a check that has failed. Only the merge
+  waits, until the fixer's push is reviewed and its checks are green. The node starts one such fixer per head: one that
+  ends its turn without a push is resumed once, then ended with a `pr-fix-ended` card. The PR reads `pilot: fixing` only
+  while a fixer is on it or is being started, and `pilot: points` while the points wait with none (a slot or a usage limit,
+  a claimed head, a branch the authoring session holds, a start that failed, a fixer that ended), never `pilot: passed`
+  (the `pilot/review` status keeps the verdict). Points that wait longer than one sweep raise a For-you `pr-points-waiting`
+  card, once per head, naming what holds them, with **Fix it**; it closes when a fixer starts, the head moves or the PR
+  closes. A claim, a stated end and an authoring session that holds the branch raise none, being said already.
+  `mq.sh enqueue` of the merge-queue skill refuses a PR that reads `pilot: reviewing`, `pilot: changes`, `pilot: fixing`
+  or `pilot: points`, or whose `pilot/review` is pending (`--as-is`, on the person's word, queues it all the same). The
   queue is read again once the fixer's worktree is made, so a PR queued meanwhile gets no fixer. tianwen#2788 read passed
   with a point left, was queued by hand as its fixer started, and merged without the fix.
 - **A fixer for a changes verdict** (#290). Once a changes verdict is posted on a PR no flight owns, in a repo the node
