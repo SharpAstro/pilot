@@ -184,7 +184,7 @@ internal sealed partial class PullRequestsView<TSurface>
     {
         PullRequestFilter.Mine => row.IsMine(pr),
         PullRequestFilter.Flights => pr.Flight is not null,
-        PullRequestFilter.NeedsMe => pr.NeedsMe,
+        PullRequestFilter.NeedsMe => PullRequestShown.Of(pr).NeedsMe,
         _ => true,
     };
 

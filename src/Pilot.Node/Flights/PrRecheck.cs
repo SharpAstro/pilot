@@ -361,7 +361,7 @@ public sealed class PrRecheck : IHostedService
         }
         if (await github.MergeQueueAsync(entry.Path, entry.Number, cancellationToken) is { State: "OPEN", Queued: true })
         {
-            await github.SetPilotLabelAsync(entry.Path, entry.Number, PilotMarks.Queued, cancellationToken);
+            await reviews.WriteLabelAsync(entry.Path, entry.Repo, entry.Number, pr.Head, PilotMarks.Queued, cancellationToken);
             Handled(entry, "already queued", pr.Url);
             return Done(entry);
         }
@@ -374,7 +374,7 @@ public sealed class PrRecheck : IHostedService
             Fail(entry, started.Error ?? "the review did not start", pr.Url);
             return Outcome.Kept;
         }
-        await github.SetPilotLabelAsync(entry.Path, entry.Number, PilotMarks.Reviewing, cancellationToken);
+        await reviews.WriteLabelAsync(entry.Path, entry.Repo, entry.Number, pr.Head, PilotMarks.Reviewing, cancellationToken);
         Handled(entry, "review started", pr.Url);
         return Done(entry);
     }
@@ -399,7 +399,7 @@ public sealed class PrRecheck : IHostedService
     private Task<Outcome> FinishAsync(Entry entry, PullRequest pr, string? said, string? label, CancellationToken cancellationToken) =>
         FinishWithAsync(entry, pr, said, () => label is null
             ? github.RemoveLabelAsync(entry.Path, entry.Number, PilotMarks.Recheck, cancellationToken)
-            : github.SetPilotLabelAsync(entry.Path, entry.Number, label, cancellationToken), cancellationToken);
+            : reviews.WriteLabelAsync(entry.Path, entry.Repo, entry.Number, pr.Head, label, cancellationToken), cancellationToken);
 
     /// <summary>
     /// As <see cref="FinishAsync"/> for a flight whose review stands: the label is chosen and written inside PrMarks' per-flight gate

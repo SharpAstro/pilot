@@ -63,13 +63,23 @@ public sealed partial class PrReviews
         try
         {
             label = await LabelOfAsync(review, cancellationToken);
-            await github.SetPilotLabelAsync(review.ClonePath, review.Number, label, cancellationToken);
+            await WriteLabelAsync(review.ClonePath, review.Repo, review.Number, review.Head, label, cancellationToken);
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
         {
             state.RaiseCard(CardBin.Handled, PrMarks.RefusedKind, subject, $"GitHub refused the {label} label on {review.Repo}#{review.Number}: {LegCommander.OneLine(ex.Message)}",
                 $"{ex.Message}. The review itself stands.", link: review.Url);
         }
+    }
+
+    /// <summary>
+    /// The one place a PR's <c>pilot:</c> label is written outside a flight's marks: GitHub first, then the review row keeps it with the head it is for, so the
+    /// node's PR rows say it at once (pilot #2021). A refusal throws and nothing is kept.
+    /// </summary>
+    internal async Task WriteLabelAsync(string clonePath, string repo, int number, string head, string label, CancellationToken cancellationToken)
+    {
+        await github.SetPilotLabelAsync(clonePath, number, label, cancellationToken);
+        state.NotePilotLabel(repo, number, head, label);
     }
 
     /// <summary>Writes the label <see cref="LabelOfAsync"/> reads off the row once a fixer that pushed nothing has ended, so a PR with no fixer and none to come does not stay <c>pilot: fixing</c>.</summary>

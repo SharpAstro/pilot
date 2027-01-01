@@ -43,6 +43,7 @@ internal static class PullRequestActions
     {
         var offered = new List<PullRequestAction>();
         var name = $"{pr.Repo}#{pr.Number}";
+        var shown = PullRequestShown.Of(pr);
         if (pr.Flight is { } code)
         {
             // A Merge the card shows waiting on a leg still to fly is no button here either (pressed, the node refuses it): the slot says
@@ -51,7 +52,8 @@ internal static class PullRequestActions
             {
                 offered.Add(new(PullRequestActionKind.Merge, CardsView<object>.StatusLabel(wait), waiting.Card.Title, waiting.Card, waiting.Number, ChoiceStatus.WaitsForLegs));
             }
-            else if (pr.Kind is PullRequestKind.Ready or PullRequestKind.RebaseOnly or PullRequestKind.ChecksRunning or PullRequestKind.AwaitingCheck && Choice(cards, code, Verbs.Merge) is { } merge)
+            // Held by pilot's mark (a review to come, or points to make), it has no Merge, as GitHub's own green says nothing of that.
+            else if (!shown.Held && pr.Kind is PullRequestKind.Ready or PullRequestKind.RebaseOnly or PullRequestKind.ChecksRunning or PullRequestKind.AwaitingCheck && Choice(cards, code, Verbs.Merge) is { } merge)
             {
                 var choice = merge.Card.Choices[merge.Number - 1];
                 var pending = pr.Kind is PullRequestKind.ChecksRunning or PullRequestKind.AwaitingCheck;
@@ -67,7 +69,7 @@ internal static class PullRequestActions
                     $"Go around as {code}'s card does: a fresh worker flies the leg again to resolve {name}'s conflicts", around.Card, around.Number));
             }
         }
-        if (pr.Review == PullRequestReview.Changes)
+        if (shown.Review == PullRequestReview.Changes)
         {
             if (pr.Flight is not { } owner)
             {
@@ -81,7 +83,7 @@ internal static class PullRequestActions
         }
         // A flight's PR has one review, the flight's own, which its Review starts (pilot flight review). A draft's legs are still
         // flying, so it has no review to start yet: its slot says so instead (FlightReviewSaid).
-        if (pr.Review is null && !(pr.Flight is not null && pr.Draft))
+        if (shown.Review is null && !(pr.Flight is not null && pr.Draft))
         {
             offered.Add(new(PullRequestActionKind.Review, "Review", pr.Flight is { } flight
                 ? $"Start {flight}'s own reviewer on {name} (pilot flight review {flight}): its verdict comes back as the flight's card"
@@ -97,7 +99,7 @@ internal static class PullRequestActions
     /// Null for a PR no flight owns, one marked ready (its Review starts the flight's review), or one with a review.
     /// </summary>
     internal static (string Label, string Tooltip)? FlightReviewSaid(PullRequestRow pr) =>
-        pr is { Flight: { } code, Review: null, Draft: true }
+        pr is { Flight: { } code, Draft: true } && PullRequestShown.Of(pr).Review is null
             ? ("In flight", $"{pr.Repo}#{pr.Number} is {code}'s PR, a draft while its legs fly. Its review starts by itself once the last leg lands, and the PR is marked ready for review then")
             : null;
 

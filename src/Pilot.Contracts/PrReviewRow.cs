@@ -44,6 +44,12 @@ public sealed record PrReviewRow
 
     public required PrReviewState State { get; init; }
 
+    /// <summary>The <c>pilot:</c> label the node last wrote on the PR (the one its clients show before GitHub is read again); null before the first write.</summary>
+    public string? MarkLabel { get; init; }
+
+    /// <summary>The head <see cref="MarkLabel"/> was written for: a push past it makes the label stale.</summary>
+    public string? MarkHead { get; init; }
+
     /// <summary>The reviewer's verdict once given: <c>approve</c>, <c>changes</c> or <c>comment</c>.</summary>
     public string? Verdict { get; init; }
 

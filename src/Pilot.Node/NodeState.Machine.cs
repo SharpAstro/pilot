@@ -396,7 +396,7 @@ public sealed partial class NodeState
         BringBackReviewsOf(read.PullRequests);
         lock (_gate)
         {
-            read = WithoutForgotten(read);
+            read = Marked(WithoutForgotten(read));
             if (_pullRequests is { } held && held.Orgs.SequenceEqual(read.Orgs) && held.Errors.SequenceEqual(read.Errors) && held.Note == read.Note
                 && held.PullRequests.SequenceEqual(read.PullRequests) && held.Closed.SequenceEqual(read.Closed) && read.ReadAt - held.ReadAt < TimeSpan.FromMinutes(2))
             {
