@@ -361,12 +361,19 @@ public sealed class StartGate(NodeState state, TimeProvider time)
         }
         if (rank > said.Rank)
         {
-            var card = state.RaiseCard(CardBin.Handled, kind, subject, $"{what}: {held.Say}", summary: kind == LegCommander.NextStepKind ? HeldStepSummary(subject) : kind == Watchtower.Waits ? WatchtowerWords.Held(Watchtower.HeldBy(held, new WatchtowerDown(), time.GetUtcNow()), time.GetUtcNow()) : null, cause: $"{key}:{identity.ToString(CultureInfo.InvariantCulture)}:{rank.ToString(CultureInfo.InvariantCulture)}");
+            var card = state.RaiseCard(CardBin.Handled, kind, subject, $"{what}: {held.Say}", summary: SummaryOf(held, kind, subject, what), cause: $"{key}:{identity.ToString(CultureInfo.InvariantCulture)}:{rank.ToString(CultureInfo.InvariantCulture)}");
             Track(key, card);
             said = said with { Rank = rank };
         }
         _said[key] = said;
     }
+
+    // The kinds whose card says more than its title. A watchtower that waits to restart runs meanwhile, so it says nothing of a start.
+    private string? SummaryOf(StartHeld held, string kind, string subject, string what) =>
+        kind == LegCommander.NextStepKind ? HeldStepSummary(subject)
+        : kind != Watchtower.Waits ? null
+        : what == Watchtower.StartWaits ? WatchtowerWords.Held(Watchtower.HeldBy(held, new WatchtowerDown(), time.GetUtcNow()), time.GetUtcNow())
+        : Watchtower.RestartWaitsSummary;
 
     /// <summary>The summary of a gate hold of a flight's next step (#1505): said by the gate, so a refused-step ring with no choices (GH006, a refused create) keeps its own words.</summary>
     internal static string HeldStepSummary(string subject) =>

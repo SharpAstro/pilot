@@ -56,7 +56,7 @@ public static class WatchtowerWords
     }
 
     /// <summary>
-    /// A watchtower that does not run, in one sentence with no full stop: <c>the watchtower is not running since 12:47 (pilot was updated
+    /// A watchtower that does not run, in one sentence with no full stop: <c>the watchtower has not been running since 12:47 (pilot was updated
     /// or restarted); the node starts it at 15:00</c>. It says that one is starting only while one is (#2301).
     /// </summary>
     public static string Down(WatchtowerDown down, DateTimeOffset now, TimeZoneInfo? zone = null)
@@ -67,7 +67,8 @@ public static class WatchtowerWords
         {
             return $"the watchtower is starting; it was not running{since}{why}";
         }
-        return $"the watchtower is not running{since}{why}{(Next(down, now, zone) is { } next ? "; " + next : "")}{ByMessage(down)}";
+        var stands = down.Since is null ? "is not running" : "has not been running";
+        return $"the watchtower {stands}{since}{why}{(Next(down, now, zone) is { } next ? "; " + next : "")}{ByMessage(down)}";
     }
 
     /// <summary><see cref="Down"/> as a sentence of its own, as the chat and the Tasks panel show it: a capital and a full stop.</summary>

@@ -74,7 +74,8 @@ public static class BuddyWindowSize
             new ChatPage { Entries = longAnswer.Entries, Total = longAnswer.Total, Asks = [prompt] },
         })
         {
-            var chat = new BuddyChat(new FixedNode(page), new NoGui(), () => null);
+            // With what is said over the input while the watchtower does not run, which a crash in the middle of an answer shows with it.
+            var chat = new BuddyChat(new FixedNode(page), new NoGui(), () => null) { NoticeFrom = () => DownNotice };
             chat.RefreshAsync(CancellationToken.None).GetAwaiter().GetResult();
             chat.Type(string.Join(' ', Enumerable.Repeat("how is flight 42 doing and is CI green on all of its pull requests", 3)));
             var card = ChatCard.Build(pen, chat);
@@ -97,6 +98,9 @@ public static class BuddyWindowSize
         var h = BuddyScene.Margin + (GrumpCat.CushionY + GrumpCat.CushionHeight) * catSize + BuddyScene.BubbleGap + height * textScale + BuddyScene.Margin;
         return (MathF.Ceiling(w), MathF.Ceiling(h));
     }
+
+    // About as long as the node's longest words of a watchtower that a message starts.
+    private const string DownNotice = "The watchtower has not been running since Mon 12:47 (pilot was updated or restarted); it failed to start 2 times, so the node tries again only after a new release or once a card is closed; a message from the person starts it at once.";
 
     private sealed class FixedNode(ChatPage page) : IBuddyNode
     {

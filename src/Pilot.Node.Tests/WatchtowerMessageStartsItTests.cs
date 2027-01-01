@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Pilot.Commands;
 using Pilot.Contracts;
@@ -119,15 +120,12 @@ public sealed class WatchtowerMessageStartsItTests : IDisposable
         return until;
     }
 
-    // The tell as NodeCommands routes it: the watchtower is brought up for it, and the words said to its session.
+    private NodeCommands Commands() => new(new ServiceCollection().AddSingleton(_tower).AddSingleton(_messenger).AddSingleton<TimeProvider>(_time).AddSingleton(new RoleModels(null)).BuildServiceProvider(), _state);
+
+    // The tell as the node routes it: the watchtower is brought up for it, and the words said to its session.
     private async Task<(string? Error, string? Way)> Tell(string words, bool persons, string? requestId = null)
     {
-        var up = await _tower.BringUpAsync(persons, "a message reached it while it was not running", Ct);
-        if (up.Target is not { } target)
-        {
-            return (up.Error ?? _tower.NotRunningWords(), null);
-        }
-        var said = await _messenger.SayAsync(new CommandRequest { Verb = Verbs.Say, Target = target, Args = [words], Who = persons ? "gui" : "du1-tia9-parser", Agent = !persons, RequestId = requestId }, Ct);
+        var said = await Commands().RunAsync(new CommandRequest { Verb = Verbs.Tell, Target = Verbs.WatchtowerTarget, Args = [words], Who = persons ? "gui" : "du1-tia9-parser", Agent = !persons, RequestId = requestId }, Ct);
         return (said.Error, said.Way);
     }
 
@@ -208,7 +206,7 @@ public sealed class WatchtowerMessageStartsItTests : IDisposable
 
         var error = (await Tell("status?", persons: false)).Error.ShouldNotBeNull();
 
-        error.ShouldStartWith("the watchtower is not running since ");
+        error.ShouldStartWith("the watchtower has not been running since ");
         error.ShouldEndWith($"; the node starts it at {At(until)}; {WatchtowerWords.MessageStarts}");
         _launcher.Started.Count.ShouldBe(1);
     }
@@ -272,5 +270,37 @@ public sealed class WatchtowerMessageStartsItTests : IDisposable
 
         _launcher.Started.Count.ShouldBe(2);
         _launcher.Started[1].Arguments.ShouldContain("--session-id");
+    }
+
+    [Fact]
+    public async Task TheStartVerbStartsItWhateverHoldsTheNodesOwnStartAndSaysSoWhenItRuns()
+    {
+        await UpAsync();
+        await CrashAsync();
+        HoldTheNode();
+        var start = new CommandRequest { Verb = Verbs.StartWatchtower, Target = Verbs.WatchtowerTarget, Who = "gui" };
+
+        (await Commands().RunAsync(start, Ct)).Error.ShouldBeNull();
+
+        _launcher.Started.Count.ShouldBe(2);
+        var again = await Commands().RunAsync(start, Ct);
+        again.Way.ShouldNotBeNull().ShouldContain("runs already");
+        _launcher.Started.Count.ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task ASayToItsStoredRowDoesNotResumeItOnAnOlderBrief()
+    {
+        await UpAsync();
+        await _tower.StopAsync(Ct);
+        File.WriteAllText(_tower.BriefFile, "another brief");
+        var next = new WatchtowerStreamTests.FakeLauncher();
+        _tower = NewTower(next);
+
+        var said = await _messenger.SayAsync(new CommandRequest { Verb = Verbs.Say, Target = Verbs.SessionTarget(_tower.Current().ShouldNotBeNull().Id), Args = ["hello"], Who = "gui" }, Ct);
+
+        said.Error.ShouldNotBeNull().ShouldContain("an older brief");
+        next.Started.ShouldBeEmpty();
+        _delivery.Resumes.ShouldBeEmpty();
     }
 }

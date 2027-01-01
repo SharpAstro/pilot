@@ -674,7 +674,7 @@ public sealed partial class Watchtower : IStreamRoute
 
     // The gate for a watchtower that ended with nobody asking, resumed or, on a changed brief, started fresh (#2301).
     private bool HoldsComeBack() =>
-        Gate.HoldComeBack(WatchtowerGateKey, Models.WeekLimit, Waits, Verbs.WatchtowerTarget, "The watchtower waits to start", model: Models.Model(RoleModels.Watchtower));
+        Gate.HoldComeBack(WatchtowerGateKey, Models.WeekLimit, Waits, Verbs.WatchtowerTarget, StartWaits, model: Models.Model(RoleModels.Watchtower));
 
     // What the node does by itself about a card of RaiseDown.
     private string TriesAgain => $"the node tries again in {RetryAfter.TotalMinutes:0} minutes, in the same conversation";
@@ -1015,6 +1015,11 @@ public sealed partial class Watchtower : IStreamRoute
                 if (plan is null)
                 {
                     throw new SessionDeliveryException($"{row.Name} was ended by the node ({entry?.StopReason ?? row.EndedBecause ?? "no such stream session"}) and is not woken by a say");
+                }
+                if (entry is null && !IsBriefCurrent)
+                {
+                    // Resumed it would go on with the brief of before the update, until the next look replaced it.
+                    throw new SessionDeliveryException($"{row.Name} was told an older brief than the node has now and is not woken by a say: pilot tell starts a fresh one and reaches it");
                 }
                 var owed = entry?.OwedRestart is not null;
                 try

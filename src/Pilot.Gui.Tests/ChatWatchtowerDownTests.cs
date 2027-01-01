@@ -229,6 +229,21 @@ public sealed class ChatWatchtowerDownTests
         Has(arranged, "chat:restart").ShouldBeFalse();
     }
 
+    // A reboot asked for, or a node that keeps none: a start could only be refused, so there is none to press.
+    [Fact]
+    public void WhereNoStartCanBeHadTheWordsStandWithoutTheButton()
+    {
+        var held = Down() with { StartsAt = null, MessageStarts = null, WaitsFor = "a reboot was asked for, and the node starts it once that is done or cancelled" };
+        using var renderer = new RgbaImageRenderer(1280, 800);
+        var chat = NewChat(renderer, Page(held));
+
+        var arranged = Arranged(chat.Tree(), renderer, 1280, 800);
+
+        AssertWholeAndReadable(arranged, renderer, Said(held), 1280, 800).ShouldBe(1);
+        Has(arranged, "chat:start").ShouldBeFalse();
+        Has(arranged, "chat:restart").ShouldBeFalse();
+    }
+
     [Fact]
     public void WhileOneRunsTheHeaderHasNewWatchtowerWithItsConfirmAndThereIsNoRow()
     {

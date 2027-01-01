@@ -148,6 +148,11 @@ public sealed class ChatCard : BuddyCard
             y = card.AddWrapped(pen, refused, Padding, y, inner, 13, CardTone.Bad, MaxRefusalLines, "refused") + Gap;
         }
 
+        if (chat.Notice is { } notice)
+        {
+            y = card.AddWrapped(pen, notice, Padding, y, inner, 13, CardTone.Muted, int.MaxValue, "notice") + Gap;
+        }
+
         y += card.Input(pen, chat, y, inner);
         if (chat.DisabledReason is null && chat.Input.Length == 0 && chat.PendingAsk is null)
         {
@@ -503,14 +508,15 @@ public sealed class ChatCard : BuddyCard
     private float Input<TSurface>(Pen<TSurface> pen, BuddyChat chat, float y, float width)
     {
         var disabled = chat.DisabledReason;
-        Items.Add(new CardItem(CardItemKind.Box, Padding, y, width, InputHeight));
+        var boxAt = Items.Count;
         var lineH = LineHeight(pen, 13);
         var top = y + (InputHeight - lineH) / 2;
         var room = width - 20;
+        var height = InputHeight;
         if (disabled is not null)
         {
-            // Not hidden: the box stays, and the reason is its text.
-            AddLine(pen, disabled, Padding + 10, top, room, 13, CardTone.Muted, "input");
+            // Not hidden: the box stays, and the reason is its text, whole, so the box is as tall as it wraps.
+            height = AddWrapped(pen, disabled, Padding + 10, top, room, 13, CardTone.Muted, int.MaxValue, "input") - top + InputHeight - lineH;
         }
         else if (chat.Input.Length + chat.Composing.Text.Length == 0)
         {
@@ -547,8 +553,9 @@ public sealed class ChatCard : BuddyCard
             Items.Add(new CardItem(CardItemKind.Cursor, Padding + 10 + Before(composing.Length - caret) + 1, top, 1, lineH));
             Typing = new RectF32(Padding + 10 + from, top, 1, lineH);
         }
-        Hits.Add(new CardHit("input", Padding, y, width, InputHeight));
-        return InputHeight;
+        Items.Insert(boxAt, new CardItem(CardItemKind.Box, Padding, y, width, height));
+        Hits.Add(new CardHit("input", Padding, y, width, height));
+        return height;
     }
 
     private static string WithoutFirst(string text) => text[(char.IsSurrogatePair(text, 0) ? 2 : 1)..];

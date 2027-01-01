@@ -24,7 +24,7 @@ public sealed class BuddyPeekSettingsCaptureTests
     public static TheoryData<string, string, bool, bool> Cases()
     {
         var data = new TheoryData<string, string, bool, bool>();
-        foreach (var card in new[] { "peek-empty", "peek-many", "peek-long", "settings", "chat-idle", "chat-ask", "chat-prompt", "chat-prompt-long", "chat-answer", "chat-markdown", "chat-long-scrolled", "chat-down", "chat-typing" })
+        foreach (var card in new[] { "peek-empty", "peek-many", "peek-long", "settings", "chat-idle", "chat-ask", "chat-prompt", "chat-prompt-long", "chat-answer", "chat-markdown", "chat-long-scrolled", "chat-down", "chat-down-starts", "chat-typing" })
         {
             foreach (var dark in new[] { false, true })
             {
@@ -93,6 +93,7 @@ public sealed class BuddyPeekSettingsCaptureTests
         };
         var node = new NullNode();
         string? down = null;
+        string? notice = null;
         var typed = string.Empty;
         switch (kind)
         {
@@ -128,13 +129,16 @@ public sealed class BuddyPeekSettingsCaptureTests
                 };
                 break;
             case "chat-down":
-                down = "The watchtower is not running since 12:47 (pilot was updated or restarted); the node starts it at 15:00.";
+                down = "The watchtower has not been running since 12:47 (pilot was updated or restarted); a reboot was asked for, and the node starts it once that is done or cancelled.";
+                break;
+            case "chat-down-starts":
+                notice = "The watchtower has not been running since 12:47 (pilot was updated or restarted); the node starts it at 15:00; a message from the person starts it at once.";
                 break;
             case "chat-typing":
                 typed = string.Join(' ', Enumerable.Repeat("how is flight 42 doing and is CI green on all of its pull requests", 3));
                 break;
         }
-        var chat = new BuddyChat(node, new NullGui(), () => down);
+        var chat = new BuddyChat(node, new NullGui(), () => down) { NoticeFrom = () => notice };
         chat.RefreshAsync(CancellationToken.None).GetAwaiter().GetResult();
         if (kind is "chat-answer" or "chat-markdown" or "chat-long-scrolled")
         {
@@ -186,7 +190,7 @@ public sealed class BuddyPeekSettingsCaptureTests
         {
             measure.Measure(line.Text, line.Size).Width.ShouldBeLessThanOrEqualTo(line.Width + 0.5f, line.Text);
         }
-        if (kind is "peek-long" or "chat-ask" or "chat-prompt-long" or "chat-down" or "chat-typing")
+        if (kind is "peek-long" or "chat-ask" or "chat-prompt-long" or "chat-typing")
         {
             card.Lines.ShouldContain(l => l.Text.Contains(TextWrap.Ellipsis));
             card.Tooltips.ShouldNotBeEmpty("the whole text of what ended in an ellipsis");

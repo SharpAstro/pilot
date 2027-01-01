@@ -82,8 +82,7 @@ public sealed partial class Watchtower
         }
         finally
         {
-            NoteDown();
-            _one.Release();
+            NoteDownAndRelease();
         }
     }
 
@@ -105,7 +104,7 @@ public sealed partial class Watchtower
         }
         return unasked is not null
             ? HoldsComeBack()
-            : Gate.Hold(WatchtowerGateKey, Models.StartLimit, Models.WeekLimit, Waits, Verbs.WatchtowerTarget, "The watchtower waits to start", model: Models.Model(RoleModels.Watchtower));
+            : Gate.Hold(WatchtowerGateKey, Models.StartLimit, Models.WeekLimit, Waits, Verbs.WatchtowerTarget, StartWaits, model: Models.Model(RoleModels.Watchtower));
     }
 
     private async Task<BroughtUp> ResumeForAsync(StreamResume plan, string why, DateTimeOffset now, CancellationToken cancellationToken)

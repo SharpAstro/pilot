@@ -31,7 +31,7 @@ public sealed class WatchtowerDownTests : IDisposable
     private readonly TempProfile _profile = new();
     private readonly FakeClaudeAgents _agents = new();
     private readonly SessionMessenger _messenger;
-    private readonly Watchtower _tower;
+    private Watchtower _tower;
     private readonly RebootHold _reboot = new();
     private readonly StartGate _gate;
 
@@ -56,9 +56,9 @@ public sealed class WatchtowerDownTests : IDisposable
         _state.PutLeg(new LegRow { Flight = "TIA9", Name = "parser", Order = 1, Goal = "g", DoneWhen = "d", State = LegState.Flying });
     }
 
-    private Watchtower NewTower(IStreamProcessLauncher? streams, NodeOptions? options = null) => new(_state, _workers, Run, options ?? _options, _time)
+    private Watchtower NewTower(IStreamProcessLauncher? streams, NodeOptions? options = null, string pilot = "pilot") => new(_state, _workers, Run, options ?? _options, _time)
     {
-        Pilot = "pilot",
+        Pilot = pilot,
         AllowedTools = ClaudePermissions.SessionRules("/bin/pilot.exe"),
         Streams = streams,
         Ledger = _ledger,
@@ -146,7 +146,7 @@ public sealed class WatchtowerDownTests : IDisposable
         await _tower.LookAsync(Ct);
 
         var said = Said();
-        said.ShouldStartWith($"the watchtower is not running since {At(_time.GetUtcNow())} (it exited (143)");
+        said.ShouldStartWith($"the watchtower has not been running since {At(_time.GetUtcNow())} (it exited (143)");
         said.ShouldEndWith($"; the node starts it at {At(until)}{ByMessage}");
         var line = _state.Cards().Single(c => c.Kind == Watchtower.Waits);
         line.Summary.ShouldBe($"The watchtower waits to start; the node starts it at {At(until)}{ByMessage}.");
@@ -180,6 +180,39 @@ public sealed class WatchtowerDownTests : IDisposable
         await _tower.LookAsync(Ct);
 
         Said().ShouldEndWith("; it failed to start 2 times, so the node tries again only after a new release or once a card is closed" + ByMessage);
+    }
+
+    // An update that changes the brief: a fresh one takes the ended one's place, under the hold a resume of it would have had.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AfterAnUpdateThatChangedTheBriefItSaysWhatTheNextLookDoes(bool weekSpent)
+    {
+        await UpAsync();
+        await _tower.StopAsync(Ct);
+        var next = new WatchtowerStreamTests.FakeLauncher();
+        _tower = NewTower(next, pilot: "pilot-of-the-update");
+        var resets = _time.GetUtcNow() + TimeSpan.FromDays(2);
+        _state.PutUsage(new UsageRow
+        {
+            ReadAt = _time.GetUtcNow(),
+            FiveHour = new UsageWindow { UsedPercent = 95, ResetsAt = _time.GetUtcNow() + TimeSpan.FromHours(2) },
+            SevenDay = new UsageWindow { UsedPercent = weekSpent ? 100 : 50, ResetsAt = resets },
+        });
+
+        var said = ChatWords(_tower);
+        await _tower.LookAsync(Ct);
+
+        if (weekSpent)
+        {
+            said.ShouldEndWith($"; the node starts it at {At(resets)}{ByMessage}");
+            next.Started.ShouldBeEmpty();
+        }
+        else
+        {
+            said.ShouldEndWith($"; the node starts it at its next look{ByMessage}");
+            next.Started.ShouldHaveSingleItem().Arguments.ShouldContain("--session-id");
+        }
     }
 
     [Fact]
@@ -234,7 +267,7 @@ public sealed class WatchtowerDownTests : IDisposable
         var next = NewTower(new WatchtowerStreamTests.FakeLauncher());
 
         var chat = ChatWords(next);
-        chat.ShouldBe($"the watchtower is not running since {At(_time.GetUtcNow())} (pilot was updated or restarted); the node starts it at its next look{ByMessage}");
+        chat.ShouldBe($"the watchtower has not been running since {At(_time.GetUtcNow())} (pilot was updated or restarted); the node starts it at its next look{ByMessage}");
         RowWords(next).ShouldStartWith(chat + " · ");
 
         // Ended, not crashed: a tell still goes to its session.

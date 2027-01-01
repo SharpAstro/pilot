@@ -66,6 +66,7 @@ public sealed partial class Watchtower
             return Due(down, null, now);
         }
         var unasked = Streams is null ? null : StreamToResume(row);
+        // On a changed brief it is not resumed, but the fresh one in its place waits on the same hold as a resume would.
         var resumes = unasked is not null && IsBriefCurrent;
         if (!asked && !resumes && Keeping() is null)
         {
@@ -83,7 +84,7 @@ public sealed partial class Watchtower
             return down with { StartsAt = now + RetryAfter };
         }
         var model = Models.Model(RoleModels.Watchtower);
-        if (resumes)
+        if (unasked is not null)
         {
             return Due(down, Gate.WouldHoldComeBack(model), now);
         }
@@ -153,6 +154,19 @@ public sealed partial class Watchtower
         }
         Nudge.Now();
         DownChanged?.Invoke();
+    }
+
+    // The release of a look or a start has its own finally: a throw while saying how it stands must not keep the lock for good.
+    private void NoteDownAndRelease()
+    {
+        try
+        {
+            NoteDown();
+        }
+        finally
+        {
+            _one.Release();
+        }
     }
 
     // Held while a process is being started, and let go once it is up or has failed.

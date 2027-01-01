@@ -101,6 +101,12 @@ public sealed partial class Watchtower(
     /// <summary>The Handled card that says its start waits for the 5-hour window.</summary>
     public const string Waits = "watchtower-waits";
 
+    /// <summary>What a held start is called on its <see cref="Waits"/> card.</summary>
+    internal const string StartWaits = "The watchtower waits to start";
+
+    /// <summary>The summary of the <see cref="Waits"/> card of one that runs and waits to restart on its new model.</summary>
+    internal const string RestartWaitsSummary = "The watchtower waits to restart on its new model. It runs on the old one until what holds the restart is over.";
+
     /// <summary>The key the start gate says the watchtower's held start under, and the key its start ends the line of.</summary>
     internal const string WatchtowerGateKey = "watchtower";
 
@@ -995,7 +1001,7 @@ public sealed partial class Watchtower(
                 // Kept by the node by itself, so held while the 5-hour window is spent, and started by the next look once it has reset;
                 // a restart asked for (restart-watchtower, or the card's button) is a person's, and goes ahead. One that ended unasked
                 // and is here for its changed brief starts at once, under the hold a resume of it would have had (#2301).
-                if (now >= _nextTry && !(unasked is not null ? HoldsComeBack() : Gate.Hold(WatchtowerGateKey, Models.StartLimit, Models.WeekLimit, Waits, Verbs.WatchtowerTarget, "The watchtower waits to start", model: Models.Model(RoleModels.Watchtower))))
+                if (now >= _nextTry && !(unasked is not null ? HoldsComeBack() : Gate.Hold(WatchtowerGateKey, Models.StartLimit, Models.WeekLimit, Waits, Verbs.WatchtowerTarget, StartWaits, model: Models.Model(RoleModels.Watchtower))))
                 {
                     var lost = _transientWhy is { } cause && row is not null && row.Id == _resumeRefused ? $"{watching}, and the last one ended and {cause}" : null;
                     _transientWhy = null;
@@ -1046,8 +1052,7 @@ public sealed partial class Watchtower(
         }
         finally
         {
-            NoteDown();
-            _one.Release();
+            NoteDownAndRelease();
         }
     }
 

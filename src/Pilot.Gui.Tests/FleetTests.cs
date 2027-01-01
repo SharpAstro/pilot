@@ -783,7 +783,7 @@ public sealed class FleetTests
         };
         var line = FleetLine.From("10.0.0.9:47731", here: false, canCommand: true, null, WithWatchtower(down), Live.At);
         var said = line.Watchtower.ShouldNotBeNull();
-        said.ShouldStartWith("the watchtower is not running since ");
+        said.ShouldStartWith("the watchtower has not been running since ");
         said.ShouldContain("(pilot was updated or restarted); the node starts it at ");
         said.ShouldContain("; a message from the person starts it at once");
         using var renderer = new RgbaImageRenderer((uint)width, 400);

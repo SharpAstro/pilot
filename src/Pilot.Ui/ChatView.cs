@@ -2105,8 +2105,9 @@ internal sealed partial class ChatView<TSurface>(Renderer<TSurface> renderer) : 
     }
 
     // How a watchtower that does not run stands, in the node's words and wrapped whole, and Start it now beside them (#2301). Null while it
-    // runs. Another node's chat shows the words alone, since a message there starts it; no button while a start is under way, but one that
-    // reads Starting while this page's own press is with the node.
+    // runs. Another node's chat shows the words alone, since a message there starts it. The button is there only where a start can be had
+    // (a message would start it too: none while one is under way, with a reboot asked for or on a node that keeps none), and it reads
+    // Starting while this page's own press is with the node.
     private Layout.Node? DownRow(Held held)
     {
         if (held.Down is not { } down)
@@ -2118,7 +2119,7 @@ internal sealed partial class ChatView<TSurface>(Renderer<TSurface> renderer) : 
         Layout.Node? refusal = null;
         if (Node is null && OnStart is { } start)
         {
-            if (down.Starting != true || Presses.PendingOf(StartKey) is not null)
+            if (down.MessageStarts == true || Presses.PendingOf(StartKey) is not null)
             {
                 parts.Add(Presses.Button(StartKey, StartKey,
                         () => Layout.Builder.Button("Start it now", Layout.ButtonKind.Standard, () => StartTower(start), UiThemes.Current, hit: new HitResult.ButtonHit(StartKey), width: StartSlotWidth),
