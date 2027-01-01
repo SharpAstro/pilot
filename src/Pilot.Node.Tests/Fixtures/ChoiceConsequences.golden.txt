@@ -535,6 +535,9 @@ pr-fixer-work-patched [Handled]
 pr-marks-refused [Handled]
   (no choice names a verb in its raising call)
 
+pr-points-waiting [ForYou]
+  fix-pr: Starts a fixer on the pull request's branch with the findings as its brief. You see its commits, then a new review.
+
 pr-ready [Ring]
   merge: Queues the pull request to merge once its checks pass. You see it merged on the flight, which then lands.
 

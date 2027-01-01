@@ -482,6 +482,7 @@
       "waitingFor": null,
       "waitingSince": null,
       "conflictTriedHead": null,
+      "pointsFixerHead": null,
       "fixingConflict": null,
       "fixerDue": null,
       "fixerDueConflict": null,
