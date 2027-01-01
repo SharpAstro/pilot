@@ -560,7 +560,7 @@ public sealed partial class PrReviews
         var login = await github.LoginAsync(cancellationToken);
         var comments = await github.PrCommentsAsync(TrackedClone(pr) ?? review.ClonePath, pr.Number, cancellationToken);
         return comments
-            .Where(c => c.CreatedAt > since && c.Body.Trim().Length > 0
+            .Where(c => c.CreatedAt > since && c.Body.Trim().Length > 0 && !c.Body.StartsWith(PrRecheck.CommentMark, StringComparison.Ordinal)
                 && (string.Equals(c.Author, login, StringComparison.OrdinalIgnoreCase)
                     || string.Equals(c.Author, review.Author, StringComparison.OrdinalIgnoreCase) && RepoVoices.HaveASay(c.Association)))
             .OrderByDescending(c => c.CreatedAt)
@@ -761,6 +761,7 @@ public sealed partial class PrReviews
         var fixing = review with
         {
             Fixer = fixer, FixWorktree = worktree,
+            FixerAdopted = null, FixRanSince = conflict ? review.FixRanSince : true,
             FixerDue = null, FixerDueConflict = null, FixStatedEnd = null,
             FixResumedHead = due && !string.Equals(read.Head, review.Head, StringComparison.OrdinalIgnoreCase) ? read.Head : null,
             // A fixer saved for a reboot goes on with the round it was on: the reboot spends none.

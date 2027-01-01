@@ -217,6 +217,7 @@ public static partial class CardSummaries
             CardKinds.PersonsWord => "The watchtower answered or dismissed a card, or marked a failed leg done, at the person's word in its chat. Nothing to do; the card is the record.",
             Watchtower.RaisedKind => "A card raised for the person by the watchtower or a session. Read its detail and dismiss it once dealt with.",
             StaleCards.HandledKind => "The node read the fact itself and closed a card the summary proposed as resolved. Nothing to do.",
+            PrRecheck.UnsaidKind => "A recheck of a PR did nothing, and GitHub refused the comment that would have said so. The card says at which head, why and what would move it on.",
             PrRecheck.HandledKind => "The node rechecked a PR whose label asked for it. Nothing to do; the title says what it found.",
             PrRecheck.FailedKind => "The recheck of a PR could not run, and its label stays. Take the label off and put it back to try again.",
             OpenPrReviews.StartedKind => "The node started the review of an open PR's head by itself, because its repo's pilot-review is open-prs. Nothing to do; its verdict comes as a card.",

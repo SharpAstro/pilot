@@ -81,7 +81,8 @@ public sealed class FixerHoldTests : PrFixTestsBase
         await Review("acme/widget#7", "approve");
         await _reviews.SweepAsync(Ct);
 
-        Row.Fixer.ShouldBeNull();
+        // The sweep puts the live session on the row (pilot #2022), so the row and the hold agree.
+        Row.Fixer.ShouldBe("du1-fix-widget-7");
         _github.Merged.ShouldBeEmpty();
         _github.IssueComments.ShouldBeEmpty("no 'fix rounds are spent' comment while a fixer works");
         (Row.QueueNote, Row.QueuedAt).ShouldBe((null, null));

@@ -56,7 +56,7 @@ public sealed class RepeatDetector(NodeState state, FailureLedger failures, Time
         "not-landed", "closed-with-work", "pr-ready-restore-failed",
         // A PR review or its fixer that failed.
         "pr-fix-pushed-unreviewed", "pr-fixer-work-held", "pr-review-lost", "pr-review-queue-refused", "pr-review-wait", "pr-review-queue-dropped",
-        "pr-fix-failed", "pr-fix-capped", "pr-fix-ended", "pr-fix-follow-up-failed", "pr-fix-follow-up-conflict", "pr-recheck-failed", "open-pr-review-failed",
+        "pr-fix-failed", "pr-fix-capped", "pr-fix-ended", "pr-fix-follow-up-failed", "pr-fix-follow-up-conflict", "pr-recheck-failed", "pr-recheck-unsaid", "open-pr-review-failed",
         // The node, its watchtower, designer or jobs, or the machine it runs on.
         "watchtower-down", "watchtower-refused", "push-unsent", Watchtower.RemoteRefusedKind, "watchtower-churning", "watchtower-still-full", Compactor.RefusedKind, "store", "designer-say-failed",
         "node-down", "node-in-job", "node-restart-loop", "busy-process", "stray-process", "poller-caller", "toasts-broken", WatchdogWatch.Kind,

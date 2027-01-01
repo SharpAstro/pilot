@@ -181,7 +181,7 @@ public sealed partial class PrReviews
                 // never removed: its patch is saved and the row forgets it.
                 var fixerName = review.Fixer;
                 // Before the worktree goes: did the stopped fixer's own commits reach the head the PR has now? If not, its round is given back below (pilot #1734).
-                var pushed = review.FixRound is > 0 && await FixerPushedAsync(review, read, movedTree, cancellationToken);
+                var pushed = review.FixRound is > 0 && review.FixerAdopted != true && await FixerPushedAsync(review, read, movedTree, cancellationToken);
                 (string Patch, string Base)? saved = null;
                 string? notSaved = null;
                 string? notRemoved = null;
@@ -235,7 +235,7 @@ public sealed partial class PrReviews
                     patchWords = $"Whatever it committed or left uncommitted is kept{(kept ? "" : " in its worktree")} for the hold to push or ring about{(notSaved is null ? "" : $" (no patch could be saved: {LegCommander.OneLine(notSaved)})")}.";
                 }
                 var roundWords = "";
-                if (review.FixRound is { } stoppedRound and > 0 && review.FixingConflict != true)
+                if (review.FixRound is { } stoppedRound and > 0 && review.FixingConflict != true && review.FixerAdopted != true)
                 {
                     // The counts change once the fixer is really ended (the row no longer names it): a folder that could not be removed keeps the fixer on
                     // the row, the next sweep enters this path again and would count the same stop twice.
@@ -259,7 +259,7 @@ public sealed partial class PrReviews
                         // Written after EndFixerAsync and RecordCarriedPatch, from the latest row, so the review of the new head carries the lowered count.
                         if (Of(pr) is { } afterEnd)
                         {
-                            state.PutPrReview(afterEnd with { FixRound = back });
+                            state.PutPrReview(afterEnd with { FixRound = back, FixRanSince = false });
                         }
                         roundWords = back < stoppedRound
                             ? $" Its round {stoppedRound} is given back, so its next fixer is round {stoppedRound} again."
@@ -365,6 +365,12 @@ public sealed partial class PrReviews
             var (left, leftWork, leftUnread) = await LeftWorkAsync(review, cancellationToken);
             if (left is null && await EndedUnderARunningReviewAsync(pr, review, subject, cancellationToken))
             {
+                return;
+            }
+            // A session put back on the row after its round was over owes no push: with nothing left it ends, unasked and uncarded (pilot #2022).
+            if (left is null && review.FixerAdopted == true)
+            {
+                await EndQuietlyAsync(pr, review, subject, cancellationToken);
                 return;
             }
             // An idle fixer of an approved review with nothing left has done its part (its push was reviewed and passed): ended quietly, no card, since it did
@@ -785,7 +791,7 @@ public sealed partial class PrReviews
         state.CloseCardsAbout(Verbs.PrTarget(review.Repo, review.Number), "the fixer ended", FixLeftKind);
         if (Of(PrRef.Of(review.Repo, review.Number)) is { } latest)
         {
-            state.PutPrReview(latest with { Fixer = null, FixerJob = null, FixerResumedJob = null, FixerClaimsLookedJob = null, FixThreadsSaid = null, FixingConflict = null, FixWorktree = null, FixWorktreeBorrowed = null, FixDetached = null, FixResumedWork = null, FixResumedHead = null, FixLeftWorktree = keep ? review.FixWorktree : null, FixLeftSuperseded = keep ? latest.FixLeftSuperseded : null, FixCarriedPatch = null, FixCarriedPatchBase = null });
+            state.PutPrReview(latest with { Fixer = null, FixerAdopted = null, FixerJob = null, FixerResumedJob = null, FixerClaimsLookedJob = null, FixThreadsSaid = null, FixingConflict = null, FixWorktree = null, FixWorktreeBorrowed = null, FixDetached = null, FixResumedWork = null, FixResumedHead = null, FixLeftWorktree = keep ? review.FixWorktree : null, FixLeftSuperseded = keep ? latest.FixLeftSuperseded : null, FixCarriedPatch = null, FixCarriedPatchBase = null });
         }
         return true;
     }

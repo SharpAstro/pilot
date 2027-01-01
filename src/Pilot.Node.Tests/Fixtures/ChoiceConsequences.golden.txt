@@ -557,6 +557,9 @@ pr-recheck-conflicts [ForYou]
 pr-recheck-failed [ForYou]
   (no choice names a verb in its raising call)
 
+pr-recheck-unsaid [ForYou]
+  (no choice names a verb in its raising call)
+
 pr-review-design [Ring]
   fix-pr: Starts a fixer on the pull request's branch with the findings as its brief. You see its commits, then a new review.
   "Answer in your own words" on a flight's PR (fix-pr): Starts the flight's last leg again with the findings and your answer; no fixer starts. You see its worker, then a new review.

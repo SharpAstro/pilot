@@ -106,6 +106,18 @@ public sealed record PrReviewRow
     /// </summary>
     public string? PointsFixerHead { get; init; }
 
+    /// <summary>
+    /// True while the fixer on the row is a session the node had ended with its round and a message resumed (pilot #2022): no round and no push is counted
+    /// for it, and one that leaves nothing ends quietly. Null otherwise; optional on the wire.
+    /// </summary>
+    public bool? FixerAdopted { get; init; }
+
+    /// <summary>
+    /// Whether a fix round has run since the last verdict (pilot #2297): true once a fixer starts, false once a verdict is in. Null on a row that has had
+    /// no verdict and no fixer since this was kept. Optional on the wire.
+    /// </summary>
+    public bool? FixRanSince { get; init; }
+
     /// <summary>True while the fixer on the row is the conflict fixer (merge the base, resolve the conflict): it spends no fix round and counts no push (pilot #1776). Null otherwise; optional on the wire.</summary>
     public bool? FixingConflict { get; init; }
 

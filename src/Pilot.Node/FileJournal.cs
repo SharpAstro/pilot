@@ -182,6 +182,7 @@ public sealed class FileJournal : INodeJournal, IDisposable
     /// Not bumped for <c>repo</c> on a peer waiter (pilot #2255): nullable, the list is rewritten by every sweep, and an older node that drops it orders the peers' waiting flights as one repo's, as before; nothing breaks.
     /// Not bumped for <c>fixDue</c> on a review (pilot #2134): nullable, and an older node that drops it only gives the repo's turn by the queue's order between a verdict and its fix, as before; nothing breaks.
     /// Not bumped for <c>noFlight</c> on a flight's follow-up (pilot #2089): nullable, and an older node that drops it reads a follow-up with no flight yet and tries to make one, as it did before the rule.
+    /// Not bumped for <c>fixerAdopted</c> and <c>fixRanSince</c> on a review and <c>afterFix</c> on a review round (pilot #2022, #2297): nullable, and an older node that drops them tends a resumed fixer as one it started and counts every review as after a fix round, as before; nothing breaks.
     /// 21: <c>raisedBy</c>, <c>held</c> and <c>settledBy</c> on a card row (pilot #2220; <c>settledBy</c> is nullable, and an older node that drops it leaves the card open): an older node that dropped <c>held</c> would leave a held card hidden in Handled for good, and one
     /// that dropped <c>raisedBy</c> would lose whose card it was.
     /// 22: the <c>prReviewsRemoved</c> event (#2280), which an older node cannot read.

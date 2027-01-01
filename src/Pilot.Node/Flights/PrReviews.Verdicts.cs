@@ -89,6 +89,7 @@ public sealed partial class PrReviews
             Rounds = [.. review.Rounds ?? [], RoundOf(review, verdict, report, anchored, answers)],
             // Read once: it belongs to this round only (pilot #1936).
             FixUntouched = null, FixUntouchedHead = null,
+            FixRanSince = false,
         };
         await WriteDraftAsync(reviewed, login, cancellationToken);
 
@@ -198,6 +199,7 @@ public sealed partial class PrReviews
             Findings = text.ToString().TrimEnd(),
             Answers = answers,
             FixUntouched = review.FixUntouched,
+            AfterFix = review.FixRanSince,
         };
 
         void Append(string heading, IEnumerable<PrFinding> under)

@@ -101,10 +101,15 @@ public sealed partial class PrReviews
         {
             return PilotMarks.Fixing;
         }
-        // A repo the node never merges by itself gets its Merge card with the points still open: no fixer comes until the person presses it.
-        return !NeverMergedByNode(review) && ReviewFollowUp.ToMake(review).Count > 0 && await MakesPointsAsync(review, cancellationToken)
-            ? PilotMarks.Points : PilotMarks.Passed;
+        return await PointsToMakeAsync(review, cancellationToken) ? PilotMarks.Points : PilotMarks.Passed;
     }
+
+    /// <summary>
+    /// Whether the review still has points a fixer is to make. A repo the node never merges by itself gets its Merge card with the points still open:
+    /// no fixer comes until the person presses it.
+    /// </summary>
+    private async Task<bool> PointsToMakeAsync(PrReviewRow review, CancellationToken cancellationToken) =>
+        !NeverMergedByNode(review) && ReviewFollowUp.ToMake(review).Count > 0 && await MakesPointsAsync(review, cancellationToken);
 
     /// <summary>Whether a fixer started on this row is one for the points a pass left: not a changes verdict, and points to make.</summary>
     private static bool MakesPointsWords(PrReviewRow review) => review.Verdict != "changes" && ReviewFollowUp.ToMake(review).Count > 0;
