@@ -71,8 +71,8 @@ From then on:
 
 An assistant on the laptop can read what you can read there. It cannot command this computer remotely.
 
-The first copy of a busy computer's state has some megabytes, and is packed on the way. After a break only what changed is
-sent.
+The first copy of a busy computer's state has a few megabytes, and is compressed to about a fifth on the way (3.6 MB to
+0.75 MB, measured on a desktop). After a break only what changed is sent.
 
 ## What waits for your approval
 

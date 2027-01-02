@@ -127,7 +127,8 @@ public sealed class RemoteCallerTests
         var agents = await window.SendAsync(Read(world, "Something else") with { Agent = true }, Ct);
         agents.Error.ShouldBe("DU1 is connected remotely, and then only a person may command it");
 
-        world.Audit.Length.ShouldBe(lines);
+        // Each time it was only asked whether it is still connected remotely.
+        world.Audit[lines..].ShouldBe(Enumerable.Repeat("LE1: Asked which computer this is (allowed)", 3));
     }
 
     [Fact]
@@ -229,6 +230,82 @@ public sealed class RemoteCallerTests
         await RemoteWorld.UntilAsync(() => world.Audit.Any(line => line.Contains("Disconnected", StringComparison.Ordinal)), () => string.Join('\n', world.Audit));
         await world.WaitsAsync();
         (await window.GetNodeAsync(Ct)).MachinePrefix.ShouldBe("DU1");
+    }
+
+    [Fact]
+    public async Task AtHomeAgainWhatWorksOnlyThereWorksAtOnce()
+    {
+        await using var world = await RemoteWorld.StartAsync();
+        await using var away = await AwayComputer.StartAsync(world);
+        await world.WaitsAsync();
+        const string OnlyNear = "DU1 is connected remotely, and this works only on the same network";
+        static CommandRequest Maintenance() => new() { Verb = Verbs.Set, Target = Verbs.NodeTarget, Args = [NodeSettings.MaintenanceKey, "on"], Who = "gui" };
+        // A window has one connection for its buttons and another for the live view, so neither hears from the other that it is at home again.
+        var (buttons, pages) = (away.Window(), away.Window());
+        foreach (var window in new[] { buttons, pages })
+        {
+            await window.GetNodeAsync(Ct);
+            window.IsThroughRelay.ShouldBeTrue();
+        }
+        (await buttons.SendAsync(Maintenance(), Ct)).ShouldSatisfyAllConditions(a => a.Error.ShouldBe(OnlyNear), a => a.StatusCode.ShouldBe(400));
+        (await pages.GetSettingsAsync(Ct)).ShouldSatisfyAllConditions(a => a.Error.ShouldBe(OnlyNear), a => a.StatusCode.ShouldBe(400));
+
+        away.ComesHome();
+
+        (await buttons.SendAsync(Maintenance(), Ct)).ShouldSatisfyAllConditions(a => a.Success.ShouldBeTrue(a.Error), a => a.Response.ShouldNotBeNull().Ok.ShouldBeTrue());
+        (await pages.GetSettingsAsync(Ct)).Response.ShouldNotBeNull();
+        (buttons.IsThroughRelay, pages.IsThroughRelay).ShouldBe((false, false));
+    }
+
+    [Fact]
+    public async Task WhatNobodyCanBeAskedForSaysWhyAndNotThatItIsConnected()
+    {
+        await using var world = await RemoteWorld.StartAsync();
+        await using var away = await AwayComputer.StartAsync(world);
+        await world.WaitsAsync();
+        var window = away.Window();
+        await window.GetNodeAsync(Ct);
+
+        await world.AtNodeAsync(Verbs.Set, RemoteKeys.Setting, "off");
+        away.Wake.Change();
+        await RemoteWorld.UntilAsync(() => world.Relay.Has == 0, () => "it still waits at the relay");
+
+        var failed = await Should.ThrowAsync<HttpRequestException>(() => window.SendAsync(new CommandRequest { Verb = Verbs.Set, Target = Verbs.NodeTarget, Args = [NodeSettings.MaintenanceKey, "on"], Who = "gui" }, Ct));
+        RemoteWayException.In(failed).ShouldNotBeNull().Message.ShouldBe("DU1 is not on this network, and cannot be reached remotely: DU1 is off, or does not allow remote connections");
+    }
+
+    [Fact]
+    public async Task AFailureOnTheNetworkBeforeIsNoAnswerOnTheNext()
+    {
+        var time = new RemoteTime(DateTimeOffset.UtcNow);
+        await using var world = await RemoteWorld.StartAsync(on: false);
+        await using var away = await AwayComputer.StartAsync(world, time: time);
+        // It changes in the middle of a try, as when the laptop wakes.
+        world.Relay.Asking = away.Wake.Change;
+        await using (var none = await away.Caller.OpenAsync(away.Home, "DU1", Ct))
+        {
+            none.Why.ShouldNotBeNull();
+        }
+        world.Relay.Asking = null;
+
+        await using var next = await away.Caller.OpenAsync(away.Home, "DU1", Ct);
+
+        world.Relay.Asked.Count.ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task AConnectionThatTheNetworkChangedUnderAsItBeganIsOver()
+    {
+        await using var world = await RemoteWorld.StartAsync();
+        await using var away = await AwayComputer.StartAsync(world);
+        await world.WaitsAsync();
+        world.Relay.Asking = away.Wake.Change;
+        await using var call = await away.Caller.OpenAsync(away.Home, "DU1", Ct);
+        call.Connection.ShouldNotBeNull();
+
+        // Nobody says anything on it, and it ends all the same.
+        await using var program = new System.IO.Pipelines.Pipe().Reader.AsStream();
+        await away.Caller.PassOnAsync(call, program, Ct).WaitAsync(TimeSpan.FromSeconds(10), Ct);
     }
 
     [Fact]

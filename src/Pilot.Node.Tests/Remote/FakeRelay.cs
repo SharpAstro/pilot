@@ -67,6 +67,9 @@ internal sealed class FakeRelay : IAsyncDisposable
     /// <summary>The status with which it refuses a device; null when it joins it with its node.</summary>
     public int? RefusesDevices { get; set; }
 
+    /// <summary>Done each time that a device asks, before it is answered.</summary>
+    public Action? Asking { get; set; }
+
     /// <summary>For which node each device asked, in order, and what it showed as its login.</summary>
     public ConcurrentQueue<(string Node, string Login)> Asked { get; } = [];
 
@@ -150,6 +153,7 @@ internal sealed class FakeRelay : IAsyncDisposable
     {
         var asked = http.Request.RouteValues["node"]?.ToString() ?? "";
         Asked.Enqueue((asked, http.Request.Headers.Authorization.ToString()));
+        Asking?.Invoke();
         if (RefusesDevices is { } status)
         {
             http.Response.StatusCode = status;

@@ -9,9 +9,12 @@ using Pilot.Node.Flights;
 namespace Pilot.Node.Remote;
 
 /// <summary>A connection to another machine through the relay, on which HTTP can begin; or why there is none.</summary>
-internal sealed class RemoteCall(Stream? connection, RelayPlace? place, string? why) : IAsyncDisposable
+internal sealed class RemoteCall(Stream? connection, RelayPlace? place, string? why, CancellationToken network = default) : IAsyncDisposable
 {
     public Stream? Connection => connection;
+
+    /// <summary>Cancelled once the network is another one than when this began.</summary>
+    public CancellationToken Network => network;
 
     /// <summary>Why there is no connection, in words for the person.</summary>
     public string? Why => why;
@@ -70,6 +73,8 @@ internal sealed class RemoteCaller : IDisposable
         {
             return new RemoteCall(null, null, before.Why);
         }
+        // From the beginning: the network may change in the middle of this, as when the laptop wakes.
+        var network = Network;
         RelayPlace? place = null;
         Stream? connection = null;
         string why;
@@ -93,7 +98,7 @@ internal sealed class RemoteCaller : IDisposable
                 {
                     _failed.TryRemove(node, out _);
                     _logger?.LogInformation("remote: connected to {Name} through the relay, until {Until} at the latest", name, answer.Until?.ToLocalTime());
-                    var made = new RemoteCall(connection, place, null);
+                    var made = new RemoteCall(connection, place, null, network);
                     (connection, place) = (null, null);
                     return made;
                 }
@@ -120,16 +125,26 @@ internal sealed class RemoteCaller : IDisposable
             }
             place?.Dispose();
         }
-        Keep(node, name, before, why, refused);
+        // One that was given up did not fail.
+        cancellationToken.ThrowIfCancellationRequested();
+        Keep(node, name, network, before, why, refused);
         return new RemoteCall(null, null, why);
     }
 
-    private void Keep(LanPeerKey node, string name, Failed? before, string why, bool refused)
+    private void Keep(LanPeerKey node, string name, CancellationToken network, Failed? before, string why, bool refused)
     {
         var (first, longest) = refused ? (FirstPauseRefused, LongestPauseRefused) : (FirstPause, LongestPause);
         // It goes on from the pause before, though not from one of another kind that is longer than any of this.
         var pause = before is null ? first : TimeSpan.FromTicks(Math.Clamp(before.For.Ticks * 2, first.Ticks, longest.Ticks));
-        _failed[node] = new Failed(why, _time.GetTimestamp(), pause);
+        lock (_gate)
+        {
+            // What failed on the network before says nothing of this one.
+            if (_disposed || network != _network.Token)
+            {
+                return;
+            }
+            _failed[node] = new Failed(why, _time.GetTimestamp(), pause);
+        }
         if (before?.Why != why)
         {
             // Once for each reason, and not at every try.
@@ -140,7 +155,7 @@ internal sealed class RemoteCaller : IDisposable
     /// <summary>Hands on what <paramref name="program"/>, a window or the command line of this machine, and the other machine say, until one of them ends it or the network changes.</summary>
     public async Task PassOnAsync(RemoteCall call, Stream program, CancellationToken cancellationToken)
     {
-        using var over = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, Network);
+        using var over = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, call.Network);
         var other = call.Connection ?? throw new ArgumentException("there is no connection", nameof(call));
         Task[] both = [HandOnAsync(other, program, over.Token), HandOnAsync(program, other, over.Token)];
         await Task.WhenAny(both);
@@ -182,7 +197,6 @@ internal sealed class RemoteCaller : IDisposable
 
     private void OnNetworkChanged()
     {
-        _failed.Clear();
         CancellationTokenSource before;
         lock (_gate)
         {
@@ -191,6 +205,7 @@ internal sealed class RemoteCaller : IDisposable
                 return;
             }
             (before, _network) = (_network, new CancellationTokenSource());
+            _failed.Clear();
         }
         before.Cancel();
         before.Dispose();

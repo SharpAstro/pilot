@@ -253,7 +253,7 @@ public sealed class NodeClient : IDisposable
     {
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
-            if (of.IsThroughRelay && !RemoteOpen.Takes(request.Method, request.RequestUri?.AbsolutePath ?? ""))
+            if (!RemoteOpen.Takes(request.Method, request.RequestUri?.AbsolutePath ?? "") && await of.IsStillRemoteAsync(cancellationToken).ConfigureAwait(false))
             {
                 return new NotSent(HttpStatusCode.BadRequest)
                 {
@@ -742,7 +742,8 @@ public sealed class NodeClient : IDisposable
             // Which way the node is reached says what it does and what a command has to bring, so it is asked something first.
             await AskWhoAsync(cancellationToken).ConfigureAwait(false);
         }
-        if (IsThroughRelay && (command.Agent ? $"{_heldName} is connected remotely, and then only a person may command it" : RemoteOpen.Commands.Contains(command.Verb) ? null : NotRemotely) is { } never)
+        var never = command.Agent ? $"{_heldName} is connected remotely, and then only a person may command it" : RemoteOpen.Commands.Contains(command.Verb) ? null : NotRemotely;
+        if (never is not null && await IsStillRemoteAsync(cancellationToken).ConfigureAwait(false))
         {
             return ResponseEnvelope<CommandResult>.Fail(never, 400);
         }
@@ -782,15 +783,21 @@ public sealed class NodeClient : IDisposable
         return await _http.SendAsync(request, cancellationToken).ConfigureAwait(false);
     }
 
+    // Whether the node is reached remotely now, before something is refused for that. It is known from the last connection, which has ended when this machine is on another network since: a window's buttons have a client of their own,
+    // which hears nothing of the live view's. False too when the node does not answer, so that what was asked goes out and says why.
+    private async Task<bool> IsStillRemoteAsync(CancellationToken cancellationToken) => IsThroughRelay && await AskWhoAsync(cancellationToken).ConfigureAwait(false) && IsThroughRelay;
+
     // The smallest question there is, for what every answer brings: which way the node is reached, and remotely a ticket. Without an answer the command goes out all the same, and says itself what is wrong.
-    private async Task AskWhoAsync(CancellationToken cancellationToken)
+    private async Task<bool> AskWhoAsync(CancellationToken cancellationToken)
     {
         try
         {
             using var answer = await _http.GetAsync(NodeWire.NodeRoute, cancellationToken).ConfigureAwait(false);
+            return true;
         }
         catch (Exception ex) when (ex is HttpRequestException or IOException)
         {
+            return false;
         }
     }
 
