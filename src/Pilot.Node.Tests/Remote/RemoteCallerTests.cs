@@ -1,0 +1,210 @@
+using LAN.Lib;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.DependencyInjection;
+using Pilot.Contracts;
+using Pilot.Node.Remote;
+using Shouldly;
+using Xunit;
+
+namespace Pilot.Node.Tests.Remote;
+
+/// <summary>
+/// A computer that is not on the network of another one reaches it through the relay (#774): a window of it asks its own node, which connects to the relay and to the other (<see cref="RemoteCaller"/>), and from
+/// then on talks to that one as on the same network, within what is open remotely.
+/// </summary>
+public sealed class RemoteCallerTests
+{
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    // A card at home, each about something else, as one about the same would be the same card. And the command that reads it.
+    private static CommandRequest Read(RemoteWorld world, string title) =>
+        new() { Verb = Verbs.CardShow, Target = Verbs.CardTarget(world.Node.State.RaiseCard(CardBin.ForYou, "a-kind", $"flight/TIA{title.Length}", title).Id), Who = "gui" };
+
+    [Fact]
+    public async Task AWindowReachesAComputerThatIsNotOnItsNetwork()
+    {
+        await using var world = await RemoteWorld.StartAsync();
+        await using var away = await AwayComputer.StartAsync(world);
+        await world.WaitsAsync();
+        var window = away.Window();
+
+        (await window.GetNodeAsync(Ct)).MachinePrefix.ShouldBe("DU1");
+        window.IsThroughRelay.ShouldBeTrue();
+        world.Audit.ShouldContain("LE1: Connected (allowed)");
+
+        // The live view, and more than one command: each needs a ticket of its own.
+        await using var live = await window.OpenEventsAsync(null, null, Ct, scope: SnapshotScopes.InPlay, client: ClientKinds.Gui);
+        (await live.ReadAsync(Ct)).ShouldBeOfType<SnapshotEvent>().Stream.ShouldBe(world.Node.State.Stream);
+        foreach (var title in new[] { "Which name for the release?", "And which date?" })
+        {
+            (await window.SendAsync(Read(world, title), Ct)).Response.ShouldNotBeNull().Card.ShouldNotBeNull().Title.ShouldBe(title);
+            world.Audit.ShouldContain($"LE1: Read a card: {title} (allowed)");
+        }
+        world.Audit.ShouldNotContain(line => line.Contains("refused", StringComparison.Ordinal));
+        // Nobody on the way reads any of it.
+        world.Relay.Passed.ShouldNotContain("release");
+    }
+
+    [Fact]
+    public async Task OnTheSameNetworkItGoesThereDirectlyAndTheRelayIsNotAsked()
+    {
+        await using var world = await RemoteWorld.StartAsync();
+        await using var away = await AwayComputer.StartAsync(world);
+        var window = away.Window(away.AtHome);
+
+        (await window.GetNodeAsync(Ct)).MachinePrefix.ShouldBe("DU1");
+        window.IsThroughRelay.ShouldBeFalse();
+        // All of it is there to read, as on any network that both are on.
+        (await window.GetSettingsAsync(Ct)).Success.ShouldBeTrue();
+        world.Relay.Asked.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task WhatIsNotPossibleRemotelyIsNotAskedFor()
+    {
+        await using var world = await RemoteWorld.StartAsync();
+        await using var away = await AwayComputer.StartAsync(world);
+        await world.WaitsAsync();
+        var window = away.Window();
+        await window.GetNodeAsync(Ct);
+        var lines = world.Audit.Length;
+
+        var settings = await window.GetSettingsAsync(Ct);
+        // Not 403: a window takes that for a pairing that was taken back.
+        (settings.Success, settings.StatusCode).ShouldBe((false, 400));
+        settings.Error.ShouldBe("DU1 is connected remotely, and this works only on the same network");
+        var change = await window.SendAsync(new CommandRequest { Verb = Verbs.Set, Target = Verbs.NodeTarget, Args = ["autopilot", "off"], Who = "gui" }, Ct);
+        (change.Success, change.StatusCode, change.Error).ShouldBe((false, 400, settings.Error));
+        var agents = await window.SendAsync(Read(world, "Something else") with { Agent = true }, Ct);
+        agents.Error.ShouldBe("DU1 is connected remotely, and then only a person may command it");
+
+        world.Audit.Length.ShouldBe(lines);
+    }
+
+    [Fact]
+    public async Task ACommandWhoseTicketAnotherProgramHasOvertakenIsDoneOnce()
+    {
+        await using var world = await RemoteWorld.StartAsync();
+        await using var away = await AwayComputer.StartAsync(world);
+        await world.WaitsAsync();
+        var (window, another) = (away.Window(), away.Window());
+        await window.GetNodeAsync(Ct);
+        await another.SendAsync(Read(world, "For the command line"), Ct);
+
+        (await window.SendAsync(Read(world, "For the window"), Ct)).Success.ShouldBeTrue();
+
+        world.Audit.Where(line => line.Contains("For the window", StringComparison.Ordinal)).ShouldBe([$"LE1: Read a card: For the window (refused, {RemoteTickets.TooLate})", "LE1: Read a card: For the window (allowed)"]);
+    }
+
+    [Fact]
+    public async Task AComputerThatIsNotSetUpForItSaysWhatItAlwaysSaid()
+    {
+        await using var world = await RemoteWorld.StartAsync();
+        await using var away = await AwayComputer.StartAsync(world, isSetUp: false);
+        var window = away.Window();
+
+        var failed = await Should.ThrowAsync<HttpRequestException>(() => window.GetNodeAsync(Ct));
+        RemoteWayException.In(failed).ShouldBeNull();
+        world.Relay.Asked.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task WhyItIsNotReachedIsSaid()
+    {
+        await using var world = await RemoteWorld.StartAsync();
+        await using var away = await AwayComputer.StartAsync(world);
+        await world.WaitsAsync();
+        async Task<string?> WhyAsync()
+        {
+            // As after a while: a failure is the answer until then.
+            away.Wake.Change();
+            return RemoteWayException.In(await Should.ThrowAsync<HttpRequestException>(() => away.Window().GetNodeAsync(Ct)))?.Message;
+        }
+        const string Not = "DU1 is not on this network, and cannot be reached remotely: ";
+
+        await world.AtNodeAsync(Verbs.Setup, RemoteKeys.Block, "LE1");
+        (await WhyAsync()).ShouldBe(Not + "LE1 is switched off for remote connections on DU1");
+
+        world.Relay.RefusesDevices = 403;
+        (await WhyAsync()).ShouldBe(Not + RelayDoor.RefusedHere);
+        world.Relay.RefusesDevices = 401;
+        (await WhyAsync()).ShouldBe(Not + RelayDoor.NoLogin);
+        world.Relay.RefusesDevices = null;
+
+        await world.AtNodeAsync(Verbs.Set, RemoteKeys.Setting, "off");
+        await RemoteWorld.UntilAsync(() => world.Relay.Has == 0, () => "it still waits at the relay");
+        (await WhyAsync()).ShouldBe(Not + "DU1 is not connected to the relay: it is off, or remote connections are not allowed there");
+    }
+
+    [Fact]
+    public async Task AFailureIsTheAnswerForAWhile()
+    {
+        var time = new RemoteTime(DateTimeOffset.UtcNow);
+        await using var world = await RemoteWorld.StartAsync(on: false);
+        await using var away = await AwayComputer.StartAsync(world, time: time);
+
+        for (var i = 0; i < 5; i++)
+        {
+            await using var none = await away.Caller.OpenAsync(away.Home, "DU1", Ct);
+            none.Connection.ShouldBeNull();
+        }
+        world.Relay.Asked.Count.ShouldBe(1);
+
+        // Each time it takes twice as long until the relay is asked again.
+        foreach (var (passes, asked) in new[] { (3, 2), (3, 2), (3, 3), (11, 3), (1, 4) })
+        {
+            time.Pass(TimeSpan.FromSeconds(passes));
+            await using var none = await away.Caller.OpenAsync(away.Home, "DU1", Ct);
+            world.Relay.Asked.Count.ShouldBe(asked, $"after {passes} s more");
+        }
+
+        // On another network it may be quite different.
+        away.Wake.Change();
+        await using var last = await away.Caller.OpenAsync(away.Home, "DU1", Ct);
+        world.Relay.Asked.Count.ShouldBe(5);
+    }
+
+    [Fact]
+    public async Task WhenTheNetworkChangesWhatIsOpenEndsAndAWindowLooksAnew()
+    {
+        await using var world = await RemoteWorld.StartAsync();
+        await using var away = await AwayComputer.StartAsync(world);
+        await world.WaitsAsync();
+        var window = away.Window();
+        await using var live = await window.OpenEventsAsync(null, null, Ct, scope: SnapshotScopes.InPlay, client: ClientKinds.Gui);
+        (await live.ReadAsync(Ct)).ShouldBeOfType<SnapshotEvent>();
+
+        away.Wake.Change();
+
+        // What the live view ends with is for whoever reads it to say; that it does is what has the window connect again.
+        await RemoteWorld.UntilAsync(() => world.Audit.Any(line => line.Contains("Disconnected", StringComparison.Ordinal)), () => string.Join('\n', world.Audit));
+        await world.WaitsAsync();
+        (await window.GetNodeAsync(Ct)).MachinePrefix.ShouldBe("DU1");
+    }
+
+    [Fact]
+    public async Task TheListsOfBothEndsAreTheSame()
+    {
+        await using var world = await RemoteWorld.StartAsync(on: false);
+        var open = ((IEndpointRouteBuilder)world.Node.App).DataSources.SelectMany(source => source.Endpoints).OfType<RouteEndpoint>()
+            .Select(route => (Route: route.RoutePattern.RawText ?? "", What: RemoteGate.WhatOf(route))).Where(route => route.What is not null).ToArray();
+
+        open.Where(route => route.What != RemoteGate.Commands).Select(route => route.Route).ShouldBe(RemoteOpen.Routes, ignoreOrder: true);
+        open.Where(route => route.What == RemoteGate.Commands).Select(route => route.Route).ShouldBe([NodeWire.CommandsRoute]);
+        RemoteRules.Approvable.ShouldBeSubsetOf(RemoteOpen.Commands);
+    }
+
+    [Theory]
+    [InlineData("GET", "/api/v1/node", true)]
+    [InlineData("GET", "/api/v1/jobs/j12/log", true)]
+    [InlineData("GET", "/api/v1/jobs/j12", true)]
+    [InlineData("POST", "/api/v1/commands", true)]
+    [InlineData("POST", "/api/v1/node", false)]
+    [InlineData("GET", "/api/v1/commands", false)]
+    [InlineData("GET", "/api/v1/jobs/", false)]
+    [InlineData("GET", "/api/v1/jobs/j12/artifacts/a.png", false)]
+    [InlineData("GET", "/api/v1/sessions/s1/transcript", false)]
+    [InlineData("GET", "/api/v1/settings", false)]
+    public void ADeviceKnowsWhatItMayAskFor(string method, string path, bool open) => RemoteOpen.Takes(new HttpMethod(method), path).ShouldBe(open);
+}

@@ -54,6 +54,7 @@ const string Who = "tui";
 
 // A command for another machine says there who this machine's node saw at this window.
 NodeClient.WindowSocket = NodeSocket.Resolve(parsed.GetValue(socketOption));
+NodeTargets.Remotely = new OwnNodeWay(NodeClient.WindowSocket);
 // What the terminal hears of the nodes on the LAN, once it listens: where its connections to paired machines look for one that has moved.
 LanWatch? lanWatch = null;
 var heard = LanWatch.Heard(() => Volatile.Read(ref lanWatch));

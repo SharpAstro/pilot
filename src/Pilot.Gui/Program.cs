@@ -77,6 +77,8 @@ if (nodeTarget is not null)
 }
 // A command for another machine says there who this machine's node saw at this window.
 NodeClient.WindowSocket = NodeSocket.Resolve(options.NodeSocket);
+// Another computer that is not on this network is reached through this one's node (#774).
+Pilot.Commands.NodeTargets.Remotely = new OwnNodeWay(NodeClient.WindowSocket);
 // What the window hears of the nodes on the LAN, once it listens: where its connections to paired machines look for one that has moved.
 LanWatch? lanWatch = null;
 var heard = LanWatch.Heard(() => Volatile.Read(ref lanWatch));

@@ -208,6 +208,18 @@ public static class NodeWire
     /// <summary><c>GET</c>: the audit log of the remote connections (<see cref="RemoteAuditPage"/>), the newest first: <c>?before=</c> a number, <c>?take=</c>, <c>?search=</c>, <c>?only=refused|change</c>.</summary>
     public const string RemoteAuditRoute = "/api/v1/remote/audit";
 
+    /// <summary>
+    /// <c>GET</c> with an upgrade to <see cref="RemoteToProtocol"/>: has this node connect to a paired machine that is not on its network, through the relay. From the answer 101 on, what is written goes to that machine's
+    /// node and what it says comes back. 412 where this machine is not registered with the relay, and 502 with why when it did not come about. This machine only; an older node answers 404.
+    /// </summary>
+    public const string RemoteToRoute = "/api/v1/remote/to";
+
+    /// <summary>What the connection of <see cref="RemoteToRoute"/> becomes: the plain HTTP of the other machine's node.</summary>
+    public const string RemoteToProtocol = "pilot-node";
+
+    /// <summary>The request that connects to the machine that holds <paramref name="peer"/>, which is called <paramref name="name"/> here.</summary>
+    public static string RemoteToRequest(LAN.Lib.LanPeerKey peer, string name) => $"{RemoteToRoute}?node={Uri.EscapeDataString(peer.ToString())}&name={Uri.EscapeDataString(name)}";
+
     /// <summary>The service name a node announces on the LAN (LAN.Lib), so a client finds nodes and nothing else.</summary>
     public const string LanService = "pilot-node";
 

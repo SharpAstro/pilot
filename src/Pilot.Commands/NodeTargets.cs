@@ -12,6 +12,12 @@ public static class NodeTargets
 {
     public const string EnvironmentVariable = "PILOT_NODE";
 
+    /// <summary>
+    /// How this program reaches a paired node that is not on this network (<see cref="OwnNodeWay"/>): a program that a person starts sets it once, as the window and the command line do. Null is not at all, as in the node itself
+    /// and in a test, which would else ask the node of whoever runs it.
+    /// </summary>
+    public static IRemoteWay? Remotely { get; set; }
+
     /// <summary>How long a name is listened for on the LAN by the live commands.</summary>
     public static readonly TimeSpan DefaultListen = TimeSpan.FromSeconds(3);
 

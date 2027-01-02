@@ -84,6 +84,10 @@ internal static class RemoteRules
         {
             return Refused("no files are taken remotely");
         }
+        if (!RemoteOpen.Commands.Contains(command.Verb))
+        {
+            return Refused(WhyNot(command.Verb));
+        }
         var card = CardOf(command, state);
         // Whether a device's request is approved is never said by a device.
         if (card is { Kind: CardKinds.RemoteAsk })
