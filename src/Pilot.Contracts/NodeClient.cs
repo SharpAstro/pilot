@@ -26,6 +26,13 @@ public sealed class NodeClient : IDisposable
     private readonly string _given;
     // Where a paired node proved its key last, on a connection of this client.
     private string? _provedAt;
+    // Whether this client has a way to the node when it is not on this network; how its last connection came about (null before the first); and what the node gave it for the next command, with when.
+    private readonly bool _hasRemoteWay;
+    private volatile Way _way;
+    private (string Ticket, long At)? _ticket;
+    private readonly Lock _ticketGate = new();
+
+    private enum Way { None, Here, Remote }
 
     /// <summary>How long this machine's node has to say who is speaking: a busy machine's takes its time, and one that does not run refuses at once.</summary>
     private static readonly TimeSpan SpeakerLimit = TimeSpan.FromSeconds(10);
@@ -61,6 +68,12 @@ public sealed class NodeClient : IDisposable
     /// <summary>How long a node has to take a connection.</summary>
     internal static readonly TimeSpan ConnectLimit = TimeSpan.FromSeconds(5);
 
+    /// <summary>How long a remote connection has to come about, with the time that the node is looked for on this network before.</summary>
+    private static readonly TimeSpan RemoteLimit = TimeSpan.FromSeconds(60);
+
+    /// <summary>How long a ticket of the node's is used for a command. It is good for two minutes there, and the command is on its way for a part of them.</summary>
+    private static readonly TimeSpan TicketLasts = TimeSpan.FromSeconds(90);
+
     /// <summary>How long a node has for an answer that nothing is held for.</summary>
     private static readonly TimeSpan UnpairedLimit = TimeSpan.FromSeconds(30);
 
@@ -89,6 +102,7 @@ public sealed class NodeClient : IDisposable
         if (PairedNode.Is(pairing))
         {
             _held = true;
+            _hasRemoteWay = places?.Remotely is not null;
             _handler = PairedHandler(pairing, heldName ?? endpoint, keys ?? DeviceKeys.OfUser, places ?? new OnlyAt(endpoint));
         }
         else
@@ -101,7 +115,7 @@ public sealed class NodeClient : IDisposable
                 _handler.ConnectCallback = (_, _) => throw new NoAddressException(endpoint);
             }
         }
-        _sends = _held ? _handler : new PairingOnly(_handler, NothingSent(endpoint));
+        _sends = !_held ? new PairingOnly(_handler, NothingSent(endpoint)) : _hasRemoteWay ? new RemoteManners(this, _handler) : _handler;
         // Before the two are paired nothing is asked that takes long, and whatever answers there may let this machine wait.
         _http = new HttpClient(_sends, disposeHandler: false) { BaseAddress = baseAddress, Timeout = _held ? Timeout.InfiniteTimeSpan : UnpairedLimit, MaxResponseContentBufferSize = MostOfAnswer };
         _events = new Uri($"ws://{baseAddress.Authority}{NodeWire.EventsRoute}");
@@ -141,23 +155,30 @@ public sealed class NodeClient : IDisposable
 
     /// <summary>
     /// What connects to the paired node <paramref name="held"/> is of: each connection starts with <see cref="SealedConnection.AskAsync"/>, at the address where that comes about (<see cref="PairedSearch"/>), and HTTP runs inside
-    /// it. There is no way from here to a plain connection: whoever could make this machine fall back to one would read and change what it says.
+    /// it. One that is not on this network is connected to by this machine's node in the same way (<see cref="IRemoteWay"/>). There is no way from here to a plain connection: whoever could make this machine fall back to one would
+    /// read and change what it says.
     /// </summary>
     private SocketsHttpHandler PairedHandler(string held, string name, DeviceKeys keys, IPairedPlaces places) => new()
     {
         // What goes over it is no HTTP to anybody in between.
         UseProxy = false,
-        // Both have limits of their own; this one only has to be the longest.
-        ConnectTimeout = ConnectLimit + SealedConnection.StartLimit + TimeSpan.FromSeconds(1),
+        // All have limits of their own; this one only has to be the longest.
+        ConnectTimeout = _hasRemoteWay ? RemoteLimit : ConnectLimit + SealedConnection.StartLimit + TimeSpan.FromSeconds(1),
+        // A remote connection takes seconds to come about, so it is kept for what is asked next. The node ends one after 130 s without a request.
+        PooledConnectionIdleTimeout = TimeSpan.FromMinutes(_hasRemoteWay ? 2 : 1),
         ConnectCallback = async (_, cancellationToken) =>
         {
             if (!PairedNode.TryRead(held, out var peer))
             {
                 throw new SealedRefusedException($"{name} was paired by a newer pilot than this one, which cannot read its key");
             }
-            var (connection, address) = await PairedSearch.FindAsync(places, OwnKey(keys, name), peer, name, cancellationToken).ConfigureAwait(false);
-            Volatile.Write(ref _provedAt, address);
-            places.Proved(address);
+            var (connection, address) = await PairedSearch.ReachAsync(places, OwnKey(keys, name), peer, name, cancellationToken).ConfigureAwait(false);
+            _way = address is null ? Way.Remote : Way.Here;
+            if (address is not null)
+            {
+                Volatile.Write(ref _provedAt, address);
+                places.Proved(address);
+            }
             return connection;
         },
     };
@@ -222,7 +243,54 @@ public sealed class NodeClient : IDisposable
     }
 
     // The answer to a request that went nowhere, which is this machine's own.
-    private sealed class NotSent() : HttpResponseMessage(System.Net.HttpStatusCode.Forbidden);
+    private sealed class NotSent(HttpStatusCode status = HttpStatusCode.Forbidden) : HttpResponseMessage(status);
+
+    /// <summary>
+    /// What this client does when the node is reached remotely (<see cref="IsThroughRelay"/>). It asks for nothing that the node would refuse anyway (<see cref="RemoteOpen"/>), and keeps the ticket that comes with each answer for the
+    /// next command (<see cref="RemoteStart.TicketHeader"/>). A node on this network gives none, and is asked for everything.
+    /// </summary>
+    private sealed class RemoteManners(NodeClient of, HttpMessageHandler inner) : DelegatingHandler(inner)
+    {
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            if (!RemoteOpen.Takes(request.Method, request.RequestUri?.AbsolutePath ?? "") && await of.IsStillRemoteAsync(cancellationToken).ConfigureAwait(false))
+            {
+                return new NotSent(HttpStatusCode.BadRequest)
+                {
+                    RequestMessage = request,
+                    Content = JsonContent.Create(ResponseEnvelope<CommandResult>.Fail(of.NotRemotely, 400), PilotJsonContext.Default.ResponseEnvelopeCommandResult),
+                };
+            }
+            var answer = await base.SendAsync(request, cancellationToken).ConfigureAwait(false);
+            if (answer.Headers.TryGetValues(RemoteStart.TicketHeader, out var given))
+            {
+                of.KeepTicket(given.First());
+            }
+            return answer;
+        }
+    }
+
+    /// <summary>What is said of what only works where the node is on the same network.</summary>
+    private string NotRemotely => $"{_heldName} is connected remotely, and this works only on the same network";
+
+    private void KeepTicket(string ticket)
+    {
+        lock (_ticketGate)
+        {
+            _ticket = (ticket, Environment.TickCount64);
+        }
+    }
+
+    // The ticket for one command, which uses it up; null when there is none that is fresh.
+    private string? TakeTicket()
+    {
+        lock (_ticketGate)
+        {
+            var kept = _ticket;
+            _ticket = null;
+            return kept is { } one && Environment.TickCount64 - one.At < (long)TicketLasts.TotalMilliseconds ? one.Ticket : null;
+        }
+    }
 
     // Whether what answers has not proved who it is, as nothing is held for it: it may be any machine.
     private bool IsAnybody => IsRemote && !_held;
@@ -243,6 +311,7 @@ public sealed class NodeClient : IDisposable
     /// </summary>
     public static string WhyNot(Exception ex) =>
         SealedRefusedException.In(ex) is { } refused ? refused.Message
+        : RemoteWayException.In(ex) is { } remotely ? remotely.Message
         : NotPairedException.In(ex) is { } unpaired ? unpaired.Message
         : NoAddressException.In(ex) is { } none ? none.Message
         // The system's words for its error code.
@@ -257,8 +326,9 @@ public sealed class NodeClient : IDisposable
     public static string RefusedHeldGrant(string name) => $"{name} no longer lets this machine in: pair the two again";
 
     // The node's 401 or 403 to a read that has no envelope to say it in.
-    private NotPairedException NotPaired(Exception refusal) =>
-        new(_held ? RefusedHeldGrant(_heldName ?? SocketPath) : $"this machine is not paired with the node at {SocketPath}", refusal);
+    private Exception NotPaired(Exception refusal) => IsThroughRelay
+        ? new RemoteWayException($"{_heldName} does not let this machine in remotely", refusal)
+        : new NotPairedException(_held ? RefusedHeldGrant(_heldName ?? SocketPath) : $"this machine is not paired with the node at {SocketPath}", refusal);
 
     /// <summary>
     /// Whether <paramref name="target"/> names a node on the LAN (<c>host:port</c>, <c>tcp://host:port</c>, or <see cref="Named"/>'s <c>SE1@host:port</c>) rather
@@ -322,6 +392,9 @@ public sealed class NodeClient : IDisposable
 
     /// <summary>Whether this client talks to a node on another machine, over TCP.</summary>
     public bool IsRemote { get; }
+
+    /// <summary>Whether the node was not on this network when this client connected to it last, and is reached through the relay (#774). It then shows less and does less (<see cref="RemoteOpen"/>).</summary>
+    public bool IsThroughRelay => _way == Way.Remote;
 
     /// <summary>Whether the node is on another machine that nothing is held for, so only who it is and the pairing are said to it.</summary>
     public bool IsUnpaired => IsAnybody;
@@ -394,6 +467,11 @@ public sealed class NodeClient : IDisposable
                     if (IsAnybody && response is not NotSent)
                     {
                         return envelope.Success ? envelope with { Error = "", StatusCode = status } : ResponseEnvelope<T>.Fail(SaidNo(status), status);
+                    }
+                    // A pairing that was taken back ends the remote connection, and is said as the next one is refused. So this is what the node does not do remotely, and the pairing stands.
+                    if (!envelope.Success && envelope.StatusCode is 401 or 403 && IsThroughRelay)
+                    {
+                        return envelope with { Error = $"{_heldName}: {PlainText.Of(envelope.Error ?? SaidNo(status))}", StatusCode = 400 };
                     }
                     return !envelope.Success && envelope.StatusCode is 401 or 403 && _heldName is not null && _held && envelope.Error != NodeWire.HereOnly
                         ? envelope with { Error = RefusedHeldGrant(_heldName) }
@@ -494,6 +572,20 @@ public sealed class NodeClient : IDisposable
     public Task<ResponseEnvelope<TranscriptPage>> GetTranscriptAsync(string rowId, int after, CancellationToken cancellationToken, string? agent = null) =>
         GetEnvelopeAsync($"{NodeWire.TranscriptRoute(rowId)}?after={after.ToString(System.Globalization.CultureInfo.InvariantCulture)}{(agent is null ? "" : $"&agent={Uri.EscapeDataString(agent)}")}",
             PilotJsonContext.Default.ResponseEnvelopeTranscriptPage, cancellationToken);
+
+    /// <summary><see cref="GetTranscriptAsync"/> for whoever follows one: the page, or why there is none, as the node or this client said it.</summary>
+    /// <exception cref="ClosedRemotelyException">The node is reached remotely, where no transcript is shown: to ask again is of no use.</exception>
+    /// <exception cref="InvalidOperationException">There is none for another reason.</exception>
+    public async Task<TranscriptPage> ReadTranscriptAsync(string rowId, int after, CancellationToken cancellationToken, string? agent = null)
+    {
+        var envelope = await GetTranscriptAsync(rowId, after, cancellationToken, agent).ConfigureAwait(false);
+        if (envelope is { Success: true, Response: { } page })
+        {
+            return page;
+        }
+        var why = envelope.Error ?? "the node has no transcript for this session";
+        throw IsThroughRelay ? new ClosedRemotelyException(why) : new InvalidOperationException(why);
+    }
 
     /// <summary>The watchtower's chat: the entries after <paramref name="after"/>, or the last ones for a negative one, across every watchtower there has been.</summary>
     public Task<ResponseEnvelope<ChatPage>> GetChatAsync(int after, CancellationToken cancellationToken) =>
@@ -659,8 +751,68 @@ public sealed class NodeClient : IDisposable
         {
             command = command with { Agent = true };
         }
-        using var response = await _http.PostAsJsonAsync(NodeWire.CommandsRoute, command, PilotJsonContext.Default.CommandRequest, cancellationToken).ConfigureAwait(false);
-        return await ReadEnvelopeAsync(response, PilotJsonContext.Default.ResponseEnvelopeCommandResult, cancellationToken).ConfigureAwait(false);
+        if (_hasRemoteWay && _way == Way.None)
+        {
+            // Which way the node is reached says what it does and what a command has to bring, so it is asked something first.
+            await AskWhoAsync(cancellationToken).ConfigureAwait(false);
+        }
+        var never = command.Agent ? $"{_heldName} is connected remotely, and then only a person may command it" : RemoteOpen.Commands.Contains(command.Verb) ? null : NotRemotely;
+        if (never is not null && await IsStillRemoteAsync(cancellationToken).ConfigureAwait(false))
+        {
+            return ResponseEnvelope<CommandResult>.Fail(never, 400);
+        }
+        var response = await PostAsync(command, cancellationToken).ConfigureAwait(false);
+        try
+        {
+            // It was too late for its ticket, or another program of this machine has used a later one since. It was not done, and the refusal brings a new ticket.
+            if (IsThroughRelay && response.StatusCode == HttpStatusCode.Conflict)
+            {
+                response.Dispose();
+                response = await PostAsync(command, cancellationToken).ConfigureAwait(false);
+            }
+            return await ReadEnvelopeAsync(response, PilotJsonContext.Default.ResponseEnvelopeCommandResult, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            response.Dispose();
+        }
+    }
+
+    private async Task<HttpResponseMessage> PostAsync(CommandRequest command, CancellationToken cancellationToken)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, NodeWire.CommandsRoute) { Content = JsonContent.Create(command, PilotJsonContext.Default.CommandRequest) };
+        if (IsThroughRelay)
+        {
+            var ticket = TakeTicket();
+            if (ticket is null)
+            {
+                await AskWhoAsync(cancellationToken).ConfigureAwait(false);
+                ticket = TakeTicket();
+            }
+            if (ticket is not null)
+            {
+                request.Headers.Add(RemoteStart.TicketHeader, ticket);
+            }
+        }
+        return await _http.SendAsync(request, cancellationToken).ConfigureAwait(false);
+    }
+
+    // Whether the node is reached remotely now, before something is refused for that. It is known from the last connection, which has ended when this machine is on another network since: a window's buttons have a client of their own,
+    // which hears nothing of the live view's. False too when the node does not answer, so that what was asked goes out and says why.
+    private async Task<bool> IsStillRemoteAsync(CancellationToken cancellationToken) => IsThroughRelay && await AskWhoAsync(cancellationToken).ConfigureAwait(false) && IsThroughRelay;
+
+    // The smallest question there is, for what every answer brings: which way the node is reached, and remotely a ticket. Without an answer the command goes out all the same, and says itself what is wrong.
+    private async Task<bool> AskWhoAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            using var answer = await _http.GetAsync(NodeWire.NodeRoute, cancellationToken).ConfigureAwait(false);
+            return true;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or IOException)
+        {
+            return false;
+        }
     }
 
     /// <summary>
@@ -700,6 +852,11 @@ public sealed class NodeClient : IDisposable
         var socket = new ClientWebSocket();
         // Without this a refusal's status is only in the words of the exception.
         socket.Options.CollectHttpResponseDetails = true;
+        if (_hasRemoteWay)
+        {
+            // Taken up by a node that is reached remotely, where the first copy of some MB may go over a phone. On one network it is not worth the work.
+            socket.Options.DangerousDeflateOptions = new WebSocketDeflateOptions();
+        }
         if (keepAlive is { } every)
         {
             socket.Options.KeepAliveInterval = every;

@@ -20,10 +20,16 @@ internal sealed record NodeMark(string Key, string Where, string Name, bool Here
     /// <summary>The node's machine name (<c>SE1</c>) when known: what is held for it is found by that, so a node heard at a new address keeps its pairing.</summary>
     public string? HeldName { get; init; }
 
+    /// <summary>Whether it is connected through the relay (<see cref="NodeSummary.ThroughRelay"/>): its rows are of what is in play alone, and much of the rest is not shown or done.</summary>
+    public bool Remote { get; init; }
+
     /// <summary>The mark for a node as its feed knows it: its prefix, else its machine, else the name it announced, else where it is.</summary>
     public static NodeMark For(string where, bool here, NodeSummary summary, string? calledHere = null) =>
         new(where, where,
-            summary.Node is { } node ? (node.MachinePrefix.Length > 0 ? node.MachinePrefix : node.MachineName) : calledHere ?? where, here);
+            summary.Node is { } node ? (node.MachinePrefix.Length > 0 ? node.MachinePrefix : node.MachineName) : calledHere ?? where, here)
+        {
+            Remote = summary is { Connected: true, ThroughRelay: true },
+        };
 }
 
 /// <summary>
@@ -158,9 +164,9 @@ internal sealed class NodeFilter
 
     /// <summary>
     /// A node's pill: its name, and "(this)" for the node this window runs against, which the page's lines call "this node"
-    /// (in maintenance, its usage). Without it nothing on screen said which pill that was (SE1, 2026-10-27).
+    /// (in maintenance, its usage). Without it nothing on screen said which pill that was (SE1, 2026-10-27). And "(remote)" for one that is connected through the relay, on every page: that is why less of it is shown there.
     /// </summary>
-    internal static string Label(NodeMark node) => node.Here ? $"{node.Name} (this)" : node.Name;
+    internal static string Label(NodeMark node) => node.Here ? $"{node.Name} (this)" : node.Remote ? $"{node.Name} (remote)" : node.Name;
 
     /// <summary>The pills in a line, for a dump or a test: <c>[All nodes] SE1 LE1</c>, the lit ones bracketed.</summary>
     public string Line() =>

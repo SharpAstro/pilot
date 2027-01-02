@@ -101,6 +101,30 @@ public sealed class TranscriptPaneTests
     }
 
     [Fact]
+    public async Task OneOfANodeReachedRemotelyIsAskedForOnceAndSaysWhy()
+    {
+        var (_, screen, _) = await Open();
+        var asked = 0;
+        var pane = new TranscriptPane
+        {
+            Load = (_, _, _, _) =>
+            {
+                asked++;
+                throw new ClosedRemotelyException("DU1 is connected remotely, and this works only on the same network");
+            },
+        };
+
+        pane.Open(screen.Lines[0]);
+        // The follow is over at once, with no pause to ask again after.
+        await pane.Following.WaitAsync(TimeSpan.FromSeconds(1), TestContext.Current.CancellationToken);
+
+        asked.ShouldBe(1);
+        Layout.Engine.Arrange(pane.Tree(), new Rect<int>(0, 0, 160, 80), CellMeasureContext.PixelAuthored).Select(a => a.Node).OfType<Layout.Node.Leaf>()
+            .Select(leaf => leaf.Content).OfType<Layout.Content.Text>().ShouldContain(t => t.Value.Contains("only on the same network", StringComparison.Ordinal));
+        pane.Close();
+    }
+
+    [Fact]
     public async Task TheMomentsMarkedFirstRowIsTheSameNodeFrameAfterFrame()
     {
         var (_, screen, _) = await Open();

@@ -137,7 +137,7 @@ internal sealed class NodeWait(TimeSpan budget, TimeSpan? restartBudget = null, 
                 {
                     told = true;
                     await say(restart is null
-                        ? $"pilot: no node answers on {socketPath}; waiting for it (up to {Seconds(allowed)} s)"
+                        ? $"pilot: {RemoteWayException.In(ex)?.Message ?? $"no node answers on {socketPath}"}; waiting for it (up to {Seconds(allowed)} s)"
                         : $"pilot: no node answers on {socketPath}; it is restarting ({restart}); waiting for it (up to {Seconds(allowed)} s)");
                 }
                 await Task.Delay(delay, _time, cancellationToken);

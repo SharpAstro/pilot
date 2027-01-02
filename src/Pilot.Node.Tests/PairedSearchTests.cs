@@ -129,9 +129,101 @@ public sealed class PairedSearchTests : IAsyncLifetime
         public void Proved(string address)
         {
         }
+
+        public IRemoteWay? Remotely { get; init; }
+
+        public bool WasRemote { get; set; }
     }
 
+    /// <summary>A way to the machine when it is not on this network, which takes as long as the test says and comes to what it says.</summary>
+    private sealed class FakeWay(Func<Task<Stream?>> comesTo) : IRemoteWay
+    {
+        public int Asked { get; private set; }
+
+        public Task<bool> IsSetUpAsync(CancellationToken cancellationToken) => Task.FromResult(true);
+
+        public async Task<Stream?> OpenAsync(LanPeerKey peer, string name, CancellationToken cancellationToken)
+        {
+            Asked++;
+            return await comesTo();
+        }
+    }
+
+    // A connection that says whether it was closed.
+    private sealed class Remote : MemoryStream
+    {
+        public TaskCompletionSource Closed { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        protected override void Dispose(bool disposing)
+        {
+            Closed.TrySetResult();
+            base.Dispose(disposing);
+        }
+    }
+
+    private Task<(Stream Connection, string? Address)> ReachAsync(Places places, TimeSpan? nearFirst = null) => PairedSearch.ReachAsync(places, _own, _se1.Public, "SE1", Ct, nearFirst);
+
     private Task<(SealedStream Connection, string Address)> FindAsync(IPairedPlaces places, TimeSpan? headStart = null) => PairedSearch.FindAsync(places, _own, _se1.Public, "SE1", Ct, headStart);
+
+    [Fact]
+    public async Task OneThatIsOnThisNetworkIsNotAskedForRemotely()
+    {
+        var way = new FakeWay(() => throw new InvalidOperationException("the relay was asked"));
+        var places = new Places([Start(_se1).At]) { Remotely = way, WasRemote = true };
+
+        var (connection, address) = await ReachAsync(places, Long);
+
+        await connection.DisposeAsync();
+        address.ShouldBe(places.Recorded()[0]);
+        (way.Asked, places.WasRemote).ShouldBe((0, false));
+    }
+
+    [Fact]
+    public async Task OneThatIsNotOnThisNetworkIsReachedRemotelyAtOnce()
+    {
+        await using var remote = new Remote();
+        var places = new Places([]) { Remotely = new FakeWay(() => Task.FromResult<Stream?>(remote)) };
+
+        // Nothing of the start that this network has is waited for once nobody answers on it.
+        var (connection, address) = await ReachAsync(places, Long);
+
+        (connection, address, places.WasRemote).ShouldBe((remote, null, true));
+    }
+
+    [Fact]
+    public async Task OneThatHasNotAnsweredYetIsReachedRemotelyAndTheOtherConnectionIsClosed()
+    {
+        // It takes the connection, and answers nothing.
+        using var silent = new TcpListener(IPAddress.Loopback, 0);
+        silent.Start();
+        await using var remote = new Remote();
+        var places = new Places([silent.LocalEndpoint.ToString() ?? ""]) { Remotely = new FakeWay(() => Task.FromResult<Stream?>(remote)) };
+        (await ReachAsync(places, TimeSpan.FromMilliseconds(20))).ShouldBe((remote, null));
+
+        // This network's comes first, and the remote one a moment after it.
+        var (later, late) = (new TaskCompletionSource<Stream?>(), new Remote());
+        var (connection, address) = await ReachAsync(new Places([Start(_se1).At]) { Remotely = new FakeWay(() => later.Task) }, TimeSpan.Zero);
+        await connection.DisposeAsync();
+        address.ShouldNotBeNull();
+        later.SetResult(late);
+        await late.Closed.Task.WaitAsync(TimeSpan.FromSeconds(10), Ct);
+    }
+
+    [Fact]
+    public async Task WhatIsSaidWhenItIsNowhereIsWhyItIsNotReachedRemotelyEither()
+    {
+        static FakeWay No(string why) => new(() => Task.FromException<Stream?>(new RemoteWayException(why)));
+
+        var nowhere = await Should.ThrowAsync<RemoteWayException>(ReachAsync(new Places([]) { Remotely = No("No network") }));
+        nowhere.Message.ShouldBe("SE1 is not on this network, and cannot be reached remotely: No network");
+
+        // Another machine at its address is what has to be known first.
+        await Should.ThrowAsync<SealedRefusedException>(ReachAsync(new Places([Start().At]) { Remotely = No("No network") }));
+
+        // Without a way nothing is said of one.
+        var without = await Should.ThrowAsync<IOException>(ReachAsync(new Places([]) { Remotely = new FakeWay(() => Task.FromResult<Stream?>(null)) }));
+        without.ShouldNotBeOfType<RemoteWayException>();
+    }
 
     [Fact]
     public async Task OneThatIsWhereItWasIsNotLookedForElsewhere()

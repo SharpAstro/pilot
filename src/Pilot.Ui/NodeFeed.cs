@@ -13,6 +13,9 @@ internal interface INodeEvents : IAsyncDisposable
 
     /// <summary>Asks the node for the history an in-play snapshot left out (NodeWire 35); a stream that cannot ask ignores it.</summary>
     ValueTask AskHistoryAsync(CancellationToken cancellationToken) => ValueTask.CompletedTask;
+
+    /// <summary>Whether the node is reached through the relay (<see cref="NodeClient.IsThroughRelay"/>), and so shows only what is open remotely.</summary>
+    bool ThroughRelay => false;
 }
 
 /// <summary>
@@ -96,7 +99,7 @@ internal sealed class NodeFeed : IAsyncDisposable
         SessionRow[] Sessions, FlightRow[] Flights, LegRow[] Legs, CardRow[] Cards, JobRow[] Jobs, UsageRow? Usage, string? Stream,
         string Status, bool Connected, NodeInfo? Node, string? NodeVersion, ReposRow? Repos, SummaryRow[] Summaries, DateTimeOffset? DownSince = null, MachineRow? Machine = null, PullRequestsRow? PullRequests = null,
         IdeaRow[]? Ideas = null, IdeaMoveRow[]? IdeaMoves = null, MilestoneRow[]? Milestones = null, IssueRow[]? Issues = null, NodeRow? Said = null, AdmissionRow? Admission = null, PrReviewRow[]? PrReviews = null,
-        bool Read = false, string? Refused = null);
+        bool Read = false, string? Refused = null, bool ThroughRelay = false, string? NotRemotely = null);
 
     // The pages built from the view, each kept until a list it reads changes or (for one that counts from the clock) the second
     // turns over. The page builder asks for the same page several times a look (the Flights page four times, the sessions twice)
@@ -179,10 +182,13 @@ internal sealed class NodeFeed : IAsyncDisposable
     /// </summary>
     /// <param name="keepAlive">A test's own <see cref="KeepAlive"/>.</param>
     public static NodeFeed For(NodeClient client, string kind = ClientKinds.Gui, bool ownsClient = false, TimeSpan? keepAlive = null) =>
-        new(async (since, stream, ct) => new ClientEvents(await client.OpenEventsAsync(since, stream, ct, client.IsRemote ? keepAlive ?? KeepAlive : null, SnapshotScopes.InPlay, kind).ConfigureAwait(false)), client.SocketPath,
+        new(async (since, stream, ct) => new ClientEvents(await client.OpenEventsAsync(since, stream, ct, client.IsRemote ? keepAlive ?? KeepAlive : null, SnapshotScopes.InPlay, kind).ConfigureAwait(false), client.IsThroughRelay), client.SocketPath,
             nodeInfo: client.GetNodeAsync, inPlay: true, owned: ownsClient ? client : null, at: () => client.SocketPath);
 
     private readonly IDisposable? _owned;
+
+    // Which way what the mirror holds came. The feed thread's alone, and read by what it starts.
+    private volatile bool _throughRelay;
 
     // History (NodeWire 35). Only a feed of the in-play scope has any to ask for. _wanted is what the views say now (WantHistory) and
     // _needed a jump's (NeedHistory, kept until the history arrives); _asked and _arrived are this connection's, and a fresh snapshot
@@ -289,6 +295,8 @@ internal sealed class NodeFeed : IAsyncDisposable
             RetryEvery = _retry,
             Status = view.Status,
             Refused = view.Refused,
+            ThroughRelay = view.ThroughRelay,
+            NotRemotely = view.NotRemotely,
             Node = NodeOf(view),
             Stream = view.Stream,
             Account = usage?.Account?.Line(),
@@ -504,6 +512,13 @@ internal sealed class NodeFeed : IAsyncDisposable
             {
                 var connecting = System.Diagnostics.Stopwatch.StartNew();
                 await using var events = await _open(since, stream, cancellationToken).ConfigureAwait(false);
+                if (since is not null && events.ThroughRelay != _throughRelay)
+                {
+                    // What is held came the other way, which shows more, or less, than this one: what changed since says nothing of the rest, so it starts anew.
+                    _mirror = new NodeMirror();
+                    continue;
+                }
+                _throughRelay = events.ThroughRelay;
                 var openedMs = connecting.ElapsedMilliseconds;
                 Volatile.Write(ref _live, events);
                 // What the node is (its version and role ranges) and the page this window shows are asked beside the read of the first snapshot,
@@ -602,10 +617,11 @@ internal sealed class NodeFeed : IAsyncDisposable
                     _mirror = new NodeMirror();
                 }
                 var refused = (SealedRefusedException.In(ex) ?? (Exception?)unpaired)?.Message;
+                var notRemotely = RemoteWayException.In(ex) is { } no ? $"remotely: {no.Remotely}" : null;
                 // What a node showed that shows this machine nothing any more is on no page, not even as its last word.
-                SetStatus((refused ?? Problem) is { } problem
+                SetStatus((refused ?? notRemotely ?? Problem) is { } problem
                     ? $"no node on {At}: {problem}; retrying every {_retry.TotalSeconds:0}s"
-                    : $"waiting for the node on {At}; retrying every {_retry.TotalSeconds:0}s", connected: false, refused, forget: unpaired is not null);
+                    : $"waiting for the node on {At}; retrying every {_retry.TotalSeconds:0}s", connected: false, refused, forget: unpaired is not null, notRemotely);
             }
 
             try
@@ -637,7 +653,8 @@ internal sealed class NodeFeed : IAsyncDisposable
             }
             if (info is not null)
             {
-                Volatile.Write(ref _wire, info.WireVersion >= 35 ? 1 : -1);
+                // Remotely there is no history to ask for, so none is waited for.
+                Volatile.Write(ref _wire, info.WireVersion >= 35 && !_throughRelay ? 1 : -1);
             }
             var version = info?.Version ?? (_nodeVersion is null ? null : await _nodeVersion(cancellationToken).ConfigureAwait(false));
             ImmutableInterlocked.Update(ref _view, view => view with { NodeVersion = version ?? view.NodeVersion, Node = info ?? view.Node });
@@ -797,6 +814,8 @@ internal sealed class NodeFeed : IAsyncDisposable
             Status = snapshot || !view.Connected ? $"live from the node on {At}" : view.Status,
             Connected = true,
             Refused = null,
+            ThroughRelay = _throughRelay,
+            NotRemotely = null,
             // Read once the first snapshot is in, and kept through an outage: what the lists hold then is the last read, not nothing read (#518).
             Read = view.Read || snapshot,
             DownSince = null,
@@ -812,7 +831,7 @@ internal sealed class NodeFeed : IAsyncDisposable
     }
 
     /// <param name="forget">Whether what the node showed goes with it: in the one step, as whoever looks in between would see a node that shows nothing and does not say why.</param>
-    private void SetStatus(string status, bool connected, string? refused = null, bool forget = false)
+    private void SetStatus(string status, bool connected, string? refused = null, bool forget = false, string? notRemotely = null)
     {
         // The first moment it is seen down: a node that stays down keeps the time it went, each retry only restates why.
         var at = _clock();
@@ -821,7 +840,7 @@ internal sealed class NodeFeed : IAsyncDisposable
         {
             Log?.Invoke($"pilot-gui: no node: {status}");
         }
-        ImmutableInterlocked.Update(ref _view, view => (forget ? Nothing(status) : view) with { Status = status, Connected = connected, DownSince = connected ? null : view.DownSince ?? at, Refused = refused });
+        ImmutableInterlocked.Update(ref _view, view => (forget ? Nothing(status) : view) with { Status = status, Connected = connected, DownSince = connected ? null : view.DownSince ?? at, Refused = refused, NotRemotely = notRemotely });
         Bump();
     }
 
@@ -849,8 +868,10 @@ internal sealed class NodeFeed : IAsyncDisposable
         _owned?.Dispose();
     }
 
-    private sealed class ClientEvents(NodeEventStream stream) : INodeEvents
+    private sealed class ClientEvents(NodeEventStream stream, bool throughRelay) : INodeEvents
     {
+        public bool ThroughRelay => throughRelay;
+
         public ValueTask<NodeEvent?> ReadAsync(CancellationToken cancellationToken) => stream.ReadAsync(cancellationToken);
 
         public ValueTask SayPageAsync(string? page, CancellationToken cancellationToken, bool? showsCards = null) => stream.SayPageAsync(page, cancellationToken, showsCards);

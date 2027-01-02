@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.IO.Pipelines;
 using System.Net;
 using System.Threading.Channels;
@@ -16,8 +17,16 @@ namespace Pilot.Node.Remote;
 /// <param name="until">When its login is over, and the connection with it.</param>
 public sealed class RemotePeer(LanPeerKey key, string name, DateTimeOffset since, DateTimeOffset until)
 {
+    /// <summary>How long the line of something that was read stands for the same again on this connection: a page that is open, as the chat, reads it every two seconds.</summary>
+    internal static readonly TimeSpan LineStandsFor = TimeSpan.FromMinutes(10);
+
+    private const int MostRead = 64;
+
     private long _requests;
     private long _lastRequest;
+
+    // What was read over the connection, with when its line was written.
+    private readonly ConcurrentDictionary<string, long> _read = new(StringComparer.Ordinal);
 
     public LanPeerKey Key => key;
 
@@ -38,6 +47,21 @@ public sealed class RemotePeer(LanPeerKey key, string name, DateTimeOffset since
 
     /// <summary>When the last one came; null before the first.</summary>
     public DateTimeOffset? LastRequest => Interlocked.Read(ref _lastRequest) is > 0 and var ticks ? new DateTimeOffset(ticks, TimeSpan.Zero) : null;
+
+    /// <summary>Whether <paramref name="what"/> has a line that stands for it now.</summary>
+    internal bool HasLineFor(string what, TimeProvider time) => _read.TryGetValue(what, out var at) && time.GetElapsedTime(at) < LineStandsFor;
+
+    /// <summary>The line of <paramref name="what"/> was written.</summary>
+    internal void HasLineFrom(string what, TimeProvider time)
+    {
+        if (_read.Count < MostRead || _read.ContainsKey(what))
+        {
+            _read[what] = time.GetTimestamp();
+        }
+    }
+
+    /// <summary>The next time that <paramref name="what"/> is read, it has a line again.</summary>
+    internal void HasNoLineFor(string what) => _read.TryRemove(what, out _);
 
     internal void Count(DateTimeOffset at)
     {

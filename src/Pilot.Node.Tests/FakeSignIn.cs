@@ -66,6 +66,9 @@ internal sealed class FakeSignInServers : HttpMessageHandler
     /// <summary>The login that Google gives.</summary>
     public string RefreshToken { get; set; } = "the-refresh-token";
 
+    /// <summary>What Google signs, for a test in which somebody looks at the signature (<see cref="Remote.FakeLogins"/>).</summary>
+    public Func<string>? Signed { get; set; }
+
     /// <summary>Google's word for a refusal; null when it agrees.</summary>
     public string? GoogleRefuses { get; set; }
 
@@ -117,6 +120,10 @@ internal sealed class FakeSignInServers : HttpMessageHandler
     // What Google signs: whose account at GitHub it is. Nobody here looks at the signature.
     private string IdToken()
     {
+        if (Signed is { } signed)
+        {
+            return signed();
+        }
         var claims = $$$"""{"firebase":{"identities":{"github.com":["{{{Account}}}"]},"sign_in_provider":"github.com"} }""";
         return $"header.{Base64Url.EncodeToString(Encoding.UTF8.GetBytes(claims))}.signature";
     }

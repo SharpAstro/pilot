@@ -65,11 +65,11 @@ public sealed class RemoteCommandTests
     {
         { Verbs.Bench, Verbs.NodeTarget, ["widget", "--ref", "main", "--", "dotnet run"], "bench is not possible remotely" },
         { Verbs.CancelJob, "job/j1", [], "cancel-job is not possible remotely" },
-        { Verbs.Set, Verbs.NodeTarget, [NodeSettings.RemoteConnectionsKey, "on"], "it is only possible at this computer" },
-        { Verbs.Set, Verbs.NodeTarget, [NodeSettings.MaintenanceKey, "on"], "it is only possible at this computer" },
-        { Verbs.Setup, Verbs.NodeTarget, [RemoteKeys.Allow, "LE1"], "it is only possible at this computer" },
-        { Verbs.AnswerGrant, Verbs.NodeTarget, ["a1", "allow"], "it is only possible at this computer" },
-        { Verbs.RevokeGrant, Verbs.NodeTarget, ["a1"], "it is only possible at this computer" },
+        { Verbs.Set, Verbs.NodeTarget, [NodeSettings.RemoteConnectionsKey, "on"], "it is only possible at the computer itself" },
+        { Verbs.Set, Verbs.NodeTarget, [NodeSettings.MaintenanceKey, "on"], "it is only possible at the computer itself" },
+        { Verbs.Setup, Verbs.NodeTarget, [RemoteKeys.Allow, "LE1"], "it is only possible at the computer itself" },
+        { Verbs.AnswerGrant, Verbs.NodeTarget, ["a1", "allow"], "it is only possible at the computer itself" },
+        { Verbs.RevokeGrant, Verbs.NodeTarget, ["a1"], "it is only possible at the computer itself" },
         { Verbs.Say, "session/s1", ["hello"], "say is not possible remotely" },
         { Verbs.CreateFlight, "repo", ["12"], "create-flight is not possible remotely" },
         { Verbs.Stop, "session/s1", [], "stop is not possible remotely" },
@@ -92,7 +92,7 @@ public sealed class RemoteCommandTests
     }
 
     [Theory]
-    [InlineData(Verbs.Set, Verbs.NodeTarget, "it is only possible at this computer")]
+    [InlineData(Verbs.Set, Verbs.NodeTarget, "it is only possible at the computer itself")]
     [InlineData(Verbs.Run, "repo", "run is not possible remotely")]
     public async Task AButtonDoesNoMoreThanItsCommandMay(string verb, string target, string why)
     {

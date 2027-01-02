@@ -7,7 +7,7 @@ namespace Pilot.Commands;
 
 public static partial class PilotCommand
 {
-    /// <summary>What <c>pilot nodes</c> hears the LAN with in place of the real beacon listen: a test's fixed list that opens no socket.</summary>
+    /// <summary>What a command hears the LAN with in place of the real beacon listen: a test's fixed list that opens no socket.</summary>
     internal static NodeTargets.PeerDiscovery? PeerDiscoveryOverride { get; set; }
 
     private sealed partial class BuildContext
@@ -229,6 +229,43 @@ public static partial class PilotCommand
             {
                 await output.WriteLineAsync($"  and so do {others.Length - Most} more");
             }
+        }
+
+        // A paired machine that nothing announces: what it says when it is reached remotely, or why it is not. Not a word where this machine has no such way.
+        private async Task WriteRemoteAsync(HeldGrant paired, HeldGrants held, IRemoteWay way, CancellationToken ct)
+        {
+            try
+            {
+                using var client = NodeClient.Paired(paired.Token, paired.Name, held.Keys, new OnlyRemotely(way), at: null);
+                using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                limit.CancelAfter(RemoteLimit);
+                var info = await client.GetNodeAsync(limit.Token);
+                await output.WriteLineAsync($"{paired.Name} {info.MachineName}  connected remotely, through the relay");
+                await output.WriteLineAsync("  " + NodeTargets.WatchtowerLine(info.Watchtower, DateTimeOffset.UtcNow));
+            }
+            catch (Exception ex) when (ex is HttpRequestException or IOException or System.Text.Json.JsonException || ex is OperationCanceledException && !ct.IsCancellationRequested)
+            {
+                if (RemoteWayException.In(ex) is { } no)
+                {
+                    await output.WriteLineAsync($"{paired.Name}  not on this network, and not reached remotely: {no.Remotely}");
+                }
+            }
+        }
+
+        private static readonly TimeSpan RemoteLimit = TimeSpan.FromSeconds(30);
+
+        // For a machine that was listened for on this network and not heard.
+        private sealed class OnlyRemotely(IRemoteWay way) : IPairedPlaces
+        {
+            public IReadOnlyList<string> Recorded() => [];
+
+            public Task<IReadOnlyList<string>> AnnouncedAsync(CancellationToken cancellationToken) => Task.FromResult<IReadOnlyList<string>>([]);
+
+            public void Proved(string address)
+            {
+            }
+
+            public IRemoteWay? Remotely => way;
         }
 
         /// <summary>How long <c>nodes add</c> waits for this machine's node to say the tunnel is up.</summary>
@@ -485,6 +522,10 @@ public static partial class PilotCommand
                     {
                         await WritePairedAsync(paired, whereabouts, asIt, ct);
                         others = [.. others.Except(asIt)];
+                    }
+                    else if (NodeTargets.Remotely is { } way && !sshNodes.Any(ssh => string.Equals(ssh.Name, paired.Name, StringComparison.OrdinalIgnoreCase)))
+                    {
+                        await WriteRemoteAsync(paired, held, way, ct);
                     }
                 }
                 foreach (var peer in others)

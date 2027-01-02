@@ -165,7 +165,7 @@ internal sealed class RemoteApprovals(NodeState state, NodeOptions options, Time
             if (before.FirstOrDefault(a => a.Device == peer.Key && a.Command.Verb == command.Verb && a.Command.Args.SequenceEqual(command.Args, StringComparer.Ordinal)) is { } same)
             {
                 log(Outcome(asked, RemoteAuditResults.Refused, $"it waits already, as no. {same.No}"));
-                return state.Complete(command, null, waiting: Waits(same));
+                return state.Complete(command, null, RemoteOpen.WaitsForApproval, waiting: Waits(same));
             }
             // Two about one card or flight get in each other's way. A job is about nothing that another one is.
             var why = command.Verb != Verbs.Run && before.Any(a => a.Command.Verb != Verbs.Run) ? "another request about it waits for an answer" : NotNow(asked);
@@ -176,7 +176,7 @@ internal sealed class RemoteApprovals(NodeState state, NodeOptions options, Time
                 if (card.State == CardState.Open && _waiting.TryAdd(card.Id, asked))
                 {
                     _ = EndInTimeAsync(WaitsFor);
-                    return state.Complete(command, null, waiting: Waits(asked));
+                    return state.Complete(command, null, RemoteOpen.WaitsForApproval, waiting: Waits(asked));
                 }
                 why = "it cannot be done now";
             }

@@ -64,6 +64,15 @@ internal sealed class FakeRelay : IAsyncDisposable
     /// <summary>Whether it ends each connection as soon as it is open.</summary>
     public bool EndsAtOnce { get; set; }
 
+    /// <summary>The status with which it refuses a device; null when it joins it with its node.</summary>
+    public int? RefusesDevices { get; set; }
+
+    /// <summary>Done each time that a device asks, before it is answered.</summary>
+    public Action? Asking { get; set; }
+
+    /// <summary>For which node each device asked, in order, and what it showed as its login.</summary>
+    public ConcurrentQueue<(string Node, string Login)> Asked { get; } = [];
+
     /// <summary>What each node that came showed as its login, in order.</summary>
     public ConcurrentQueue<string> Shown { get; } = [];
 
@@ -142,7 +151,14 @@ internal sealed class FakeRelay : IAsyncDisposable
 
     private async Task ToAsync(HttpContext http)
     {
-        var asked = http.Request.RouteValues["node"]?.ToString();
+        var asked = http.Request.RouteValues["node"]?.ToString() ?? "";
+        Asked.Enqueue((asked, http.Request.Headers.Authorization.ToString()));
+        Asking?.Invoke();
+        if (RefusesDevices is { } status)
+        {
+            http.Response.StatusCode = status;
+            return;
+        }
         Waiting? node;
         lock (_waiting)
         {

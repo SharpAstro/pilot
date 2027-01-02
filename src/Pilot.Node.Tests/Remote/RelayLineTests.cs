@@ -1,3 +1,4 @@
+using System.Net.WebSockets;
 using Microsoft.Extensions.Hosting;
 using Pilot.Contracts;
 using Pilot.Node.Remote;
@@ -13,6 +14,30 @@ public sealed class RelayLineTests
 
     private static Task StateAsync(RemoteWorld world, string state) =>
         RemoteWorld.UntilAsync(() => world.Get<RelayLine>().Status.State == state, () => $"not {state}, but {world.Get<RelayLine>().Status}");
+
+    [Fact]
+    public async Task AWaitThatDiedWithItsNetworkIsAnEndAndNoFailure()
+    {
+        // As the keep-alive ends a receive that the other end answers no more.
+        using var dead = new DeadSocket();
+
+        (await RelayLine.IsJoinedAsync(dead, Ct)).ShouldBeFalse();
+    }
+
+    private sealed class DeadSocket : WebSocket
+    {
+        public override WebSocketCloseStatus? CloseStatus => null;
+        public override string? CloseStatusDescription => null;
+        public override WebSocketState State => WebSocketState.Aborted;
+        public override string? SubProtocol => null;
+        public override void Abort() { }
+        public override Task CloseAsync(WebSocketCloseStatus closeStatus, string? statusDescription, CancellationToken cancellationToken) => Task.CompletedTask;
+        public override Task CloseOutputAsync(WebSocketCloseStatus closeStatus, string? statusDescription, CancellationToken cancellationToken) => Task.CompletedTask;
+        public override void Dispose() { }
+        public override Task<WebSocketReceiveResult> ReceiveAsync(ArraySegment<byte> buffer, CancellationToken cancellationToken) => throw new TaskCanceledException();
+        public override ValueTask<ValueWebSocketReceiveResult> ReceiveAsync(Memory<byte> buffer, CancellationToken cancellationToken) => throw new TaskCanceledException();
+        public override Task SendAsync(ArraySegment<byte> buffer, WebSocketMessageType messageType, bool endOfMessage, CancellationToken cancellationToken) => Task.CompletedTask;
+    }
 
     [Fact]
     public async Task ItWaitsOnlyWhileThePersonAllowsIt()

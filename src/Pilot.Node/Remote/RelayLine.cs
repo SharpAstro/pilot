@@ -28,21 +28,13 @@ internal sealed class RelayLine(Uri relay, NodeOptions options, RemoteAccess acc
     /// <summary>How long after a refusal it asks again: it is the person who has to do something, and they may have done it elsewhere.</summary>
     private static readonly TimeSpan AfterRefusal = TimeSpan.FromMinutes(5);
 
-    private static readonly TimeSpan ConnectLimit = TimeSpan.FromSeconds(20);
-
     /// <summary>What a connection lasts at least that ended for a good reason.</summary>
     private static readonly TimeSpan Lasts = TimeSpan.FromSeconds(30);
 
     /// <summary>The relay's word for a machine that was taken off its list while it waited.</summary>
     private const WebSocketCloseStatus OffTheList = (WebSocketCloseStatus)4003;
 
-    private const string RefusedHere = "The relay refused this computer: request access again. Your devices stay paired";
-    private const string NoLogin = "The relay does not take this computer's login: sign in with GitHub again";
-
-    // Cloudflare answers these itself, so they cost nothing and keep the relay asleep. Without them a connection that died with the network would be waited on for hours.
-    private static readonly TimeSpan AreYouThere = TimeSpan.FromSeconds(45);
-    private static readonly TimeSpan NoAnswer = TimeSpan.FromSeconds(20);
-
+    private readonly RelayDoor _door = new(relay, options, signIn, pass);
     private readonly Lock _gate = new();
     private readonly (string State, string Line, DateTimeOffset? Since)[] _slots = [.. Enumerable.Repeat((RemoteStates.Connecting, "", (DateTimeOffset?)null), Waiting)];
     private readonly ConcurrentDictionary<Task, byte> _served = new();
@@ -65,7 +57,7 @@ internal sealed class RelayLine(Uri relay, NodeOptions options, RemoteAccess acc
     }
 
     /// <summary>The step that helps when it is refused: the sign-in, or the relay's own. Null when it is not refused, and for a key that cannot be read, where the line says what to do.</summary>
-    public string? Fix => Status is not { State: RemoteStates.Refused, Line: var line } || line == _noKey ? null : line == NoLogin || signIn.AccountNumber is null ? SignInKeys.Check : RemoteKeys.Access;
+    public string? Fix => Status is not { State: RemoteStates.Refused, Line: var line } || line == _noKey ? null : line == RelayDoor.NoLogin || signIn.AccountNumber is null ? SignInKeys.Check : RemoteKeys.Access;
 
     /// <summary>The step that has the relay let this machine in, as the settings show it.</summary>
     public SetupCheck Step()
@@ -241,46 +233,34 @@ internal sealed class RelayLine(Uri relay, NodeOptions options, RemoteAccess acc
     // Null once a device came, or the connection has to be opened anew at once; else how it failed, and when to try again if not after the usual pause.
     private async Task<(string? State, string Line, TimeSpan? Again)> WaitForDeviceAsync(int slot, CancellationToken look, CancellationToken stopping)
     {
-        var (token, refused) = await signIn.TokenAsync(stopping);
-        if (token is null)
+        using var ends = CancellationTokenSource.CreateLinkedTokenSource(look, stopping);
+        RelayPlace place;
+        try
         {
-            return refused is null ? (RemoteStates.NoNetwork, "Google did not answer", null) : (RemoteStates.Refused, refused, AfterRefusal);
+            place = await _door.OpenAsync(static own => $"wait/{RemoteStart.NameOf(own)}", ends.Token);
         }
-        var own = DeviceKeys.For(options.DataFolder).Read();
-        var (certificate, why) = pass.Read();
-        if (own is null || certificate is null && relay.Scheme == Uri.UriSchemeWss)
+        catch (OperationCanceledException) when (look.IsCancellationRequested && !stopping.IsCancellationRequested)
         {
-            certificate?.Dispose();
-            return (RemoteStates.Refused, $"{why ?? $"{options.Machine} is not registered with the relay"}: request access", AfterRefusal);
+            return (null, "", null);
         }
-        var socket = new ClientWebSocket();
+        if (place.Socket is not { } socket)
+        {
+            return (place.State, place.Line, place.State == RemoteStates.Refused ? AfterRefusal : null);
+        }
         var handed = false;
         try
         {
-            socket.Options.SetRequestHeader("Authorization", $"Bearer {token}");
-            socket.Options.CollectHttpResponseDetails = true;
-            (socket.Options.KeepAliveInterval, socket.Options.KeepAliveTimeout) = (AreYouThere, NoAnswer);
-            if (certificate is not null)
-            {
-                socket.Options.ClientCertificates.Add(certificate);
-            }
-            using (var limit = CancellationTokenSource.CreateLinkedTokenSource(look, stopping))
-            {
-                limit.CancelAfter(ConnectLimit);
-                await socket.ConnectAsync(new Uri(relay, $"wait/{RemoteStart.NameOf(own.Public)}"), limit.Token);
-            }
             var opened = time.GetTimestamp();
             Set(slot, RemoteStates.Ready, "", time.GetUtcNow());
-            using var ends = CancellationTokenSource.CreateLinkedTokenSource(look, stopping);
             if (await IsJoinedAsync(socket, ends.Token))
             {
                 handed = true;
-                Serve(socket, certificate, stopping);
+                Serve(place, stopping);
                 return (null, "", null);
             }
             if (socket.CloseStatus is OffTheList)
             {
-                return (RemoteStates.Refused, RefusedHere, AfterRefusal);
+                return (RemoteStates.Refused, RelayDoor.RefusedHere, AfterRefusal);
             }
             // Its login was over, or the relay began anew: it is opened again, with a new login where that is due. One that ended at once is no such case, and is not opened as fast as it ends.
             return time.GetElapsedTime(opened) < Lasts ? (RemoteStates.NoNetwork, "The relay ended the connection", null) : (null, "", null);
@@ -289,30 +269,17 @@ internal sealed class RelayLine(Uri relay, NodeOptions options, RemoteAccess acc
         {
             return (null, "", null);
         }
-        catch (Exception ex) when (ex is WebSocketException or HttpRequestException or OperationCanceledException && !stopping.IsCancellationRequested)
-        {
-            return socket.HttpStatusCode switch
-            {
-                HttpStatusCode.Unauthorized => (RemoteStates.Refused, NoLogin, AfterRefusal),
-                HttpStatusCode.Forbidden => (RemoteStates.Refused, RefusedHere, AfterRefusal),
-                // It was reached, and was too busy or being renewed.
-                HttpStatusCode.ServiceUnavailable or HttpStatusCode.TooManyRequests or HttpStatusCode.InternalServerError or HttpStatusCode.BadGateway => (RemoteStates.NoNetwork, "The relay is busy", null),
-                0 => (RemoteStates.NoNetwork, "No network", null),
-                var other => (RemoteStates.NoNetwork, $"The relay answered {(int)other}", null),
-            };
-        }
         finally
         {
             if (!handed)
             {
-                socket.Dispose();
-                certificate?.Dispose();
+                place.Dispose();
             }
         }
     }
 
     // True once a device is at the other end; false when the connection ended first.
-    private static async Task<bool> IsJoinedAsync(ClientWebSocket socket, CancellationToken cancellationToken)
+    internal static async Task<bool> IsJoinedAsync(WebSocket socket, CancellationToken cancellationToken)
     {
         var word = new byte[16];
         try
@@ -320,25 +287,26 @@ internal sealed class RelayLine(Uri relay, NodeOptions options, RemoteAccess acc
             var said = await socket.ReceiveAsync(word.AsMemory(), cancellationToken);
             return said is { MessageType: WebSocketMessageType.Text, EndOfMessage: true } && word.AsSpan(0, said.Count).SequenceEqual(Joined);
         }
-        catch (WebSocketException)
+        // A connection that died with its network ends the receive as cancelled, by the keep-alive and not by anybody here.
+        catch (Exception ex) when (ex is WebSocketException || ex is OperationCanceledException && !cancellationToken.IsCancellationRequested)
         {
             return false;
         }
     }
 
     // Beside the loop, which has the next one wait meanwhile.
-    private void Serve(ClientWebSocket socket, IDisposable? certificate, CancellationToken stopping)
+    private void Serve(RelayPlace place, CancellationToken stopping)
     {
-        var serving = ServeAsync(socket, certificate, stopping);
+        var serving = ServeAsync(place, stopping);
         _served[serving] = 0;
         _ = serving.ContinueWith(done => _served.TryRemove(done, out _), CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
     }
 
-    private async Task ServeAsync(ClientWebSocket socket, IDisposable? certificate, CancellationToken stopping)
+    private async Task ServeAsync(RelayPlace place, CancellationToken stopping)
     {
         try
         {
-            await access.ServeAsync(WebSocketStream.Create(socket, WebSocketMessageType.Binary, TimeSpan.FromSeconds(2)), stopping);
+            await access.ServeAsync(place.Stream(), stopping);
         }
         catch (Exception ex)
         {
@@ -346,8 +314,7 @@ internal sealed class RelayLine(Uri relay, NodeOptions options, RemoteAccess acc
         }
         finally
         {
-            socket.Dispose();
-            certificate?.Dispose();
+            place.Dispose();
         }
     }
 

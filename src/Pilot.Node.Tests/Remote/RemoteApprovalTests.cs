@@ -192,7 +192,7 @@ public sealed class RemoteApprovalTests
 
         foreach (var device in new[] { client, other })
         {
-            (await device.SendAsync(Verbs.Answer, Verbs.CardTarget(asked.Id), RemoteApprovals.AllowLabel)).ShouldSatisfyAllConditions(r => r.Status.ShouldBe(403), r => r.Error.ShouldBe("it is only possible at this computer"));
+            (await device.SendAsync(Verbs.Answer, Verbs.CardTarget(asked.Id), RemoteApprovals.AllowLabel)).ShouldSatisfyAllConditions(r => r.Status.ShouldBe(403), r => r.Error.ShouldBe("it is only possible at the computer itself"));
             (await device.SendAsync(Verbs.Dismiss, Verbs.CardTarget(asked.Id))).Status.ShouldBe(403);
             using var view = await device.WatchAsync();
             (await RemoteTestClient.NextAsync(view)).ShouldNotContain("asks remotely");

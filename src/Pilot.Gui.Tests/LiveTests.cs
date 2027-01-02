@@ -111,6 +111,9 @@ internal sealed class FakeNode
     /// <summary>When set, an open fails with this, as when no node listens.</summary>
     public Exception? Refuse { get; set; }
 
+    /// <summary>Whether what is opened from now on goes through the relay.</summary>
+    public bool ThroughRelay { get; set; }
+
     /// <summary>Completes once the feed has opened <paramref name="count"/> streams.</summary>
     public Task Opened(int count) => _opened.AtLeast(count);
 
@@ -150,7 +153,7 @@ internal sealed class FakeNode
             else
             {
                 _current = Channel.CreateUnbounded<(NodeEvent?, TaskCompletionSource?)>();
-                opened = Task.FromResult<INodeEvents>(new Events(_current.Reader, Opens.Count, this));
+                opened = Task.FromResult<INodeEvents>(new Events(_current.Reader, Opens.Count, this, ThroughRelay));
             }
         }
         _opened.Raise();
@@ -196,8 +199,10 @@ internal sealed class FakeNode
         }
     }
 
-    private sealed class Events(ChannelReader<(NodeEvent? Event, TaskCompletionSource? Applied)> reader, int open, FakeNode node) : INodeEvents
+    private sealed class Events(ChannelReader<(NodeEvent? Event, TaskCompletionSource? Applied)> reader, int open, FakeNode node, bool throughRelay) : INodeEvents
     {
+        public bool ThroughRelay => throughRelay;
+
         private TaskCompletionSource? _last;
 
         public async ValueTask<NodeEvent?> ReadAsync(CancellationToken cancellationToken)

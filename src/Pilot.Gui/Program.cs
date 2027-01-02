@@ -77,6 +77,8 @@ if (nodeTarget is not null)
 }
 // A command for another machine says there who this machine's node saw at this window.
 NodeClient.WindowSocket = NodeSocket.Resolve(options.NodeSocket);
+// Another computer that is not on this network is reached through this one's node (#774).
+Pilot.Commands.NodeTargets.Remotely = new OwnNodeWay(NodeClient.WindowSocket);
 // What the window hears of the nodes on the LAN, once it listens: where its connections to paired machines look for one that has moved.
 LanWatch? lanWatch = null;
 var heard = LanWatch.Heard(() => Volatile.Read(ref lanWatch));
@@ -547,8 +549,7 @@ if (feed is not null && client is not null && clients is not null)
     {
         // Read from the node the open session runs on, with the grant saved for it.
         var reader = clients.For(view.Transcript.Node, command: false) ?? throw new InvalidOperationException("no client reads the node this session runs on");
-        var envelope = await reader.GetTranscriptAsync(rowId, after, ct, agent);
-        return envelope is { Success: true, Response: { } page } ? page : throw new InvalidOperationException(envelope.Error);
+        return await reader.ReadTranscriptAsync(rowId, after, ct, agent);
     };
     view.Transcript.Changed = Redraw;
     // The attachments the pages show: each copy fetched from the node its flight or session is on (reading needs no grant

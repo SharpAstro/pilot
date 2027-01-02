@@ -318,7 +318,9 @@ public static partial class NodeApp
             var scope = context.Request.Query["scope"].ToString();
             var kind = context.Request.Query["client"].ToString();
 
-            using var socket = await context.WebSockets.AcceptWebSocketAsync();
+            // Packed for a device that is connected remotely. What is called dangerous about it: whoever sees only how long the messages are, as the relay does, and can have words of their own put beside a secret over and over,
+            // may guess that secret. The live view has none for a device to begin with (NodeState.ForDevice).
+            using var socket = await context.WebSockets.AcceptWebSocketAsync(new WebSocketAcceptContext { DangerousEnableCompression = context.Features.Get<RemotePeer>() is not null });
             using var stopping = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted, lifetime.ApplicationStopping);
             await hub.ServeAsync(socket, since, stream is { Length: > 0 } ? stream : null, stopping.Token, scope, kind, NodeLan.IsRemote(context), context.Features.Get<RemotePeer>()?.Name, context.Items[NodeLan.GrantMachineKey] as string);
         }).OpenRemotely("Opened the live view of flights, cards and sessions");

@@ -12,6 +12,34 @@ public static class NodeTargets
 {
     public const string EnvironmentVariable = "PILOT_NODE";
 
+    /// <summary>
+    /// How this program reaches a paired node that is not on this network (<see cref="OwnNodeWay"/>): a program that a person starts sets it once, as the window and the command line do. Null is not at all, as in the node itself
+    /// and in a test, which would else ask the node of whoever runs it.
+    /// </summary>
+    public static IRemoteWay? Remotely { get; set; }
+
+    /// <summary>
+    /// The socket that <paramref name="args"/> names with <c>--node-socket</c>, or null: for <see cref="Remotely"/>, which is set before the command line is read, so that the node it is asked of is the one named.
+    /// What stands after <c>--</c> is another program's.
+    /// </summary>
+    public static string? NamedSocket(IReadOnlyList<string> args)
+    {
+        const string Option = "--node-socket";
+        string? named = null;
+        for (var i = 0; i < args.Count && args[i] != "--"; i++)
+        {
+            if (args[i] == Option && i + 1 < args.Count)
+            {
+                named = args[++i];
+            }
+            else if (args[i].StartsWith(Option + "=", StringComparison.Ordinal))
+            {
+                named = args[i][(Option.Length + 1)..];
+            }
+        }
+        return named;
+    }
+
     /// <summary>How long a name is listened for on the LAN by the live commands.</summary>
     public static readonly TimeSpan DefaultListen = TimeSpan.FromSeconds(3);
 
@@ -67,10 +95,14 @@ public static class NodeTargets
             return new NodeClient(NodeSocket.Resolve(socket));
         }
         var target = node ?? (Environment.GetEnvironmentVariable(EnvironmentVariable) is { Length: > 0 } fromEnv ? fromEnv : null);
-        // A name is resolved first (ResolveAsync); one that reaches here unresolved is this machine's.
-        if (target is not null && NodeClient.IsEndpoint(target, out var endpoint, out var name))
+        if (target is not null)
         {
             var held = Held(tokenFile);
+            if (!NodeClient.IsEndpoint(target, out var endpoint, out var name))
+            {
+                // A name is resolved first (ResolveAsync). One that is left is a paired machine's that is nowhere on record, or this machine's own.
+                return PairedCalled(held, target) is { } nowhere ? Whereabouts.Of(held, discover).Connect(nowhere) : new NodeClient(NodeSocket.Resolve(socket));
+            }
             if (PairedCalled(held, name) is { } paired)
             {
                 return Whereabouts.Of(held, discover).Connect(paired, endpoint);
@@ -93,8 +125,9 @@ public static class NodeTargets
     /// <para>What is announced is only a hint where to look. A name that something is held under is that machine, which proves it by its key: it is answered at the address on record for it, and the connection finds it when it is
     /// somewhere else by now (<see cref="Whereabouts"/>). Which one is this machine's own that node says itself, on its <paramref name="socket"/>, and not what announces itself under this computer's name.</para>
     /// </summary>
+    /// <param name="byName">Whether the caller takes the name alone, for a paired machine that is nowhere on record and not heard either: where this computer can connect remotely (<see cref="Remotely"/>) it may be reached that way, which needs no address.</param>
     public static async Task<(string? Node, bool Here, string? Why)> ResolveAsync(string? node, CancellationToken cancellationToken,
-        TimeSpan? listen = null, TimeProvider? time = null, PeerDiscovery? discover = null, SshNodeFile? ssh = null, string? socket = null)
+        TimeSpan? listen = null, TimeProvider? time = null, PeerDiscovery? discover = null, SshNodeFile? ssh = null, string? socket = null, bool byName = false)
     {
         var window = listen ?? DefaultListen;
         discover ??= (w, ct, enough) => DiscoverAsync(w, ct, enough, time);
@@ -127,7 +160,9 @@ public static class NodeTargets
             }
             // One that is nowhere on record is looked for where it is announced.
             var announced = await discover(window, cancellationToken, peers => peers.Any(p => Whereabouts.IsAnnouncedAs(p, held)));
-            return Found(announced.FirstOrDefault(p => Whereabouts.IsAnnouncedAs(p, held)) is { } somewhere ? (somewhere.EndPoint.ToString(), null) : Match(announced, held.Name, window), held.Name);
+            var somewhere = announced.FirstOrDefault(p => Whereabouts.IsAnnouncedAs(p, held));
+            return somewhere is null && byName && Remotely is { } way && await way.IsSetUpAsync(cancellationToken) ? (held.Name, false, null)
+                : Found(somewhere is not null ? (somewhere.EndPoint.ToString(), null) : Match(announced, held.Name, window), held.Name);
         }
         if (await IsOwnAsync(target, socket, cancellationToken))
         {

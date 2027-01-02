@@ -18,6 +18,18 @@ public interface IPairedPlaces
 
     /// <summary>It proved its key at <paramref name="address"/>, and a connection is open there.</summary>
     void Proved(string address);
+
+    /// <summary>How it is reached when it is not on this network; null where it is only looked for here.</summary>
+    IRemoteWay? Remotely => null;
+
+    /// <summary>Whether it was reached that way last, and so is most likely still not on this network.</summary>
+    bool WasRemote
+    {
+        get => false;
+        set
+        {
+        }
+    }
 }
 
 /// <summary>
@@ -77,6 +89,113 @@ internal static class PairedSearch
         {
             await over.CancelAsync().ConfigureAwait(false);
             _ = EndAsync(running);
+        }
+    }
+
+    /// <summary>How long a machine is looked for on this network alone. One that is there has answered by then, unless it is very busy: also one with another address than before, which is heard of within one round of announcements.</summary>
+    internal static readonly TimeSpan NearFirst = TimeSpan.FromSeconds(2);
+
+    /// <summary>The same for one that was not there the last time, on the same network (<see cref="IPairedPlaces.WasRemote"/>).</summary>
+    internal static readonly TimeSpan NearFirstAgain = TimeSpan.FromMilliseconds(250);
+
+    private readonly record struct Reached(Stream? Connection, string? Address, Exception? Failure);
+
+    /// <summary>
+    /// The connection to the machine that holds <paramref name="peer"/>, wherever it is: on this network (<see cref="FindAsync"/>), and else remotely (<see cref="IPairedPlaces.Remotely"/>). Less is possible remotely, so this network
+    /// has a start, and is still waited for when that did not do. The address is null for a remote connection.
+    /// </summary>
+    /// <param name="nearFirst">A test's own <see cref="NearFirst"/>.</param>
+    /// <exception cref="SealedRefusedException">What answers at an address on record did not prove the key, and it was not reached remotely.</exception>
+    /// <exception cref="RemoteWayException">It is not on this network, and was not reached remotely.</exception>
+    public static async Task<(Stream Connection, string? Address)> ReachAsync(IPairedPlaces places, LanDeviceKey own, LanPeerKey peer, string name, CancellationToken cancellationToken, TimeSpan? nearFirst = null)
+    {
+        if (places.Remotely is not { } way)
+        {
+            return await FindAsync(places, own, peer, name, cancellationToken).ConfigureAwait(false);
+        }
+        using var over = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        var stop = over.Token;
+        var near = NearAsync();
+        var running = new List<Task<Reached>> { near };
+        try
+        {
+            await Task.WhenAny(near, Task.Delay(nearFirst ?? (places.WasRemote ? NearFirstAgain : NearFirst), stop)).ConfigureAwait(false);
+            if (!near.IsCompleted || (await near.ConfigureAwait(false)).Connection is null)
+            {
+                running.Add(FarAsync());
+            }
+            Exception here = new IOException($"{name} was not found");
+            Exception? remotely = null;
+            while (running.Count > 0)
+            {
+                // Of two that are there at once this network's, which is the first in the list.
+                var ended = await Task.WhenAny(running).ConfigureAwait(false);
+                running.Remove(ended);
+                var reached = await ended.ConfigureAwait(false);
+                if (reached.Connection is { } connection)
+                {
+                    places.WasRemote = ended != near;
+                    return (connection, reached.Address);
+                }
+                if (ended == near)
+                {
+                    here = reached.Failure ?? here;
+                }
+                else
+                {
+                    remotely = reached.Failure;
+                }
+            }
+            cancellationToken.ThrowIfCancellationRequested();
+            // Another machine at its address is what the person has to know of first. And where there is no way but this network's, nothing is said of one.
+            if (remotely is null || SealedRefusedException.In(here) is not null)
+            {
+                System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(here);
+            }
+            throw new RemoteWayException($"{name} is not on this network, and cannot be reached remotely: {remotely.Message}", here) { Remotely = remotely.Message };
+        }
+        finally
+        {
+            await over.CancelAsync().ConfigureAwait(false);
+            _ = EndLateAsync(running);
+        }
+
+        // Neither throws.
+        async Task<Reached> NearAsync()
+        {
+            try
+            {
+                var (connection, address) = await FindAsync(places, own, peer, name, stop).ConfigureAwait(false);
+                return new(connection, address, null);
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            {
+                return new(null, null, ex);
+            }
+        }
+
+        async Task<Reached> FarAsync()
+        {
+            try
+            {
+                return new(await way.OpenAsync(peer, name, stop).ConfigureAwait(false), null, null);
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            {
+                return new(null, null, ex);
+            }
+        }
+    }
+
+    // One that came about a moment after the other is a connection too, and is closed.
+    private static async Task EndLateAsync(List<Task<Reached>> others)
+    {
+        foreach (var other in others)
+        {
+            if ((await other.ConfigureAwait(false)).Connection is { } late)
+            {
+                await late.DisposeAsync().ConfigureAwait(false);
+            }
         }
     }
 

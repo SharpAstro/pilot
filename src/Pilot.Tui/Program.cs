@@ -54,6 +54,7 @@ const string Who = "tui";
 
 // A command for another machine says there who this machine's node saw at this window.
 NodeClient.WindowSocket = NodeSocket.Resolve(parsed.GetValue(socketOption));
+NodeTargets.Remotely = new OwnNodeWay(NodeClient.WindowSocket);
 // What the terminal hears of the nodes on the LAN, once it listens: where its connections to paired machines look for one that has moved.
 LanWatch? lanWatch = null;
 var heard = LanWatch.Heard(() => Volatile.Read(ref lanWatch));
@@ -190,9 +191,8 @@ flights.OnAction = action => Task.Run<string?>(async () =>
     clients.For(action.Node) is { } to ? await DashboardCommands.TryActAsync(to, action, Who, stop.Token, envelope => clients.NoteRefusal(action.Node, envelope)) : FleetClients.WatchOnly(action.Node));
 flights.OnReadArchived = (node, offset, count) => Task.Run(async () =>
     clients.For(node, command: false) is { } to ? await DashboardCommands.ReadArchivedAsync(to, offset, count, Who, stop.Token, envelope => clients.NoteRefusal(node, envelope)) : (null, FleetClients.WatchOnly(node)));
-sessions.Transcript.Load = async (rowId, agent, after, ct) => (clients.For(sessions.Transcript.Node, command: false) is { } reader ? await reader.GetTranscriptAsync(rowId, after, ct, agent) : null) is { Success: true, Response: { } page }
-    ? page
-    : throw new InvalidOperationException("the node has no transcript for this session");
+sessions.Transcript.Load = async (rowId, agent, after, ct) => await (clients.For(sessions.Transcript.Node, command: false) ?? throw new InvalidOperationException("no client reads the node this session runs on"))
+    .ReadTranscriptAsync(rowId, after, ct, agent);
 sessions.Transcript.Changed = Redraw;
 NodeInfo? nodeInfo = null;
 chrome.About.Facts = () => AboutFacts.For("pilot-tui", nodeInfo, client.SocketPath);
