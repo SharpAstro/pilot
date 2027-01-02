@@ -325,14 +325,59 @@ internal static class WatchdogCommand
 {
     public static async Task<int> RunAsync(string nodePath, IReadOnlyList<string> nodeArgs, string socketPath, string dataFolder, CancellationToken cancellationToken)
     {
-        // Whatever started the watchdog keeps its number while it runs (#2299).
-        StarterNumber.KeepOwnParent();
         // Where the Run value is the entry (Windows), its removal ends the watchdog; elsewhere nothing but the token does.
         var host = new RealWatchdogHost(nodePath, nodeArgs, socketPath, dataFolder, () => !OperatingSystem.IsWindows() || Autostart.Entry() is not null);
+        if (OperatingSystem.IsWindows() && WatchdogCut.StartAgain(Environment.ProcessPath, Environment.GetCommandLineArgs(), StarterNumber.OwnParentPid(),
+                (program, args) => BreakawayStart.TryStart(program, args, out var pid) ? pid : null) is { } again)
+        {
+            host.Say($"watchdog: pid {Environment.ProcessId} started itself again as pid {again} and ends, so that nothing above it can end the new one by its parent number");
+            return 0;
+        }
+        // Where that was not possible, whatever started the watchdog keeps its number while it runs (#2299).
+        StarterNumber.KeepOwnParent();
         host.Say($"watchdog: started as pid {Environment.ProcessId} for {nodePath} {string.Join(' ', nodeArgs)}");
         var exit = await new NodeWatchdog(host, TimeProvider.System).RunAsync(cancellationToken);
         host.Say($"watchdog: ended with exit code {exit}");
         return exit;
+    }
+}
+
+/// <summary>
+/// Cuts the watchdog loose from what started it (#2299). The logon entry runs it under <c>conhost</c>, whose own starter may have ended and
+/// freed its number: a program under Git Bash's <c>timeout</c> that got the number would take <c>conhost</c>, the watchdog, the node and its
+/// jobs with it, and holding the watchdog's parent does not reach that far up. So the watchdog starts itself once more and ends. The new one's
+/// parent is then a process that has ended, whose number the new one holds (<see cref="BreakawayStart"/>), so no walk by parent number gets to it.
+/// </summary>
+internal static class WatchdogCut
+{
+    /// <summary>The environment variable that tells the new watchdog who started it, so that it does not start itself again.</summary>
+    public const string Variable = "PILOT_WATCHDOG_CUT";
+
+    /// <summary>
+    /// Starts this watchdog again through <paramref name="start"/> and returns the new one's pid, for the caller to end. Null when the caller goes on
+    /// as the watchdog: it is the one started so, or the start did not work. <paramref name="commandLine"/> is
+    /// <see cref="Environment.GetCommandLineArgs"/>, whose first word is the program; the <c>dotnet</c> host keeps it, as it needs the dll.
+    /// </summary>
+    public static int? StartAgain(string? program, IReadOnlyList<string> commandLine, int? parentPid, Func<string, IReadOnlyList<string>, int?> start)
+    {
+        var from = Environment.GetEnvironmentVariable(Variable);
+        // Neither the node nor anything it starts inherits it.
+        Environment.SetEnvironmentVariable(Variable, null);
+        // Only the parent's own number counts: one left over from anywhere else cuts again.
+        if (program is null || (from is not null && from == parentPid?.ToString(CultureInfo.InvariantCulture)))
+        {
+            return null;
+        }
+        Environment.SetEnvironmentVariable(Variable, Environment.ProcessId.ToString(CultureInfo.InvariantCulture));
+        try
+        {
+            var underDotnet = Path.GetFileNameWithoutExtension(program).Equals("dotnet", StringComparison.OrdinalIgnoreCase);
+            return start(program, [.. commandLine.Skip(underDotnet ? 0 : 1)]);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(Variable, null);
+        }
     }
 }
 

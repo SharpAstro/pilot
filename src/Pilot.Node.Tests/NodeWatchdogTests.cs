@@ -594,6 +594,47 @@ public sealed class NodeWatchdogTests
         (await answer).ShouldBeNull();
     }
 
+    [Fact]
+    public void TheWatchdogStartsItselfAgainOnceWithItsOwnArgumentsAndTheNewOneGoesOn()
+    {
+        var starts = new List<(string Program, string[] Args, string? Told)>();
+        int? Start(string program, IReadOnlyList<string> args)
+        {
+            starts.Add((program, [.. args], Environment.GetEnvironmentVariable(WatchdogCut.Variable)));
+            return 42;
+        }
+        string[] line = ["pilot-node.dll", Autostart.WatchdogArgument, "--", "--lan"];
+        var self = Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+        WatchdogCut.StartAgain("pilot-node.exe", line, 7, Start).ShouldBe(42);
+
+        var (program, args, told) = starts.ShouldHaveSingleItem();
+        program.ShouldBe("pilot-node.exe");
+        args.ShouldBe([Autostart.WatchdogArgument, "--", "--lan"]);
+        told.ShouldBe(self);
+        Environment.GetEnvironmentVariable(WatchdogCut.Variable).ShouldBeNull("nothing else this one starts inherits it");
+
+        // The new one: told by its own parent, so it goes on, and the node it starts does not inherit the word.
+        Environment.SetEnvironmentVariable(WatchdogCut.Variable, self);
+        WatchdogCut.StartAgain("pilot-node.exe", line, Environment.ProcessId, Start).ShouldBeNull();
+        Environment.GetEnvironmentVariable(WatchdogCut.Variable).ShouldBeNull();
+        starts.Count.ShouldBe(1);
+    }
+
+    [Fact]
+    public void AStartAgainThatDoesNotWorkOrAWordFromAnotherLeavesTheWatchdogAsItIsOrCutsAgain()
+    {
+        string[] line = ["pilot-node.dll", Autostart.WatchdogArgument];
+        WatchdogCut.StartAgain("pilot-node.exe", line, 7, (_, _) => null).ShouldBeNull();
+
+        Environment.SetEnvironmentVariable(WatchdogCut.Variable, "999");
+        WatchdogCut.StartAgain("pilot-node.exe", line, 7, (_, _) => 42).ShouldBe(42, "a word left over from another is not this one's");
+
+        string[]? underDotnet = null;
+        WatchdogCut.StartAgain("dotnet.exe", line, 7, (_, args) => { underDotnet = [.. args]; return 42; });
+        underDotnet.ShouldBe(line, "the dotnet host needs the dll");
+    }
+
     // Slow and Integration: it proves the real socket ask ends with its token, so it binds a socket and waits out a short budget on the wall clock.
     [Fact]
     [Trait("Category", "Integration")]

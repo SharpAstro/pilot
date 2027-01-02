@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.Runtime.InteropServices;
 using Pilot.Contracts;
 using Pilot.Node.Flights;
@@ -38,6 +39,76 @@ public sealed class StarterNumberTests : JobTestsBase
 
         (await IsFreedAsync(unheld)).ShouldBeTrue("the control: a number nobody holds is free again");
         IsTaken(predecessor).ShouldBeTrue();
+    }
+
+    [Fact]
+    [Trait("Category", "Slow")] // three real processes, each the next one's parent
+    public async Task WithTheParentEndedAndItsNumberHeldNoWalkByParentReachesTheChildFromAbove()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "only Windows picks a tree by parent number alone");
+        var pids = Path.Combine(_root, "pids.txt");
+        // The parent starts the child and says both numbers, whole or not at all; the grandparent only starts the parent.
+        var parentScript = Path.Combine(_root, "parent.ps1");
+        File.WriteAllText(parentScript, $"""
+            $child = Start-Process -NoNewWindow -PassThru -FilePath '{Ping}' -ArgumentList '-n','60','127.0.0.1' -RedirectStandardOutput '{Path.Combine(_root, "ping.out")}'
+            Set-Content -LiteralPath '{pids}.new' -Value "$PID $($child.Id)"
+            Move-Item -LiteralPath '{pids}.new' -Destination '{pids}'
+            Start-Sleep 60
+            """);
+        var grandparentScript = Path.Combine(_root, "grandparent.ps1");
+        File.WriteAllText(grandparentScript, $"""
+            Start-Process -NoNewWindow -FilePath pwsh -ArgumentList '-NoProfile','-File','"{parentScript}"'
+            Start-Sleep 60
+            """);
+
+        var start = new ProcessStartInfo("pwsh") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true };
+        foreach (var arg in (string[])["-NoProfile", "-File", grandparentScript])
+        {
+            start.ArgumentList.Add(arg);
+        }
+        using var grandparent = Process.Start(start).ShouldNotBeNull();
+        var grandparentStarted = new DateTimeOffset(grandparent.StartTime.ToUniversalTime(), TimeSpan.Zero);
+        Process? parent = null;
+        Process? child = null;
+        try
+        {
+            var waited = Stopwatch.StartNew();
+            while (!File.Exists(pids))
+            {
+                waited.Elapsed.ShouldBeLessThan(FreeWithin, "the parent did not say who it and its child are");
+                await Task.Delay(TimeSpan.FromMilliseconds(100), Ct);
+            }
+            var said = File.ReadAllText(pids).Split(' ', StringSplitOptions.TrimEntries);
+            var parentPid = int.Parse(said[0], CultureInfo.InvariantCulture);
+            var childPid = int.Parse(said[1], CultureInfo.InvariantCulture);
+            parent = TestProcesses.Hold(parentPid).ShouldNotBeNull();
+            child = TestProcesses.Hold(childPid).ShouldNotBeNull();
+            var parentStarted = parent.StartTime.ToUniversalTime();
+            int[] Below() => [.. new JobTree(OsProcessTable.Instance).Read("g", new JobProcess(grandparent.Id, grandparentStarted)).Tree.Select(p => p.Pid)];
+            Below().ShouldContain(childPid, "the control: with the parent alive the walk from above reaches the child");
+
+            StarterNumber.KeepParentIn(child);
+            parent.Kill();
+            await ExitWait.ForAsync(parent, "pwsh", Ct);
+            parent.Dispose();
+            parent = null;
+
+            Below().ShouldNotContain(childPid);
+            IsTaken(parentPid, parentStarted).ShouldBeTrue("the child holds it, so no stranger gets it and joins the child to another tree");
+            child.HasExited.ShouldBeFalse();
+        }
+        finally
+        {
+            foreach (var process in (Process?[])[child, parent, grandparent])
+            {
+                if (process is not null)
+                {
+                    TestProcesses.KillTree(process, DateTimeOffset.UtcNow);
+                }
+            }
+            child?.Dispose();
+            parent?.Dispose();
+        }
     }
 
     [Fact]
@@ -180,16 +251,18 @@ public sealed class StarterNumberTests : JobTestsBase
         }
     }
 
-    private static bool IsTaken(StandIn ended)
+    private static bool IsTaken(StandIn ended) => IsTaken(ended.Id, ended.Started);
+
+    private static bool IsTaken(int pid, DateTime started)
     {
-        var handle = OpenProcess(StarterNumber.Access, false, ended.Id);
+        var handle = OpenProcess(StarterNumber.Access, false, pid);
         if (handle == 0)
         {
             return false;
         }
         try
         {
-            return GetProcessTimes(handle, out var creation, out _, out _, out _) && DateTime.FromFileTimeUtc(creation) == ended.Started;
+            return GetProcessTimes(handle, out var creation, out _, out _, out _) && DateTime.FromFileTimeUtc(creation) == started;
         }
         finally
         {

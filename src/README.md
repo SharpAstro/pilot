@@ -210,9 +210,12 @@ curl --unix-socket <path> http://localhost/api/v1/node
   alone and end it with code 143. A number freed by an ended process and handed to a stranger would make what that process
   started look like the stranger's, so a timeout in another session could end a node, its jobs or the window. So whatever
   outlives its starter holds the starter's number while it runs (`StarterNumber`): Windows hands no number on while a handle to
-  its process is open. The starter puts a handle to itself into the child; a node, the watchdog and the window also hold their
-  own parent's, and a node taking up a running job puts its wrapper's parent into the wrapper. Linux and macOS need none of
-  this. A start outside the tests with no `StarterNumber.KeepIn` beside it fails `StarterNumberGuardTests` unless listed there
+  its process is open. The starter puts a handle to itself into the child; a node, the watchdog, the window and the desktop cat
+  also hold their own parent's, and a node taking up a running job puts its wrapper's parent into the wrapper. That reaches one
+  step up. The watchdog has more above it (the logon entry's `conhost`, and what started that, which may have ended already), so
+  it first starts itself again and ends: the new one's parent is a process that has ended and whose number it holds, and no walk
+  by parent number gets from above to it, the node or its jobs. Its first line in `node-start.log` says so. Where that start
+  does not work it goes on as it is. Linux and macOS need none of this. A start outside the tests with no `StarterNumber.KeepIn` beside it fails `StarterNumberGuardTests` unless listed there
   with why.
 
 ### Stored records
