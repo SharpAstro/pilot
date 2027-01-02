@@ -464,4 +464,34 @@ internal static class CardKindCatalog
         ("store", "could not write its snapshot", null),
         ("store", "could not be read", "unreadable store"),
     ];
+
+    /// <summary>
+    /// The Handled kinds that are news to a digest: lines an investigator should look at. The routine ones, lines about the upkeep of the node
+    /// itself with nothing to do, are <see cref="Flights.Digest.RoutineHandledKinds"/>. Every Handled kind is in exactly one of the two
+    /// (<see cref="CardKindTests"/>), so a new one cannot be news by nobody's choice (#2307). branch-sweep and autopilot-ran are here although
+    /// the digest drops their quiet lines by title and asker.
+    /// </summary>
+    public static readonly IReadOnlySet<string> NewsHandledKinds = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "flight-on-hold", "wait-followed", "worker-limit-wait", "worker-ended-restarted", "worker-never-turned", "worker-nudged", "ticker-sent-round",
+        "worker-told-job", "untouched-findings", "worker-compacted", "worker-wait-rung", "worker-wait-settled", "worker-waiting-job",
+        "worker-replaced", "worker-resumed", "leg-stale", "review-stalled", "validation-stalled", "plan-stalled", "leg-self-finished", "leg-retired",
+        "leg-validating", "leg-cap", "leg-ticker-started", "leg-replaced", "leg-removed", "leg-follow-up-landed", "leg-holding",
+        "leg-held-for-unblocker", "start-failed", "next-step", "sibling-pulled", "reboot", "planner-started", "planned", "overlap-parallel",
+        "overlap-connected", "overlap-landed", "flown-elsewhere", "admission-cycle", "spend-alert", "review-kept", "review-start-retried",
+        "review-notes", "human-verification-refused", "holding-cleared", "pr-waits-for-legs", "merge-armed-by-node", "pr-ready-restored",
+        "queue-runs-cancelled", "grounded-sessions-ended", "done-worker-ended", "duplicate-worker-ended", "review-replaced-head", "review-fix-round",
+        "review-fix-round-waiting", "rebased-on-base", "laid-on-base", "rebase-only", "drop-unexplained", "outside-review-unavailable",
+        "network-rerun", "merge-taken-back", "follow-up-pr", "closed-landed", "queue-dropped", "failure-retried", "failure-released", "checks-rerun",
+        "ci-cap-answered", "pr-marks-refused", "node-label-refused", "second-flight-made", "withdrawn", "design-mirror-failed", "designer-held",
+        "repo-setup", "landed", "worktree-removed", "worktree-dirty", "poller-ended", "machine-restart", "stray-killed", "plane-left", "branch-kept",
+        "folded", "routed", "needs-unread", "connection-withdrawn", "connection-released", "archive-held", "branch-sweep", "disconnected", "received",
+        "adopted", "adopt-comment-refused", "planner-ended", "duplicate-planner-ended", "moved-away", "pr-review-waiting", "pr-fixer-work-patched",
+        "pr-review-started", "pr-review-left", "pr-review-restarted", "pr-review-posted", "pr-review-queued", "pr-review-head-carried",
+        "pr-review-design-settled", "pr-fix-started", "pr-fix-ended-on-purpose", "pr-fix-claimed", "pr-fix-left", "pr-fix-follow-up",
+        "pr-fix-follow-up-settled", "pr-fix-queued", "pr-fixer-finished", "queue-timeout-requeued", "pr-fix-author-holds", "pr-recheck",
+        "open-pr-review-started", "open-pr-review-waits", "card-resolved", "watchtower-stopped", "watchtower-resumed", "watchtower-duplicate",
+        "watchtower-parked", "persons-word", "autopilot-ran", "autopilot-repeat", "pair-again", "pair-turned-away", "fleet-changed",
+        "machine-work-ended", "restart", "removal-held", "bench-worktrees-left", "queued", "session-compacted", "stale-acted", "idea-pictures",
+    };
 }

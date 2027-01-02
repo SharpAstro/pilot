@@ -73,6 +73,27 @@ public sealed class CardKindTests
     }
 
     [Fact]
+    public void EveryHandledKindIsDeclaredRoutineOrNews()
+    {
+        const string routineSet = "Digest.RoutineHandledKinds";
+        const string newsSet = "CardKindCatalog.NewsHandledKinds";
+        var handled = CardKindCatalog.All.Where(e => e.Bins.Split('|').Contains("Handled")).Select(e => e.Kind).ToHashSet(StringComparer.Ordinal);
+        var routine = Digest.RoutineHandledKinds;
+        var news = CardKindCatalog.NewsHandledKinds;
+
+        var wrong = handled.Union(routine).Union(news).Order(StringComparer.Ordinal).Select(kind => (handled.Contains(kind), routine.Contains(kind), news.Contains(kind)) switch
+        {
+            (true, false, false) => $"'{kind}' is a Handled kind in neither set: declare it in {routineSet} or in {newsSet}",
+            (true, true, true) => $"'{kind}' is in both {routineSet} and {newsSet}: it is one or the other",
+            (false, _, _) => $"'{kind}' is declared in {(routine.Contains(kind) ? routineSet : newsSet)} but the catalog has no Handled kind of that name",
+            _ => null,
+        }).OfType<string>().ToList();
+
+        wrong.ShouldBeEmpty($"{string.Join("\n", wrong)}\nRoutine ({routineSet}) is a line about the upkeep of the node itself with nothing to do: it starts no investigator. " +
+            $"News ({newsSet}) is what an investigator should look at.");
+    }
+
+    [Fact]
     public void TheCatalogNamesEachKindOnce()
     {
         CardKindCatalog.All.GroupBy(e => e.Kind).Where(g => g.Count() > 1).Select(g => g.Key).ShouldBeEmpty();
