@@ -293,7 +293,7 @@ public sealed class NodeWatchdogTests
         var held = new List<Process>();
         var knownBy = DateTimeOffset.UtcNow;
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
-        deadline.CancelAfter(TimeSpan.FromSeconds(60));
+        deadline.CancelAfter(TimeSpan.FromSeconds(60)); // budget: four real pwsh starts, below normal on a loaded machine
         try
         {
             foreach (var job in (string[])["j7", "j8", "j9"])
