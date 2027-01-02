@@ -69,12 +69,14 @@ public sealed class InstanceGateHandOff(string? remoteEndpoint = null) : IGuiHan
                     start.ArgumentList.Add(link);
                 }
                 using var process = System.Diagnostics.Process.Start(start);
+                Pilot.Contracts.StarterNumber.KeepIn(process);
                 return process is not null;
             }
             if (link.StartsWith("pilot://", StringComparison.Ordinal))
             {
                 // No pilot-gui beside the binary: the shell's own handler for pilot:// is what a toast's click uses.
                 using var process = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(link) { UseShellExecute = true });
+                Pilot.Contracts.StarterNumber.KeepIn(process);
                 return process is not null;
             }
         }

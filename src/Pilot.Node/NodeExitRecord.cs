@@ -144,10 +144,15 @@ internal sealed class NodeExitRecord(string dataFolder, TimeProvider time)
             }
             else
             {
-                state?.RaiseCard(CardBin.ForYou, NodeLifecycleLog.DownKind, Verbs.NodeTarget, end.Title,
-                    $"{char.ToUpperInvariant(end.Said[0])}{end.Said[1..]}." + (end.Signalled is null
+                // What the exit code the watchdog saw says, where it says something (#2299).
+                var code = NodeWatchdog.Decode(_watchdogSaid)?.PreviousExit;
+                var why = NodeWatchdog.SaidOfExit(code) is { } meaning
+                    ? $" The watchdog saw it end with exit code {code} ({meaning}); node-start.log names what ended with it."
+                    : end.Signalled is null
                         ? " Nothing in the log or the run record says why: it was ended from outside (TerminateProcess, a process-tree kill) or its console or job closed."
-                        : ""),
+                        : "";
+                state?.RaiseCard(CardBin.ForYou, NodeLifecycleLog.DownKind, Verbs.NodeTarget, end.Title,
+                    $"{char.ToUpperInvariant(end.Said[0])}{end.Said[1..]}." + why,
                     [new CardChoice { Label = "I have seen it", Verb = Verbs.Dismiss, Target = "" }],
                     cause: $"node-down:{end.Previous.Pid}:{end.Previous.StartedAt:O}");
             }

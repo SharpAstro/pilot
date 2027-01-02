@@ -1,5 +1,7 @@
 using System.Diagnostics;
 using System.Net.Sockets;
+using System.Runtime.InteropServices;
+using Microsoft.Win32.SafeHandles;
 using Pilot.Contracts;
 using Pilot.Node.Tests.Sessions;
 using Shouldly;
@@ -106,7 +108,248 @@ public sealed class NodeWatchdogTests
         public bool StillWanted() => Wanted;
 
         public void Say(string line) => Said.Add(line);
+
+        /// <summary>The real host's look below the node, on a fake table and fake holds; none when unset, as the interface's default.</summary>
+        public IWatchdogHost? Below { get; set; }
+
+        public void LookBelow(int nodePid)
+        {
+            Looked?.Invoke();
+            Below?.LookBelow(nodePid);
+        }
+
+        public Action? Looked { get; set; }
+
+        public IReadOnlyList<string> EndedWith(int? code) => Below?.EndedWith(code) ?? [];
     }
+
+    // The real host's walk, names and filter, with what each program ended with scripted instead of a handle on a real process.
+    private sealed class BelowHost : RealWatchdogHost
+    {
+        public BelowHost() : base("none", [], "none.sock", "none", () => true)
+        {
+        }
+
+        /// <summary>The exit code of each program by pid; one that is not here still runs.</summary>
+        public Dictionary<int, int> Codes { get; } = [];
+
+        public int Held { get; private set; }
+
+        protected override IHeldProgram? Hold(int pid, DateTimeOffset seenAt)
+        {
+            Held++;
+            return new Program(this, pid);
+        }
+
+        private sealed class Program(BelowHost host, int pid) : IHeldProgram
+        {
+            public int? ExitCode => host.Codes.TryGetValue(pid, out var code) ? code : null;
+
+            public void Dispose() => host.Held--;
+        }
+    }
+
+    private const string Wrapper = @"pwsh -NoProfile -File C:\data\jobs\j12.run.ps1";
+
+    // A node (pid 10) with a watchtower's claude, a job (its wrapper and the pwsh under it), one more program, and a stranger older than it.
+    private static FakeProcessTable NodeTree() => new FakeProcessTable()
+        .Add(10, 1, "pilot-node.exe", T0)
+        .Add(30, 10, "claude.exe", T0.AddSeconds(1))
+        .Add(20, 10, "pwsh.exe", T0.AddSeconds(2), Wrapper)
+        .Add(21, 20, "pwsh.exe", T0.AddSeconds(3))
+        .Add(40, 10, "git.exe", T0.AddSeconds(4))
+        .Add(50, 10, "dotnet.exe", T0.AddSeconds(5))
+        .Add(60, 10, "older.exe", T0.AddHours(-1));
+
+    // A watchdog that follows the node 10, sees it end with the given code, and then runs the next node until the owner ends.
+    private async Task<FakeHost> EndedNode(int? code, BelowHost below, params WatchdogExit?[] before)
+    {
+        var host = Host();
+        host.Below = below;
+        host.Answering = () => host.AnswerCalls == 1 ? 10 : null;
+        foreach (var exit in before)
+        {
+            host.Exits.Enqueue(exit);
+        }
+        host.Exits.Enqueue(new WatchdogExit(code));
+        await Run(host);
+        return host;
+    }
+
+    private static string EndLine(FakeHost host) => host.Said.First(l => l.Contains("ended with exit code"));
+
+    [Fact]
+    public async Task ANodeEndedWith143SaysGitBashAndNamesWhatEndedWithIt()
+    {
+        var below = new BelowHost { Processes = NodeTree() };
+        foreach (var pid in (int[])[20, 21, 30, 60])
+        {
+            below.Codes[pid] = 143;
+        }
+        below.Codes[40] = 1;
+
+        var host = await EndedNode(143, below);
+
+        var line = EndLine(host);
+        line.ShouldContain("ended with exit code 143 (128 + 15: what Git Bash's kill and timeout leave on every process of a tree they end)");
+        line.ShouldContain("ended with it: claude (pid 30), job j12, pwsh (pid 21); waiting up to 30 s for a successor");
+        line.ShouldNotContain("git (pid 40)", Case.Sensitive, "it ended with another code");
+        line.ShouldNotContain("dotnet", Case.Sensitive, "it still runs");
+        line.ShouldNotContain("older", Case.Sensitive, "it started before the node, so it is no child of it");
+        host.Said.ShouldContain(l => l.Contains("restarted the node as pid 100") && l.Contains("(previous exit code 143: 128 + 15"));
+        below.Held.ShouldBe(0, "every hold is let go of");
+    }
+
+    [Fact]
+    public async Task ANodeEndedWith143AndNothingElseSaysThatNoProgramWasSeen()
+    {
+        var below = new BelowHost { Processes = NodeTree() };
+        below.Codes[40] = 1;
+
+        var host = await EndedNode(143, below);
+
+        EndLine(host).ShouldContain("no program below it was seen to end with the same code");
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(NodeExitCodes.AlreadyRunning)]
+    [InlineData(NodeExitCodes.StoreTooNew)]
+    public async Task AnotherEndReadsAsBeforeWithNoSuchWords(int code)
+    {
+        var below = new BelowHost { Processes = NodeTree() };
+        below.Codes[30] = code;
+
+        var host = await EndedNode(code, below);
+
+        host.Said.ShouldAllBe(l => !l.Contains("Git Bash") && !l.Contains("ended with it") && !l.Contains("claude") && !l.Contains("no program"));
+        below.Held.ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task TheListIsFromTheLookBeforeTheLastWait_AndPastEightTheRestIsANumber()
+    {
+        var table = new FakeProcessTable().Add(10, 1, "pilot-node.exe", T0);
+        var below = new BelowHost { Processes = table };
+        var host = Host();
+        host.Below = below;
+        host.Answering = () => host.AnswerCalls == 1 ? 10 : null;
+        var looks = 0;
+        // Nothing below the node at the first look; ten programs have started by the second, a minute later.
+        host.Looked = () =>
+        {
+            if (++looks == 2)
+            {
+                for (var pid = 31; pid <= 40; pid++)
+                {
+                    table.Add(pid, 10, "claude.exe", T0.AddSeconds(pid));
+                    below.Codes[pid] = 143;
+                }
+            }
+        };
+        host.Exits.Enqueue(null);
+        host.Exits.Enqueue(new WatchdogExit(143));
+
+        await Run(host);
+
+        EndLine(host).ShouldContain("claude (pid 38) and 2 more;");
+        EndLine(host).ShouldNotContain("pid 39");
+        host.Waited.Take(2).ShouldBe([10, 10]);
+        _time.Delays.ShouldAllBe(d => d == NodeWatchdog.GraceStep, "the looks are made at the waits there are: no timer of their own");
+    }
+
+    [Fact]
+    public void ATableThatCannotBeReadGivesAnEmptyList()
+    {
+        var table = NodeTree();
+        var below = new BelowHost { Processes = table };
+        below.Codes[30] = 143;
+        below.LookBelow(10);
+        table.Broken = true;
+
+        below.LookBelow(10);
+
+        below.EndedWith(143).ShouldBeEmpty();
+        below.Held.ShouldBe(0);
+    }
+
+    [Theory]
+    [InlineData(@"pwsh -File C:\a\jobs\j12.run.ps1", "j12")]
+    [InlineData("pwsh -File \"C:\\a b\\j7.run.ps1\"", "j7")]
+    [InlineData(@"pwsh -File C:\a\jobs\j12.ps1", null)]
+    [InlineData("claude --bg", null)]
+    [InlineData(null, null)]
+    public void AJobsWrapperIsKnownByItsCommandLine(string? line, string? job) => Pilot.Node.Flights.DetachedShell.JobOfWrapperLine(line).ShouldBe(job);
+
+    /// <summary>The real host on real stand-ins: a node (pwsh) with three sleeping children, ended through handles with chosen exit codes.</summary>
+    [Fact]
+    [Trait("Category", "Integration")]
+    [Trait("Category", "Slow")]
+    public async Task TheRealHostNamesAChildThatEndedWithTheNodesCodeAndNotOneThatEndedOtherwise()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "the watchdog runs on Windows only");
+        var data = Directory.CreateTempSubdirectory("p2x-wd-").FullName;
+        var held = new List<Process>();
+        var knownBy = DateTimeOffset.UtcNow;
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        deadline.CancelAfter(TimeSpan.FromSeconds(60)); // budget: four real pwsh starts, below normal on a loaded machine
+        try
+        {
+            foreach (var job in (string[])["j7", "j8", "j9"])
+            {
+                File.WriteAllText(Path.Combine(data, $"{job}.run.ps1"), "Start-Sleep -Seconds 120\n");
+            }
+            var script = Path.Combine(data, "node.ps1");
+            File.WriteAllText(script, """
+                $started = foreach ($job in 'j7', 'j8', 'j9') {
+                    Start-Process pwsh -NoNewWindow -PassThru -ArgumentList '-NoProfile', '-NonInteractive', '-File', "`"$PSScriptRoot\$job.run.ps1`""
+                }
+                [Console]::Out.WriteLine(($started.Id -join ' '))
+                Start-Sleep -Seconds 120
+                """);
+            var start = new ProcessStartInfo("pwsh") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true };
+            foreach (var arg in (string[])["-NoProfile", "-NonInteractive", "-File", script])
+            {
+                start.ArgumentList.Add(arg);
+            }
+            var node = Process.Start(start).ShouldNotBeNull();
+            held.Add(node);
+            var line = (await node.StandardOutput.ReadLineAsync(deadline.Token)).ShouldNotBeNull();
+            knownBy = DateTimeOffset.UtcNow;
+            foreach (var pid in line.Split(' ').Select(int.Parse))
+            {
+                held.Add(TestProcesses.Hold(pid).ShouldNotBeNull());
+            }
+            var host = new RealWatchdogHost("none", [], Path.Combine(data, "none.sock"), data, () => true);
+
+            host.LookBelow(node.Id);
+            // j7 and then the node end with Git Bash's code, j8 with another; j9 still runs.
+            foreach (var (process, code) in new[] { (held[1], 143u), (held[2], 1u), (node, 143u) })
+            {
+                TerminateProcess(process.SafeHandle, code).ShouldBeTrue();
+                await ExitWait.ForAsync(process, "a stand-in", deadline.Token);
+            }
+            var names = host.EndedWith(143);
+
+            names.ShouldContain("job j7");
+            names.ShouldNotContain("job j8");
+            names.ShouldNotContain("job j9");
+        }
+        finally
+        {
+            foreach (var process in held)
+            {
+                TestProcesses.KillTree(process, knownBy);
+                process.Dispose();
+            }
+            Directory.Delete(data, recursive: true);
+        }
+    }
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool TerminateProcess(SafeProcessHandle process, uint exitCode);
 
     private readonly FakeTime _time = new();
     private readonly CancellationTokenSource _stop = new();
@@ -349,6 +592,52 @@ public sealed class NodeWatchdogTests
         time.Advance(host.AskBudget);
 
         (await answer).ShouldBeNull();
+    }
+
+    [Fact]
+    public void TheWatchdogStartsItselfAgainOnceWithItsOwnArgumentsAndTheNewOneGoesOn()
+    {
+        var starts = new List<(string Program, string[] Args, string? Told)>();
+        int? Start(string program, IReadOnlyList<string> args)
+        {
+            starts.Add((program, [.. args], Environment.GetEnvironmentVariable(WatchdogCut.Variable)));
+            return 42;
+        }
+        string[] line = ["pilot-node.dll", Autostart.WatchdogArgument, "--", "--lan"];
+        var self = Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+        WatchdogCut.StartAgain("pilot-node.exe", line, 7, Start).ShouldBe(42);
+
+        var (program, args, told) = starts.ShouldHaveSingleItem();
+        program.ShouldBe("pilot-node.exe");
+        args.ShouldBe([Autostart.WatchdogArgument, "--", "--lan"]);
+        told.ShouldBe(self);
+        Environment.GetEnvironmentVariable(WatchdogCut.Variable).ShouldBeNull("nothing else this one starts inherits it");
+
+        // The new one: told by its own parent, so it goes on, and the node it starts does not inherit the word.
+        Environment.SetEnvironmentVariable(WatchdogCut.Variable, self);
+        WatchdogCut.StartAgain("pilot-node.exe", line, Environment.ProcessId, Start).ShouldBeNull();
+        Environment.GetEnvironmentVariable(WatchdogCut.Variable).ShouldBeNull();
+        starts.Count.ShouldBe(1);
+    }
+
+    [Fact]
+    public void AStartAgainThatDoesNotWorkOrAWordFromAnotherLeavesTheWatchdogAsItIsOrCutsAgain()
+    {
+        string[] line = ["pilot-node.dll", Autostart.WatchdogArgument];
+        WatchdogCut.StartAgain("pilot-node.exe", line, 7, (_, _) => null).ShouldBeNull();
+
+        Environment.SetEnvironmentVariable(WatchdogCut.Variable, "999");
+        WatchdogCut.StartAgain("pilot-node.exe", line, 7, (_, _) => 42).ShouldBe(42, "a word left over from another is not this one's");
+
+        // Nobody can say whose the word is: one cut at most, never a chain of watchdogs of which none watches.
+        WatchdogCut.StartAgain("pilot-node.exe", line, null, (_, _) => 42).ShouldBe(42);
+        Environment.SetEnvironmentVariable(WatchdogCut.Variable, "999");
+        WatchdogCut.StartAgain("pilot-node.exe", line, null, (_, _) => 42).ShouldBeNull();
+
+        string[]? underDotnet = null;
+        WatchdogCut.StartAgain("dotnet.exe", line, 7, (_, args) => { underDotnet = [.. args]; return 42; });
+        underDotnet.ShouldBe(line, "the dotnet host needs the dll");
     }
 
     // Slow and Integration: it proves the real socket ask ends with its token, so it binds a socket and waits out a short budget on the wall clock.

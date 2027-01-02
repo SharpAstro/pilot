@@ -256,6 +256,8 @@ public static class NodeCommandLine
         };
         root.SetAction(async (parseResult, ct) =>
         {
+            // Whatever started the node keeps its number while it runs (#2299).
+            Pilot.Contracts.StarterNumber.KeepOwnParent();
             var socketPath = NodeSocket.Resolve(parseResult.GetValue(socket));
             if (!NodeSocket.TryValidate(socketPath, out var invalid))
             {
@@ -305,7 +307,7 @@ public static class NodeCommandLine
             }
             if (parseResult.GetValue(after) is { } predecessor)
             {
-                await WaitForExitAsync(predecessor, ct);
+                await WaitForPredecessorAsync(predecessor, ct);
             }
             if (lanIgnored)
             {
@@ -317,9 +319,11 @@ public static class NodeCommandLine
         return root;
     }
 
-    // The node this one takes over from stops once it has started this one; its lock goes with it.
-    private static async Task WaitForExitAsync(int pid, CancellationToken cancellationToken)
+    // The node this one takes over from stops once it has started this one; its lock goes with it. Its number is held from before the wait on
+    // (#2299), as a node of an older release puts no handle of its own into this one. A test gives the start of the stand-in successor it acts as.
+    internal static async Task WaitForPredecessorAsync(int pid, CancellationToken cancellationToken, DateTimeOffset? selfStartedAt = null)
     {
+        _ = Pilot.Contracts.StarterNumber.Hold(pid, selfStartedAt);
         try
         {
             using var process = System.Diagnostics.Process.GetProcessById(pid);

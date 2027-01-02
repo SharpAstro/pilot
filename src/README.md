@@ -179,7 +179,11 @@ curl --unix-socket <path> http://localhost/api/v1/node
   handle (never a poll of the node; a one-minute timer only looks at whether the Run entry is still there, so `autostart
   remove` ends it), and when the node ends gives a successor (an update, a restart, `--after`) 30 s to answer on the socket.
   If none does it starts the node again, outside its own job and process group (`CREATE_BREAKAWAY_FROM_JOB`; a job that
-  forbids breakaway gets a plain start), and logs the exit code seen in `node-start.log`. Exit code 3 (another node holds the
+  forbids breakaway gets a plain start), and logs the exit code seen in `node-start.log`. After an end from outside that line says what
+  is known (#2299): exit code 143 is 128 + 15, what Git Bash's `kill` and `timeout` leave on every process of a tree they end, and the
+  programs below the node that ended with the same code are named, a job by its id, at most 8 and the rest as a number. The watchdog
+  looks below the node before each of its one-minute waits and holds what it sees, so programs which started and ended within the last
+  minute may be missing from the line. The "node was down" card says the same about the code and points to the log. Exit code 3 (another node holds the
   socket) does not end it: it asks the socket for 30 s and follows the node that answers (one ask takes at most 5 s), and if none
   does it tries a start again after 30 s, which is not counted as a death. Exit code 4 (the store is a newer node's) is not
   retried and ends the watchdog. Three deaths within 5 min wait 5 min
@@ -202,6 +206,17 @@ curl --unix-socket <path> http://localhost/api/v1/node
   session, an assistant and a LAN grant, and a node with no interactive desktop offers no button and says why. The install and a
   repo's setup never run it. `NodeWatchdogTests` and `CrashDumpsSetupTests` prove it on fakes; the watchdog's one Integration test kills a sleeping stand-in and sees a new one
   within a minute. The live run (kill pilot-node by hand, see it back and the card) is the controller's.
+- **A starter's number stays taken (#2299):** on Windows, Git Bash's `kill` and `timeout` pick a process tree by parent number
+  alone and end it with code 143. A number freed by an ended process and handed to a stranger would make what that process
+  started look like the stranger's, so a timeout in another session could end a node, its jobs or the window. So whatever
+  outlives its starter holds the starter's number while it runs (`StarterNumber`): Windows hands no number on while a handle to
+  its process is open. The starter puts a handle to itself into the child; a node, the watchdog, the window and the desktop cat
+  also hold their own parent's, and a node taking up a running job puts its wrapper's parent into the wrapper. That reaches one
+  step up. The watchdog has more above it (the logon entry's `conhost`, and what started that, which may have ended already), so
+  it first starts itself again and ends: the new one's parent is a process that has ended and whose number it holds, and no walk
+  by parent number gets from above to it, the node or its jobs. Its first line in `node-start.log` says so. Where that start
+  does not work it goes on as it is. Linux and macOS need none of this. A start outside the tests with no `StarterNumber.KeepIn` beside it fails `StarterNumberGuardTests` unless listed there
+  with why.
 
 ### Stored records
 

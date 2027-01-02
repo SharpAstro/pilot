@@ -281,6 +281,26 @@ public sealed class NodeExitRecordTests : IDisposable
     }
 
     [Fact]
+    public void TheDownCardOfANodeRestartedAfter143SaysWhatGitBashLeaves()
+    {
+        Record().Begin(Facts(pid: 100), null);
+        _clock.Now = T0.AddMinutes(3);
+        var second = new NodeExitRecord(_data, _clock) { WatchdogValue = () => "down=30;exit=143;fast=1" };
+        second.Begin(Facts(pid: 200, at: _clock.Now), null);
+        var state = new NodeState(new InMemoryJournal(), _clock);
+
+        second.RaiseCards(state, _ => { });
+
+        var card = state.Cards(openOnly: true).ShouldHaveSingleItem();
+        card.Kind.ShouldBe(NodeLifecycleLog.DownKind);
+        card.Detail.ShouldNotBeNull().ShouldSatisfyAllConditions(
+            d => d.ShouldContain($"exit code 143 ({NodeWatchdog.SaidOfExit(143)})"),
+            d => d.ShouldContain("Git Bash"),
+            d => d.ShouldContain("node-start.log names what ended with it"),
+            d => d.ShouldNotContain("Nothing in the log"));
+    }
+
+    [Fact]
     public void AStartAfterACleanExitRaisesNoCard()
     {
         var first = Record();

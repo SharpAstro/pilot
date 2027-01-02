@@ -532,6 +532,7 @@ public static class Autostart
             {
                 return false;
             }
+            StarterNumber.KeepIn(process);
             process.StandardInput.Close();
             process.StandardOutput.Close();
             process.StandardError.Close();

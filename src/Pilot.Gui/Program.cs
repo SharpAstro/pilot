@@ -42,6 +42,9 @@ if (linkArgument is not null)
     args = [.. args.Where(a => !ReferenceEquals(a, linkArgument))];
 }
 
+// Whatever started the window keeps its number while it runs (#2299).
+StarterNumber.KeepOwnParent();
+
 if (GuiOptions.Parse(args, out var error, out var isHelp) is not { } options)
 {
     if (isHelp)
@@ -1777,7 +1780,9 @@ if (restarting && Environment.ProcessPath is { } self)
     // The gate first: held, the new window would hand off to this one and leave. The binary at this path is the new one,
     // the node's update having moved the running one aside.
     gate?.Dispose();
-    System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(self, args) { UseShellExecute = false });
+    // This window ends at once, so only its own start can keep its number for the new one (#2299).
+    using var successor = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(self, args) { UseShellExecute = false });
+    StarterNumber.KeepIn(successor);
     Note($"pilot-gui: window closed; started again on {self}.");
     return 0;
 }

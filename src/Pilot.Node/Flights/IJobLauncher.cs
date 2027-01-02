@@ -60,6 +60,12 @@ public interface IJobLauncher
     /// <summary>The process of a job a previous node started, found by its pid and the time it started; one that is gone or taken by another process is not alive.</summary>
     JobProcess Attach(int pid, DateTimeOffset startedAt);
 
+    /// <summary>
+    /// Puts a handle to the starter of a job this node has taken up into its wrapper, so that number stays taken while the job runs (#2299).
+    /// For a job whose node before it put none in; only when the wrapper's start matches the row. The default does nothing.
+    /// </summary>
+    void KeepStarter(int pid, DateTimeOffset startedAt) { }
+
     /// <summary>Ends a job's whole tree through the group Node.Lib made for it, found by name (a Windows job object, a Linux systemd scope), which finds a descendant whose parent already exited.</summary>
     void TerminateJob(string jobId, string logPath, int? pid = null);
 
@@ -109,6 +115,22 @@ public sealed class RealJobLauncher : IJobLauncher
     }
 
     public JobProcess Attach(int pid, DateTimeOffset startedAt) => new(pid, startedAt);
+
+    public void KeepStarter(int pid, DateTimeOffset startedAt)
+    {
+        try
+        {
+            using var wrapper = Process.GetProcessById(pid);
+            if (ProcessIdentity.SameStart(StartOf(wrapper), startedAt))
+            {
+                StarterNumber.KeepParentIn(wrapper);
+            }
+        }
+        catch (ArgumentException)
+        {
+            // Gone already: the watch finds it so.
+        }
+    }
 
     public void TerminateJob(string jobId, string logPath, int? pid = null) => _ = DetachedShell.TerminateJob(jobId, logPath, pid);
 
