@@ -24,6 +24,12 @@ internal sealed record NodeSummary
     /// <summary>Why the encrypted connection to a paired node did not come about (<see cref="SealedRefusedException"/>), as its last try said; null while it is up, and for a node that is merely away.</summary>
     public string? Refused { get; init; }
 
+    /// <summary>Whether it is not on this network and is reached through the relay (#774), so that it shows less and does less; as it was last, while it is down.</summary>
+    public bool ThroughRelay { get; init; }
+
+    /// <summary>Why it is not reached remotely either (<see cref="RemoteWayException"/>), as its last try said; null while it is up, and where this machine has no such way.</summary>
+    public string? NotRemotely { get; init; }
+
     /// <summary>What the node said it is; null until it has.</summary>
     public NodeInfo? Node { get; init; }
 
@@ -131,8 +137,11 @@ internal sealed record FleetLine
     /// <summary>Whether the node says it is in maintenance (its <see cref="NodeInfo.Maintenance"/>): it takes no new flights. For a <see cref="LastKnown"/> node it is the last word, marked <see cref="AsOf"/>; false for one never reached.</summary>
     public bool Maintenance { get; init; }
 
-    /// <summary>Whether the row offers Maintenance on / off: a node this user may command (this window's, or a granted one) and that answers now.</summary>
-    public bool CanSetMaintenance => CanCommand && Connected;
+    /// <summary>Whether the node is connected now, and through the relay (<see cref="NodeSummary.ThroughRelay"/>).</summary>
+    public bool ThroughRelay { get; init; }
+
+    /// <summary>Whether the row offers Maintenance on / off: a node this user may command (this window's, or a granted one) and that answers now. Not remotely, where that is never possible.</summary>
+    public bool CanSetMaintenance => CanCommand && Connected && !ThroughRelay;
 
     /// <summary>The reboot being made ready on this node (its <see cref="NodeInfo.RebootRequest"/>); null with none, and for a node never reached.</summary>
     public RebootRow? Reboot { get; init; }
@@ -141,7 +150,7 @@ internal sealed record FleetLine
     public int LiveSessions { get; init; }
 
     /// <summary>Whether the row offers Prepare to reboot (or the phase's Cancel / Resume): a node this user may command and that answers now.</summary>
-    public bool CanReboot => CanCommand && Connected;
+    public bool CanReboot => CanCommand && Connected && !ThroughRelay;
 
     /// <summary>What the row says of a reboot being made ready, in a line (the phase and how far), or null with none.</summary>
     public string? RebootWord => Reboot is { } r ? $"{RebootBand.PhaseWord(r)}: {r.Saved ?? 0} of {r.Told ?? 0} saved" : null;
@@ -258,7 +267,10 @@ internal sealed record FleetLine
     /// Where the row says the node is reached: <c>ssh me@vm</c> for a node over SSH, else where it was proved, and for one that is nowhere on record that there is no address of it.
     /// <see cref="Where"/> stays the key that commands and presses are found by.
     /// </summary>
-    public string WhereWords => Via is { } target ? $"ssh {target}" : At ?? (Held && !NodeClient.IsAddress(Where) ? "no address known" : Where);
+    public string WhereWords => ThroughRelay ? RemoteWord : Via is { } target ? $"ssh {target}" : At ?? (Held && !NodeClient.IsAddress(Where) ? "no address known" : Where);
+
+    /// <summary>Where a node is said to be that is connected through the relay: no address, as it has none here.</summary>
+    public const string RemoteWord = "connected remotely";
 
     /// <summary>The words of a tunnel that is not up, <c>tunnel down since 10:12: Connection refused</c> or <c>no node at the far end since 10:12</c>; null for an up or a starting tunnel and for a node not over SSH.</summary>
     public static string? TunnelWords(TunnelRow? tunnel) => tunnel switch
@@ -338,7 +350,7 @@ internal sealed record FleetLine
             CanCommand = canCommand,
             Machine = summary.Node is { } node ? (node.MachinePrefix.Length > 0 ? $"{node.MachinePrefix} · {node.MachineName}" : node.MachineName) : calledHere ?? ssh?.Name ?? where,
             State = summary.Connected ? "live"
-                : lastKnown ? $"last heard {(summary.DownSince is { } since ? since.ToLocalTime().ToString("HH:mm") : "earlier")} ({tunnelWords ?? summary.Refused ?? $"restarting or unreachable; retrying{(summary.RetryEvery is { } every ? $" every {every.TotalSeconds:0} s" : "")}"})"
+                : lastKnown ? $"last heard {(summary.DownSince is { } since ? since.ToLocalTime().ToString("HH:mm") : "earlier")} ({tunnelWords ?? summary.Refused ?? summary.NotRemotely ?? $"restarting or unreachable; retrying{(summary.RetryEvery is { } every ? $" every {every.TotalSeconds:0} s" : "")}"})"
                 : tunnelWords is not null ? tunnelWords
                 : summary.Status.StartsWith("waiting", StringComparison.Ordinal) ? "no answer yet: " + summary.Status : summary.Status.Replace($"no node on {summary.At ?? where}: ", ""),
             Via = ssh?.Target,
@@ -346,6 +358,7 @@ internal sealed record FleetLine
             LastKnown = lastKnown,
             LastHeard = lastKnown ? summary.DownSince : null,
             Connected = summary.Connected,
+            ThroughRelay = summary is { Connected: true, ThroughRelay: true },
             NeverReached = !summary.Connected && summary.Node is null,
             Held = canCommand && !here,
             Refused = summary.Refused,
@@ -362,13 +375,14 @@ internal sealed record FleetLine
             Commands = (summary.Connected || lastKnown) ? Pilot.Contracts.CommandTimingRow.Slowest(summary.Node?.CommandTimings) : null,
             Labels = (summary.Connected || lastKnown) && summary.Node?.Labels is { } labels ? labels : [],
             Taints = (summary.Connected || lastKnown) && summary.Node?.Taints is { } taints ? taints : [],
-            Account = summary.Account ?? (summary.Connected || lastKnown ? "account unknown" : "—"),
+            Account = summary.Account ?? (!summary.Connected && !lastKnown ? "—" : summary.ThroughRelay ? "account not shown remotely" : "account unknown"),
             Usage = summary.Usage ?? "",
             // A node heard and quiet keeps its last words (dimmed, dated); one never heard has none, and its dashes say so.
             Sessions = !summary.Connected && !lastKnown ? "—" : summary.WaitingOnYou > 0 ? $"{summary.LiveSessions} live · {summary.WaitingOnYou} waiting on you" : $"{summary.LiveSessions} live",
             WaitingOnYou = summary.Connected ? summary.WaitingOnYou : 0,
             Flights = !summary.Connected && !lastKnown ? "—" : (summary.Places.Text() is { Length: > 0 } placed ? placed : "none in the air") + (summary.LegWait is { } wait ? $" · {wait}" : ""),
-            Jobs = !summary.Connected && !lastKnown ? "—" : Counted("none", (summary.JobsRunning, "running"), (summary.JobsQueued, "queued")),
+            // Remotely only this machine's own jobs are told of, so none of those is no word on the rest.
+            Jobs = !summary.Connected && !lastKnown ? "—" : Counted(summary.ThroughRelay ? "—" : "none", (summary.JobsRunning, "running"), (summary.JobsQueued, "queued")),
             JobHolder = summary.Connected || lastKnown ? summary.JobHolder : null,
             JobFailing = summary.Connected || lastKnown ? summary.JobFailing : null,
             Rings = summary.Connected || lastKnown ? summary.Rings : 0,

@@ -51,14 +51,21 @@ public static partial class NodeApp
                 return No(StatusCodes.Status412PreconditionFailed, $"{context.RequestServices.GetRequiredService<NodeOptions>().Machine} is not signed in, or not registered with the relay");
             }
             using var either = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted, lifetime.ApplicationStopping);
-            await using var call = await caller.OpenAsync(peer, PlainText.Line(name ?? "the other computer", 60), either.Token);
-            if (call.Connection is null)
+            try
             {
-                return No(StatusCodes.Status502BadGateway, call.Why ?? "it did not come about");
+                await using var call = await caller.OpenAsync(peer, PlainText.Line(name ?? "the other computer", 60), either.Token);
+                if (call.Connection is null)
+                {
+                    return No(StatusCodes.Status502BadGateway, call.Why ?? "it did not come about");
+                }
+                context.Response.Headers.Upgrade = NodeWire.RemoteToProtocol;
+                await using var program = await upgrade.UpgradeAsync();
+                await caller.PassOnAsync(call, program, either.Token);
             }
-            context.Response.Headers.Upgrade = NodeWire.RemoteToProtocol;
-            await using var program = await upgrade.UpgradeAsync();
-            await caller.PassOnAsync(call, program, either.Token);
+            catch (OperationCanceledException) when (either.IsCancellationRequested)
+            {
+                // It was found on this network meanwhile, or the program is gone.
+            }
             return Results.Empty;
 
             static IResult No(int status, string why) =>

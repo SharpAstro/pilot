@@ -327,6 +327,10 @@ internal sealed class DesignReads(NodeClient? client, string who, Action redraw)
         {
             return new NodeDesigns(keep, DesignNodeReads.NoGrant(node), null);
         }
+        if (node.Remote)
+        {
+            return new NodeDesigns(keep, DesignNodeReads.NotRemotely(node), null);
+        }
         ResponseEnvelope<CommandResult> answer;
         try
         {
@@ -600,6 +604,8 @@ internal static class DesignNodeReads
     public static string Refused(NodeMark node) => $"{node.Name} no longer lets this machine in: pair with {node.Name} again to read its designs";
 
     public static string TooOld(NodeMark node) => $"{node.Name} has to be updated: it does not know this command of designs";
+
+    public static string NotRemotely(NodeMark node) => $"{node.Name} is connected remotely, and shows its designs only on the same network";
 
     public static string NotAnswering(NodeMark node, string? why) => $"{node.Name} did not answer{(string.IsNullOrWhiteSpace(why) ? "" : $": {why}")}";
 

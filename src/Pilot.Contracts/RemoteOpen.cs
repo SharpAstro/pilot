@@ -18,6 +18,11 @@ public static class RemoteOpen
         Verbs.Tell, Verbs.CardShow, Verbs.Answer, Verbs.Dismiss, Verbs.Run, Verbs.CancelJob, Verbs.Merge, Verbs.Land, Verbs.RerunChecks, Verbs.Update, Verbs.RestartNode,
     };
 
+    /// <summary>
+    /// The way (<see cref="CommandResult.Way"/>) of a command that is not done yet, as the person is asked about it first. <see cref="CommandResult.Waiting"/> says where and until when.
+    /// </summary>
+    public const string WaitsForApproval = "approval";
+
     /// <summary>Whether a request for <paramref name="path"/> may be made. What a command asks for is in its body, and is looked at where that is written (<see cref="Commands"/>).</summary>
     public static bool Takes(HttpMethod method, string path) =>
         method == HttpMethod.Get ? Routes.Any(route => IsOf(route, path)) : method == HttpMethod.Post && path == NodeWire.CommandsRoute;

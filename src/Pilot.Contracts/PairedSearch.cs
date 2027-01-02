@@ -151,7 +151,7 @@ internal static class PairedSearch
             {
                 System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(here!);
             }
-            throw new RemoteWayException($"{name} is not on this network, and cannot be reached remotely: {remotely.Message}", here);
+            throw new RemoteWayException($"{name} is not on this network, and cannot be reached remotely: {remotely.Message}", here) { Remotely = remotely.Message };
         }
         finally
         {

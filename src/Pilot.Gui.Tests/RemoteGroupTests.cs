@@ -107,6 +107,15 @@ public sealed class RemoteGroupTests : IDisposable
         public void Dispose() => Renderer.Dispose();
     }
 
+    [Fact]
+    public async Task WhoeverOnlyWantsToConnectFromHereIsToldThatTheSwitchIsNotForThat()
+    {
+        (await ShowAsync(Off)).Words().ShouldContain("To connect from this computer to your others, steps 1 and 2 are enough");
+        // A device to connect to this computer is what is left then, and nothing that this computer needs.
+        (await ShowAsync(Off with { Steps = [SignedIn, Registered, AtFirst[2]] })).Words().ShouldContain("This computer can connect to your others remotely That works with the switch off.");
+        (await ShowAsync(On)).Words().ShouldNotContain("your others");
+    }
+
     private async Task<Shown> ShowAsync(RemotePage page, int width = 1280, int height = 860, bool night = false, bool desktop = true)
     {
         var renderer = new RgbaImageRenderer((uint)width, (uint)height);

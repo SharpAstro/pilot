@@ -47,6 +47,54 @@ public sealed class RemoteCallerTests
     }
 
     [Fact]
+    public async Task TheLiveViewIsPackedOnTheWay()
+    {
+        await using var world = await RemoteWorld.StartAsync();
+        await using var away = await AwayComputer.StartAsync(world);
+        await world.WaitsAsync();
+        for (var i = 0; i < 100; i++)
+        {
+            world.Node.State.RaiseCard(CardBin.ForYou, "a-kind", $"flight/TIA{i}", $"Which name for release {i}?", detail: string.Join(' ', Enumerable.Repeat("The name is on the website too.", 20)));
+        }
+
+        await using var live = await away.Window().OpenEventsAsync(null, null, Ct, scope: SnapshotScopes.InPlay, client: ClientKinds.Gui);
+        (await live.ReadAsync(Ct)).ShouldBeOfType<SnapshotEvent>().Cards.Length.ShouldBe(100);
+
+        // 60 KB of details alone.
+        world.Relay.Passed.Length.ShouldBeLessThan(30_000);
+    }
+
+    [Fact]
+    public async Task OnlyProgramsOfThisComputerMayHaveItConnect()
+    {
+        await using var world = await RemoteWorld.StartAsync();
+        await using var away = await AwayComputer.StartAsync(world);
+        // A computer that is paired with the one at home and on its network, and would have that one connect to somebody.
+        using var paired = new PairedTestMachine();
+        await paired.PairWithAsync(world.Node, "SE1");
+        using var handler = new SocketsHttpHandler
+        {
+            ConnectCallback = async (_, cancellationToken) =>
+            {
+                var socket = new System.Net.Sockets.TcpClient();
+                await socket.ConnectAsync(System.Net.IPAddress.Loopback, world.Node.Options.LanPort, cancellationToken);
+                return await SealedConnection.AskAsync(socket.GetStream(), await paired.Keys.ReadOrMakeAsync(cancellationToken), away.Home, "DU1", cancellationToken);
+            },
+        };
+        using var http = new HttpClient(handler);
+
+        using var node = await http.GetAsync($"http://du1{NodeWire.NodeRoute}", Ct);
+        using var ask = new HttpRequestMessage(HttpMethod.Get, $"http://du1{NodeWire.RemoteToRequest(away.Home, "DU1")}");
+        ask.Headers.Connection.Add("Upgrade");
+        ask.Headers.Upgrade.Add(new System.Net.Http.Headers.ProductHeaderValue(NodeWire.RemoteToProtocol));
+        using var answer = await http.SendAsync(ask, Ct);
+
+        ((int)node.StatusCode, (int)answer.StatusCode).ShouldBe((200, 403));
+        (await answer.Content.ReadAsStringAsync(Ct)).ShouldContain(NodeWire.HereOnly);
+        world.Relay.Asked.ShouldBeEmpty();
+    }
+
+    [Fact]
     public async Task OnTheSameNetworkItGoesThereDirectlyAndTheRelayIsNotAsked()
     {
         await using var world = await RemoteWorld.StartAsync();

@@ -831,6 +831,11 @@ public sealed class NodeClient : IDisposable
         var socket = new ClientWebSocket();
         // Without this a refusal's status is only in the words of the exception.
         socket.Options.CollectHttpResponseDetails = true;
+        if (_hasRemoteWay)
+        {
+            // Taken up by a node that is reached remotely, where the first copy of some MB may go over a phone. On one network it is not worth the work.
+            socket.Options.DangerousDeflateOptions = new WebSocketDeflateOptions();
+        }
         if (keepAlive is { } every)
         {
             socket.Options.KeepAliveInterval = every;

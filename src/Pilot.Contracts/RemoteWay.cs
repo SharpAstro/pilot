@@ -10,6 +10,9 @@ namespace Pilot.Contracts;
 /// <summary>Why a paired machine that is not on this network cannot be reached remotely either, in words for the person.</summary>
 public sealed class RemoteWayException(string message, Exception? inner = null) : IOException(message, inner)
 {
+    /// <summary>The part of the message that is about the remote connection alone, for who says by themselves which machine it is about and that it is not on this network.</summary>
+    public string Remotely { get; init; } = message;
+
     /// <summary>The one <paramref name="ex"/> was caused by, or null: HTTP and a web socket each wrap what ended their connection in an exception of their own.</summary>
     public static RemoteWayException? In(Exception? ex)
     {

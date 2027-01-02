@@ -70,6 +70,9 @@ internal sealed class AwayComputer : IAsyncDisposable
         return client;
     }
 
+    /// <summary>The file with what it holds for the node at home, once it has a window (<see cref="Window"/>).</summary>
+    public string Held => _machine.Held;
+
     /// <summary>The address of the node at home, for a computer that is there too.</summary>
     public string AtHome => $"127.0.0.1:{_world.Node.Options.LanPort}";
 

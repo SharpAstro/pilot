@@ -115,6 +115,7 @@ internal sealed partial class SettingsView<TSurface>
             }
             if (!page.On)
             {
+                add(Part.Row, OutwardLine(page), ["connect from this computer", "to your other computers"]);
                 return;
             }
         }
@@ -149,6 +150,15 @@ internal sealed partial class SettingsView<TSurface>
         {
             add(Part.Row, AuditRow(entry, now, whole: false), [entry.What, entry.Why, entry.Device]);
         }
+    }
+
+    // The other way round needs no switch: this computer connects to the others with the first two steps done. Said while the switch is off, as somebody who only wants that would else look for what to switch on.
+    private Layout.Node OutwardLine(RemotePage page)
+    {
+        var first = page.Steps.TakeWhile(s => s.Key is SignInKeys.Check or RemoteKeys.Access).ToArray();
+        return first.All(s => s.Ok)
+            ? Framed(StateLine(Layout.IconKind.Success, Ok, "This computer can connect to your others remotely", "That works with the switch off. They have to allow remote connections themselves.", button: null), Palette.Current.CardBorder)
+            : Framed(StateLine(Layout.IconKind.Info, Dim, "To connect from this computer to your others, steps 1 and 2 are enough", "The switch is for the other way round.", button: null), Palette.Current.CardBorder);
     }
 
     // The switch: locked while something is still to do before it can be turned on, and never when it is on.

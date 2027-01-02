@@ -60,11 +60,12 @@ internal static class DashboardCommands
 
     /// <summary>
     /// The node's refusal of what it answered, in its words; null when it took it. A press goes through <c>Presses</c>, which says
-    /// working at once and then this, where the button was pressed.
+    /// working at once and then this, where the button was pressed. What waits for the person's approval on a computer that is connected remotely (#774) is said in the same place: it is not done either.
     /// </summary>
     public static string? RefusalOf(ResponseEnvelope<Pilot.Contracts.CommandResult> envelope) =>
         !envelope.Success ? (string.IsNullOrEmpty(envelope.Error) ? "the node gave no reason" : envelope.Error)
         : envelope.Response is { Ok: false } answer ? (string.IsNullOrEmpty(answer.Error) ? "the node gave no reason" : answer.Error)
+        : envelope.Response is { Way: RemoteOpen.WaitsForApproval, Waiting: { Length: > 0 } waits } ? waits
         : null;
 
     /// <summary>
