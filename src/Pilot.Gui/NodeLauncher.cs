@@ -62,6 +62,7 @@ internal static class NodeLauncher
         }
 
         using var node = DetachedProcess.Start(binary, ["--node-socket", socketPath], PathFolder.Of(binary), new Dictionary<string, string?>());
+        StarterNumber.KeepIn(node.Process);
         var until = DateTimeOffset.UtcNow + ReadyBudget;
         while (DateTimeOffset.UtcNow < until)
         {

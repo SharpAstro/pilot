@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using Node.Lib.Processes;
+using Pilot.Contracts;
 using SharpAstro.AppShell;
 
 namespace Pilot.Gui;
@@ -49,6 +50,7 @@ internal sealed partial class GuiCatDesk : Pilot.Ui.ICatDesk
         try
         {
             using var cat = DetachedProcess.Start(binary, [], AppContext.BaseDirectory, new Dictionary<string, string?>());
+            StarterNumber.KeepIn(cat.Process);
             // Started is not running: given a moment to take its gate, on a deadline, so the page's next probe has the answer.
             var until = DateTimeOffset.UtcNow + ReadyBudget;
             while (DateTimeOffset.UtcNow < until && !cancellationToken.IsCancellationRequested)

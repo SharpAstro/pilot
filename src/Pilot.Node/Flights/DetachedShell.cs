@@ -17,10 +17,10 @@ namespace Pilot.Node.Flights;
 public sealed class DetachedShell : IDisposable
 {
     private readonly string[] _files;
-    private readonly Func<DetachedProcess> _start;
+    private readonly Func<nint, DetachedProcess> _start;
     private DetachedProcess? _started;
 
-    private DetachedShell(string[] files, string shell, Func<DetachedProcess> start)
+    private DetachedShell(string[] files, string shell, Func<nint, DetachedProcess> start)
     {
         _files = files;
         Shell = shell;
@@ -32,6 +32,9 @@ public sealed class DetachedShell : IDisposable
     /// <c>pwsh</c>, <c>git-bash &lt;path&gt;</c> on Windows, the shell the wrapper runs under on Linux (<c>/bin/bash</c>, else <c>/bin/sh</c>).
     /// </summary>
     public string Shell { get; }
+
+    /// <summary>The process whose number the job keeps taken (Windows, #2299), as a handle the caller holds: 0 is this process. A test names a stand-in.</summary>
+    internal nint Starter { get; set; }
 
     /// <summary>The script files a Windows job runs from (the .ps1 first, then any .sh a bash line is written to): deleted on <see cref="Dispose"/>, and by the wrapper when it ends.</summary>
     public IReadOnlyList<string> Scripts => _files;
@@ -51,7 +54,7 @@ public sealed class DetachedShell : IDisposable
     {
         if (!OperatingSystem.IsWindows())
         {
-            return new DetachedShell([], UnixShell(), () => StartUnix(jobId, command, cwd, logPath, exitPath, priority, extra, notice, loop, reviewed));
+            return new DetachedShell([], UnixShell(), _ => StartUnix(jobId, command, cwd, logPath, exitPath, priority, extra, notice, loop, reviewed));
         }
         var inner = Path.ChangeExtension(logPath, ".ps1");
         var outer = WrapperOf(inner);
@@ -83,7 +86,7 @@ public sealed class DetachedShell : IDisposable
             }
         }
         File.WriteAllText(outer, WindowsWrapper(inner, outer, exitPath, extra, loop, condition, ScriptPin.Any(reviewed)), utf8);
-        return new DetachedShell([.. files], shell, () => StartWindows(outer, cwd, jobId, logPath, priority));
+        return new DetachedShell([.. files], shell, starter => StartWindows(outer, cwd, jobId, logPath, priority, starter));
     }
 
     /// <summary>The wrapper script beside a job's own <paramref name="script"/>.</summary>
@@ -109,7 +112,7 @@ public sealed class DetachedShell : IDisposable
     /// </summary>
     public Process Start()
     {
-        _started = _start();
+        _started = _start(Starter);
         return _started.Process ?? throw new InvalidOperationException("the job's process could not be opened");
     }
 
@@ -283,7 +286,7 @@ public sealed class DetachedShell : IDisposable
     /// <summary>A job's group by the name <see cref="TerminateJob"/> ends it by: its members and the CPU time it has used.</summary>
     internal static DetachedGroupMembers ReadGroup(string jobId, string logPath, int? pid = null) => DetachedProcess.ReadGroup(JobName(jobId, logPath), pid);
 
-    private static DetachedProcess StartWindows(string outer, string cwd, string jobId, string logPath, JobPriority priority)
+    private static DetachedProcess StartWindows(string outer, string cwd, string jobId, string logPath, JobPriority priority, nint starter)
     {
         string[] args = ["-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", outer];
         var observed = new ProcessStartInfo("pwsh") { WorkingDirectory = cwd };
@@ -296,6 +299,8 @@ public sealed class DetachedShell : IDisposable
         File.WriteAllBytes(logPath, []);
         // The wrapper sets the build environment itself, so the change set is empty.
         var started = DetachedProcess.Start("pwsh", args, cwd, new Dictionary<string, string?>(), OptionsOf(jobId, logPath, priority));
+        // The wrapper keeps the starter's number taken while it runs (#2299).
+        StarterNumber.KeepIn(started.Process, starter);
         // A job no restarted node could end by name never runs: the group is what ends its tree. A priority or breakaway
         // that did not hold does not fail the start.
         var group = started.Report.Of(DetachedHold.Group);

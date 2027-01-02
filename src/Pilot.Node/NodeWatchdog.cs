@@ -279,6 +279,8 @@ internal static class WatchdogCommand
 {
     public static async Task<int> RunAsync(string nodePath, IReadOnlyList<string> nodeArgs, string socketPath, string dataFolder, CancellationToken cancellationToken)
     {
+        // Whatever started the watchdog keeps its number while it runs (#2299).
+        StarterNumber.KeepOwnParent();
         // Where the Run value is the entry (Windows), its removal ends the watchdog; elsewhere nothing but the token does.
         var host = new RealWatchdogHost(nodePath, nodeArgs, socketPath, dataFolder, () => !OperatingSystem.IsWindows() || Autostart.Entry() is not null);
         host.Say($"watchdog: started as pid {Environment.ProcessId} for {nodePath} {string.Join(' ', nodeArgs)}");
@@ -374,6 +376,7 @@ internal class RealWatchdogHost(string nodePath, IReadOnlyList<string> nodeArgs,
             }
             ProcessStarts.Observe("node", start);
             var process = Process.Start(start);
+            StarterNumber.KeepIn(process);
             if (process is null)
             {
                 return null;
@@ -410,6 +413,8 @@ internal static class BreakawayStart
         {
             return false;
         }
+        // While the child's handle is still held: it keeps this process's number taken while it runs (#2299).
+        StarterNumber.KeepIn(info.Process);
         Win32ProcessStart.CloseHandle(info.Thread);
         Win32ProcessStart.CloseHandle(info.Process);
         pid = (int)info.ProcessId;

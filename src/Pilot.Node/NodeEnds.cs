@@ -172,9 +172,7 @@ internal static class NodeEnds
     {
         if (OperatingSystem.IsWindows())
         {
-            var info = new nint[6];
-            using var self = Process.GetCurrentProcess();
-            return NtQueryInformationProcess(self.Handle, 0, info, info.Length * nint.Size, out _) == 0 ? (int)info[5] : null;
+            return Pilot.Contracts.StarterNumber.OwnParentPid();
         }
         if (OperatingSystem.IsLinux())
         {
@@ -185,9 +183,6 @@ internal static class NodeEnds
         }
         return null;
     }
-
-    [DllImport("ntdll.dll")]
-    private static extern int NtQueryInformationProcess(nint process, int infoClass, nint[] info, int length, out int returned);
 
     /// <summary>The wording of a kill-on-close job; <see cref="NodeExitRecord"/> compares the record's job text with it instead of matching prose.</summary>
     internal const string KillOnCloseText = "in a job object that kills its processes when the job closes";

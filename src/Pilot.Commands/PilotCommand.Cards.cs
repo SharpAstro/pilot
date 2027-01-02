@@ -146,6 +146,7 @@ public static partial class PilotCommand
         var start = OperatingSystem.IsWindows() ? new System.Diagnostics.ProcessStartInfo(link) { UseShellExecute = true }
             : new System.Diagnostics.ProcessStartInfo(OperatingSystem.IsMacOS() ? "open" : "xdg-open") { ArgumentList = { link } };
         using var process = System.Diagnostics.Process.Start(start);
+        StarterNumber.KeepIn(process);
         return Task.CompletedTask;
     }
 

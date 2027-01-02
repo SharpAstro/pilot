@@ -228,6 +228,8 @@ public sealed class NodeRestarter(IHostApplicationLifetime lifetime, ILogger<Nod
                 start.ArgumentList.Add(own[i]);
             }
             using var process = Process.Start(start);
+            // The successor keeps this node's number taken while it runs (#2299).
+            StarterNumber.KeepIn(process);
             return process is not null;
         }
         catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or IOException or InvalidOperationException)
