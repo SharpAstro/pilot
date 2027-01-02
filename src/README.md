@@ -202,6 +202,14 @@ curl --unix-socket <path> http://localhost/api/v1/node
   session, an assistant and a LAN grant, and a node with no interactive desktop offers no button and says why. The install and a
   repo's setup never run it. `NodeWatchdogTests` and `CrashDumpsSetupTests` prove it on fakes; the watchdog's one Integration test kills a sleeping stand-in and sees a new one
   within a minute. The live run (kill pilot-node by hand, see it back and the card) is the controller's.
+- **A starter's number stays taken (#2299):** on Windows, Git Bash's `kill` and `timeout` pick a process tree by parent number
+  alone and end it with code 143. A number freed by an ended process and handed to a stranger would make what that process
+  started look like the stranger's, so a timeout in another session could end a node, its jobs or the window. So whatever
+  outlives its starter holds the starter's number while it runs (`StarterNumber`): Windows hands no number on while a handle to
+  its process is open. The starter puts a handle to itself into the child; a node, the watchdog and the window also hold their
+  own parent's, and a node taking up a running job puts its wrapper's parent into the wrapper. Linux and macOS need none of
+  this. A start outside the tests with no `StarterNumber.KeepIn` beside it fails `StarterNumberGuardTests` unless listed there
+  with why.
 
 ### Stored records
 
