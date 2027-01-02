@@ -71,6 +71,49 @@ public sealed class RemoteRequestTests
     }
 
     [Fact]
+    public async Task APageThatIsOpenHasOneLineAndAnotherEveryTenMinutes()
+    {
+        var time = new RemoteTime(DateTimeOffset.UtcNow);
+        await using var world = await RemoteWorld.StartAsync(time: time);
+        var device = await world.PairAsync("LE1");
+        using (var page = await device.ConnectAsync())
+        {
+            // The chat asks for what came after, every two seconds.
+            for (var i = 0; i <= 300; i++)
+            {
+                (await page.SeeAsync($"{NodeWire.ChatRoute}?after={i}")).Status.ShouldBe(200);
+                time.Pass(TimeSpan.FromSeconds(2));
+            }
+            // What else is read has a line too.
+            (await page.SeeAsync(NodeWire.SessionsRoute)).Status.ShouldBe(200);
+        }
+        // How much was asked for is in the line of the end.
+        await world.AuditSaysAsync("302 requests");
+
+        // The same over another connection has its own.
+        using var next = await device.ConnectAsync();
+        (await next.SeeAsync(NodeWire.ChatRoute)).Status.ShouldBe(200);
+
+        string[] Reads() => [.. world.Audit.Where(line => !line.Contains("onnected", StringComparison.Ordinal) && !line.StartsWith('-'))];
+        const string Chat = "LE1: Read the chat with the watchtower (allowed)";
+        Reads().ShouldBe([Chat, Chat, "LE1: Viewed the sessions (allowed)", Chat]);
+    }
+
+    [Fact]
+    public async Task WhatIsReadInVainHasALineEachTime()
+    {
+        await using var world = await RemoteWorld.StartAsync();
+        using var client = await (await world.PairAsync("LE1")).ConnectAsync();
+
+        for (var i = 0; i < 3; i++)
+        {
+            (await client.SeeAsync(NodeWire.JobsRoute + "/none")).Status.ShouldBe(404);
+        }
+
+        world.Audit.Count(line => line.StartsWith("LE1: Viewed a job of its own (refused, answered with 404", StringComparison.Ordinal)).ShouldBe(3, string.Join('\n', world.Audit));
+    }
+
+    [Fact]
     public async Task TheNodeSaysWhichItIsAndNothingOfThisMachine()
     {
         await using var world = await RemoteWorld.StartAsync();

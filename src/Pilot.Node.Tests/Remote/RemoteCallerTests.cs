@@ -2,6 +2,7 @@ using LAN.Lib;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
+using Pilot.Commands;
 using Pilot.Contracts;
 using Pilot.Node.Remote;
 using Shouldly;
@@ -127,8 +128,35 @@ public sealed class RemoteCallerTests
         var agents = await window.SendAsync(Read(world, "Something else") with { Agent = true }, Ct);
         agents.Error.ShouldBe("DU1 is connected remotely, and then only a person may command it");
 
-        // Each time it was only asked whether it is still connected remotely.
-        world.Audit[lines..].ShouldBe(Enumerable.Repeat("LE1: Asked which computer this is (allowed)", 3));
+        world.Audit.Length.ShouldBe(lines);
+    }
+
+    [Fact]
+    public async Task ATranscriptIsAskedForOnceAndSaysWhy()
+    {
+        await using var world = await RemoteWorld.StartAsync();
+        await using var away = await AwayComputer.StartAsync(world);
+        await world.WaitsAsync();
+        var window = away.Window();
+        await window.GetNodeAsync(Ct);
+
+        var closed = await Should.ThrowAsync<ClosedRemotelyException>(() => window.ReadTranscriptAsync("aaaa1111", -1, Ct));
+
+        closed.Message.ShouldBe("DU1 is connected remotely, and this works only on the same network");
+    }
+
+    [Fact]
+    public async Task ThisComputerSaysWhetherItCanConnectRemotely()
+    {
+        await using var world = await RemoteWorld.StartAsync(on: false);
+        await using var away = await AwayComputer.StartAsync(world);
+        await using var not = await AwayComputer.StartAsync(world, name: "SE1", isSetUp: false);
+
+        (await new OwnNodeWay(away.Node.SocketPath).IsSetUpAsync(Ct)).ShouldBeTrue();
+        (await new OwnNodeWay(not.Node.SocketPath).IsSetUpAsync(Ct)).ShouldBeFalse();
+        // No node runs there.
+        (await new OwnNodeWay(Path.Combine(away.Node.Folder, "none.sock")).IsSetUpAsync(Ct)).ShouldBeFalse();
+        world.Relay.Asked.ShouldBeEmpty();
     }
 
     [Fact]
@@ -258,6 +286,30 @@ public sealed class RemoteCallerTests
     }
 
     [Fact]
+    public async Task AtHomeAgainItIsFoundThoughItHasAnotherAddressNow()
+    {
+        await using var world = await RemoteWorld.StartAsync();
+        await using var away = await AwayComputer.StartAsync(world);
+        await world.WaitsAsync();
+        var (network, heard) = ("the office", Array.Empty<LanPeer>());
+        var window = away.Window(hears: async cancellationToken =>
+        {
+            // It announces itself once a second.
+            await Task.Delay(TimeSpan.FromSeconds(1), cancellationToken);
+            return heard;
+        }, network: () => network);
+        await window.GetNodeAsync(Ct);
+        window.IsThroughRelay.ShouldBeTrue();
+
+        (network, heard) = ("at home", [away.HomeAnnounced]);
+        away.Wake.Change();
+        await world.WaitsAsync();
+
+        await window.GetNodeAsync(Ct);
+        (window.IsThroughRelay, window.SocketPath).ShouldBe((false, away.AtHome));
+    }
+
+    [Fact]
     public async Task WhatNobodyCanBeAskedForSaysWhyAndNotThatItIsConnected()
     {
         await using var world = await RemoteWorld.StartAsync();
@@ -319,6 +371,15 @@ public sealed class RemoteCallerTests
         open.Where(route => route.What == RemoteGate.Commands).Select(route => route.Route).ShouldBe([NodeWire.CommandsRoute]);
         RemoteRules.Approvable.ShouldBeSubsetOf(RemoteOpen.Commands);
     }
+
+    // The command line reads this before it reads the rest, to ask the node that was named for a remote connection.
+    [Theory]
+    [InlineData("nodes", null)]
+    [InlineData("--node-socket a.sock nodes", "a.sock")]
+    [InlineData("nodes --node-socket=b.sock", "b.sock")]
+    [InlineData("run -- tool --node-socket c.sock", null)]
+    [InlineData("nodes --node-socket", null)]
+    public void TheNodeSocketThatIsNamedIsTheOneAsked(string line, string? socket) => NodeTargets.NamedSocket(line.Split(' ')).ShouldBe(socket);
 
     [Theory]
     [InlineData("GET", "/api/v1/node", true)]

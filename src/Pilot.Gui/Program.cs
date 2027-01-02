@@ -549,8 +549,7 @@ if (feed is not null && client is not null && clients is not null)
     {
         // Read from the node the open session runs on, with the grant saved for it.
         var reader = clients.For(view.Transcript.Node, command: false) ?? throw new InvalidOperationException("no client reads the node this session runs on");
-        var envelope = await reader.GetTranscriptAsync(rowId, after, ct, agent);
-        return envelope is { Success: true, Response: { } page } ? page : throw new InvalidOperationException(envelope.Error);
+        return await reader.ReadTranscriptAsync(rowId, after, ct, agent);
     };
     view.Transcript.Changed = Redraw;
     // The attachments the pages show: each copy fetched from the node its flight or session is on (reading needs no grant

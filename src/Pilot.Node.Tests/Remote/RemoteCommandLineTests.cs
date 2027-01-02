@@ -83,6 +83,21 @@ public sealed class RemoteCommandLineTests : IDisposable
         ]);
     }
 
+    // The same computer before it is signed in or registered: nothing of this is there for it.
+    [Fact]
+    public async Task AComputerThatIsNotSetUpForItAnswersAsBeforeForOneWithNoAddress()
+    {
+        await using var world = await RemoteWorld.StartAsync();
+        await using var away = await AwayComputer.StartAsync(world, isSetUp: false);
+        away.Window();
+
+        var (exit, said) = await TypeAsync(away, "--node", "DU1", "cards");
+
+        exit.ShouldBe(2, said);
+        said.ShouldContain("no node named DU1 announced itself on the LAN");
+        world.Relay.Asked.ShouldBeEmpty();
+    }
+
     [Fact]
     public async Task WhyItIsNotReachedStandsInTheList()
     {

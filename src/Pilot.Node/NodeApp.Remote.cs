@@ -38,6 +38,11 @@ public static partial class NodeApp
         // The other way round: a window or the command line of this machine is connected to another one (RemoteCaller).
         app.MapGet(NodeWire.RemoteToRoute, async (string? node, string? name, HttpContext context, RemoteCaller caller, IHostApplicationLifetime lifetime) =>
         {
+            // Before the rest: a program asks without an upgrade whether this computer is set up for it at all (OwnNodeWay).
+            if (!caller.IsSetUp)
+            {
+                return No(StatusCodes.Status412PreconditionFailed, $"{context.RequestServices.GetRequiredService<NodeOptions>().Machine} is not signed in, or not registered with the relay");
+            }
             if (context.Features.Get<IHttpUpgradeFeature>() is not { IsUpgradableRequest: true } upgrade)
             {
                 return No(StatusCodes.Status426UpgradeRequired, $"this is asked for as an upgrade to {NodeWire.RemoteToProtocol}");
@@ -45,10 +50,6 @@ public static partial class NodeApp
             if (node is null || !LanPeerKey.TryParse(node, out var peer))
             {
                 return No(StatusCodes.Status400BadRequest, "node is the key of the other computer");
-            }
-            if (!caller.IsSetUp)
-            {
-                return No(StatusCodes.Status412PreconditionFailed, $"{context.RequestServices.GetRequiredService<NodeOptions>().Machine} is not signed in, or not registered with the relay");
             }
             using var either = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted, lifetime.ApplicationStopping);
             try

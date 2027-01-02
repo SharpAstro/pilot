@@ -561,8 +561,11 @@ internal sealed class RemoteAccess : IDisposable
         !_lan.IsPaired(peer.Key) ? $"it is not paired with {_options.Machine} any more" : Barred(peer.Key, peer.Name);
 
     /// <summary>What becomes of a request (<see cref="Enter"/>): why it is refused, with its HTTP status and whether the connection ends with it; or the number of its line in the audit log.</summary>
-    /// <param name="No">0 for a command's, whose line is written once it is read (<see cref="Take"/>).</param>
+    /// <param name="No">0 for a command's, whose line is written once it is read (<see cref="Take"/>), and <see cref="InTheLineBefore"/> for what is only read again.</param>
     public readonly record struct Entered(string? Refused, int Status = 0, bool Ends = false, long No = 0);
+
+    /// <summary>In place of a line's number: the same was read over the same connection before, and the line of that stands for this too (<see cref="RemotePeer.LineStandsFor"/>).</summary>
+    private const long InTheLineBefore = -1;
 
     /// <summary>Looks at a request before anything else does. Whatever comes of that is in the audit log when this returns, and so is a request that goes on.</summary>
     public Entered Enter(RemotePeer peer, HttpContext context)
@@ -587,15 +590,30 @@ internal sealed class RemoteAccess : IDisposable
             TryWrite(Asked(peer, sent, sent) with { Result = RemoteAuditResults.Refused, Why = NotOpen });
             return new Entered(NotOpen, StatusCodes.Status403Forbidden);
         }
+        var read = ReadOf(context);
+        if (read is not null && peer.HasLineFor(read, _time))
+        {
+            return new Entered(null, No: InTheLineBefore);
+        }
         try
         {
-            return new Entered(null, No: what == RemoteGate.Commands ? 0 : _audit.Write(Asked(peer, what, sent)));
+            var no = what == RemoteGate.Commands ? 0 : _audit.Write(Asked(peer, what, sent));
+            if (read is not null)
+            {
+                peer.HasLineFrom(read, _time);
+            }
+            return new Entered(null, No: no);
         }
         catch (RemoteAuditException ex)
         {
             return new Entered(LogFailed(ex, peer), StatusCodes.Status503ServiceUnavailable, Ends: true);
         }
     }
+
+    // What a request reads, without what it says of how much of it; null for a command, and for the live view, whose beginning has a line each time.
+    private static string? ReadOf(HttpContext context) =>
+        RemoteGate.WhatOf(context.GetEndpoint()) is { } what && what != RemoteGate.Commands && HttpMethods.IsGet(context.Request.Method) && context.Request.Headers.Upgrade.Count == 0
+            ? $"{what} {context.Request.Path}" : null;
 
     /// <summary>Writes how a request ended that went on and was then not answered as it should: refused further on, or failed.</summary>
     /// <param name="no">Its line; 0 for what was sent as a command and was none.</param>
@@ -606,7 +624,12 @@ internal sealed class RemoteAccess : IDisposable
         {
             Result = failed || status >= StatusCodes.Status500InternalServerError ? RemoteAuditResults.Failed : RemoteAuditResults.Refused, Why = failed ? "it failed here" : $"answered with {status}",
         };
-        TryWrite(no == 0 ? entry : entry with { Kind = RemoteAuditKinds.Result, Of = no, Sent = null });
+        // What was read again has a line of its own when it went wrong, as the one that stood for it says what became of the first. And none that went wrong stands for the next.
+        TryWrite(no <= 0 ? entry : entry with { Kind = RemoteAuditKinds.Result, Of = no, Sent = null });
+        if (ReadOf(context) is { } read)
+        {
+            peer.HasNoLineFor(read);
+        }
     }
 
     /// <summary>A ticket for the device's next command.</summary>

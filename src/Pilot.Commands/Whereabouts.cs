@@ -1,3 +1,4 @@
+using System.Net.NetworkInformation;
 using LAN.Lib;
 using Pilot.Contracts;
 
@@ -12,10 +13,13 @@ namespace Pilot.Commands;
 /// <param name="discover">What hears the nodes on the LAN: what a running discovery hears now, or a listening of its own.</param>
 /// <param name="ssh">The nodes added over SSH, each with its forward; null for none.</param>
 /// <param name="remotely">How a machine is reached that is not on this network; null where that is not tried, as by the node for itself: what two nodes do together is not possible remotely.</param>
-public sealed class Whereabouts(HeldGrants held, NodeTargets.PeerDiscovery discover, SshNodeFile? ssh = null, TimeProvider? time = null, IRemoteWay? remotely = null)
+/// <param name="network">Which network this machine is on now, in any words that are others on another one; a test's own, and else the addresses that it has.</param>
+public sealed class Whereabouts(HeldGrants held, NodeTargets.PeerDiscovery discover, SshNodeFile? ssh = null, TimeProvider? time = null, IRemoteWay? remotely = null, Func<string>? network = null)
 {
-    // The pairings of the machines that were reached remotely last.
-    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> _remote = new(StringComparer.Ordinal);
+    // The pairings of the machines that were reached remotely last, each with the network that this one was on: on another the machine may be there, and is looked for as at first.
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> _remote = new(StringComparer.Ordinal);
+
+    private readonly Func<string> _network = network ?? AddressesHere;
 
     /// <summary>How long is listened at least. A node announces itself once a second, so this hears all that are there and not only the first to speak.</summary>
     private static readonly TimeSpan OneRound = LanDiscovery.BeaconInterval + TimeSpan.FromMilliseconds(200);
@@ -83,12 +87,12 @@ public sealed class Whereabouts(HeldGrants held, NodeTargets.PeerDiscovery disco
 
         public bool WasRemote
         {
-            get => of._remote.ContainsKey(machine.Token);
+            get => of._remote.TryGetValue(machine.Token, out var on) && on == of._network();
             set
             {
                 if (value)
                 {
-                    of._remote[machine.Token] = 0;
+                    of._remote[machine.Token] = of._network();
                 }
                 else
                 {
@@ -99,6 +103,20 @@ public sealed class Whereabouts(HeldGrants held, NodeTargets.PeerDiscovery disco
     }
 
     private IRemoteWay? Remotely => remotely;
+
+    private static string AddressesHere()
+    {
+        try
+        {
+            return string.Join(' ', NetworkInterface.GetAllNetworkInterfaces()
+                .Where(one => one.OperationalStatus == OperationalStatus.Up && one.NetworkInterfaceType != NetworkInterfaceType.Loopback)
+                .SelectMany(one => one.GetIPProperties().UnicastAddresses).Select(one => one.Address.ToString()).Order(StringComparer.Ordinal));
+        }
+        catch (NetworkInformationException)
+        {
+            return "";
+        }
+    }
 
     private HeldGrant Held(HeldGrant machine) => held.Entries.FirstOrDefault(e => e.Token == machine.Token) ?? machine;
 

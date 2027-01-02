@@ -140,6 +140,8 @@ public sealed class PairedSearchTests : IAsyncLifetime
     {
         public int Asked { get; private set; }
 
+        public Task<bool> IsSetUpAsync(CancellationToken cancellationToken) => Task.FromResult(true);
+
         public async Task<Stream?> OpenAsync(LanPeerKey peer, string name, CancellationToken cancellationToken)
         {
             Asked++;

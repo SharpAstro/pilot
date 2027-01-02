@@ -279,7 +279,7 @@ internal sealed class RelayLine(Uri relay, NodeOptions options, RemoteAccess acc
     }
 
     // True once a device is at the other end; false when the connection ended first.
-    private static async Task<bool> IsJoinedAsync(ClientWebSocket socket, CancellationToken cancellationToken)
+    internal static async Task<bool> IsJoinedAsync(WebSocket socket, CancellationToken cancellationToken)
     {
         var word = new byte[16];
         try
@@ -287,7 +287,8 @@ internal sealed class RelayLine(Uri relay, NodeOptions options, RemoteAccess acc
             var said = await socket.ReceiveAsync(word.AsMemory(), cancellationToken);
             return said is { MessageType: WebSocketMessageType.Text, EndOfMessage: true } && word.AsSpan(0, said.Count).SequenceEqual(Joined);
         }
-        catch (WebSocketException)
+        // A connection that died with its network ends the receive as cancelled, by the keep-alive and not by anybody here.
+        catch (Exception ex) when (ex is WebSocketException || ex is OperationCanceledException && !cancellationToken.IsCancellationRequested)
         {
             return false;
         }

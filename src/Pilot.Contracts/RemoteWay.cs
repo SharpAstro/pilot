@@ -31,6 +31,9 @@ public interface IRemoteWay
     /// <param name="name">What that machine is called here.</param>
     /// <exception cref="RemoteWayException">It did not come about.</exception>
     Task<Stream?> OpenAsync(LanPeerKey peer, string name, CancellationToken cancellationToken);
+
+    /// <summary>Whether this machine has such a way at all now, asked of nobody but itself. Where it has none, what needs one keeps its old answer.</summary>
+    Task<bool> IsSetUpAsync(CancellationToken cancellationToken);
 }
 
 /// <summary>
@@ -40,6 +43,9 @@ public interface IRemoteWay
 /// <param name="socketPath">The socket of this machine's node.</param>
 public sealed class OwnNodeWay(string socketPath) : IRemoteWay
 {
+    // How long this machine's own node has to say whether it is set up. One that runs says it at once.
+    private static readonly TimeSpan OwnNodeLimit = TimeSpan.FromSeconds(5);
+
     // For as long as this lives: what it opens outlasts the request it was opened with.
     private readonly HttpMessageInvoker _node = new(NodeSocket.CreateHandler(socketPath));
 
@@ -70,6 +76,24 @@ public sealed class OwnNodeWay(string socketPath) : IRemoteWay
                 return null;
             }
             throw new RemoteWayException(await WhyAsync(answer, cancellationToken).ConfigureAwait(false));
+        }
+    }
+
+    // The route with nothing asked of it: it says 412 where this machine is not set up, and else that it is asked for as an upgrade.
+    public async Task<bool> IsSetUpAsync(CancellationToken cancellationToken)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(NodeSocket.BaseAddress, NodeWire.RemoteToRoute));
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        limit.CancelAfter(OwnNodeLimit);
+        try
+        {
+            using var answer = await _node.SendAsync(request, limit.Token).ConfigureAwait(false);
+            return answer.StatusCode == HttpStatusCode.UpgradeRequired;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or IOException or SocketException || ex is OperationCanceledException && !cancellationToken.IsCancellationRequested)
+        {
+            // This machine's node does not run.
+            return false;
         }
     }
 

@@ -34,3 +34,6 @@ public static class RemoteOpen
         return parts.Length == given.Length && parts.Zip(given).All(p => p.First == p.Second || p.First.StartsWith('{') && p.Second.Length > 0);
     }
 }
+
+/// <summary>What was asked for is not there remotely (<see cref="RemoteOpen"/>). Whoever follows it stops: each try would be a line in the other computer's audit log.</summary>
+public sealed class ClosedRemotelyException(string message) : InvalidOperationException(message);

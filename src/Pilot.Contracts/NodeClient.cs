@@ -573,6 +573,20 @@ public sealed class NodeClient : IDisposable
         GetEnvelopeAsync($"{NodeWire.TranscriptRoute(rowId)}?after={after.ToString(System.Globalization.CultureInfo.InvariantCulture)}{(agent is null ? "" : $"&agent={Uri.EscapeDataString(agent)}")}",
             PilotJsonContext.Default.ResponseEnvelopeTranscriptPage, cancellationToken);
 
+    /// <summary><see cref="GetTranscriptAsync"/> for whoever follows one: the page, or why there is none, as the node or this client said it.</summary>
+    /// <exception cref="ClosedRemotelyException">The node is reached remotely, where no transcript is shown: to ask again is of no use.</exception>
+    /// <exception cref="InvalidOperationException">There is none for another reason.</exception>
+    public async Task<TranscriptPage> ReadTranscriptAsync(string rowId, int after, CancellationToken cancellationToken, string? agent = null)
+    {
+        var envelope = await GetTranscriptAsync(rowId, after, cancellationToken, agent).ConfigureAwait(false);
+        if (envelope is { Success: true, Response: { } page })
+        {
+            return page;
+        }
+        var why = envelope.Error ?? "the node has no transcript for this session";
+        throw IsThroughRelay ? new ClosedRemotelyException(why) : new InvalidOperationException(why);
+    }
+
     /// <summary>The watchtower's chat: the entries after <paramref name="after"/>, or the last ones for a negative one, across every watchtower there has been.</summary>
     public Task<ResponseEnvelope<ChatPage>> GetChatAsync(int after, CancellationToken cancellationToken) =>
         GetEnvelopeAsync($"{NodeWire.ChatRoute}?after={after.ToString(System.Globalization.CultureInfo.InvariantCulture)}",

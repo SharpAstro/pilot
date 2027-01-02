@@ -108,6 +108,9 @@ internal sealed class TranscriptPane
     /// </summary>
     public Func<string, string?, int, CancellationToken, Task<TranscriptPage>>? Load { get; set; }
 
+    /// <summary>The follow of the transcript opened last: it ends when that is closed, or when its node shows none remotely.</summary>
+    internal Task Following { get; private set; } = Task.CompletedTask;
+
     /// <summary>Called as a transcript is about to open, before what the window shows changes: the chrome records the place being left.</summary>
     public Action? Opening { get; set; }
 
@@ -217,7 +220,7 @@ internal sealed class TranscriptPane
         {
             var following = _following = new CancellationTokenSource();
             // Started on the pool: its first stretch (finding the node's client, a first read) ran on the render thread.
-            _ = Task.Run(() => FollowAsync(line.Row.Id, agent, load, following.Token));
+            Following = Task.Run(() => FollowAsync(line.Row.Id, agent, load, following.Token));
         }
     }
 
@@ -256,6 +259,10 @@ internal sealed class TranscriptPane
             {
                 System.Collections.Immutable.ImmutableInterlocked.Update(ref _held, held => held with { Problem = ex.Message });
                 Changed?.Invoke();
+                if (ex is ClosedRemotelyException)
+                {
+                    return;
+                }
             }
             try
             {

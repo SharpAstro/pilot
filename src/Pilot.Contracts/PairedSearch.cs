@@ -92,10 +92,10 @@ internal static class PairedSearch
         }
     }
 
-    /// <summary>How long a machine is looked for on this network alone. One that is there has answered by then, unless it is very busy.</summary>
-    internal static readonly TimeSpan NearFirst = TimeSpan.FromSeconds(1.5);
+    /// <summary>How long a machine is looked for on this network alone. One that is there has answered by then, unless it is very busy: also one with another address than before, which is heard of within one round of announcements.</summary>
+    internal static readonly TimeSpan NearFirst = TimeSpan.FromSeconds(2);
 
-    /// <summary>The same for one that was not there the last time.</summary>
+    /// <summary>The same for one that was not there the last time, on the same network (<see cref="IPairedPlaces.WasRemote"/>).</summary>
     internal static readonly TimeSpan NearFirstAgain = TimeSpan.FromMilliseconds(250);
 
     private readonly record struct Reached(Stream? Connection, string? Address, Exception? Failure);

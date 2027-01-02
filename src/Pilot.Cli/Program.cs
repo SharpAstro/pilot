@@ -4,7 +4,7 @@ using Pilot.Commands;
 using Pilot.Contracts;
 
 // Another computer that is not on this network is reached through this one's node (#774).
-NodeTargets.Remotely = new OwnNodeWay(NodeSocket.Resolve(null));
+NodeTargets.Remotely = new OwnNodeWay(NodeSocket.Resolve(NodeTargets.NamedSocket(args)));
 
 // pilot's command line: what the controller, the watchtower, workers and scripts use against the node.
 return await PilotCommand.RunAsync(args, Environment.CurrentDirectory, System.Console.Out, System.Console.Error, CancellationToken.None, console: true, rich: RenderAsync, terminalLinks: TerminalTakesLinks(),

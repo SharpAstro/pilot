@@ -53,8 +53,8 @@ settings, under "Remote connections". Its switch can stay off, which is for the 
 
 From then on:
 
-- **It looks on its own network first**, for a second and a half. Less is possible remotely, so the direct way is taken
-  wherever there is one.
+- **It looks on its own network first**, for two seconds. Less is possible remotely, so the direct way is taken wherever
+  there is one.
 - **The relay comes next, by itself.** The laptop's own pilot connects, as it has the login and the certificate. The
   window and the command line get the connection from it. So no other program there needs the login, and no other computer
   may ask it for a connection.
@@ -124,7 +124,8 @@ on it can then ask and approve, so think twice before you switch this on for one
 
 - every connection, with its end, how long it lasted and how much was asked for, and what broke it: the network, or somebody who changed something on the way
 - every try that did not get in, one that broke off as it began too
-- every request, those that only read too, with its result and the reason
+- every request, those that only read too, with its result and the reason. A page that is open reads the same again every
+  few seconds, as the chat does: that has one line, and another one every ten minutes for as long as it goes on
 - every approval that was asked for, and who gave or denied it, here or in the Claude app
 - every permission for a session, with its beginning and its end, and each job that ran under it, with its command
 - every change of the switches

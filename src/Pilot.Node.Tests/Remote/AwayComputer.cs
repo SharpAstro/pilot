@@ -61,11 +61,14 @@ internal sealed class AwayComputer : IAsyncDisposable
 
     /// <summary>What a window of it talks to the node at home with.</summary>
     /// <param name="at">Where that one is looked for: nowhere, unless the test gives its address.</param>
-    public NodeClient Window(string? at = null)
+    /// <param name="hears">What the window hears on its network; nothing, unless the test says so.</param>
+    /// <param name="network">Which network this is.</param>
+    public NodeClient Window(string? at = null, Func<CancellationToken, Task<LanPeer[]>>? hears = null, Func<string>? network = null)
     {
         var store = new HeldGrants(_machine.Held);
         store.SavePaired("DU1", at ?? "", _held);
-        var client = new Whereabouts(store, static (_, _, _) => Task.FromResult<IReadOnlyList<LanPeer>>([]), remotely: new OwnNodeWay(Node.SocketPath)).Connect(store.ByName("DU1").ShouldNotBeNull());
+        var client = new Whereabouts(store, async (_, cancellationToken, _) => hears is null ? [] : await hears(cancellationToken), remotely: new OwnNodeWay(Node.SocketPath), network: network)
+            .Connect(store.ByName("DU1").ShouldNotBeNull());
         _clients.Add(client);
         return client;
     }
@@ -79,6 +82,10 @@ internal sealed class AwayComputer : IAsyncDisposable
         new HeldGrants(_machine.Held).SavePaired("DU1", AtHome, _held);
         Wake.Change();
     }
+
+    /// <summary>What the node at home announces itself as, on its network.</summary>
+    public LanPeer HomeAnnounced => new("p-DU1", NodeWire.LanService, "DU1 DESKTOP-1", new System.Net.IPEndPoint(System.Net.IPAddress.Loopback, _world.Node.Options.LanPort), "n-DU1", "DESKTOP-1", 1,
+        new Dictionary<string, string> { ["machine"] = "DU1" }, DateTimeOffset.UnixEpoch);
 
     /// <summary>The address of the node at home, for a computer that is there too.</summary>
     public string AtHome => $"127.0.0.1:{_world.Node.Options.LanPort}";
