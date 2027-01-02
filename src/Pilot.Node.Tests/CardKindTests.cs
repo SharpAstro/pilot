@@ -93,6 +93,21 @@ public sealed class CardKindTests
             $"News ({newsSet}) is what an investigator should look at.");
     }
 
+    [Theory]
+    [InlineData("Gate.Hold(")]
+    [InlineData("gate.Hold(")]
+    [InlineData("Gate?.Hold(")]
+    [InlineData("gate?.HoldBecause(")]
+    public void TheScanFindsAGateHoldInEveryFormItIsCalled(string call)
+    {
+        var source = call + "key, limit, week, \"some-kind\", subject, \"waits\");";
+
+        var found = CardSource.Calls("Flights/Some.cs", source).ShouldHaveSingleItem();
+
+        found.KindExpr.ShouldBe("\"some-kind\"");
+        found.Bins.ShouldBe(["Handled"]);
+    }
+
     [Fact]
     public void TheCatalogNamesEachKindOnce()
     {

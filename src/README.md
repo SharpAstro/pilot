@@ -2806,7 +2806,7 @@ is tried again in 10 min. Five refusals in a row for one reason, over at least t
 - **The digest**, at 08:00 and 18:00 local time (`pilot digest` for one now): a For-you card of what landed, what the
   node and the watchtower handled, line by line, and what is parked (held flights, failed legs, open cards). The 5-hour
   usage lines of one window are one line, with the window's highest figure and its reset (*5-hour usage reached 99% in the
-  window ending 23:20*). Each one is
+  window ending 23:20*). Each digest is
   raised, whatever was dismissed before, and covers everything since the last digest, also after a restart (12 hours with
   none before it). A newer digest closes the last. It needs nothing of you, so it is not pushed.
 - **Budgets** are applied by the node: a worker past its leg's budget rings with **Extend** (by half) and **Redo leg**,

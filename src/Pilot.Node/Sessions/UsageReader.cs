@@ -24,8 +24,10 @@ public sealed class UsageReader(NodeState state, string file, TimeProvider time)
     public const string HighKind = "usage-high";
 
     // A 5-hour line's cause, "usage-high:<the window's reset, Unix seconds>:<percent>": the digest lists one line per window from it (#2307).
-    // A Handled line's cause is only stored, it holds nothing back. The reset is put on the minute, as one window's reads can differ by
-    // seconds between the server and the status line. The percent is written as the title writes it.
+    // It holds nothing back. The start gate's index (StartGate.EnsureIndexed) reads every Handled cause of the shape "key:number:number",
+    // so it lists these lines too, under the key "usage-high": no start asks under that key, as a start's key is "<verb> <target>".
+    // The reset is put on the minute, as one window's reads can differ by seconds between the server and the status line. The percent is
+    // written as the title writes it.
     private const string HighCauseLead = HighKind + ":";
 
     private static string HighCause(DateTimeOffset reset, double used) =>

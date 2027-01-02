@@ -361,11 +361,11 @@ public sealed class Digest(NodeState state, TimeProvider time) : BackgroundServi
         return lines;
     }
 
-    // A goal verb the node ran for a session reads as the verb ("Run go-around flight/PIL5/leg for x?" is go-around), not as "Run it".
     // The reset of the 5-hour window a usage line is about, null for every other card.
     private static DateTimeOffset? UsageWindowOf(CardRow card) =>
         card.Kind == Sessions.UsageReader.HighKind && Sessions.UsageReader.TryReadHighCause(card.Cause, out var reset, out _) ? reset : null;
 
+    // A goal verb the node ran for a session reads as the verb ("Run go-around flight/PIL5/leg for x?" is go-around), not as "Run it".
     private static string DoneOf(DecisionRow d) =>
         d.ByKind == DecisionByKinds.NodeRules && d.Question.StartsWith("Run ", StringComparison.Ordinal) ? d.Question["Run ".Length..].Split(' ')[0] : d.Choice;
 
