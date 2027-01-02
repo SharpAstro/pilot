@@ -610,10 +610,16 @@ internal sealed class RemoteAccess : IDisposable
         }
     }
 
-    // What a request reads, without what it says of how much of it; null for a command, and for the live view, whose beginning has a line each time.
+    // What a request reads, all it asks for included: another filter is another read. Null for a command, and for the live view, whose beginning has a line each time.
     private static string? ReadOf(HttpContext context) =>
         RemoteGate.WhatOf(context.GetEndpoint()) is { } what && what != RemoteGate.Commands && HttpMethods.IsGet(context.Request.Method) && context.Request.Headers.Upgrade.Count == 0
-            ? $"{what} {context.Request.Path}" : null;
+            ? $"{what} {context.Request.Path}{AskedFor(context.Request)}" : null;
+
+    // The chat's cursor is left out: it moves with every entry, and the page that is open still reads the same.
+    private static QueryString AskedFor(HttpRequest request) =>
+        request.Path.Equals(NodeWire.ChatRoute)
+            ? QueryString.Create(request.Query.Where(part => !part.Key.Equals("after", StringComparison.OrdinalIgnoreCase)))
+            : request.QueryString;
 
     /// <summary>Writes how a request ended that went on and was then not answered as it should: refused further on, or failed.</summary>
     /// <param name="no">Its line; 0 for what was sent as a command and was none.</param>

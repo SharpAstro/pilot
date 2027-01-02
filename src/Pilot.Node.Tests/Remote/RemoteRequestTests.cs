@@ -100,6 +100,21 @@ public sealed class RemoteRequestTests
     }
 
     [Fact]
+    public async Task AReadThatAsksForSomethingElseHasALineOfItsOwn()
+    {
+        await using var world = await RemoteWorld.StartAsync();
+        using var client = await (await world.PairAsync("LE1")).ConnectAsync();
+
+        foreach (var asked in new[] { "", "?flight=PIL1", "?flight=PIL2", "?kind=merge", "?flight=PIL1" })
+        {
+            (await client.SeeAsync(NodeWire.DecisionsRoute + asked)).Status.ShouldBe(200);
+        }
+
+        // The last one was read before, so its line stands for it.
+        world.Audit.Count(line => line.StartsWith("LE1:", StringComparison.Ordinal) && !line.Contains("onnected", StringComparison.Ordinal)).ShouldBe(4, string.Join('\n', world.Audit));
+    }
+
+    [Fact]
     public async Task WhatIsReadInVainHasALineEachTime()
     {
         await using var world = await RemoteWorld.StartAsync();
