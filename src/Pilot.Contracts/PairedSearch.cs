@@ -124,7 +124,8 @@ internal static class PairedSearch
             {
                 running.Add(FarAsync());
             }
-            Exception? here = null, remotely = null;
+            Exception here = new IOException($"{name} was not found");
+            Exception? remotely = null;
             while (running.Count > 0)
             {
                 // Of two that are there at once this network's, which is the first in the list.
@@ -138,7 +139,7 @@ internal static class PairedSearch
                 }
                 if (ended == near)
                 {
-                    here = reached.Failure;
+                    here = reached.Failure ?? here;
                 }
                 else
                 {
@@ -149,7 +150,7 @@ internal static class PairedSearch
             // Another machine at its address is what the person has to know of first. And where there is no way but this network's, nothing is said of one.
             if (remotely is null || SealedRefusedException.In(here) is not null)
             {
-                System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(here!);
+                System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(here);
             }
             throw new RemoteWayException($"{name} is not on this network, and cannot be reached remotely: {remotely.Message}", here) { Remotely = remotely.Message };
         }

@@ -113,7 +113,7 @@ public static partial class PilotCommand
                 var (target, here, unknown) = parseResult.GetValue(node) is null && parseResult.GetValue(socket) is not null
                     ? (null, true, null)
                     : worksWithoutNode && IsOwnName(parseResult.GetValue(node)) ? (null, true, null)
-                    : await NodeTargets.ResolveAsync(parseResult.GetValue(node), ct, socket: parseResult.GetValue(socket));
+                    : await NodeTargets.ResolveAsync(parseResult.GetValue(node), ct, socket: parseResult.GetValue(socket), byName: true, discover: PeerDiscoveryOverride);
                 if (unknown is not null)
                 {
                     await error.WriteLineAsync($"pilot: {unknown}");
@@ -131,7 +131,7 @@ public static partial class PilotCommand
             resolvedHere = here;
             // Card ids are per node: the reply lines' links carry ?node= when --node names another node, as card open's do.
             replyNode = OtherNode(parseResult);
-            using var client = await NodeTargets.ConnectAsync(target, hereSocket, ct, here: here);
+            using var client = await NodeTargets.ConnectAsync(target, hereSocket, ct, here: here, discover: PeerDiscoveryOverride);
             await SeeWhoSpeaksAsync(client, ct);
             try
             {
@@ -158,6 +158,11 @@ public static partial class PilotCommand
                 await error.WriteLineAsync($"pilot: {unpaired.Message}. To pair: pilot connect {client.SocketPath}");
                 return 3;
             }
+            catch (Exception ex) when (RemoteWayException.In(ex) is { } remotely)
+            {
+                await error.WriteLineAsync($"pilot: {remotely.Message}");
+                return 3;
+            }
             catch (Exception ex) when (ex is HttpRequestException or System.Net.Sockets.SocketException or IOException or System.Net.WebSockets.WebSocketException)
             {
                 await error.WriteLineAsync($"pilot: no node answers on {client.SocketPath} ({ex.Message}); start it with pilot-gui or pilot-node");
@@ -172,7 +177,7 @@ public static partial class PilotCommand
             {
                 if (parseResult.GetValue(node) is { } named && !IsOwnName(named))
                 {
-                    var (target, here, unknown) = await NodeTargets.ResolveAsync(named, ct, socket: parseResult.GetValue(socket));
+                    var (target, here, unknown) = await NodeTargets.ResolveAsync(named, ct, socket: parseResult.GetValue(socket), byName: true, discover: PeerDiscoveryOverride);
                     if (unknown is not null)
                     {
                         await error.WriteLineAsync($"pilot: {unknown}");
@@ -208,14 +213,14 @@ public static partial class PilotCommand
                 (string? Node, bool Here, string? Why) other = default;
                 if (asked is not null)
                 {
-                    other = await NodeTargets.ResolveAsync(asked, ct, socket: hereSocket);
+                    other = await NodeTargets.ResolveAsync(asked, ct, socket: hereSocket, byName: true, discover: PeerDiscoveryOverride);
                     if (other.Why is not null)
                     {
                         await error.WriteLineAsync($"pilot: {other.Why}");
                         return 2;
                     }
                 }
-                var (target, here, unknown) = await NodeTargets.ResolveAsync(named, ct, socket: hereSocket);
+                var (target, here, unknown) = await NodeTargets.ResolveAsync(named, ct, socket: hereSocket, byName: true, discover: PeerDiscoveryOverride);
                 if (unknown is null && asked is not null && !SameNode((other.Node, other.Here), (target, here)))
                 {
                     unknown = $"pilot {PathOf(command)} names {PlainText.Line(named, 80)} and --node names {PlainText.Line(asked, 80)}, which is another node: name the node once";

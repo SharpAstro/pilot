@@ -73,10 +73,14 @@ public static class NodeTargets
             return new NodeClient(NodeSocket.Resolve(socket));
         }
         var target = node ?? (Environment.GetEnvironmentVariable(EnvironmentVariable) is { Length: > 0 } fromEnv ? fromEnv : null);
-        // A name is resolved first (ResolveAsync); one that reaches here unresolved is this machine's.
-        if (target is not null && NodeClient.IsEndpoint(target, out var endpoint, out var name))
+        if (target is not null)
         {
             var held = Held(tokenFile);
+            if (!NodeClient.IsEndpoint(target, out var endpoint, out var name))
+            {
+                // A name is resolved first (ResolveAsync). One that is left is a paired machine's that is nowhere on record, or this machine's own.
+                return PairedCalled(held, target) is { } nowhere ? Whereabouts.Of(held, discover).Connect(nowhere) : new NodeClient(NodeSocket.Resolve(socket));
+            }
             if (PairedCalled(held, name) is { } paired)
             {
                 return Whereabouts.Of(held, discover).Connect(paired, endpoint);
@@ -99,8 +103,9 @@ public static class NodeTargets
     /// <para>What is announced is only a hint where to look. A name that something is held under is that machine, which proves it by its key: it is answered at the address on record for it, and the connection finds it when it is
     /// somewhere else by now (<see cref="Whereabouts"/>). Which one is this machine's own that node says itself, on its <paramref name="socket"/>, and not what announces itself under this computer's name.</para>
     /// </summary>
+    /// <param name="byName">Whether the caller takes the name alone, for a paired machine that is nowhere on record and not heard either: it may be reached remotely (<see cref="Remotely"/>), which needs no address.</param>
     public static async Task<(string? Node, bool Here, string? Why)> ResolveAsync(string? node, CancellationToken cancellationToken,
-        TimeSpan? listen = null, TimeProvider? time = null, PeerDiscovery? discover = null, SshNodeFile? ssh = null, string? socket = null)
+        TimeSpan? listen = null, TimeProvider? time = null, PeerDiscovery? discover = null, SshNodeFile? ssh = null, string? socket = null, bool byName = false)
     {
         var window = listen ?? DefaultListen;
         discover ??= (w, ct, enough) => DiscoverAsync(w, ct, enough, time);
@@ -133,7 +138,9 @@ public static class NodeTargets
             }
             // One that is nowhere on record is looked for where it is announced.
             var announced = await discover(window, cancellationToken, peers => peers.Any(p => Whereabouts.IsAnnouncedAs(p, held)));
-            return Found(announced.FirstOrDefault(p => Whereabouts.IsAnnouncedAs(p, held)) is { } somewhere ? (somewhere.EndPoint.ToString(), null) : Match(announced, held.Name, window), held.Name);
+            var somewhere = announced.FirstOrDefault(p => Whereabouts.IsAnnouncedAs(p, held));
+            return somewhere is null && byName && Remotely is not null ? (held.Name, false, null)
+                : Found(somewhere is not null ? (somewhere.EndPoint.ToString(), null) : Match(announced, held.Name, window), held.Name);
         }
         if (await IsOwnAsync(target, socket, cancellationToken))
         {

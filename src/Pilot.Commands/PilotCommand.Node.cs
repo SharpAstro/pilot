@@ -7,7 +7,7 @@ namespace Pilot.Commands;
 
 public static partial class PilotCommand
 {
-    /// <summary>What <c>pilot nodes</c> hears the LAN with in place of the real beacon listen: a test's fixed list that opens no socket.</summary>
+    /// <summary>What a command hears the LAN with in place of the real beacon listen: a test's fixed list that opens no socket.</summary>
     internal static NodeTargets.PeerDiscovery? PeerDiscoveryOverride { get; set; }
 
     private sealed partial class BuildContext

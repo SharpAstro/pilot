@@ -40,7 +40,7 @@ public sealed class RemoteGroupTests : IDisposable
         Line(1204, At(14, 45), RemoteAuditKinds.Disconnect, "Pixel 9", "Disconnected", RemoteAuditResults.Allowed, "after 25 min, 48 requests"),
         Line(1203, At(14, 41), RemoteAuditKinds.Request, "Pixel 9", "Answered a card: PR #63 is ready (Merge)", RemoteAuditResults.Waiting),
         Line(1202, At(14, 21), RemoteAuditKinds.Request, "Pixel 9", "Viewed the decisions", RemoteAuditResults.Allowed),
-        Line(1201, At(14, 20), RemoteAuditKinds.Request, "Pixel 9", "set node maintenance on", RemoteAuditResults.Refused, "it is only possible at this computer"),
+        Line(1201, At(14, 20), RemoteAuditKinds.Request, "Pixel 9", "set node maintenance on", RemoteAuditResults.Refused, "it is only possible at the computer itself"),
         Line(1200, At(14, 20), RemoteAuditKinds.Connect, "Pixel 9", "Connected", RemoteAuditResults.Allowed),
         Line(1199, At(13, 58), RemoteAuditKinds.Connect, null, "Tried to connect", RemoteAuditResults.Refused, "it is not paired with this computer") with { Key = "0c1d 2e3f" },
         Line(1198, At(13, 39), RemoteAuditKinds.Change, null, "Kitchen tablet switched off", RemoteAuditResults.Changed),

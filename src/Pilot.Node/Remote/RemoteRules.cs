@@ -67,8 +67,8 @@ internal static class RemoteRules
     /// </summary>
     internal static readonly IReadOnlySet<string> Approvable = new HashSet<string>(StringComparer.Ordinal) { Verbs.Merge, Verbs.Land, Verbs.RerunChecks, Verbs.Update, Verbs.RestartNode };
 
-    /// <summary>What is said of a command that is done here and nowhere else.</summary>
-    internal const string OnlyHere = "it is only possible at this computer";
+    /// <summary>What is said of a command that is done here and nowhere else. It is read on the device and in the log here, so it is right in both places.</summary>
+    internal const string OnlyHere = "it is only possible at the computer itself";
 
     /// <summary>What is said of words that would go along with what the person is asked to approve.</summary>
     internal const string NoWords = "it needs your approval, and nothing can be added to it remotely";
