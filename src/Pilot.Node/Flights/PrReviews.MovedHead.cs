@@ -22,7 +22,7 @@ public sealed partial class PrReviews
     /// starts nothing, and so does a PR from a fork, whose pass is carried nowhere: what its author pushes is the person's to read. Returns what
     /// <see cref="DecideQueueAsync"/> returns; <paramref name="mayStart"/> is false outside the sweep's lock.
     /// </summary>
-    private async Task<string?> MovedHeadAsync(PrReviewRow review, PullRequest read, bool mayStart, CancellationToken cancellationToken)
+    private async Task<QueueHold?> MovedHeadAsync(PrReviewRow review, PullRequest read, bool mayStart, CancellationToken cancellationToken)
     {
         var pr = PrRef.Of(review.Repo, review.Number);
         var target = Verbs.PrTarget(review.Repo, review.Number);

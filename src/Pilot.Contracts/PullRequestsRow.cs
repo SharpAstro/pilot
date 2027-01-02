@@ -173,7 +173,8 @@ public sealed record PullRequestRow
     public bool? Fork { get; init; }
 
     /// <summary>
-    /// Where pilot's work on it stands (<see cref="PrMark"/>): the label the node wrote last for its head, else the <c>pilot:</c> label among <see cref="Labels"/>.
+    /// Where pilot's work on it stands (<see cref="PrMark"/>): the label the node wrote last for its head, else the <c>pilot:</c> label among <see cref="Labels"/>
+    /// where the status of that head agrees (<see cref="PrMark.OfLabels"/>).
     /// Null from a node before it kept one, or when it has neither. Read it through <see cref="PullRequestShown"/>.
     /// </summary>
     public string? Mark { get; init; }

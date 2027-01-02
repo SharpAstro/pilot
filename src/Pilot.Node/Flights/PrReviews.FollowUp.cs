@@ -15,8 +15,9 @@ public sealed partial class PrReviews
     /// as one comment and it goes on. This method files no issue for them.
     /// Returns the row as it stands, or null when the PR must not go on yet: an earlier point is still not addressed, a fixer was started or is making the
     /// points, none could start (a card says so), or the comment or a route failed (said in the log; a later sweep tries again).
+    /// <paramref name="mayStart"/> is false outside the lock (a recheck): no fixer starts then.
     /// </summary>
-    private async Task<PrReviewRow?> EnsureFollowUpAsync(PrReviewRow review, CancellationToken cancellationToken)
+    private async Task<PrReviewRow?> EnsureFollowUpAsync(PrReviewRow review, bool mayStart, CancellationToken cancellationToken)
     {
         var standing = ReviewFollowUp.Read(review.Rounds);
         if (standing.NotAddressed.Count > 0)
@@ -62,7 +63,7 @@ public sealed partial class PrReviews
             // The points are made on the PR before it merges, never filed as a follow-up issue nobody picks up (the owner, 2026-11-22, over
             // tianwen#2431: "didn't I say we fix all of the things"). A fixer is started on them while the PR has no fix loop hold and is the
             // owner's (the node does not fix another author's PR unasked); its push is reviewed afresh, and the merge waits for that.
-            if (await PointsStepAsync(review, null, cancellationToken) is not PointsStep.None)
+            if (await PointsStepAsync(review, null, mayStart, cancellationToken) is not PointsStep.None)
             {
                 return null;
             }

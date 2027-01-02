@@ -1331,6 +1331,15 @@ public sealed class PullRequestsPageTests
     }
 
     [Fact]
+    public void TheCapturesRowsDumpSaysTheWordsThePageShowsForAMarkedRow()
+    {
+        var row = RowWithEmptyAndFailedOrgs();
+        var marked = row with { PullRequests = [.. row.PullRequests.Select(p => p.Number == 252 ? p with { Mark = PrMark.Fixing } : p)] };
+
+        SessionsCapture.PullRequestsDump(Screen(marked)).ShouldContain("across the orgs | Fixing | PIL252 | sebgod | review fixing |");
+    }
+
+    [Fact]
     public void AnOrgsHeaderReadsAsWellAsTheRowsDoInDayAndNight()
     {
         using var renderer = new RgbaImageRenderer(1280, 900);

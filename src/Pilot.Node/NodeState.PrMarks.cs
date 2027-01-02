@@ -19,17 +19,60 @@ public sealed partial class NodeState
             {
                 return;
             }
-            var next = held with { MarkLabel = label, MarkHead = head };
-            if (next != held)
+            PutMark(live is null, held, label, head);
+            if (_pullRequests is { } prs)
             {
-                Publish(live is null
-                    ? new PrReviewAddedEvent { Seq = _seq + 1, At = _time.GetUtcNow(), Review = next }
-                    : new PrReviewChangedEvent { Seq = _seq + 1, At = _time.GetUtcNow(), Review = next });
+                PutMarked(prs, prs);
             }
-            if (_pullRequests is { } prs && Marked(prs) is var marked && !ReferenceEquals(marked, prs))
+        }
+    }
+
+    /// <summary>
+    /// The node took <paramref name="label"/> off PR <paramref name="number"/> of <paramref name="repo"/>: its review row no longer keeps it, and the held PR row
+    /// loses it at once, from the labels GitHub gave with it too, which were read before. Another label the row keeps stands.
+    /// </summary>
+    public void ClearPilotLabel(string repo, int number, string label)
+    {
+        var found = FindPrReview(repo, number);
+        lock (_gate)
+        {
+            var live = _prReviews.GetValueOrDefault(Verbs.PrTarget(repo, number));
+            if ((live ?? found) is { } held && held.MarkLabel == label)
             {
-                Publish(new PullRequestsChangedEvent { Seq = _seq + 1, At = _time.GetUtcNow(), Row = marked });
+                PutMark(live is null, held, null, null);
             }
+            if (_pullRequests is { } prs)
+            {
+                var without = prs;
+                if (prs.PullRequests.Any(Carries))
+                {
+                    without = prs with { PullRequests = [.. prs.PullRequests.Select(p => Carries(p) ? p with { Labels = [.. p.Labels.Where(l => l != label)] } : p)] };
+                }
+                PutMarked(prs, without);
+            }
+        }
+
+        bool Carries(PullRequestRow pr) => pr.Number == number && SameRepo(pr.Repo, repo) && pr.Labels.Contains(label);
+    }
+
+    // Caller holds the gate.
+    private void PutMark(bool added, PrReviewRow held, string? label, string? head)
+    {
+        var next = held with { MarkLabel = label, MarkHead = head };
+        if (next != held)
+        {
+            Publish(added
+                ? new PrReviewAddedEvent { Seq = _seq + 1, At = _time.GetUtcNow(), Review = next }
+                : new PrReviewChangedEvent { Seq = _seq + 1, At = _time.GetUtcNow(), Review = next });
+        }
+    }
+
+    // Caller holds the gate. Publishes the PR rows with their marks when that differs from what is held.
+    private void PutMarked(PullRequestsRow held, PullRequestsRow next)
+    {
+        if (Marked(next) is var marked && !ReferenceEquals(marked, held))
+        {
+            Publish(new PullRequestsChangedEvent { Seq = _seq + 1, At = _time.GetUtcNow(), Row = marked });
         }
     }
 
@@ -49,12 +92,13 @@ public sealed partial class NodeState
         return next is null ? read : read with { PullRequests = next };
     }
 
-    // The label this node wrote for the PR's head, else GitHub's. A flight's PR is marked by the flight, so its labels are the word.
+    // The label this node wrote for the PR's head, else GitHub's as far as the head's own status bears it out (PrMark.OfLabels), as a label stays on past
+    // the head it was written for. A flight's PR is marked by the flight, so its labels are the word.
     private string? MarkOf(PullRequestRow pr) =>
         pr is { Flight: null, HeadSha: { } head }
             && _prReviews.GetValueOrDefault(Verbs.PrTarget(pr.Repo, pr.Number)) is { MarkLabel: { } label, MarkHead: { } at }
             && string.Equals(at, head, StringComparison.OrdinalIgnoreCase)
             && PrMark.Of(label) is { } own
             ? own
-            : PrMark.Of(pr.Labels);
+            : PrMark.OfLabels(pr.Labels, pr.Review);
 }

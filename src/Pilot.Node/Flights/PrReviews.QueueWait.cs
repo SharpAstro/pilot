@@ -29,11 +29,14 @@ public sealed partial class PrReviews
         _ => null,
     };
 
+    /// <summary>Why a passed hand PR is held for its fixer or for the points its review left, and what moves it on: what a recheck says on the PR.</summary>
+    internal sealed record QueueHold(string Why, string Next);
+
     /// <summary>
     /// A passed hand PR the sweep looks at: <see cref="DecideQueueAsync"/> decides, then the wait it leaves (if any) is kept in order, and
     /// the card of a wait gone six hours is raised once. A wait whose note another decision replaced, or whose PR was queued, ends.
     /// </summary>
-    internal async Task<string?> QueueWhenGreenAsync(PrReviewRow review, CancellationToken cancellationToken, bool mayStart = false)
+    internal async Task<QueueHold?> QueueWhenGreenAsync(PrReviewRow review, CancellationToken cancellationToken, bool mayStart = false)
     {
         var held = await DecideQueueAsync(review, mayStart, cancellationToken);
         var pr = PrRef.Of(review.Repo, review.Number);

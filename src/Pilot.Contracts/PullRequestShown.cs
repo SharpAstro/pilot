@@ -38,6 +38,18 @@ public static class PrMark
         return Words.FirstOrDefault(found.Contains);
     }
 
+    /// <summary>
+    /// The mark among a PR's labels as GitHub gave them, held to what the <c>pilot/review</c> status of its head says (<paramref name="review"/>, the
+    /// <see cref="PullRequestReview"/> word, null for none there). A label stays on a PR when a push moves its head, so <see cref="Passed"/> is the word only where
+    /// the head's own status passed, and an earlier verdict's label on a head that is being read is <see cref="Reviewing"/>.
+    /// </summary>
+    public static string? OfLabels(IEnumerable<string> labels, string? review) => (Of(labels), review) switch
+    {
+        (Passed or Changes, PullRequestReview.Reviewing) => Reviewing,
+        (Passed, not PullRequestReview.Passed) => null,
+        (var mark, _) => mark,
+    };
+
     /// <summary>Whether a PR marked <paramref name="mark"/> is not ready to merge: a review is running or to come, or it left something to change.</summary>
     public static bool Holds(string? mark) => mark is Reviewing or Changes or Fixing or Points or Addressed;
 

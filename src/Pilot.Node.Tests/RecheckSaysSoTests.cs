@@ -82,6 +82,86 @@ public sealed class RecheckSaysSoTests : PrRecheckTestsBase
         _state.Cards().ShouldNotContain(c => c.Kind == PrRecheck.UnsaidKind);
     }
 
+    private async Task PassedWithAPointAndGreenAsync(Func<PrReviewRow, PrReviewRow> shape)
+    {
+        _github.Login = "ada";
+        PrOrigins.Git(Path.Combine(_root, "work-widget"), "push", "-q", "origin", "HEAD:refs/heads/feature/seven");
+        _github.Prs["acme/widget#7"] = Pr("OPEN") with { HeadRef = "feature/seven" };
+        _github.Summary = GhAnswers.ChecksOf(ChoiceStatus.Passing, 1, 1);
+        _github.Queue = GhAnswers.MergeQueue("idle", _head);
+        await ReviewedAsync("approve", "Fine.\n\n## Not blocking\n- the title could be shorter in README.md:2\n");
+        _state.UpdatePrReview(Review().ShouldNotBeNull(), shape);
+    }
+
+    private string SaidOnThePr()
+    {
+        var body = _github.IssueComments.ShouldHaveSingleItem().Body;
+        body.ShouldNotContain("checks are still running");
+        body.ShouldNotContain("once they pass");
+        body.ShouldContain("its review left ");
+        _github.Merged.ShouldBeEmpty();
+        return body;
+    }
+
+    [Fact]
+    public async Task ARecheckOfAGreenPrWithAClaimedHeadNamesTheClaim()
+    {
+        await PassedWithAPointAndGreenAsync(r => r with { FixClaim = new FixClaim { Head = r.Head, By = "du1-author", Until = DateTimeOffset.UtcNow.AddHours(1), Why = "making it myself" } });
+
+        await LookAsync();
+
+        var body = SaidOnThePr();
+        body.ShouldContain("du1-author claimed");
+        body.ShouldContain("pilot review fix acme/widget#7");
+    }
+
+    [Fact]
+    public async Task ARecheckOfAGreenPrWhosePointsFixerIsSpentSaysSo()
+    {
+        await PassedWithAPointAndGreenAsync(r => r with { PointsFixerHead = r.Head });
+
+        await LookAsync();
+        await _reviews.SweepAsync(Ct);
+
+        var body = SaidOnThePr();
+        body.ShouldContain("ended without a push");
+        body.ShouldContain("pilot review fix acme/widget#7");
+        _workers.Started.ShouldHaveSingleItem("the reviewer only");
+    }
+
+    [Fact]
+    public async Task ARecheckLeavesThePointsFixerToTheSweepAfterItAndSaysThat()
+    {
+        await PassedWithAPointAndGreenAsync(r => r);
+
+        await LookAsync();
+
+        var body = SaidOnThePr();
+        body.ShouldContain("no fixer is on it yet");
+        body.ShouldContain("within a sweep");
+        _workers.Started.ShouldHaveSingleItem("a recheck runs outside the sweep's lock, so it starts none beside one the sweep may start");
+
+        await _reviews.SweepAsync(Ct);
+        _workers.Started.Count(s => s.Name.Contains("-fix-")).ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task ARecheckBesideThePointsFixerNamesIt()
+    {
+        await PassedWithAPointAndGreenAsync(r => r);
+        await _reviews.SweepAsync(Ct);
+        var fixer = Review().ShouldNotBeNull().Fixer.ShouldNotBeNull();
+        // The fixer's start wrote its own label; the person puts the recheck on again.
+        _github.SetLabels(7, PilotMarks.Recheck);
+
+        await LookAsync();
+
+        var body = _github.IssueComments.ShouldHaveSingleItem().Body;
+        body.ShouldContain(fixer);
+        body.ShouldNotContain("checks are still running");
+        _workers.Started.Count(s => s.Name.Contains("-fix-")).ShouldBe(1);
+    }
+
     [Fact]
     public async Task TheRechecksOwnCommentIsNoAnswerToAnOpenDesignQuestion()
     {

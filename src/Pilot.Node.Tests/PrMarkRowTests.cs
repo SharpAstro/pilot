@@ -134,8 +134,10 @@ public sealed class PrMarkRowTests : PrFixTestsBase
 
         (await Run(Verbs.ReviewPr, "acme/widget#7", "controller")).Error.ShouldBeNull();
 
-        // Nothing is written yet, so the label GitHub gave stands.
-        Listed.Mark.ShouldBe(PrMark.Passed);
+        // The review's start writes its label, so the earlier read's passed is gone at once.
+        Listed.Mark.ShouldBe(PrMark.Reviewing);
+        _github.Labels[7].Keys.ShouldContain(PilotMarks.Reviewing);
+        _github.Labels[7].Keys.ShouldNotContain(PilotMarks.Passed);
 
         (await Run(Verbs.PrVerdict, "acme/widget#7", Row.Reviewer, "approve", NotBlocking)).Error.ShouldBeNull();
 
@@ -144,8 +146,63 @@ public sealed class PrMarkRowTests : PrFixTestsBase
         // A read that still carries the older label does not undo what the node wrote for this head.
         _state.PutPullRequests(read with { ReadAt = read.ReadAt.AddMinutes(5) });
         Listed.Mark.ShouldBe(PrMark.Fixing);
-        // Past the head it was written for, GitHub's label is the word again.
+        // Past the head it was written for, GitHub's label is the word again, a passed one only where that head's status passed.
         _state.PutPullRequests(read with { ReadAt = read.ReadAt.AddMinutes(10), PullRequests = [read.PullRequests[0] with { HeadSha = "pushed" }] });
+        Listed.Mark.ShouldBeNull();
+        _state.PutPullRequests(read with { ReadAt = read.ReadAt.AddMinutes(15), PullRequests = [read.PullRequests[0] with { HeadSha = "pushed", Review = "passed" }] });
         Listed.Mark.ShouldBe(PrMark.Passed);
+    }
+
+    [Theory]
+    [InlineData(PilotMarks.Passed, null, null)]
+    [InlineData(PilotMarks.Passed, "changes", null)]
+    [InlineData(PilotMarks.Passed, "passed", PrMark.Passed)]
+    [InlineData(PilotMarks.Passed, "reviewing", PrMark.Reviewing)]
+    [InlineData(PilotMarks.Changes, "reviewing", PrMark.Reviewing)]
+    [InlineData(PilotMarks.Changes, null, PrMark.Changes)]
+    [InlineData(PilotMarks.Fixing, null, PrMark.Fixing)]
+    [InlineData(PilotMarks.Points, "passed", PrMark.Points)]
+    public void GitHubsLabelIsHeldToTheStatusOfTheHead(string label, string? review, string? mark)
+    {
+        _state.PutPullRequests(Read(Ready(review: review) with { Labels = [label], HeadSha = "pushed" }));
+
+        Listed.Mark.ShouldBe(mark);
+        PullRequestShown.Of(Listed).Review.ShouldBe(mark ?? review);
+    }
+
+    [Theory]
+    [InlineData("approve", "passed")]
+    [InlineData("changes", "changes")]
+    public async Task AReviewStartedAgainOnAReadHeadShowsReviewingWhileItReads(string verdict, string word)
+    {
+        _github.Summary = GhAnswers.ChecksOf(ChoiceStatus.Pending, 0, 1);
+        // Another author's PR: no fixer starts, so the verdict's own label stands.
+        _github.Prs["acme/widget#7"] = _github.Prs["acme/widget#7"] with { Author = "grace" };
+        await Review("acme/widget#7", verdict, verdict == "changes" ? ["README.md:1 wrong"] : []);
+        _state.PutPullRequests(Read(Ready(review: word) with { HeadSha = Row.Head, Labels = [PilotMarks.LabelPrefix + word] }));
+        Listed.Mark.ShouldBe(word);
+
+        (await Run(Verbs.ReviewPr, "acme/widget#7", "controller")).Error.ShouldBeNull();
+
+        var shown = PullRequestShown.Of(Listed);
+        (shown.Review, shown.State, shown.NeedsMe).ShouldBe(("reviewing", "Reviewing", false));
+    }
+
+    [Fact]
+    public async Task AReviewLostInARestartThatDoesNotStartAgainTakesItsMarkOffTheRow()
+    {
+        (await Run(Verbs.ReviewPr, "acme/widget#7", "controller")).Error.ShouldBeNull();
+        _state.PutPullRequests(Read(Ready(review: null) with { HeadSha = Row.Head, Labels = [PilotMarks.Reviewing] }));
+        Listed.Mark.ShouldBe(PrMark.Reviewing);
+        _workers.Fail = new FlightException("claude refused the start");
+
+        // The reviewer's session is nowhere, as after a restart.
+        await _reviews.SweepAsync(Ct);
+
+        Row.MarkLabel.ShouldBeNull();
+        Row.MarkHead.ShouldBeNull();
+        _github.Labels[7].Keys.ShouldNotContain(PilotMarks.Reviewing);
+        Listed.Mark.ShouldBeNull();
+        PullRequestShown.Of(Listed).Review.ShouldBeNull("so the page offers Review");
     }
 }

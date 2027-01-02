@@ -191,6 +191,7 @@ public sealed partial class PrReviews
             try
             {
                 await github.RemoveLabelAsync(review.ClonePath, review.Number, PilotMarks.Reviewing, cancellationToken);
+                state.ClearPilotLabel(review.Repo, review.Number, PilotMarks.Reviewing);
             }
             catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
             {
@@ -441,13 +442,20 @@ public sealed partial class PrReviews
     /// </summary>
     private async Task<PrReviewRow> DropSecondReadAsync(PrRef pr, PrReviewRow review, CancellationToken cancellationToken)
     {
-        if (review.State == PrReviewState.Reviewing)
+        var reading = review.State == PrReviewState.Reviewing;
+        if (reading)
         {
             await EndAsync(review, "the design question was answered before its second read ended", cancellationToken);
             review = Of(pr) ?? review;
         }
         var dropped = AsFirstReview(review) with { DesignReads = null };
         state.PutPrReview(dropped);
+        if (reading)
+        {
+            // Its start wrote 'pilot: reviewing', and nothing reads the PR now: the first review's verdict is the word again.
+            await SetLabelAsync(dropped, cancellationToken);
+            dropped = Of(pr) ?? dropped;
+        }
         // A second read still waiting for a slot is taken off admission's list with its waiting line, or it would start once the slot frees and ask again.
         var target = Verbs.PrTarget(pr.Repo, pr.Number);
         if (_queued.TryGetValue(target, out var queued) && !queued.Fix)

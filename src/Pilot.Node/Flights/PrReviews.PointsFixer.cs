@@ -42,22 +42,45 @@ public sealed partial class PrReviews
         && (review.DesignAnswer is not null || !review.Findings.Any(IsDesign))
         && ReviewFollowUp.ToMake(review).Count > 0 && ReviewFollowUp.Read(review.Rounds).NotAddressed.Count == 0;
 
-    /// <summary>Right after a passing verdict is posted: the fixer of its points, but not for a PR whose every issue is closed, which is for closing.</summary>
+    /// <summary>Right after a passing verdict is posted: the fixer of its points.</summary>
     private async Task FixPointsAfterPostAsync(PrRef pr, PrReviewRow review, CancellationToken cancellationToken)
     {
-        if (!LeftPointsToFix(review) || await UnkeptClosedIssuesAsync(review, cancellationToken) is not null)
+        if (LeftPointsToFix(review))
         {
-            return;
+            await PointsStepAsync(Of(pr) ?? review, null, mayStart: true, cancellationToken);
         }
-        await PointsStepAsync(Of(pr) ?? review, null, cancellationToken);
+    }
+
+    // By PR target: the closed issues that keep a fixer off its points, and when they were read.
+    private readonly ConcurrentDictionary<string, (int[] Issues, DateTimeOffset At)> _pointsClosedIssues = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// The closed issues of a PR that is for closing, not fixing (PIL1341), or null. Found closed, they are read from GitHub again every
+    /// <see cref="ClosedIssueReadEvery"/> only, as the PR waits on its card for as long as nobody answers; Keep it open is read off the row at once.
+    /// </summary>
+    private async Task<int[]?> PointsClosedIssuesAsync(PrReviewRow review, CancellationToken cancellationToken)
+    {
+        var target = Verbs.PrTarget(review.Repo, review.Number);
+        if (_pointsClosedIssues.TryGetValue(target, out var known) && time.GetUtcNow() - known.At < ClosedIssueReadEvery)
+        {
+            return AllKept(review, known.Issues) ? null : known.Issues;
+        }
+        if (await UnkeptClosedIssuesAsync(review, cancellationToken) is { } issues)
+        {
+            _pointsClosedIssues[target] = (issues, time.GetUtcNow());
+            return issues;
+        }
+        _pointsClosedIssues.TryRemove(target, out _);
+        return null;
     }
 
     /// <summary>
     /// Decides what happens about the points a passing review left, and starts their fixer when one may: once per head by the node itself
     /// (<see cref="PrReviewRow.PointsFixerHead"/>), so a fixer that ended without a push is not followed by another. A fork, an untracked repo, a no-auto-merge repo,
-    /// another author's PR not chosen, an open design question and a held fix loop get none. A start that did not go is a card and a later sweep tries again.
+    /// another author's PR not chosen, an open design question, a held fix loop and a PR whose every issue is closed get none. A start that did not go is a card and
+    /// a later sweep tries again. <paramref name="mayStart"/> is false outside the sweep's lock (a recheck): the sweep after it starts the fixer.
     /// </summary>
-    private async Task<PointsStep> PointsStepAsync(PrReviewRow review, PullRequest? read, CancellationToken cancellationToken)
+    private async Task<PointsStep> PointsStepAsync(PrReviewRow review, PullRequest? read, bool mayStart, CancellationToken cancellationToken)
     {
         if (!LeftPointsToFix(review))
         {
@@ -91,6 +114,11 @@ public sealed partial class PrReviews
         {
             return PointsStep.None;
         }
+        if (await PointsClosedIssuesAsync(current, cancellationToken) is { } closed)
+        {
+            await SayHeldPointsAsync(subject, $"{current.Head}|closed", $"pr reviews: {subject} is not queued: its review left {keys} and no fixer starts: every issue it closes ({IssueList(closed)}) is closed already");
+            return PointsStep.Waiting;
+        }
         if (read is null)
         {
             try
@@ -107,6 +135,10 @@ public sealed partial class PrReviews
             return PointsStep.None;
         }
         if (!string.Equals(read.State, "OPEN", StringComparison.OrdinalIgnoreCase))
+        {
+            return PointsStep.Waiting;
+        }
+        if (!mayStart)
         {
             return PointsStep.Waiting;
         }
@@ -178,7 +210,7 @@ public sealed partial class PrReviews
 
     /// <summary>
     /// Raises the card of points no fixer has been on for more than one sweep, once per head, naming what holds them. None for a claim, a stated end or an authoring
-    /// session that holds the branch, which are said already, nor beside an open fix-failed or fix-ended card. Points that no longer wait close it.
+    /// session that holds the branch, which are said already, nor beside an open fix-failed, fix-ended or closed-issue card. Points that no longer wait close it.
     /// </summary>
     private async Task FlagPointsWaitingAsync(CancellationToken cancellationToken)
     {
@@ -207,7 +239,7 @@ public sealed partial class PrReviews
             }
             if (now - seen.Since <= Interval || review.Raised.Contains(PointsWaitingKind) || WhyNoFixerAtHead(review) is not null
                 || _pointsGone.ContainsKey($"{target}|{review.Head}")
-                || state.Cards(openOnly: true).Any(c => c.Subject == target && c.Kind is FixFailedKind or FixEndedKind))
+                || state.Cards(openOnly: true).Any(c => c.Subject == target && c.Kind is FixFailedKind or FixEndedKind or ClosedIssueKind))
             {
                 continue;
             }
@@ -229,7 +261,7 @@ public sealed partial class PrReviews
             {
                 continue;
             }
-            var why = await PointsHoldAsync(review, subject, cancellationToken);
+            var why = (await PointsHoldAsync(review, subject, cancellationToken))?.Why ?? "no fixer has started for them, and the node log says why";
             var keys = string.Join(", ", ReviewFollowUp.ToMake(review).Select(i => i.Key));
             RaiseOnce(pr, review, CardBin.ForYou, PointsWaitingKind, target, $"{subject}: the points its review left wait with no fixer",
                 $"The review passed at {CommitRefs.Short(review.Head)} and left {keys}. No fixer has been on them for more than a sweep, so the PR is not queued or merged.\nWhat holds them: {why}.\n{FixLabel} starts a fixer.",
@@ -255,29 +287,53 @@ public sealed partial class PrReviews
         }
     }
 
-    // What holds the points: a wait for a slot or a usage limit, the merge queue, a start that failed, or a fixer that ended.
-    private async Task<string> PointsHoldAsync(PrReviewRow review, string subject, CancellationToken cancellationToken)
+    /// <summary>What a recheck says of a PR held for the points its review left: which, what holds them, and what moves the PR on.</summary>
+    private async Task<QueueHold> PointsQueueHoldAsync(PrReviewRow review, CancellationToken cancellationToken)
+    {
+        var left = $"its review left {string.Join(", ", ReviewFollowUp.ToMake(review).Select(i => i.Key))} to make first";
+        if (review.Fixer is { } on)
+        {
+            return new QueueHold($"{left}, and {on} is on it", "its push is reviewed, or its end leaves a card");
+        }
+        return await PointsHoldAsync(review, $"{review.Repo}#{review.Number}", cancellationToken) is { } hold
+            ? hold with { Why = $"{left}, and no fixer is on it: {hold.Why}" }
+            : new QueueHold($"{left}, and no fixer is on it yet", "the node starts one by itself within a sweep, and its push is reviewed");
+    }
+
+    // What holds the points, and what moves them on: a claim or a stated end, closed issues, a wait for a slot or a usage limit, the merge queue, a start that
+    // failed, or a fixer that ended. Null when none of these does.
+    private async Task<QueueHold?> PointsHoldAsync(PrReviewRow review, string subject, CancellationToken cancellationToken)
     {
         var target = Verbs.PrTarget(review.Repo, review.Number);
+        var press = $"a push, which is reviewed afresh, or 'pilot review fix {subject}', which starts a fixer";
+        const string byItself = "its fixer starts by itself once that is over, and its push is reviewed";
+        if (WhyNoFixerAtHead(review) is { } atHead)
+        {
+            return new QueueHold(atHead, press);
+        }
+        if (_pointsClosedIssues.TryGetValue(target, out var closed) && !AllKept(review, closed.Issues))
+        {
+            return new QueueHold($"every issue it closes ({IssueList(closed.Issues)}) is closed already, so the PR is for closing, not fixing", "closing the PR, or 'Keep it open' on its card in pilot");
+        }
         if (_queued.TryGetValue(target, out var queued) && queued.Fix && _queuedSaid.TryGetValue(target, out var said))
         {
-            return said;
+            return new QueueHold(said, byItself);
         }
         if (Gate.CheckLimit(Models.Model(RoleModels.Worker)) is { } held)
         {
-            return held.Reboot ? Gate.HeldAnswer(held) : $"a usage limit holds it until {held.Resets:u}";
+            return new QueueHold(held.Reboot ? Gate.HeldAnswer(held) : $"a usage limit holds it until {held.Resets:u}", byItself);
         }
         if (review.QueuedAt is not null || await IsQueuedAsync(review, cancellationToken))
         {
-            return "it is in the merge queue, and GitHub takes no push to it until it lands or leaves the queue";
+            return new QueueHold("it is in the merge queue, and GitHub takes no push to it until it lands or leaves the queue", "its landing, or its leaving the queue");
         }
         if (_pointsStartFailed.TryGetValue(subject, out var failed) && failed.Head == review.Head)
         {
-            return $"its fixer could not start: {failed.Why}";
+            return new QueueHold($"its fixer could not start: {failed.Why}", "a later sweep tries again by itself");
         }
         return string.Equals(review.PointsFixerHead, review.Head, StringComparison.OrdinalIgnoreCase)
-            ? "its fixer ended without a push, and the node starts no other at this head by itself"
-            : "no fixer has started for them, and the node log says why";
+            ? new QueueHold("its fixer ended without a push, and the node starts no other at this head by itself", press)
+            : null;
     }
 
     /// <summary>What a fixer's brief is told of the PR as it starts: whether GitHub reads it conflicting, and the check that failed; a failed read leaves the check out.</summary>

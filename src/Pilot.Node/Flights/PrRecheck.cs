@@ -631,10 +631,8 @@ public sealed class PrRecheck : IHostedService
                 return await NothingAsync(entry, pr, $"nothing to do at {head}: {left}", left, "its push is reviewed, or its end leaves a card",
                     () => FinishAsync(entry, pr, null, PilotMarks.Fixing, cancellationToken), cancellationToken);
             }
-            {
-                // The review started next settles the design question the old head's review asked, so its card is left for that review.
-                reviews.CloseCardsPastHead(review, pr.Head, newerReviewFollows: true);
-            }
+            // The review started next settles the design question the old head's review asked, so its card is left for that review.
+            reviews.CloseCardsPastHead(review, pr.Head, newerReviewFollows: true);
             var was = CommitRefs.Short(readHead.Length > 0 ? readHead : review.Head);
             var started = await StartReviewOfAsync(entry, pr, subject, cancellationToken);
             if (!started.Ok)
@@ -693,8 +691,8 @@ public sealed class PrRecheck : IHostedService
             var held = await reviews.QueueWhenGreenAsync(fresh, cancellationToken);
             if (held is not null)
             {
-                // Held for its fixer (pilot #1291): the hold's own words, not "its checks are still running".
-                return await NothingAsync(entry, pr, $"nothing queued at {head}: {held}", held, "it is queued once that no longer holds",
+                // Held for its fixer (pilot #1291), or for the points its review left (pilot #2021): the hold's own words, not "its checks are still running".
+                return await NothingAsync(entry, pr, $"nothing queued at {head}: {held.Why}", held.Why, held.Next,
                     () => FinishAsync(entry, pr, null, stands, cancellationToken), cancellationToken);
             }
             var now = reviews.Of(new PrRef(entry.Repo.Split('/')[0], entry.Repo.Split('/')[1], entry.Number)) ?? fresh;

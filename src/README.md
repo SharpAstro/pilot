@@ -984,7 +984,9 @@ A PR pilot did not make, in a repo it may not fly, is reviewed from its link (#1
   a claimed head, a branch the authoring session holds, a start that failed, a fixer that ended), never `pilot: passed`
   (the `pilot/review` status keeps the verdict). Points that wait longer than one sweep raise a For-you `pr-points-waiting`
   card, once per head, naming what holds them, with **Fix it**; it closes when a fixer starts, the head moves or the PR
-  closes. A claim, a stated end and an authoring session that holds the branch raise none, being said already.
+  closes. A claim, a stated end and an authoring session that holds the branch raise none, being said already. A PR whose
+  every issue is closed gets no fixer until **Keep it open** is pressed on its `pr-closed-issue` card. A recheck starts no
+  points fixer itself: it says on the PR what holds the points and what moves them on, and the sweep after it starts one that may.
   `mq.sh enqueue` of the merge-queue skill refuses a PR that reads `pilot: reviewing`, `pilot: changes`, `pilot: fixing`
   or `pilot: points`, or whose `pilot/review` is pending (`--as-is`, on the person's word, queues it all the same). The
   queue is read again once the fixer's worktree is made, so a PR queued meanwhile gets no fixer. tianwen#2788 read passed
@@ -992,7 +994,9 @@ A PR pilot did not make, in a repo it may not fly, is reviewed from its link (#1
 - **`pilot prs` and the Pull requests page say what the label says** (#2021). The state and review words come from GitHub's
   merge state and pilot's mark on each row: the label this node wrote last for the PR's head (kept on the review row, so
   a row says it at once, before GitHub is read again), else the `pilot:` label GitHub gave with the row (a flight's PR, a PR
-  another node reviews, or a push past the head the label was written for). A PR GitHub calls ready that is marked
+  another node reviews, or a push past the head the label was written for). GitHub's `pilot: passed` counts only where the
+  head's own `pilot/review` status passed, since a label stays on when the head moves: a pushed head nobody has read has no
+  review word and offers Review. A review's start writes `pilot: reviewing`, and one lost in a restart takes it off again. A PR GitHub calls ready that is marked
   reviewing, fixing, points, changes or addressed is not shown, counted, ranked or marked as needing you as Ready: it reads
   `Reviewing`, `Fixing`, `Points left`, `Changes requested` or `Awaiting review`, the review column says the mark, and the
   page offers no Merge for it. A passed one reads as before. A node that keeps no mark sends none, and its rows read as ever.

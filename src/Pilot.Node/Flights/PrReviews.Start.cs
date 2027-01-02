@@ -205,6 +205,8 @@ public sealed partial class PrReviews
             $"Started {reviewer} on {pr} at {CommitRefs.Short(read.Head)}",
             reads == 2 ? $"in {worktree}. This is the second read of a design question. The first review left a design question with no single option that reaches the criteria; this reviewer is briefed to settle it, and the owner is rung only if it is still open." : $"in {worktree}");
         await SetStatusAsync(row, "pending", "reviewing", read.Url, cancellationToken);
+        // The label too (pilot #2021): an earlier read's 'pilot: passed' or 'pilot: changes' is not what stands while this one reads.
+        await SetLabelAsync(row, cancellationToken);
         if (read.Draft)
         {
             await SetDraftAsync(row, draft: false, cancellationToken);
