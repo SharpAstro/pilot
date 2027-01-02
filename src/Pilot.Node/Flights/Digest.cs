@@ -111,7 +111,8 @@ public sealed class Digest(NodeState state, TimeProvider time) : BackgroundServi
     /// version numbers: the set only filters the Handled bin, so a failed update (a For-you or Ring card) stays news as an open card. The branch
     /// sweep's kind is not here, since only its quiet lines are routine (<see cref="LandedBranchSweep.IsQuietLine"/>). A disk sweep (its title
     /// holds the size freed), a fresh watchtower and its wait to start are routine too (#2236); a low disk, a failed start and anything that
-    /// rings are open cards, so still news.
+    /// rings are open cards, so still news. A 5-hour usage line is routine (#2307): its title holds the percent, so every percent of a window that
+    /// runs high read as news, and there is nothing to do about one (the node holds starts and resumes the workers once the window resets).
     /// </summary>
     public static IReadOnlySet<string> RoutineHandledKinds { get; } = new HashSet<string>(StringComparer.Ordinal)
     {
@@ -119,6 +120,7 @@ public sealed class Digest(NodeState state, TimeProvider time) : BackgroundServi
         PeerAway.Kind, PeerAway.Returned, IdleMaintenance.Kind, FlightArchiveSweep.SummaryKind,
         NodeUpdater.Kind,
         DiskSweep.Kind, Watchtower.Started, Watchtower.Waits,
+        Sessions.UsageReader.HighKind,
     };
 
     // The words StaleSection.Line writes after the subject; keep in step with it.
