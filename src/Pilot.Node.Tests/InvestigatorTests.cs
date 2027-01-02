@@ -682,6 +682,7 @@ public sealed class InvestigatorTests
         var rung = Card(card.Id);
         rung.Bin.ShouldBe(CardBin.Ring);
         rung.Detail.ShouldNotBeNull().ShouldContain("start gate");
+        _state.Cards().Where(c => c.Kind == Investigator.GateKind).ShouldHaveSingleItem().Bin.ShouldBe(CardBin.Handled);
     }
 
     [Fact]

@@ -811,6 +811,7 @@ public sealed class DesignerTests : IDisposable
         held.DesignerHeldUntil.ShouldBe(Start.AddHours(2));
         held.DesignerWhy.ShouldStartWith("held until ");
         held.DesignerWhy.ShouldContain("5-hour window");
+        _state.Cards().Where(c => c.Kind == Designers.HeldKind).ShouldHaveSingleItem().Bin.ShouldBe(CardBin.Handled);
 
         // A piece of the brief written meanwhile is kept for the designer, and no start is made.
         Brief(id, "still held");
