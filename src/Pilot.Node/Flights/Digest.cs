@@ -270,10 +270,20 @@ public sealed class Digest(NodeState state, TimeProvider time) : BackgroundServi
         }
         text.AppendLine(handled.Count == 0 ? "Handled: nothing." : "Handled:");
         // The same line again (a planner started afresh, a merge queued) is one line with its count: the list says what happened, not how often (#713).
-        var groups = handled.GroupBy(c => c.Title, StringComparer.Ordinal).ToList();
+        // A 5-hour usage line holds its percent in its title, so one window read high would be a line per percent: its cards are one line by the
+        // reset in their cause, with the highest figure the window had (#2307). A usage card from before the cause is listed by its title.
+        var groups = handled.GroupBy(c => (Window: UsageWindowOf(c), Title: UsageWindowOf(c) is null ? c.Title : null)).ToList();
         foreach (var group in groups.Take(MaxLines))
         {
-            text.AppendLine(group.Count() == 1 ? $"- {group.Key}" : $"- {group.Key} ({group.Count()} times)");
+            if (group.Key.Window is { } window)
+            {
+                var highest = cards.Max(c => c.Bin == CardBin.Handled && UsageWindowOf(c) == window
+                    && Sessions.UsageReader.TryReadHighCause(c.Cause, out _, out var percent) ? percent : 0);
+                var ends = TimeZoneInfo.ConvertTime(window, time.LocalTimeZone).ToString("HH:mm", CultureInfo.InvariantCulture);
+                text.AppendLine($"- 5-hour usage reached {highest}% in the window ending {ends}");
+                continue;
+            }
+            text.AppendLine(group.Count() == 1 ? $"- {group.Key.Title}" : $"- {group.Key.Title} ({group.Count()} times)");
         }
         if (groups.Skip(MaxLines).Sum(g => g.Count()) is var rest and > 0)
         {
@@ -352,6 +362,10 @@ public sealed class Digest(NodeState state, TimeProvider time) : BackgroundServi
     }
 
     // A goal verb the node ran for a session reads as the verb ("Run go-around flight/PIL5/leg for x?" is go-around), not as "Run it".
+    // The reset of the 5-hour window a usage line is about, null for every other card.
+    private static DateTimeOffset? UsageWindowOf(CardRow card) =>
+        card.Kind == Sessions.UsageReader.HighKind && Sessions.UsageReader.TryReadHighCause(card.Cause, out var reset, out _) ? reset : null;
+
     private static string DoneOf(DecisionRow d) =>
         d.ByKind == DecisionByKinds.NodeRules && d.Question.StartsWith("Run ", StringComparison.Ordinal) ? d.Question["Run ".Length..].Split(' ')[0] : d.Choice;
 
