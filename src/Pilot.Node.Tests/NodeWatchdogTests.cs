@@ -630,6 +630,11 @@ public sealed class NodeWatchdogTests
         Environment.SetEnvironmentVariable(WatchdogCut.Variable, "999");
         WatchdogCut.StartAgain("pilot-node.exe", line, 7, (_, _) => 42).ShouldBe(42, "a word left over from another is not this one's");
 
+        // Nobody can say whose the word is: one cut at most, never a chain of watchdogs of which none watches.
+        WatchdogCut.StartAgain("pilot-node.exe", line, null, (_, _) => 42).ShouldBe(42);
+        Environment.SetEnvironmentVariable(WatchdogCut.Variable, "999");
+        WatchdogCut.StartAgain("pilot-node.exe", line, null, (_, _) => 42).ShouldBeNull();
+
         string[]? underDotnet = null;
         WatchdogCut.StartAgain("dotnet.exe", line, 7, (_, args) => { underDotnet = [.. args]; return 42; });
         underDotnet.ShouldBe(line, "the dotnet host needs the dll");

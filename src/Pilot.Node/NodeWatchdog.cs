@@ -363,8 +363,9 @@ internal static class WatchdogCut
         var from = Environment.GetEnvironmentVariable(Variable);
         // Neither the node nor anything it starts inherits it.
         Environment.SetEnvironmentVariable(Variable, null);
-        // Only the parent's own number counts: one left over from anywhere else cuts again.
-        if (program is null || (from is not null && from == parentPid?.ToString(CultureInfo.InvariantCulture)))
+        // Only the parent's own number counts: one left over from anywhere else cuts again. With the parent's number unreadable the word is
+        // believed, or each new watchdog would start the next and none would watch the node.
+        if (program is null || (from is not null && (parentPid is not { } parent || from == parent.ToString(CultureInfo.InvariantCulture))))
         {
             return null;
         }

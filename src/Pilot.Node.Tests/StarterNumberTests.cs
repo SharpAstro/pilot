@@ -87,14 +87,16 @@ public sealed class StarterNumberTests : JobTestsBase
             int[] Below() => [.. new JobTree(OsProcessTable.Instance).Read("g", new JobProcess(grandparent.Id, grandparentStarted)).Tree.Select(p => p.Pid)];
             Below().ShouldContain(childPid, "the control: with the parent alive the walk from above reaches the child");
 
+            HoldsHandleTo(childPid, parentPid).ShouldBeFalse("the control: nobody has put the hold there yet");
             StarterNumber.KeepParentIn(child);
+            HoldsHandleTo(childPid, parentPid).ShouldBeTrue("the child itself now holds its parent's number");
             parent.Kill();
             await ExitWait.ForAsync(parent, "pwsh", Ct);
             parent.Dispose();
             parent = null;
 
             Below().ShouldNotContain(childPid);
-            IsTaken(parentPid, parentStarted).ShouldBeTrue("the child holds it, so no stranger gets it and joins the child to another tree");
+            IsTaken(parentPid, parentStarted).ShouldBeTrue("a sanity check only: what shares the parent's console can keep the number taken too, so the handle above is the proof of the hold");
             child.HasExited.ShouldBeFalse();
         }
         finally
@@ -285,7 +287,9 @@ public sealed class StarterNumberTests : JobTestsBase
     }
 
     // Reads the holder's handles by copying each one out of it: a handle to a process says which by its number.
-    private static bool HoldsHandleToThisProcess(int holder)
+    private static bool HoldsHandleToThisProcess(int holder) => HoldsHandleTo(holder, Environment.ProcessId);
+
+    private static bool HoldsHandleTo(int holder, int pid)
     {
         using var process = Process.GetProcessById(holder);
         var source = process.Handle;
@@ -295,7 +299,7 @@ public sealed class StarterNumberTests : JobTestsBase
             {
                 continue;
             }
-            var found = GetProcessId(copy) == Environment.ProcessId;
+            var found = GetProcessId(copy) == pid;
             CloseHandle(copy);
             if (found)
             {
