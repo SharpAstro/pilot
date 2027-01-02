@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Runtime.InteropServices;
 using Pilot.Contracts;
+using Pilot.Node.Flights;
 
 namespace Pilot.Node;
 
@@ -24,6 +25,21 @@ internal interface IWatchdogHost
     /// </summary>
     Task<WatchdogExit?> WaitForExitAsync(int pid, TimeSpan max, CancellationToken cancellationToken);
 
+    /// <summary>
+    /// Looks at what runs below the node <paramref name="nodePid"/> and holds it, so that after the node's end <see cref="EndedWith"/> can say what
+    /// ended with it (#2299). The watchdog calls it before each wait on the node, so a look is at most <see cref="NodeWatchdog.EntryCheck"/> old.
+    /// Throws nothing.
+    /// </summary>
+    void LookBelow(int nodePid)
+    {
+    }
+
+    /// <summary>
+    /// The programs of the last look that ended with <paramref name="code"/>, as a reader knows them, direct children of the node first; none for
+    /// 0 or an unknown code. Called once for each end of a node: it lets go of what the look held. Throws nothing.
+    /// </summary>
+    IReadOnlyList<string> EndedWith(int? code) => [];
+
     /// <summary>Starts the node outside the watchdog's own job and process group; its pid, or null when it did not start.</summary>
     int? StartNode(WatchdogStart how);
 
@@ -36,6 +52,13 @@ internal interface IWatchdogHost
 
 /// <summary>The end of a watched process.</summary>
 internal sealed record WatchdogExit(int? Code);
+
+/// <summary>A program below the node, held open from a look until the next one or the node's end.</summary>
+internal interface IHeldProgram : IDisposable
+{
+    /// <summary>What it ended with; null while it runs or when that cannot be read.</summary>
+    int? ExitCode { get; }
+}
 
 /// <summary>
 /// <c>pilot-node watchdog -- &lt;node options&gt;</c> (#1377): what the Windows Run entry starts, so a node that dies outside an update or a restart
@@ -72,6 +95,16 @@ internal sealed class NodeWatchdog(IWatchdogHost host, TimeProvider time)
 
     /// <summary>How long after a start that did not happen the next is tried.</summary>
     public static readonly TimeSpan RetryAfterFailedStart = TimeSpan.FromSeconds(30);
+
+    /// <summary>128 + 15: what Git Bash's <c>kill</c> and <c>timeout</c> leave on every process of a tree they end (#2299).</summary>
+    public const int EndedByGitBash = 143;
+
+    /// <summary>The most programs one line names; the rest are a number.</summary>
+    public const int NamedLimit = 8;
+
+    /// <summary>What an exit code says about how a process ended; null for one that says nothing. The one place for it.</summary>
+    public static string? SaidOfExit(int? code) =>
+        code == EndedByGitBash ? "128 + 15: what Git Bash's kill and timeout leave on every process of a tree they end" : null;
 
     private readonly List<DateTimeOffset> _deaths = [];
 
@@ -112,6 +145,8 @@ internal sealed class NodeWatchdog(IWatchdogHost host, TimeProvider time)
                 }
                 var diedAt = time.GetUtcNow();
                 lastExit = exit.Code;
+                // Asked for every end, whatever its code: this also lets go of what the last look held.
+                var endedWith = host.EndedWith(exit.Code);
                 if (exit.Code is NodeExitCodes.StoreTooNew)
                 {
                     host.Say($"watchdog: the node ended with exit code {exit.Code} (the store is a newer node's), which is not retried; the watchdog ends");
@@ -138,7 +173,8 @@ internal sealed class NodeWatchdog(IWatchdogHost host, TimeProvider time)
                     askedJustNow = false;
                     continue;
                 }
-                host.Say($"watchdog: the node (pid {current}) ended with exit code {exit.Code?.ToString(CultureInfo.InvariantCulture) ?? "unknown"}; waiting up to {(int)Grace.TotalSeconds} s for a successor");
+                var says = SaidOfExit(exit.Code) is { } meaning ? $" ({meaning}); {EndedWithSaid(endedWith)}" : "";
+                host.Say($"watchdog: the node (pid {current}) ended with exit code {exit.Code?.ToString(CultureInfo.InvariantCulture) ?? "unknown"}{says}; waiting up to {(int)Grace.TotalSeconds} s for a successor");
                 if (await SuccessorAsync(diedAt, cancellationToken) is { } successor)
                 {
                     host.Say($"watchdog: a node answers as pid {successor}; following it");
@@ -164,6 +200,7 @@ internal sealed class NodeWatchdog(IWatchdogHost host, TimeProvider time)
     {
         while (true)
         {
+            host.LookBelow(pid);
             if (await host.WaitForExitAsync(pid, EntryCheck, cancellationToken) is { } exit)
             {
                 return exit;
@@ -174,6 +211,10 @@ internal sealed class NodeWatchdog(IWatchdogHost host, TimeProvider time)
             }
         }
     }
+
+    private static string EndedWithSaid(IReadOnlyList<string> names) =>
+        names.Count == 0 ? "no program below it was seen to end with the same code"
+        : $"ended with it: {string.Join(", ", names.Take(NamedLimit))}{(names.Count > NamedLimit ? $" and {names.Count - NamedLimit} more" : "")}";
 
     // A node answering on the socket within the grace; null when none did.
     private async Task<int?> SuccessorAsync(DateTimeOffset diedAt, CancellationToken cancellationToken)
@@ -238,7 +279,12 @@ internal sealed class NodeWatchdog(IWatchdogHost host, TimeProvider time)
             await Task.Delay(RetryAfterFailedStart, time, cancellationToken);
             return null;
         }
-        host.Say(downSince is null ? $"watchdog: started the node as pid {pid}" : $"watchdog: restarted the node as pid {pid} after {down} s down (previous exit code {lastExit?.ToString(CultureInfo.InvariantCulture) ?? "unknown"})");
+        var previous = lastExit?.ToString(CultureInfo.InvariantCulture) ?? "unknown";
+        if (SaidOfExit(lastExit) is { } meaning)
+        {
+            previous += $": {meaning}";
+        }
+        host.Say(downSince is null ? $"watchdog: started the node as pid {pid}" : $"watchdog: restarted the node as pid {pid} after {down} s down (previous exit code {previous})");
         return pid;
     }
 
@@ -295,6 +341,14 @@ internal class RealWatchdogHost(string nodePath, IReadOnlyList<string> nodeArgs,
 {
     private readonly Dictionary<int, Process> _started = [];
 
+    // The last look below the node: what it held, whose it was, and the walk that remembers a program whose parent has ended since.
+    private readonly List<(IHeldProgram Program, string Name)> _below = [];
+    private JobTree? _tree;
+    private int _lookedAt;
+
+    /// <summary>The OS's process table the look below the node reads; a test puts its own.</summary>
+    public IProcessTable Processes { get; init; } = OsProcessTable.Instance;
+
     /// <summary>How long one ask of the socket may take: a node that accepts and never answers must not hold the watchdog.</summary>
     public TimeSpan AskBudget { get; init; } = TimeSpan.FromSeconds(5);
 
@@ -341,7 +395,7 @@ internal class RealWatchdogHost(string nodePath, IReadOnlyList<string> nodeArgs,
             }
         }
         // The watched node is waited for, never ended here: a deadline just means it still runs.
-        if (!await Flights.ProcessContainment.WaitForExitAsync(process, max, TimeProvider.System, cancellationToken, killTree: false))
+        if (!await ProcessContainment.WaitForExitAsync(process, max, TimeProvider.System, cancellationToken, killTree: false))
         {
             return null;
         }
@@ -357,6 +411,118 @@ internal class RealWatchdogHost(string nodePath, IReadOnlyList<string> nodeArgs,
             process.Dispose();
             return new WatchdogExit(null);
         }
+    }
+
+    public void LookBelow(int nodePid)
+    {
+        try
+        {
+            // The node ended since the last wait: what ended with it is gone from the table by now, so the earlier look is the one to keep.
+            if (_lookedAt == nodePid && _started.TryGetValue(nodePid, out var node) && node.HasExited)
+            {
+                return;
+            }
+            LetGo();
+            if (_tree is null || _lookedAt != nodePid)
+            {
+                (_tree, _lookedAt) = (new JobTree(Processes), nodePid);
+            }
+            if (Processes.StartOf(nodePid) is not { } started)
+            {
+                return;
+            }
+            // The node in the place of a job's wrapper: the same walk, with its rule that a child cannot have started before its parent.
+            var tree = _tree.Read("node", new JobProcess(nodePid, started)).Tree;
+            var seenAt = Time.GetUtcNow();
+            foreach (var program in tree.Where(p => p.Depth > 0).OrderBy(p => p.Depth))
+            {
+                var job = program.Depth == 1 ? DetachedShell.JobOfWrapperLine(Processes.LineOf(program.Pid)) : null;
+                if (Hold(program.Pid, seenAt) is { } held)
+                {
+                    _below.Add((held, job is null ? $"{program.Name} (pid {program.Pid})" : $"job {job}"));
+                }
+            }
+        }
+        catch (Exception)
+        {
+            // Whatever a table or a handle refuses: this only words a log line, and must not end the watchdog.
+            LetGo();
+        }
+    }
+
+    public IReadOnlyList<string> EndedWith(int? code)
+    {
+        var names = new List<string>();
+        try
+        {
+            if (code is { } ended and not 0)
+            {
+                names.AddRange(_below.Where(b => b.Program.ExitCode == ended).Select(b => b.Name));
+            }
+        }
+        catch (Exception)
+        {
+            names.Clear();
+        }
+        LetGo();
+        _tree = null;
+        return names;
+    }
+
+    /// <summary>Holds the program <paramref name="pid"/> that a look saw at <paramref name="seenAt"/>; null when it is gone or cannot be opened.</summary>
+    protected virtual IHeldProgram? Hold(int pid, DateTimeOffset seenAt)
+    {
+        Process? process = null;
+        try
+        {
+            process = Process.GetProcessById(pid);
+            // GetProcessById opens nothing; reading SafeHandle opens the handle that keeps the exit code, and the pid, for this process.
+            _ = process.SafeHandle;
+            // One that started after the look is a stranger that got the pid.
+            if (process.StartTime.ToUniversalTime() <= seenAt.UtcDateTime)
+            {
+                var held = new HeldProgram(process);
+                process = null;
+                return held;
+            }
+        }
+        catch (Exception e) when (e is ArgumentException or InvalidOperationException or Win32Exception or NotSupportedException)
+        {
+        }
+        finally
+        {
+            process?.Dispose();
+        }
+        return null;
+    }
+
+    private void LetGo()
+    {
+        foreach (var (program, _) in _below)
+        {
+            program.Dispose();
+        }
+        _below.Clear();
+    }
+
+    private sealed class HeldProgram(Process process) : IHeldProgram
+    {
+        public int? ExitCode
+        {
+            get
+            {
+                try
+                {
+                    return process.HasExited ? process.ExitCode : null;
+                }
+                catch (Exception e) when (e is InvalidOperationException or Win32Exception)
+                {
+                    return null;
+                }
+            }
+        }
+
+        public void Dispose() => process.Dispose();
     }
 
     public virtual int? StartNode(WatchdogStart how)

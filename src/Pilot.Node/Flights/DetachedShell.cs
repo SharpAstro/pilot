@@ -90,7 +90,20 @@ public sealed class DetachedShell : IDisposable
     }
 
     /// <summary>The wrapper script beside a job's own <paramref name="script"/>.</summary>
-    private static string WrapperOf(string script) => Path.ChangeExtension(script, ".run.ps1");
+    private static string WrapperOf(string script) => Path.ChangeExtension(script, WrapperSuffix);
+
+    private const string WrapperSuffix = ".run.ps1";
+
+    /// <summary>The id of the job whose wrapper <paramref name="commandLine"/> runs (it names <c>&lt;job id&gt;.run.ps1</c>); null for any other line.</summary>
+    internal static string? JobOfWrapperLine(string? commandLine)
+    {
+        if (commandLine?.IndexOf(WrapperSuffix, StringComparison.OrdinalIgnoreCase) is not (> 0 and var end))
+        {
+            return null;
+        }
+        var start = commandLine.AsSpan(0, end).LastIndexOfAny("\\/\"' ") + 1;
+        return start < end ? commandLine[start..end] : null;
+    }
 
     /// <summary>The script of a kept job's restart condition, beside the job's own <paramref name="script"/>.</summary>
     private static string ConditionOf(string script) => Path.ChangeExtension(script, ".cond.ps1");

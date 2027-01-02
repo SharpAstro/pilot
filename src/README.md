@@ -179,7 +179,11 @@ curl --unix-socket <path> http://localhost/api/v1/node
   handle (never a poll of the node; a one-minute timer only looks at whether the Run entry is still there, so `autostart
   remove` ends it), and when the node ends gives a successor (an update, a restart, `--after`) 30 s to answer on the socket.
   If none does it starts the node again, outside its own job and process group (`CREATE_BREAKAWAY_FROM_JOB`; a job that
-  forbids breakaway gets a plain start), and logs the exit code seen in `node-start.log`. Exit code 3 (another node holds the
+  forbids breakaway gets a plain start), and logs the exit code seen in `node-start.log`. After an end from outside that line says what
+  is known (#2299): exit code 143 is 128 + 15, what Git Bash's `kill` and `timeout` leave on every process of a tree they end, and the
+  programs below the node that ended with the same code are named, a job by its id, at most 8 and the rest as a number. The watchdog
+  looks below the node before each of its one-minute waits and holds what it sees, so programs which started and ended within the last
+  minute may be missing from the line. The "node was down" card says the same about the code and points to the log. Exit code 3 (another node holds the
   socket) does not end it: it asks the socket for 30 s and follows the node that answers (one ask takes at most 5 s), and if none
   does it tries a start again after 30 s, which is not counted as a death. Exit code 4 (the store is a newer node's) is not
   retried and ends the watchdog. Three deaths within 5 min wait 5 min
