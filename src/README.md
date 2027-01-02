@@ -886,7 +886,8 @@ A PR pilot did not make, in a repo it may not fly, is reviewed from its link (#1
   what it waits for, since when, GitHub's words and what to do; it closes on a moved head, a fresh review, queueing or a merged or closed PR, and while
   it is the PR's only card GitHub is read at `MergeReadEvery`. Every other refusal keeps its `pr-review-queue-refused` card.
   **A moved head (#1776).** A passed hand PR whose head is not the reviewed one never waits on a note alone. A move by its base only (GitHub's update
-  branch, a merge of the base, documentation: `HeadWords` Repinnable and not Unknown, as a flight's re-pin) carries the pass: the row's head moves,
+  branch, a merge of the base, documentation: `HeadWords` Repinnable and not Unknown, as a flight's re-pin) carries a pass with no points left for a
+  fixer to make; one that still has such points is not carried, and the new head is reviewed (pilot #2022). A carried pass: the row's head moves,
   its note and wait clear, the `pr-review-wait` kind leaves `Raised` so it may ring for the new head, the `pilot/review` status is set on the new head saying
   it was carried and from which commit, the old head's Merge, queue-refused and wait cards close, one Handled `pr-review-head-carried` line is left, and the
   same sweep goes on to the checks and the queue. Any other move starts the review of the new head through `StartAsync` (a slot wait is the `_queued` path, so
@@ -905,6 +906,11 @@ A PR pilot did not make, in a repo it may not fly, is reviewed from its link (#1
   a review with a `design:` finding is never carried. A review whose note is final at its head (checks fail, a refusal, the old *newer than the review*
   note) is looked at again when the PR watch lists the PR open at another head in a tracked repo; GitHub's own read must confirm the move, else the note
   stands, and each listed head is asked once. No GitHub call is made while nothing moved.
+  **A head nobody read (pilot #2022).** A review that asks for changes, with no fixer on, due or waiting for a slot, is looked at the same way: once the
+  watch lists another head and GitHub's own read confirms it, that head is reviewed, whoever pushed it (not for a fork, a flight's PR, an untracked repo
+  or a PR labelled `pilot: skip-review`). One review of a PR runs at a time and the next sweep takes the newest head. A fixer session the node ended with
+  its round that a message resumes is put back on the row by the next sweep (`fixerAdopted`), with no round or push counted; its push gets its review, and
+  one that leaves nothing is ended quietly, with no nudge and no card.
   **A conflict is fixed, not waited on (#1776).** For the controller's own passed PR in a tracked repo (not a fork, no fixer on it or waiting for a slot, no unkept
   closed issue), a conflict ends the wait at once instead of after 6 h: `TakeBaseInAsync` (`PrReviews.Conflict.cs`) tries once per head (`ConflictTriedHead`,
   kept on the row, so a restart does not try again), from the queue's conflict, a refused enqueue, a queue drop for `MERGE_CONFLICT` (which clears `QueuedAt`
@@ -953,18 +959,47 @@ A PR pilot did not make, in a repo it may not fly, is reviewed from its link (#1
   A finish-leg takes the leg-end mark that `Due` reads when it is asked, before the peer ask and the lock wait, so the sweep starts nothing of
   the flight meanwhile; the node's own `open-pr` re-checks the mark under the lock and is refused busy while it is held, before any git or
   GitHub call. The finish's own advance at its end still opens the PR, since the mark is cleared before it. A person's `open-pr` is unchanged.
+- **The verdict in words, and one call per head (pilot #2072).** One function (`PrReviews.VerdictSaid`) words a review for the `pilot/review` status, the
+  authoring session, its card and a recheck: `asks for changes at <head>`, or `approved` / `commented at <head>`, with `N not-blocking points to make` and their
+  keys when any are left. A session that holds the branch of a passed PR with points is told each point, that nothing blocks, that no fixer started, and that
+  the PR merges once the points are made and the new head reviewed. A review of a head an earlier round read is told the head has not moved: each point keeps its
+  blocking or not-blocking call. A blocking finding on the path and line of a not-blocking point of that head is refused, naming the point (`must-block:` is the
+  one way past), and such a point answered `not addressed` forces no changes: it stays a point to make. A second read of a design question keeps its own rules.
+- **A start that waited, at a moved head (pilot #2298).** A fixer the node starts by itself (after the post, for the points of a pass, from the wait for a slot)
+  whose review's head is no longer the PR's starts no card: the sweep starts the review of the new head instead, and tries again while it cannot. A fixer a
+  person asks for is still refused. In the wait for a slot a review asked for takes a waiting fixer's place, and says so; a fixer never takes a waiting
+  review's. A card about a start that waited names what waited, the fixer or the review.
 - **Nothing left behind.** Once that card closes (dismissed, or answered), the reviewer is stopped if it still runs and
   the worktree is removed, whatever it holds (a build's output is nobody's work), at once and by a sweep every 30 s
   that a node restart cannot skip. One held open is said on a For-you `pr-review-left` card and tried again. A fresh
   `review pr` of the same PR ends the last review first. The clone, the cache's or the person's, stays, and so does
   the draft.
 
-- **A pass that leaves points is not ready yet.** A PR no flight owns whose review passed with points a fixer is going to
-  make reads `pilot: fixing` from the verdict until they are made and reviewed (the `pilot/review` status keeps the
-  verdict), and `mq.sh enqueue` of the merge-queue skill refuses a PR that reads `pilot: reviewing`, `pilot: changes` or
-  `pilot: fixing`, or whose `pilot/review` is pending (`--as-is`, on the person's word, queues it all the same). The
+- **A pass that leaves points is not ready yet.** On a PR no flight owns whose review passed with points a fixer is going
+  to make, the fixer starts as soon as the verdict is posted (also when the post went out after a rate limit), whatever the
+  checks or the merge state say; its brief names a base the PR conflicts with and a check that has failed. Only the merge
+  waits, until the fixer's push is reviewed and its checks are green. The node starts one such fixer per head: one that
+  ends its turn without a push is resumed once, then ended with a `pr-fix-ended` card. The PR reads `pilot: fixing` only
+  while a fixer is on it or is being started, and `pilot: points` while the points wait with none (a slot or a usage limit,
+  a claimed head, a branch the authoring session holds, a start that failed, a fixer that ended), never `pilot: passed`
+  (the `pilot/review` status keeps the verdict). Points that wait longer than one sweep raise a For-you `pr-points-waiting`
+  card, once per head, naming what holds them, with **Fix it**; it closes when a fixer starts, the head moves or the PR
+  closes. A claim, a stated end and an authoring session that holds the branch raise none, being said already. A PR whose
+  every issue is closed gets no fixer until **Keep it open** is pressed on its `pr-closed-issue` card. A recheck starts no
+  points fixer itself: it says on the PR what holds the points and what moves them on, and the sweep after it starts one that may.
+  `mq.sh enqueue` of the merge-queue skill refuses a PR that reads `pilot: reviewing`, `pilot: changes`, `pilot: fixing`
+  or `pilot: points`, or whose `pilot/review` is pending (`--as-is`, on the person's word, queues it all the same). The
   queue is read again once the fixer's worktree is made, so a PR queued meanwhile gets no fixer. tianwen#2788 read passed
   with a point left, was queued by hand as its fixer started, and merged without the fix.
+- **`pilot prs` and the Pull requests page say what the label says** (#2021). The state and review words come from GitHub's
+  merge state and pilot's mark on each row: the label this node wrote last for the PR's head (kept on the review row, so
+  a row says it at once, before GitHub is read again), else the `pilot:` label GitHub gave with the row (a flight's PR, a PR
+  another node reviews, or a push past the head the label was written for). GitHub's `pilot: passed` counts only where the
+  head's own `pilot/review` status passed, since a label stays on when the head moves: a pushed head nobody has read has no
+  review word and offers Review. A review's start writes `pilot: reviewing`, and one lost in a restart takes it off again. A PR GitHub calls ready that is marked
+  reviewing, fixing, points, changes or addressed is not shown, counted, ranked or marked as needing you as Ready: it reads
+  `Reviewing`, `Fixing`, `Points left`, `Changes requested` or `Awaiting review`, the review column says the mark, and the
+  page offers no Merge for it. A passed one reads as before. A node that keeps no mark sends none, and its rows read as ever.
 - **A fixer for a changes verdict** (#290). Once a changes verdict is posted on a PR no flight owns, in a repo the node
   tracks (a clone under the repo roots, never the clone cache): on the controller's own PR the node starts one fixer,
   `<machine>-fix-<repo>-<n>`, in a worktree `<clone>/.claude/worktrees/fix-<repo>-<n>` on the PR's own branch, told
@@ -1018,7 +1053,7 @@ A PR pilot did not make, in a repo it may not fly, is reviewed from its link (#1
   **Rounds.** Each sweep looks at a PR a fixer is on. A head past the reviewed one means it pushed: the fixer is stopped,
   its worktree removed (one held open is a card, tried again) and one fresh review starts at the new head, carrying
   `FixRound`. That review is queued by the same green-checks path as any approve or comment; a changes verdict starts
-  the next fixer with the round plus one and the new findings, and, when the points stop converging (the one rule of #1371, as for a flight's review loop: a blocking settled point comes back, a blocking point is still open after two fix rounds, a fix round touched none of the files its findings name, or the 8-round guard), rings a `pr-fix-capped` card with the findings and a link instead of starting another; **Allow one more fix round** lets exactly one more fixer start. In a changes round a finding that starts `Not blocking:` is filed under Not blocking, not Blocking: it keeps its number and the next review answers it, and it holds no loop (#2112). A fixer whose
+  the next fixer with the round plus one and the new findings, and, when the points stop converging (the one rule of #1371, as for a flight's review loop: a blocking settled point comes back, a blocking point is still open after two fix rounds (a hand PR's review asked for again with no fixer before it spends none, #2297), a fix round touched none of the files its findings name, or the 8-round guard), rings a `pr-fix-capped` card with the findings and a link instead of starting another; **Allow one more fix round** lets exactly one more fixer start. In a changes round a finding that starts `Not blocking:` is filed under Not blocking, not Blocking: it keeps its number and the next review answers it, and it holds no loop (#2112). A fixer whose
   session ended with the head unmoved (and not paused: while the account is on its usage limit, or when its last turn carries an API or usage-limit error, an ended or idle fixer is left alone and looked at again next sweep, and no review or fixer starts then, but waits with a Handled `pr-review-waiting` line naming the reset; a fixer the ledger records as crashed gets its one resume like a finished one, #1439) leaves a For-you `pr-fix-ended` card with **Fix it**, which resumes in the fixer's kept
   worktree when it holds work the PR lacks. When that work has commits and the PR is not from a fork, the card also offers
   **Push its commits** (`push-fix`): a plain fast-forward push of the worktree's HEAD to the PR's branch, then a review of the new
@@ -1114,8 +1149,9 @@ GitHub, its labels included, and where the label is not on it nothing is done an
   does, and its review restarts (a merge that conflicts goes to the watchtower); red checks on a passed
   review go back as changes (the node sends the last leg round itself, and the label reads `pilot: fixing` once the round's worker is up); a head the review never read is reviewed afresh; a passed, green, clean one goes to the merge
   queue by the usual merge rule. The explicit ask bypasses the once-a-head sets of the timed `PrChecks` look.
-- **A PR pilot reviewed with `pilot review pr`** (no flight): a head other than the review's starts a fresh review
-  (*head ab12cd34 was not the one reviewed (0f9e8d7c), review restarted*, label `pilot: reviewing`); a conflict or a PR
+- **A PR pilot reviewed with `pilot review pr`** (no flight): a head that the last verdict did not read (a carried pass's head included), judged by the
+  read the recheck makes itself, starts a fresh review (*head ab12cd34 was not the one reviewed (0f9e8d7c), review restarted*, label `pilot: reviewing`),
+  unless a fixer is live on the PR, which it is then left to; a conflict or a PR
   behind its base on the controller's own branch (author is the gh login, branch in the base repo, not a fork, no fixer
   on it) gets its base merged in (`git merge --no-edit`) in a throwaway worktree of the clone pilot holds, is pushed plainly (a
   fast-forward of the head read: never a rebase, never a force push, as with a flight's branch), and reviewed afresh (*main merged
@@ -1125,6 +1161,9 @@ GitHub, its labels included, and where the label is not on it nothing is done an
   keeps a no-auto-merge repo and a base without a merge queue as a card for you), label `pilot: queued`; anything else
   says *nothing to do* and why (checks still running, review asks for changes, review still reading it), with the label
   for where the review stands (`passed`, `changes`, `reviewing`).
+- **A recheck that does nothing** (a flight's PR or a hand one) also comments once on the PR: the head, the reason and what would move it on. The comment
+  opens with `<!-- pilot:recheck -->`, so it is never read as the answer to a design question. A comment GitHub refuses is a For-you
+  `pr-recheck-unsaid` card saying the same.
 - **A PR pilot never touched** starts a review, as `pilot review pr` does (above).
 
 ### Cards that close by themselves (pilot #2220)

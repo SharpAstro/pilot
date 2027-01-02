@@ -251,11 +251,19 @@ internal sealed partial class PullRequestsView<TSurface>
     // What each column sorts by: the state by how much it asks of the person, the number as a number, the age as a time.
     private static readonly IReadOnlyDictionary<string, Func<PullRequestRow, object?>> SortKeys = new Dictionary<string, Func<PullRequestRow, object?>>(StringComparer.Ordinal)
     {
-        ["State"] = pr => (PullRequestStates.Rank(pr.Kind), pr.Label),
+        ["State"] = pr => PullRequestShown.Of(pr) is var shown ? (shown.Rank, shown.State) : default,
         ["Pull request"] = pr => pr.Number,
         ["Flight"] = pr => pr.Flight ?? "",
         ["Author"] = pr => pr.Author ?? "",
-        ["Review"] = pr => pr.Review switch { PullRequestReview.Passed => 3, PullRequestReview.Changes => 2, PullRequestReview.Reviewing => 1, _ => 0 },
+        ["Review"] = pr => PullRequestShown.Of(pr).Review switch
+        {
+            PrMark.Passed => 5,
+            PrMark.Changes => 4,
+            PrMark.Points => 3,
+            PrMark.Fixing or PrMark.Addressed => 2,
+            PrMark.Reviewing => 1,
+            _ => 0,
+        },
         ["Updated"] = pr => pr.UpdatedAt ?? pr.CreatedAt,
     };
 
@@ -268,7 +276,7 @@ internal sealed partial class PullRequestsView<TSurface>
             actions.FirstOrDefault(a => kinds.Contains(a.Kind)) is { } action ? ActionButton(pr, action, width) : Layout.Builder.Spacer().WFixed(width);
         // A review the row itself reads as running has no Review to offer; its slot says so, as the one for a press the node took does.
         Layout.Node ReviewSlotNode() =>
-            pr.Review == PullRequestReview.Reviewing && actions.All(a => a.Kind is not (PullRequestActionKind.Review or PullRequestActionKind.AddressReview))
+            PullRequestShown.Of(pr).Review == PullRequestReview.Reviewing && actions.All(a => a.Kind is not (PullRequestActionKind.Review or PullRequestActionKind.AddressReview))
                 ? Said("Reviewing…", $"Pilot is reviewing {pr.Repo}#{pr.Number}", ButtonInk, UiThemes.Neutral(P).Bg, ReviewSlot)
                 : PullRequestActions.FlightReviewSaid(pr) is { } flight
                     ? Said(flight.Label, flight.Tooltip, ButtonInk, UiThemes.Neutral(P).Bg, ReviewSlot)
@@ -470,7 +478,7 @@ internal sealed partial class PullRequestsView<TSurface>
     private Layout.Node Row(PullRequestRow pr, int index, IReadOnlyList<(ListColumn Column, Func<PullRequestRow, Layout.Node> Cell)> columns)
     {
         // RowLine and the table's padding make RowHeight; no fixed height, so a terminal draws the line as one row (pilot #1077).
-        var row = Table.Row([.. columns.Select(c => c.Column)], Layout.Builder.Spacer().Bg(StripeColor(P, pr.Kind)), [.. columns.Select(c => c.Cell(pr))], line: RowLine)
+        var row = Table.Row([.. columns.Select(c => c.Column)], Layout.Builder.Spacer().Bg(StripeColor(P, PullRequestShown.Of(pr).Kind)), [.. columns.Select(c => c.Cell(pr))], line: RowLine)
             .WStar()
             .BgHover(P.RowHoverBg)
             .BgFocus(P.RowFocusBg)
@@ -501,12 +509,12 @@ internal sealed partial class PullRequestsView<TSurface>
         Layout.Builder.VStack(Layout.Builder.Spacer().HStar(), content.HFixed(ChipHeight), Layout.Builder.Spacer().HStar());
 
     // A chip's hover: its words, and for the two conflict kinds what each means for the person.
-    internal static string StateTip(PullRequestRow pr) => pr.Kind switch
+    internal static string StateTip(PullRequestRow pr) => PullRequestShown.Of(pr) is var shown && shown.Kind switch
     {
         PullRequestKind.RebaseOnly => FlightMap.RebaseOnlyTip,
         PullRequestKind.Conflicts => $"{pr.Label}: it conflicts with the base and needs a fix (go around).",
-        _ => pr.Label,
-    };
+        _ => null,
+    } is { } own ? own : shown.State != pr.Label && PrMark.Waits(pr.Mark) is { } waits ? $"{shown.State}: {waits}" : shown.State;
 
     // The chip: the Contracts label in the kind's colours, the width of the column so a column of them reads as one; a failed
     // check's chip opens its run.
@@ -554,11 +562,12 @@ internal sealed partial class PullRequestsView<TSurface>
     private Layout.Node ReviewCell(PullRequestRow pr)
     {
         // A review the node took is said at once; the read that shows it (or its verdict) takes over from there.
-        if (pr.Review is not null)
+        var review = PullRequestShown.Of(pr).Review;
+        if (review is not null)
         {
             Presses.ClearTaken(pr.Url);
         }
-        if (pr.Review != PullRequestReview.Changes)
+        if (review != PullRequestReview.Changes)
         {
             Presses.ClearTaken(FixKey(pr.Url));
         }
@@ -566,27 +575,32 @@ internal sealed partial class PullRequestsView<TSurface>
         {
             return Layout.Builder.Text("fixing", SecondarySize, BodyText).WithTooltip("The node has started on the review's findings; the next read of the PRs shows the result");
         }
-        if (pr.Review is null && IsStarted(pr.Url))
+        if (review is null && IsStarted(pr.Url))
         {
             return Layout.Builder.Text(PullRequestReview.Word(PullRequestReview.Reviewing), SecondarySize, BodyText).WithTooltip("The node has started its review; the next read of the PRs shows it");
         }
-        var word = PullRequestReview.Word(pr.Review);
-        var color = pr.Review switch
+        var word = PullRequestReview.Word(review);
+        var color = ReviewInk(P, review) ?? BodyText;
+        var tip = review is null ? "Pilot has not reviewed this commit"
+            : PrMark.Waits(pr.Mark) is { } waits && pr.Mark == review ? $"{word}: {waits}"
+            : $"Pilot's review: {word}";
+        if (pr.ReviewUrl is not { } url || review is null)
         {
-            PullRequestReview.Passed => P.Flying,
-            PullRequestReview.Changes => P.Held,
-            _ => BodyText,
-        };
-        var text = Layout.Builder.Text(word, SecondarySize, color);
-        if (pr.ReviewUrl is not { } url || pr.Review is null)
-        {
-            return text.WithTooltip(pr.Review is null ? "Pilot has not reviewed this commit" : $"Pilot's review: {word}");
+            return Layout.Builder.Text(word, SecondarySize, color).WithTooltip(tip);
         }
         return Layout.Builder.Text(word + Followable.Away, SecondarySize, color)
             .BgHover(P.RowHoverBg)
             .Follows(new HitResult.ButtonHit($"pr:{pr.Url}:review"), _ => OnOpen?.Invoke(url))
-            .WithTooltip($"Pilot's review: {word}; opens its comment");
+            .WithTooltip($"{tip}; opens its comment");
     }
+
+    // The review column's ink, beside its word: green for a pass, the warn colour for what waits on a change, null for the body's.
+    internal static RGBAColor32? ReviewInk(Palette palette, string? review) => review switch
+    {
+        PrMark.Passed => palette.Flying,
+        PrMark.Changes or PrMark.Points => palette.Held,
+        _ => null,
+    };
 
     private Layout.Node UpdatedCell(PullRequestRow pr)
     {
@@ -609,8 +623,9 @@ internal sealed partial class PullRequestsView<TSurface>
     /// </summary>
     internal static Layout.Node Chip(Palette palette, PullRequestRow pr)
     {
-        var colors = ChipColors(palette, pr.Kind);
-        return Layout.Builder.Text(pr.Label, ChipSize, colors.Fg, TextAlign.Center, TextAlign.Center).Pad(8f, 0f).Bg(colors.Bg);
+        var shown = PullRequestShown.Of(pr);
+        var colors = ChipColors(palette, shown.Kind);
+        return Layout.Builder.Text(shown.State, ChipSize, colors.Fg, TextAlign.Center, TextAlign.Center).Pad(8f, 0f).Bg(colors.Bg);
     }
 
     /// <summary>The chip's background and the text on it, for a PR of <paramref name="kind"/> in <paramref name="palette"/>.</summary>

@@ -47,6 +47,12 @@ public sealed class PrRecheck : IHostedService
     /// <summary>The For-you card said when a recheck could not run; its label is kept.</summary>
     public const string FailedKind = "pr-recheck-failed";
 
+    /// <summary>The For-you card of a recheck that did nothing and whose word about it GitHub refused on the PR (pilot #2022).</summary>
+    public const string UnsaidKind = "pr-recheck-unsaid";
+
+    /// <summary>What opens a recheck's comment on a PR: it is the node's own word, posted under the person's login, and answers no question.</summary>
+    public const string CommentMark = "<!-- pilot:recheck -->";
+
     /// <summary>The nodes this one reaches; null, or none held, leaves the PR to this node.</summary>
     public IFleet? Fleet { get; set; }
 
@@ -355,7 +361,7 @@ public sealed class PrRecheck : IHostedService
         }
         if (await github.MergeQueueAsync(entry.Path, entry.Number, cancellationToken) is { State: "OPEN", Queued: true })
         {
-            await github.SetPilotLabelAsync(entry.Path, entry.Number, PilotMarks.Queued, cancellationToken);
+            await reviews.WriteLabelAsync(entry.Path, entry.Repo, entry.Number, pr.Head, PilotMarks.Queued, cancellationToken);
             Handled(entry, "already queued", pr.Url);
             return Done(entry);
         }
@@ -368,7 +374,7 @@ public sealed class PrRecheck : IHostedService
             Fail(entry, started.Error ?? "the review did not start", pr.Url);
             return Outcome.Kept;
         }
-        await github.SetPilotLabelAsync(entry.Path, entry.Number, PilotMarks.Reviewing, cancellationToken);
+        await reviews.WriteLabelAsync(entry.Path, entry.Repo, entry.Number, pr.Head, PilotMarks.Reviewing, cancellationToken);
         Handled(entry, "review started", pr.Url);
         return Done(entry);
     }
@@ -390,31 +396,58 @@ public sealed class PrRecheck : IHostedService
     private FlightRow? Now(string code) => state.Flights().FirstOrDefault(f => f.Code == code);
 
     /// <summary>Says what the recheck did and leaves the PR with the one <c>pilot:</c> label for where it stands, in place of the recheck's.</summary>
-    private Task<Outcome> FinishAsync(Entry entry, PullRequest pr, string said, string? label, CancellationToken cancellationToken) =>
+    private Task<Outcome> FinishAsync(Entry entry, PullRequest pr, string? said, string? label, CancellationToken cancellationToken) =>
         FinishWithAsync(entry, pr, said, () => label is null
             ? github.RemoveLabelAsync(entry.Path, entry.Number, PilotMarks.Recheck, cancellationToken)
-            : github.SetPilotLabelAsync(entry.Path, entry.Number, label, cancellationToken), cancellationToken);
+            : reviews.WriteLabelAsync(entry.Path, entry.Repo, entry.Number, pr.Head, label, cancellationToken), cancellationToken);
 
     /// <summary>
     /// As <see cref="FinishAsync"/> for a flight whose review stands: the label is chosen and written inside PrMarks' per-flight gate
     /// (<see cref="PrMarks.VerdictLabel"/>: fixing while a leg flies), so a round's worker recorded meanwhile cannot be overwritten (PIL1898).
     /// </summary>
-    private Task<Outcome> FinishVerdictAsync(Entry entry, PullRequest pr, string said, string code, CancellationToken cancellationToken) =>
+    private Task<Outcome> FinishVerdictAsync(Entry entry, PullRequest pr, string? said, string code, CancellationToken cancellationToken) =>
         FinishWithAsync(entry, pr, said, () => legs?.SetVerdictLabelAsync(code, entry.Path, entry.Number, cancellationToken) ?? Task.CompletedTask, cancellationToken);
 
-    private async Task<Outcome> FinishWithAsync(Entry entry, PullRequest pr, string said, Func<Task> write, CancellationToken cancellationToken)
+    // A null said: the caller has left its Handled line already.
+    private async Task<Outcome> FinishWithAsync(Entry entry, PullRequest pr, string? said, Func<Task> write, CancellationToken cancellationToken)
     {
-        Handled(entry, said, pr.Url);
+        if (said is not null)
+        {
+            Handled(entry, said, pr.Url);
+        }
         try
         {
             await write();
         }
         catch (FlightException ex)
         {
-            Fail(entry, $"{said}, but its label could not be set ({ex.Message})", pr.Url);
+            Fail(entry, $"{said ?? "nothing to do"}, but its label could not be set ({ex.Message})", pr.Url);
             return Outcome.Kept;
         }
         return Done(entry);
+    }
+
+    /// <summary>
+    /// A recheck that does nothing: the Handled line and the label as <see cref="FinishAsync"/> leaves them, and one comment on the PR saying at which head,
+    /// why and what would move it on, so the person who asked sees more than a label that vanished (pilot #2022). A refused comment is a For-you card.
+    /// </summary>
+    private async Task<Outcome> NothingAsync(Entry entry, PullRequest pr, string said, string reason, string next, Func<Task<Outcome>> finish, CancellationToken cancellationToken)
+    {
+        var head = CommitRefs.Short(pr.Head);
+        var subject = Verbs.PrTarget(entry.Repo, entry.Number);
+        try
+        {
+            await github.CommentIssueAsync(entry.Path, entry.Number, $"{CommentMark}\npilot rechecked this PR at {head} and did nothing: {reason}.\nWhat moves it on: {next}.", cancellationToken);
+            state.CloseCardsAbout(subject, "said on the PR", UnsaidKind);
+        }
+        catch (FlightException ex)
+        {
+            state.CloseCardsAbout(subject, "tried again", UnsaidKind);
+            state.RaiseCard(CardBin.ForYou, UnsaidKind, subject, $"The recheck of {Short(entry.Repo, entry.Number)} could not be said on the PR",
+                $"At {head} it did nothing: {reason}. What moves it on: {next}.\nGitHub refused the comment: {ex.Message}", link: pr.Url);
+        }
+        Handled(entry, said, pr.Url);
+        return await finish();
     }
 
     /// <summary>
@@ -553,13 +586,15 @@ public sealed class PrRecheck : IHostedService
                 : await FinishAsync(entry, pr, $"passed and green, queued for merge at {head}", PilotMarks.Queued, cancellationToken);
         }
 
-        var standing = review.State switch
+        var (standing, next) = review.State switch
         {
-            ReviewState.Passed => checks == ChoiceStatus.Pending ? "its checks are still running" : "GitHub does not show it ready to merge",
-            ReviewState.Changes => "its review asks for changes",
-            _ => "its review is still reading it",
+            ReviewState.Passed => checks == ChoiceStatus.Pending ? ("its checks are still running", "it is merged once they pass")
+                : ("GitHub does not show it ready to merge", "it is merged once GitHub does"),
+            ReviewState.Changes => ("its review asks for changes", "a push that answers them is reviewed"),
+            _ => ("its review is still reading it", "that review's verdict"),
         };
-        return await FinishVerdictAsync(entry, pr, $"nothing to do at {head}: {standing}", code, cancellationToken);
+        return await NothingAsync(entry, pr, $"nothing to do at {head}: {standing}", standing, next,
+            () => FinishVerdictAsync(entry, pr, null, code, cancellationToken), cancellationToken);
     }
 
     /// <summary>
@@ -585,20 +620,27 @@ public sealed class PrRecheck : IHostedService
 
         var head = CommitRefs.Short(pr.Head);
         var stands = await reviews.LabelOfAsync(review, cancellationToken);
-        if (pr.Head.Length > 0 && !string.Equals(review.Head, pr.Head, StringComparison.OrdinalIgnoreCase))
+        // The head that was read, not the row's: a carried pass moves the row to a commit nobody read (pilot #2022). A review running reads its row's.
+        var readHead = review.State == PrReviewState.Reviewing ? review.Head
+            : review is { Verdict: null, Rounds: null or [] } ? "" : PrReviews.LastReadHead(review);
+        if (pr.Head.Length > 0 && !string.Equals(readHead, pr.Head, StringComparison.OrdinalIgnoreCase))
         {
-            if (review.Fixer is null)
+            if (reviews.LiveFixerName(review) is { } fixing)
             {
-                // The review started next settles the design question the old head's review asked, so its card is left for that review.
-                reviews.CloseCardsPastHead(review, pr.Head, newerReviewFollows: true);
+                var left = $"{fixing} is on it";
+                return await NothingAsync(entry, pr, $"nothing to do at {head}: {left}", left, "its push is reviewed, or its end leaves a card",
+                    () => FinishAsync(entry, pr, null, PilotMarks.Fixing, cancellationToken), cancellationToken);
             }
+            // The review started next settles the design question the old head's review asked, so its card is left for that review.
+            reviews.CloseCardsPastHead(review, pr.Head, newerReviewFollows: true);
+            var was = CommitRefs.Short(readHead.Length > 0 ? readHead : review.Head);
             var started = await StartReviewOfAsync(entry, pr, subject, cancellationToken);
             if (!started.Ok)
             {
                 Fail(entry, started.Error ?? "the review did not start", pr.Url);
                 return Outcome.Kept;
             }
-            return await FinishAsync(entry, pr, $"head {head} was not the one reviewed ({CommitRefs.Short(review.Head)}), review restarted", PilotMarks.Reviewing, cancellationToken);
+            return await FinishAsync(entry, pr, $"head {head} was not the one reviewed ({was}), review restarted", PilotMarks.Reviewing, cancellationToken);
         }
 
         var merge = await github.MergeStateAsync(entry.Path, entry.Number, cancellationToken);
@@ -649,8 +691,9 @@ public sealed class PrRecheck : IHostedService
             var held = await reviews.QueueWhenGreenAsync(fresh, cancellationToken);
             if (held is not null)
             {
-                // Held for its fixer (pilot #1291): the hold's own words, not "its checks are still running".
-                return await FinishAsync(entry, pr, $"nothing queued at {head}: {held}", stands, cancellationToken);
+                // Held for its fixer (pilot #1291), or for the points its review left (pilot #2021): the hold's own words, not "its checks are still running".
+                return await NothingAsync(entry, pr, $"nothing queued at {head}: {held.Why}", held.Why, held.Next,
+                    () => FinishAsync(entry, pr, null, stands, cancellationToken), cancellationToken);
             }
             var now = reviews.Of(new PrRef(entry.Repo.Split('/')[0], entry.Repo.Split('/')[1], entry.Number)) ?? fresh;
             if (now.QueuedAt is not null)
@@ -659,7 +702,8 @@ public sealed class PrRecheck : IHostedService
             }
             if (now.QueueNote is { } note)
             {
-                return await FinishAsync(entry, pr, $"nothing queued at {head}: {note}", stands, cancellationToken);
+                return await NothingAsync(entry, pr, $"nothing queued at {head}: {note}", note, "a push, or clearing what that names; then put 'pilot: recheck' on again",
+                    () => FinishAsync(entry, pr, null, stands, cancellationToken), cancellationToken);
             }
         }
         // Changes asked for and nobody fixing them: the fixer is what the recheck asks for. tianwen #1857's could not start (its
@@ -671,19 +715,21 @@ public sealed class PrRecheck : IHostedService
             var fixing = await reviews.RunAsync(new CommandRequest { Verb = Verbs.FixPr, Target = subject, Who = "node" }, cancellationToken);
             if (!fixing.Ok)
             {
-                Fail(entry, $"its review asks for changes, but the fixer did not start: {fixing.Error}", pr.Url);
+                Fail(entry, $"its review {PrReviews.VerdictSaid(review, at: false)}, but the fixer did not start: {fixing.Error}", pr.Url);
                 return Outcome.Kept;
             }
-            return await FinishAsync(entry, pr, $"its review asks for changes at {head}, fixer started", PilotMarks.Changes, cancellationToken);
+            return await FinishAsync(entry, pr, $"its review {PrReviews.VerdictSaid(review, at: false)} at {head}, fixer started", PilotMarks.Changes, cancellationToken);
         }
         if (noFixer is not null && review.State != PrReviewState.Reviewing && review.Verdict == "changes" && review.Fixer is null)
         {
             reviews.RingNoFixer(new PrRef(entry.Repo.Split('/')[0], entry.Repo.Split('/')[1], entry.Number), review, noFixer);
         }
-        var standing = review.State == PrReviewState.Reviewing ? "its review is still reading it"
-            : review.Verdict == "changes" ? (noFixer is null ? "its review asks for changes, and its fixer is on it" : $"its review asks for changes, and no fixer starts: {noFixer}")
-            : "its checks are still running";
-        return await FinishAsync(entry, pr, $"nothing to do at {head}: {standing}", stands, cancellationToken);
+        var (standing, next) = review.State == PrReviewState.Reviewing ? ("its review is still reading it", "that review's verdict")
+            : review.Verdict == "changes" ? (noFixer is null ? ($"its review {PrReviews.VerdictSaid(review, at: false)}, and its fixer is on it", "the fixer's push is reviewed")
+                : ($"its review {PrReviews.VerdictSaid(review, at: false)}, and no fixer starts: {noFixer}", "a push that answers them is reviewed"))
+            : (ReviewFollowUp.ToMake(review).Count == 0 ? "its checks are still running" : $"its review {PrReviews.VerdictSaid(review)}, and its checks are still running", "it is queued once they pass");
+        return await NothingAsync(entry, pr, $"nothing to do at {head}: {standing}", standing, next,
+            () => FinishAsync(entry, pr, null, stands, cancellationToken), cancellationToken);
     }
 
     /// <summary>The For-you card a recheck raises on a reviewed PR that conflicts with its base.</summary>

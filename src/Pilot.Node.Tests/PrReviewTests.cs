@@ -598,8 +598,8 @@ public sealed class PrReviewTests1 : PrReviewTestsBase
         var row = Row("acme/widget", 7);
         row.Verdict.ShouldBe("changes");
         _state.Cards(openOnly: true).ShouldHaveSingleItem().Detail.ShouldNotBeNull().ShouldContain("Verdict changes; posts as COMMENT under ada");
-        _github.Statuses.Last().ShouldBe((_widgetHead, "failure", "changes: One defect.", "https://github.com/acme/widget/pull/7"));
-        _github.LabelCalls.ShouldBe([(7, PilotMarks.Changes)]);
+        _github.Statuses.Last().ShouldBe((_widgetHead, "failure", $"asks for changes at {_widgetHead[..9]}: One defect.", "https://github.com/acme/widget/pull/7"));
+        _github.LabelCalls.ShouldBe([(7, PilotMarks.Reviewing), (7, PilotMarks.Changes)]);
 
         (await Run(Verbs.PostReview, "pr/acme/widget#7", "controller")).Error.ShouldBeNull();
         using var doc = System.Text.Json.JsonDocument.Parse(_github.Posted.Single().Payload);
@@ -616,7 +616,7 @@ public sealed class PrReviewTests1 : PrReviewTestsBase
 
         (await Run(Verbs.PrVerdict, "pr/acme/widget#7", reviewer, "comment", "A question on README.md:1")).Error.ShouldBeNull();
         _github.Statuses.Last().State.ShouldBe("success");
-        _github.LabelCalls.ShouldBe([(7, PilotMarks.Passed)]);
+        _github.LabelCalls.ShouldBe([(7, PilotMarks.Reviewing), (7, PilotMarks.Passed)]);
     }
 
     [Fact]
@@ -809,14 +809,14 @@ public sealed class PrReviewTests2 : PrReviewTestsBase
         var reviewer = Row("acme/widget", 7).Reviewer;
 
         (await Run(Verbs.PrVerdict, "pr/acme/widget#7", reviewer, "changes", "One defect.\nREADME.md:1 says hello to no one")).Error.ShouldBeNull();
-        _github.Statuses.Last().ShouldBe((_widgetHead, "failure", "changes: One defect.", page));
+        _github.Statuses.Last().ShouldBe((_widgetHead, "failure", $"asks for changes at {_widgetHead[..9]}: One defect.", page));
 
         (await Run(Verbs.PostReview, "pr/acme/widget#7", "controller")).Error.ShouldBeNull();
         _github.Statuses.Count.ShouldBe(3);
-        _github.Statuses.Last().ShouldBe((_widgetHead, "failure", "changes: One defect.", "https://github.com/acme/widget/pull/7#pullrequestreview-9001"));
+        _github.Statuses.Last().ShouldBe((_widgetHead, "failure", $"asks for changes at {_widgetHead[..9]}: One defect.", "https://github.com/acme/widget/pull/7#pullrequestreview-9001"));
         _github.Statuses.ShouldAllBe(s => s.Sha == _widgetHead);
-        // The label follows the verdict, at the verdict and again after the post.
-        _github.LabelCalls.ShouldBe([(7, PilotMarks.Changes), (7, PilotMarks.Changes)]);
+        // The label says reviewing from the start, then follows the verdict, at the verdict and again after the post.
+        _github.LabelCalls.ShouldBe([(7, PilotMarks.Reviewing), (7, PilotMarks.Changes), (7, PilotMarks.Changes)]);
     }
 }
 
@@ -838,7 +838,8 @@ public sealed class PrReviewTests3 : PrReviewTestsBase
         (await Run(Verbs.PrVerdict, "pr/acme/widget#7", Row("acme/widget", 7).Reviewer, "changes", "One defect.")).Error.ShouldBeNull();
 
         _github.Statuses.Last().State.ShouldBe("failure");
-        _github.LabelCalls.ShouldBeEmpty();
+        // Written at the start, before the PR was the flight's; the verdict writes none.
+        _github.LabelCalls.ShouldBe([(7, PilotMarks.Reviewing)]);
     }
 
     [Fact]

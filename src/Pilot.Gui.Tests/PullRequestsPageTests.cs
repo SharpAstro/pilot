@@ -370,6 +370,128 @@ public sealed class PullRequestsPageTests
         }
     }
 
+    // One Ready PR per mark pilot can leave, and a flight's PR marked fixing: what GitHub calls ready and pilot has not finished (pilot #2021).
+    private static PullRequestsRow MarkedRow(bool marked)
+    {
+        PullRequestRow Marked(int number, string title, string mark, string? review, string? flight = null) =>
+            Pr("SharpAstro/pilot", number, title, PullRequestKind.Ready, "Ready", flight: flight, review: review, needsMe: true) with { Mark = marked ? mark : null };
+        return Row() with
+        {
+            PullRequests =
+            [
+                Marked(271, "A fixer is making the points the review left", PrMark.Fixing, PullRequestReview.Passed),
+                Marked(272, "Points left and no fixer on them yet", PrMark.Points, PullRequestReview.Passed),
+                Marked(273, "The review asks for changes", PrMark.Changes, PullRequestReview.Changes),
+                Marked(274, "A new head being read", PrMark.Reviewing, null),
+                Marked(275, "Passed and ready to merge", PrMark.Passed, PullRequestReview.Passed),
+                Marked(276, "A flight's PR with a fixer on it", PrMark.Fixing, PullRequestReview.Passed, flight: "PIL276"),
+            ],
+        };
+    }
+
+    private static CardRow MergeCard(string flight) => new()
+    {
+        Id = "m1", Bin = CardBin.Ring, Kind = "pr-ready", Subject = Verbs.FlightTarget(flight), Title = $"{flight} is ready to merge", At = Now, State = CardState.Open,
+        Choices = [new CardChoice { Label = "Merge", Verb = Verbs.Merge, Target = Verbs.FlightTarget(flight) }],
+    };
+
+    [Theory]
+    [InlineData(1280f)]
+    [InlineData(2000f)]
+    public void APrPilotHasNotFinishedIsWordedByItsMarkInTheStateAndReviewColumnsAndNothingIsCut(float width)
+    {
+        using var renderer = new RgbaImageRenderer((uint)width, 900);
+        var (_, page) = Chrome(renderer);
+
+        var arranged = Arrange(renderer, page, Screen(MarkedRow(marked: true)), width);
+        var texts = arranged.Select(a => a.Node).OfType<Layout.Node.Leaf>()
+            .Select(l => l.Content).OfType<Layout.Content.Text>().Select(t => t.Value).ToArray();
+
+        foreach (var word in new[] { "Fixing", "Points left", "Changes requested", "Reviewing" })
+        {
+            texts.ShouldContain(word);
+        }
+        foreach (var word in new[] { "fixing ↗", "points left ↗", "changes ↗", "passed ↗", "in progress" })
+        {
+            texts.ShouldContain(word);
+        }
+        texts.Count(t => t == "Ready").ShouldBe(1);
+        foreach (var leaf in arranged.Where(a => a.Node is Layout.Node.Leaf { Content: Layout.Content.Text }))
+        {
+            var text = (Layout.Content.Text)((Layout.Node.Leaf)leaf.Node).Content;
+            if (text.Value.StartsWith("points left", StringComparison.Ordinal) || text.Value.StartsWith("in progress", StringComparison.Ordinal))
+            {
+                var (measured, _) = renderer.MeasureText(text.Value, SessionsCapture.FontPath, text.FontSize);
+                measured.ShouldBeLessThanOrEqualTo(leaf.Bounds.Width + 0.5f, text.Value);
+            }
+        }
+        arranged.Any(a => a.Node.Tooltip == "points left: The review passed and left points no fixer is on yet: they are made, by a fixer or by you, before it merges; opens its comment")
+            .ShouldBeTrue(Dump(arranged));
+    }
+
+    [Fact]
+    public void AMarkedFlightPrOffersNoMergeAndAnUnmarkedOneDoes()
+    {
+        CardRow[] cards = [MergeCard("PIL276")];
+        PullRequestRow Flying(bool marked) => MarkedRow(marked).PullRequests.Single(p => p.Number == 276);
+
+        PullRequestActions.Offered(Flying(marked: false), cards).Select(a => a.Kind).ShouldContain(PullRequestActionKind.Merge);
+        PullRequestActions.Offered(Flying(marked: true), cards).Select(a => a.Kind).ShouldBe([PullRequestActionKind.Open]);
+    }
+
+    [Fact]
+    public void AMarkedPrOffersAddressReviewOnlyWhenItsMarkAsksForChanges()
+    {
+        var rows = MarkedRow(marked: true).PullRequests.ToDictionary(p => p.Number);
+        PullRequestActionKind[] Offered(int number) => [.. PullRequestActions.Offered(rows[number], []).Select(a => a.Kind)];
+
+        Offered(273).ShouldBe([PullRequestActionKind.AddressReview, PullRequestActionKind.Open]);
+        Offered(271).ShouldBe([PullRequestActionKind.Open]);
+        Offered(274).ShouldBe([PullRequestActionKind.Open]);
+        // A fixer on a PR whose status still says changes has nothing more to start.
+        PullRequestActions.Offered(rows[273] with { Mark = PrMark.Fixing }, []).Select(a => a.Kind).ShouldBe([PullRequestActionKind.Open]);
+    }
+
+    // Before (the rows as a node without marks sends them, which is how pilot showed them) and after, light and dark.
+    [Fact]
+    public void CapturesOfThePageWithPilotsMarks()
+    {
+        var dir = Environment.GetEnvironmentVariable("PILOT_JOB_ARTIFACTS") is { Length: > 0 } given ? given : Environment.GetEnvironmentVariable("PILOT_TEST_CAPTURE_DIR");
+        foreach (var dark in new[] { true, false })
+        {
+            using var scope = Palette.StandardForCapture(null, dark);
+            foreach (var marked in new[] { false, true })
+            {
+                using var shot = new RgbaImageRenderer(1800, 520);
+                var (chrome, _) = Chrome(shot);
+                chrome.Show(PilotPage.PullRequests);
+                chrome.Render(new SessionsScreen([], "test", Now), null, CardsScreen.From([MergeCard("PIL276")]), null, null, null, Screen(MarkedRow(marked)), new RectF32(0, 0, 1800, 520));
+                if (dir is { Length: > 0 })
+                {
+                    Directory.CreateDirectory(dir);
+                    var name = $"pr-marks-{(marked ? "after" : "before")}-{(dark ? "dark" : "light")}-1800.png";
+                    File.WriteAllBytes(Path.Combine(dir, name), SharpAstro.Png.PngWriter.Encode(shot.Surface.Pixels, 1800, 520));
+                }
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void TheReviewWordsReadOnTheRowsFills(bool dark)
+    {
+        var palette = Palette.StandardFor(null, dark);
+        foreach (var review in new[] { PrMark.Passed, PrMark.Points, PrMark.Changes })
+        {
+            var ink = PullRequestsView<RgbaImage>.ReviewInk(palette, review).ShouldNotBeNull();
+            foreach (var fill in new[] { palette.PanelBg, palette.RowAltBg, palette.RowHoverBg, palette.RowFocusBg })
+            {
+                Contrast(ink, fill).ShouldBeGreaterThanOrEqualTo(4.5, $"{review} on {fill}");
+            }
+        }
+    }
+
     [Fact]
     public void ARowsChipTitleFlightAuthorReviewAndAgeAreWhatTheRowSays()
     {
@@ -1206,6 +1328,15 @@ public sealed class PullRequestsPageTests
         // The failed org says why, not also that it has none; the empty one says it has none.
         dump[^4..].ShouldBe(["broken-org  0 open", $"  could not be read: {BrokenMessage}", "empty-org  0 open", "  no open pull requests"]);
         SessionsCapture.PullRequestsDump(new PullRequestsScreen(null, "x", Now)).ShouldBe("the node has not read the pull requests yet");
+    }
+
+    [Fact]
+    public void TheCapturesRowsDumpSaysTheWordsThePageShowsForAMarkedRow()
+    {
+        var row = RowWithEmptyAndFailedOrgs();
+        var marked = row with { PullRequests = [.. row.PullRequests.Select(p => p.Number == 252 ? p with { Mark = PrMark.Fixing } : p)] };
+
+        SessionsCapture.PullRequestsDump(Screen(marked)).ShouldContain("across the orgs | Fixing | PIL252 | sebgod | review fixing |");
     }
 
     [Fact]

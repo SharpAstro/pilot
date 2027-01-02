@@ -93,6 +93,36 @@ public sealed class HandPrConvergenceTests : PrFixTestsBase
     }
 
     [Fact]
+    public async Task AReviewWithNoFixerBeforeItSpendsNoFixRoundAgainstAnOpenPoint()
+    {
+        // vulkan-pdf-viewer#895 (pilot #2297): changes, one fixer round, changes at a head already pushed past (so no fixer may start), then a review
+        // asked for again at the newer head.
+        await Review("acme/widget#7", "changes", "README.md:1 first problem");
+        FixerPushes("one");
+        await _reviews.SweepAsync(Ct);
+        var pushed = SomeoneElsePushes("by hand");
+        var fixers = Fixers.Length;
+        await VerdictAsync("README.md:1 second problem");
+        Fixers.Length.ShouldBe(fixers, "the head moved, so no fixer starts on the second review");
+
+        (await Run(Verbs.ReviewPr, "acme/widget#7", "controller")).Error.ShouldBeNull();
+        Row.Head.ShouldBe(pushed);
+        await VerdictAsync("README.md:1 third problem");
+
+        Row.Rounds.ShouldNotBeNull().Select(r => r.AfterFix).ShouldBe([null, true, false]);
+        OpenCapped().ShouldBeEmpty();
+        Fixers.Length.ShouldBe(fixers + 1);
+    }
+
+    /// <summary>The running review's changes verdict: R1.1 not addressed, every other earlier point addressed.</summary>
+    private async Task VerdictAsync(string finding)
+    {
+        var earlier = ReviewPoints.ToAnswer(Row.Rounds ?? [], Row.DesignReads == 2);
+        var table = EarlierPoints + string.Join("\n", earlier.Select(p => $"| {p.Id} | {(p.Id == "R1.1" ? "not addressed" : "addressed")} | README.md:1 |")) + "\n\n";
+        (await Run(Verbs.PrVerdict, "acme/widget#7", Row.Reviewer, ["changes", table + "Round report.", finding])).Error.ShouldBeNull();
+    }
+
+    [Fact]
     public async Task TheEightRoundGuardRingsNamingTheGuardWhateverTheAnswers()
     {
         await Review("acme/widget#7", "changes", "README.md:1 problem 1");

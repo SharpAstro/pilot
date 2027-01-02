@@ -83,6 +83,11 @@ public sealed partial class PrReviews
                         }
                         return null;
                     }
+                    catch (ReviewedHeadMovedException)
+                    {
+                        ReviewMovedHeadLater(pr);
+                        return null;
+                    }
                     catch (FlightException ex)
                     {
                         await Error.WriteLineAsync($"pr reviews: the conflict fixer of {pr} could not start: {ex.Message}");

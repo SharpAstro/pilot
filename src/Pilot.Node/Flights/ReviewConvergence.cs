@@ -113,7 +113,7 @@ public static class ReviewConvergence
         return null;
     }
 
-    // A blocking point raised two or more rounds ago that the latest round and the one before both answer not addressed.
+    // A blocking point two fix rounds have run on since it was raised, that the latest round and the one before both answer not addressed.
     private static string? Stuck(ReviewRound[] ordered)
     {
         var latest = ordered[^1];
@@ -124,7 +124,8 @@ public static class ReviewConvergence
         var previous = ordered[^2];
         foreach (var point in ReviewPoints.Number(ordered))
         {
-            if (point.Blocking && point.Round <= latest.Round - StuckFixRounds
+            // Fix rounds that ran since the point was raised, not reviews: a review asked for again with no fixer before it spends none (pilot #2297).
+            if (point.Blocking && ordered.Count(r => r.Round > point.Round && r.AfterFix != false) >= StuckFixRounds
                 && Of(latest, point.Id) is { } now && Is(now, ReviewPoints.Answer.NotAddressed)
                 && Of(previous, point.Id) is { } before && Is(before, ReviewPoints.Answer.NotAddressed))
             {

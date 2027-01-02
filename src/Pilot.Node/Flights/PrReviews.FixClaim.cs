@@ -85,7 +85,8 @@ public sealed partial class PrReviews
             || (_queued.TryGetValue(target, out var waiting) && waiting is { Fix: true, Conflict: true })
             || (current.FixClaim is { RefusedConflict: true } before && string.Equals(before.Head, review.Head, StringComparison.OrdinalIgnoreCase));
         var claim = new FixClaim { Head = review.Head, By = by, Why = why.Length > 0 ? why : null, At = now, Until = until, RefusedConflict = conflict ? true : null };
-        var claimed = current with { FixClaim = claim, FixerDue = null, FixerDueConflict = null };
+        // A points fixer the claim takes off had its one start at the head given back, as the conflict fixer has.
+        var claimed = current with { FixClaim = claim, FixerDue = null, FixerDueConflict = null, PointsFixerHead = null };
         state.PutPrReview(claimed);
         if (_queued.TryGetValue(target, out var queued) && queued.Fix)
         {

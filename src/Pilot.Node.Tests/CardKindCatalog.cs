@@ -54,11 +54,13 @@ internal static class CardKindCatalog
     private const string PrReviewsFixClaim = "Flights/PrReviews.FixClaim.cs";
     private const string PrReviewsFixerRounds = "Flights/PrReviews.FixerRounds.cs";
     private const string PrReviewsFixerUntouched = "Flights/PrReviews.FixerUntouched.cs";
+    private const string PrReviewsUnreadHead = "Flights/PrReviews.UnreadHead.cs";
     private const string PrReviewsFixerUnderReview = "Flights/PrReviews.FixerUnderReview.cs";
     private const string PrReviewsFixerDesign = "Flights/PrReviews.FixerDesign.cs";
     private const string PrReviewsFixerQueued = "Flights/PrReviews.FixerQueued.cs";
     private const string PrReviewsFixerHold = "Flights/PrReviews.FixerHold.cs";
     private const string PrReviewsQueue = "Flights/PrReviews.Queue.cs";
+    private const string PrReviewsPointsFixer = "Flights/PrReviews.PointsFixer.cs";
     private const string PrReviewsLand = "Flights/PrReviews.Land.cs";
     private const string PrReviewsQueueWait = "Flights/PrReviews.QueueWait.cs";
     private const string PrReviewsMovedHead = "Flights/PrReviews.MovedHead.cs";
@@ -253,8 +255,9 @@ internal static class CardKindCatalog
 
         // PRs of the person's own, reviewed and rechecked.
         new("pr-review-ready", "ForYou", [PrReviewsVerdicts, PrReviewsSweep], "PrReviewTests.OnlyTheReviewersVerdictRaisesTheCardAndTheWorktreeGoesWhenTheCardCloses"),
+        new("pr-points-waiting", "ForYou", [PrReviewsPointsFixer], "PointsWaitingCardTests.PointsWithNoFixerPastASweepRaiseOneCardThatNamesTheHold"),
         new("pr-review-waiting", "Handled|ForYou", [Reviews, PrReviewsSweep, "Flights/PrReviews.Reboot.cs"], "AdmissionReviewTests.APrReviewAtTheOpusCapAnswersQueuedLeavesOneHandledCardAndStartsOnTheSweepAndSaysItOnce"),
-        new("pr-fix-pushed-unreviewed", "ForYou", [PrReviewsFixerRounds, PrReviewsFixerUntouched, PrReviewsFixerHold], "PrRecheckTests.TheFixersPushWhoseReviewCouldNotStartStaysAnOpenCardAfterTheSweep", NodePressed: true),
+        new("pr-fix-pushed-unreviewed", "ForYou", [PrReviewsFixerRounds, PrReviewsFixerUntouched, PrReviewsFixerHold, PrReviewsUnreadHead], "PrRecheckTests.TheFixersPushWhoseReviewCouldNotStartStaysAnOpenCardAfterTheSweep", NodePressed: true),
         new("pr-fixer-work-held", "ForYou", [PrReviewsFixerHold, PrReviewsFixerQueued], "FixerHoldTests.FilesLeftUncommittedInTheFixWorktreeHoldThePrWithOneCard"),
         new("pr-fixer-work-patched", "Handled", [PrReviewsFixerHold], "FixerWorkPatchTests.TheHeldCardOffersKeepAsAPatchAndTheVerbWritesBothFilesRemovesTheFolderAndTheNextSweepsQueueThePr"),
         new("pr-review-started", "Handled", [PrReviewsStart], "PrReviewTests.APrInARepoWithACloneIsReviewedInThatClonePinnedAtItsHead"),
@@ -272,7 +275,7 @@ internal static class CardKindCatalog
         new("pr-review-no-fixer", "Ring", [PrReviewsFixerDesign], "PrRecheckTests.ARecheckOfAChangesReviewWithNoFixerRingsTheOwnerOnceAndADismissalSticksUntilTheHeadMoves", "the review of the PR asks for changes and no fixer can start", [nameof(Verbs.FixPr)]),
         new("pr-fix-started", "Handled", [PrReviewsFixer], "PrFixTests.AChangesVerdictOnAnOwnPrInATrackedRepoStartsOneFixerOnThePrsBranch"),
         new("pr-fix-offer", "ForYou", [PrReviewsFixer], "PrFixTests.APrByAnotherLoginRaisesAForYouCardWhoseFixItStartsTheSameFixer"),
-        new("pr-fix-failed", "ForYou", [PrReviewsFixer, PrReviewsFixerDesign, "Flights/PrReviews.FollowUp.cs", "Flights/PrReviews.Reboot.cs"], SourcePinned),
+        new("pr-fix-failed", "ForYou", [PrReviewsFixer, PrReviewsFixerDesign, "Flights/PrReviews.PointsFixer.cs", "Flights/PrReviews.Reboot.cs"], SourcePinned),
         new("pr-fix-capped", "Ring", [PrReviewsFixer], "RingCountTests.ThePrRingTitlesTheRoundsInAllAndListsThePointsInThreeGroups", "the PR's fix loop is held (a blocking settled point came back, a blocking point is open after two fix rounds, a fix round touched no named file, or the 8-round guard) with changes still asked", [nameof(Verbs.AllowRound)]),
         new("pr-fix-ended-on-purpose", "Handled", [PrReviewsFixerEnd], "FixerStatedEndTests.AFixerThatSaidItEndsIsEndedWithOneHandledLineAndNoEndedCard"),
         new("pr-fix-claimed", "Handled", [PrReviewsFixClaim], "FixClaimTests.AChangesVerdictAtAClaimedHeadStartsNoFixerAndLeavesOneLine"),
@@ -283,7 +286,7 @@ internal static class CardKindCatalog
         new("pr-fix-follow-up-conflict", "ForYou", [PrReviewsFixerRounds], "FixFollowUpTests.FixerCommitsThatConflictWithMainRaiseAForYouCardAndPushNothing"),
         new("pr-fix-follow-up-settled", "Handled", [PrReviewsFixerRounds], "FixFollowUpTests.AFixerCommitWhosePatchIsOnMainUnderAnotherShaOpensNoPrAndLeavesOnlyAHandledLine"),
         new("pr-fix-queued", "Handled", [PrReviewsFixerQueued], "PrFixQueuedTests.AnEndedFixerOfAQueuedPrIsNotResumedAndLeavesOneHandledLineNamingItsCommit"),
-        new("pr-fixer-finished", "Handled", [PrReviewsFixerRounds, PrReviewsFixerUnderReview], "IdleFixerTests.AnIdleFixerAfterAPushedAndApprovedRoundIsEndedWithOnlyAHandledLineAndNoCardToAnswer"),
+        new("pr-fixer-finished", "Handled", [PrReviewsFixerRounds, PrReviewsFixerUnderReview, PrReviewsUnreadHead], "IdleFixerTests.AnIdleFixerAfterAPushedAndApprovedRoundIsEndedWithOnlyAHandledLineAndNoCardToAnswer"),
         new("pr-fix-head-moved", "ForYou", [PrReviewsFixer, PrReviewsFixerRounds], "IdleFixerTests.AHeadSomeoneElseMovedUnderTheFixerStopsItRaisesACardAndStartsNoReview"),
         new("pr-closed-issue", "ForYou", ["Flights/PrReviews.ClosedIssue.cs"], "PrClosedIssueTests.AllIssuesClosedFlagsOnceAndNamesThePrAndTheIssue"),
         new("pr-review-queue-dropped", "ForYou", ["Flights/PrReviews.QueueDrop.cs"], "PrReviewQueueDropTests.AFirstFailedChecksDropOnATestThePrDoesNotTouchIsQueuedAgainOnceAndASecondAtTheHeadRaisesOneCard"),
@@ -291,6 +294,7 @@ internal static class CardKindCatalog
         new("pr-fix-author-holds", "Handled", ["Flights/PrReviews.AuthorTold.cs"],"PrFixWorktreeTests.AWorktreeHeldByALiveNonFixerSessionStartsNoFixerAndRaisesOneCardNamingIt"),
         new("pr-recheck", "Handled", [Recheck], SourcePinned),
         new("pr-recheck-failed", "ForYou", [Recheck], "PrRecheckTests.AReviewThatCannotStartKeepsTheLabelAndRaisesAForYouCard"),
+        new("pr-recheck-unsaid", "ForYou", [Recheck], "RecheckSaysSoTests.ARefusedCommentIsAForYouCardNamingTheHeadAndTheReason"),
         new("open-pr-review-started", "Handled", [OpenReviews], "OpenPrReviewTests.ANewPrInAnOpenPrsRepoHasAReviewingRowAndThePendingStatusAfterOneLook"),
         new("open-pr-review-failed", "ForYou", [OpenReviews], "OpenPrReviewTests.ARefusedStartRaisesOneCardForTheHeadNotOnePerLook"),
         new("open-pr-review-waits", "Handled", [OpenReviews], "OpenPrReviewTests.AStartTheGateHoldsWaitsAndStartsInTurn"),
@@ -434,6 +438,7 @@ internal static class CardKindCatalog
         ["pr-fix-failed"] = "the fixer could not start: the same start again is not a rule, the person looks at why",
         ["pr-review-lost"] = "a review lost in a restart that cannot start again: the person decides on the retry",
         ["pr-recheck-failed"] = "a review that cannot start: the node's own recheck already tried it",
+        ["pr-recheck-unsaid"] = "a comment GitHub refused: the card carries what it would have said, and only a person can see to the PR",
         ["open-pr-review-failed"] = "a review that cannot start: the node tries each head once, and offers nothing it has not tried",
         ["pr-checks-failed"] = "failed checks: Fix it there is the person's or the flight's word, not a node rule",
         ["pr-review-wait"] = "Fix it on the conflict wait starts a second fixer after the first ended without a push: the same start again is not a node rule, the person looks at the PR comment first",
@@ -443,6 +448,7 @@ internal static class CardKindCatalog
         ["pr-fixer-work-held"] = "work left in the fixer's worktree: only a person says whether to keep it as a patch or see to the folder by hand",
         ["pr-recheck-conflicts"] = "a PR that conflicts: the person settles it",
         ["pr-review-waiting"] = "a review waiting on a cap: the node starts it itself on its sweep",
+        ["pr-points-waiting"] = "points held by a slot, a usage limit, the merge queue or a failed start: the node's own starts already tried, so only the person presses again",
     };
 
     /// <summary>

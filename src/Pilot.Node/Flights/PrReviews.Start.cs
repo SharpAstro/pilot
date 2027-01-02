@@ -62,9 +62,10 @@ public sealed partial class PrReviews
         }
 
         // Admission: a review waits for a free Opus slot, and the sweep starts it; an earlier review's own reviewer does not count against it.
+        var took = FixerWaits(pr) ? "; it takes the place of the fixer that waited" : "";
         if (WaitsForSlot(pr, fix: false, Models.Model(RoleModels.Reviewer), Of(pr)?.Reviewer))
         {
-            return $"queued: {pr} waits for a free Opus slot";
+            return $"queued: {pr} waits for a free Opus slot{took}";
         }
 
         // The second read of a design question (pilot #1855): read from the row before it, which EndAsync closes below. The first read left the question
@@ -136,6 +137,9 @@ public sealed partial class PrReviews
             FixUntouched = fixNow is { FixUntouched: { } untouched, FixUntouchedHead: { } untouchedHead } && string.Equals(untouchedHead, read.Head, StringComparison.OrdinalIgnoreCase) ? untouched : null,
             FixUntouchedHead = fixNow is { FixUntouchedHead: { } carriedHead } && string.Equals(carriedHead, read.Head, StringComparison.OrdinalIgnoreCase) ? carriedHead : null,
             ConflictTriedHead = fixNow?.ConflictTriedHead,
+            PointsFixerHead = fixNow?.PointsFixerHead,
+            FixerAdopted = fixNow?.FixerAdopted,
+            FixRanSince = fixNow?.FixRanSince,
             FixingConflict = fixNow?.FixingConflict,
             FixWorktreeBorrowed = fixNow?.FixWorktreeBorrowed,
             FixDetached = fixNow?.FixDetached,
@@ -201,11 +205,13 @@ public sealed partial class PrReviews
             $"Started {reviewer} on {pr} at {CommitRefs.Short(read.Head)}",
             reads == 2 ? $"in {worktree}. This is the second read of a design question. The first review left a design question with no single option that reaches the criteria; this reviewer is briefed to settle it, and the owner is rung only if it is still open." : $"in {worktree}");
         await SetStatusAsync(row, "pending", "reviewing", read.Url, cancellationToken);
+        // The label too (pilot #2021): an earlier read's 'pilot: passed' or 'pilot: changes' is not what stands while this one reads.
+        await SetLabelAsync(row, cancellationToken);
         if (read.Draft)
         {
             await SetDraftAsync(row, draft: false, cancellationToken);
         }
-        return $"started {reviewer} at {CommitRefs.Short(read.Head)}";
+        return $"started {reviewer} at {CommitRefs.Short(read.Head)}{took}";
     }
 
     /// <summary>

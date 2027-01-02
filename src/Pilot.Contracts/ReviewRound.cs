@@ -52,6 +52,12 @@ public sealed record ReviewRound
     /// node read it from the plane when the verdict came. Null when it could not say (no head, no named file, a first round, an old store).
     /// </summary>
     public bool? FixUntouched { get; init; }
+
+    /// <summary>
+    /// Whether a fix round ran between the verdict before this one and this one (pilot #2297): only such rounds count against a blocking point that stays
+    /// open. Null counts as one did (a flight's round, an old store).
+    /// </summary>
+    public bool? AfterFix { get; init; }
 }
 
 /// <summary>One row of a re-review's table: the point's id, its answer (addressed, left, not addressed) and the where or the reason.</summary>

@@ -61,6 +61,11 @@ public static partial class Briefs
             // A re-review after a fixer's push answers the list first (pilot #1107), as a flight's does.
             text.AppendLine();
             AppendEarlierPoints(text, earlier, secondRead);
+            if (!secondRead && earlier.Any(r => string.Equals(r.Head, review.Head, StringComparison.OrdinalIgnoreCase)))
+            {
+                text.AppendLine($"The head has not moved since an earlier round read it ({CommitRefs.Short(review.Head)}): each point keeps its blocking or not-blocking call. Answer an open point in the table");
+                text.AppendLine($"and do not file it again; the node refuses a blocking finding on the line of an earlier not-blocking one, unless it starts with `{ReviewPoints.MustBlockMarker}`.");
+            }
             AppendAnswerTable(text, new ReReview(earlier.OrderBy(r => r.Round).Last(), new PlaneState("", "")) { Rounds = earlier }, "PR");
             text.AppendLine($"Here the report is the summary argument of `{run} review`: put the `## {ReviewPoints.AnswerHeading}` table at its start, and the new findings");
             text.AppendLine("as `--finding` arguments as usual, with a `path:line` in each. The node refuses the verdict, and asks you again, while a point has no row.");

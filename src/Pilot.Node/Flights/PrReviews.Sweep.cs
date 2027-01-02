@@ -191,6 +191,7 @@ public sealed partial class PrReviews
             try
             {
                 await github.RemoveLabelAsync(review.ClonePath, review.Number, PilotMarks.Reviewing, cancellationToken);
+                state.ClearPilotLabel(review.Repo, review.Number, PilotMarks.Reviewing);
             }
             catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
             {
@@ -243,6 +244,12 @@ public sealed partial class PrReviews
                         await StartAsync(pr, cancellationToken);
                     }
                 }
+                catch (ReviewedHeadMovedException)
+                {
+                    // The fixer that waited was pinned at the reviewed head: its push-past head is reviewed in its place (pilot #2298).
+                    _queued.TryRemove(Verbs.PrTarget(pr.Repo, pr.Number), out _);
+                    ReviewMovedHeadLater(pr);
+                }
                 catch (AnnouncedFlightException ex)
                 {
                     if (ex is NoFixerNeededException none)
@@ -260,14 +267,16 @@ public sealed partial class PrReviews
                     {
                         continue;
                     }
-                    state.RaiseCard(CardBin.ForYou, WaitingKind, Verbs.PrTarget(pr.Repo, pr.Number), $"{pr}: the review that waited did not start", ex.Message,
-                        [new CardChoice { Label = "Start the review again", Verb = Verbs.ReviewPr, Target = Verbs.PrTarget(pr.Repo, pr.Number) }],
-                        summary: $"Start the review of {pr} again: it waited for a free slot and then did not start ({LegCommander.OneLine(ex.Message)}).");
+                    var what = fix ? "fixer" : "review";
+                    state.RaiseCard(CardBin.ForYou, WaitingKind, Verbs.PrTarget(pr.Repo, pr.Number), $"{pr}: the {what} that waited did not start", ex.Message,
+                        [new CardChoice { Label = $"Start the {what} again", Verb = fix ? Verbs.FixPr : Verbs.ReviewPr, Target = Verbs.PrTarget(pr.Repo, pr.Number) }],
+                        summary: $"Start the {what} of {pr} again: it waited for a free slot and then did not start ({LegCommander.OneLine(ex.Message)}).");
                 }
             }
             await AnswerSecondReadsEarlyAsync(cancellationToken);
             await StartSecondReadsAsync(cancellationToken);
             await EndDueClaimsAsync(cancellationToken);
+            await AdoptResumedFixersAsync(cancellationToken);
             foreach (var fixing in state.PrReviews().Where(r => r.Fixer is not null))
             {
                 await TendFixerAsync(fixing, cancellationToken);
@@ -309,6 +318,8 @@ public sealed partial class PrReviews
             await ReopenMovedAsync(cancellationToken);
             // And one the node queued that GitHub's merge queue let go unmerged (#1565).
             await WatchQueuedHandPrsAsync(cancellationToken);
+            await StartMovedHeadReviewsAsync(cancellationToken);
+            await FlagPointsWaitingAsync(cancellationToken);
         }
         finally
         {
@@ -431,13 +442,20 @@ public sealed partial class PrReviews
     /// </summary>
     private async Task<PrReviewRow> DropSecondReadAsync(PrRef pr, PrReviewRow review, CancellationToken cancellationToken)
     {
-        if (review.State == PrReviewState.Reviewing)
+        var reading = review.State == PrReviewState.Reviewing;
+        if (reading)
         {
             await EndAsync(review, "the design question was answered before its second read ended", cancellationToken);
             review = Of(pr) ?? review;
         }
         var dropped = AsFirstReview(review) with { DesignReads = null };
         state.PutPrReview(dropped);
+        if (reading)
+        {
+            // Its start wrote 'pilot: reviewing', and nothing reads the PR now: the first review's verdict is the word again.
+            await SetLabelAsync(dropped, cancellationToken);
+            dropped = Of(pr) ?? dropped;
+        }
         // A second read still waiting for a slot is taken off admission's list with its waiting line, or it would start once the slot frees and ask again.
         var target = Verbs.PrTarget(pr.Repo, pr.Number);
         if (_queued.TryGetValue(target, out var queued) && !queued.Fix)

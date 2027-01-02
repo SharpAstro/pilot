@@ -19,9 +19,9 @@ public sealed partial class PrReviews
     /// A review with a design: finding holds the queue until its answer has been carried out: unanswered, or with its fixer on or
     /// waiting for a slot, it is left with no note for a later sweep; a fixer's push is reviewed afresh at its new head. A fixer that
     /// ended without a push leaves the PR unqueued with the Merge card for the person. Returns why the PR is held for its fixer (a live fixer, or
-    /// fixer work the PR lacks, pilot #1291) so a recheck can say so; null otherwise.
+    /// fixer work the PR lacks, pilot #1291) or for the points its review left (pilot #2021), and what moves it on, so a recheck can say so; null otherwise.
     /// </summary>
-    private async Task<string?> DecideQueueAsync(PrReviewRow review, bool mayStart, CancellationToken cancellationToken)
+    private async Task<QueueHold?> DecideQueueAsync(PrReviewRow review, bool mayStart, CancellationToken cancellationToken)
     {
         // The node's own queueing of a hand PR is an outward step: it waits while a reboot request stands (#916); a later sweep decides it.
         if (Gate.Reboot?.Stands == true)
@@ -51,7 +51,7 @@ public sealed partial class PrReviews
         }
         if (read.Draft)
         {
-            return null;
+            return new QueueHold("it is a draft", "marking it ready for review");
         }
         // The second read of a design question (pilot #1855), due or running, holds the queue as the question does: nothing lands before it is settled.
         if (IsSecondReadOpen(Of(PrRef.Of(review.Repo, review.Number)) ?? review))
@@ -91,7 +91,17 @@ public sealed partial class PrReviews
         // No merge while the PR's fixer is live or its worktree holds work the PR lacks (pilot #1291): no note, a later sweep looks again.
         if (!FlightOwns(review) && await FixerHoldAsync(review, read, cancellationToken) is { } held)
         {
-            return held;
+            return new QueueHold(held, "it is queued once that no longer holds");
+        }
+        // Points a passing review left are made first, whatever the checks and the merge state say (pilot #2021); the merge waits for the fixer's push to be reviewed.
+        // No note while they are waited for: a later sweep looks again. A conflict is still taken in while no fixer is on the points.
+        if (!FlightOwns(review) && await PointsStepAsync(review, read, mayStart, cancellationToken) is var points and not PointsStep.None)
+        {
+            if (points == PointsStep.Waiting && NoteConflict(review, read) && mayStart)
+            {
+                await TakeBaseInAsync(review, read, cancellationToken);
+            }
+            return await PointsQueueHoldAsync(Of(PrRef.Of(review.Repo, review.Number)) ?? review, cancellationToken);
         }
         // A conflicting PR waits for a push, before its checks are read: GitHub often runs no CI on one, so a wait for green would never end and say nothing.
         if (!FlightOwns(review) && NoteConflict(review, read))
@@ -134,7 +144,7 @@ public sealed partial class PrReviews
         // queue or the node's own merge. A flight's PR has its own legs; a hold (a fixer working, or none able to start) leaves no note, so a later sweep goes on.
         if (!FlightOwns(review))
         {
-            if (await EnsureFollowUpAsync(review, cancellationToken) is not { } filed)
+            if (await EnsureFollowUpAsync(review, mayStart, cancellationToken) is not { } filed)
             {
                 return null;
             }
@@ -240,10 +250,10 @@ public sealed partial class PrReviews
         // (or is on them) and the PR merges once its push is reviewed; the owner's decision, 2026-11-22.
         if (!FlightOwns(review))
         {
-            review = await EnsureFollowUpAsync(review, cancellationToken)
+            review = await EnsureFollowUpAsync(review, mayStart: true, cancellationToken)
                 ?? throw new FlightException(WhyNoFixerAtHead(Of(pr) ?? review) is { } heldOff
                     ? $"{pr} is not merged yet: its review left points that are made first, and no fixer starts by itself: {heldOff}. A push is reviewed afresh, or pilot review fix {review.Repo}#{review.Number} has them made"
-                    : $"{pr} is not merged yet: its review left points that are made first. A fixer was started on them or is making them now, and the PR merges once its push is reviewed; or no fixer could start, or an earlier point is not addressed (see the node log and the PR's cards)");
+                    : $"{pr} is not merged yet: its review left points that are made first. A fixer was started on them or is making them now, and the PR merges once its push is reviewed; or no fixer could start, its fixer ended without a push (pilot review fix {review.Repo}#{review.Number} starts another), or an earlier point is not addressed (see the node log and the PR's cards)");
         }
         var outcome = await LegCommander.LandPrAsync(github, review.ClonePath, pr.Number, read.Head, Models.MergeMethod, cancellationToken);
         if (outcome.Kind == LandKind.RetryLater)

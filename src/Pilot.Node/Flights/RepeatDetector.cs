@@ -56,7 +56,7 @@ public sealed class RepeatDetector(NodeState state, FailureLedger failures, Time
         "not-landed", "closed-with-work", "pr-ready-restore-failed",
         // A PR review or its fixer that failed.
         "pr-fix-pushed-unreviewed", "pr-fixer-work-held", "pr-review-lost", "pr-review-queue-refused", "pr-review-wait", "pr-review-queue-dropped",
-        "pr-fix-failed", "pr-fix-capped", "pr-fix-ended", "pr-fix-follow-up-failed", "pr-fix-follow-up-conflict", "pr-recheck-failed", "open-pr-review-failed",
+        "pr-fix-failed", "pr-fix-capped", "pr-fix-ended", "pr-fix-follow-up-failed", "pr-fix-follow-up-conflict", "pr-recheck-failed", "pr-recheck-unsaid", "open-pr-review-failed",
         // The node, its watchtower, designer or jobs, or the machine it runs on.
         "watchtower-down", "watchtower-refused", "push-unsent", Watchtower.RemoteRefusedKind, "watchtower-churning", "watchtower-still-full", Compactor.RefusedKind, "store", "designer-say-failed",
         "node-down", "node-in-job", "node-restart-loop", "busy-process", "stray-process", "poller-caller", "toasts-broken", WatchdogWatch.Kind,
@@ -84,7 +84,7 @@ public sealed class RepeatDetector(NodeState state, FailureLedger failures, Time
         // A flight's or a PR's lifecycle: each comes again as the flight or the PR moves on. The whole pr-ready kind is one, "Its merge did not
         // go through" included; a repeated merge failure pairs through merge-dropped and queue-dropped.
         LegCommander.PrReady, "planned", "review-notes", "review-changes", "human-verification", "merged-under-leg", "flight-issue-closed", JobRunner.KeptEndedKind,
-        "branch-kept", "adopt-at-risk", "overlap", "pr-review-ready", "pr-review-merge", "pr-review-waiting", "pr-fix-offer",
+        "branch-kept", "adopt-at-risk", "overlap", "pr-review-ready", "pr-review-merge", "pr-review-waiting", "pr-fix-offer", PrReviews.PointsWaitingKind,
         "pr-fix-head-moved", "pr-closed-issue", "pr-recheck-conflicts", "pr-review-no-fixer", "follow-up-no-flight", "landed-follow-up-no-flight",
         // A question or a wait on a person, one card per ask.
         JobRunner.PausedKind, CardKinds.SessionWaiting, "worker-waiting", "owner-decision", "pr-review-design", "assistant-ask", "watchtower-ask", CardKinds.SessionAsk, CardKinds.PairAsked, CardKinds.PairReply, CardKinds.PairCode, CardKinds.RemoteAsk, CardKinds.FleetUnheard,

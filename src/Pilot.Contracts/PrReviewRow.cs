@@ -44,6 +44,12 @@ public sealed record PrReviewRow
 
     public required PrReviewState State { get; init; }
 
+    /// <summary>The <c>pilot:</c> label the node last wrote on the PR (the one its clients show before GitHub is read again); null before the first write.</summary>
+    public string? MarkLabel { get; init; }
+
+    /// <summary>The head <see cref="MarkLabel"/> was written for: a push past it makes the label stale.</summary>
+    public string? MarkHead { get; init; }
+
     /// <summary>The reviewer's verdict once given: <c>approve</c>, <c>changes</c> or <c>comment</c>.</summary>
     public string? Verdict { get; init; }
 
@@ -98,6 +104,25 @@ public sealed record PrReviewRow
 
     /// <summary>The head at which the node tried to take the base into a passed hand PR's branch (merge it, or start the conflict fixer); tried once per head, so a restart does not try again (pilot #1776). Null while none was tried. Optional on the wire.</summary>
     public string? ConflictTriedHead { get; init; }
+
+    /// <summary>
+    /// The head at which the node started the fixer for the points a passing review left (pilot #2021): it starts one by itself once per head, so a fixer that
+    /// ended without a push is not followed by another. A start that did not go sets nothing, and a person's press starts one whatever it reads.
+    /// Null while none was started. Optional on the wire.
+    /// </summary>
+    public string? PointsFixerHead { get; init; }
+
+    /// <summary>
+    /// True while the fixer on the row is a session the node had ended with its round and a message resumed (pilot #2022): no round and no push is counted
+    /// for it, and one that leaves nothing ends quietly. Null otherwise; optional on the wire.
+    /// </summary>
+    public bool? FixerAdopted { get; init; }
+
+    /// <summary>
+    /// Whether a fix round has run since the last verdict (pilot #2297): true once a fixer starts, false once a verdict is in. Null on a row that has had
+    /// no verdict and no fixer since this was kept. Optional on the wire.
+    /// </summary>
+    public bool? FixRanSince { get; init; }
 
     /// <summary>True while the fixer on the row is the conflict fixer (merge the base, resolve the conflict): it spends no fix round and counts no push (pilot #1776). Null otherwise; optional on the wire.</summary>
     public bool? FixingConflict { get; init; }

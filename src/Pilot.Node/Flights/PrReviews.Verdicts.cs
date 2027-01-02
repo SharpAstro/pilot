@@ -62,11 +62,17 @@ public sealed partial class PrReviews
             {
                 throw new FlightException(unsettled);
             }
-            if (verdict != "changes" && ReviewPoints.AnyNotAddressed(earlier, report))
+            // At an unchanged head a point called not blocking stays so: not addressed is expected there, and holds nothing.
+            var kept = PointsAtHead(review).Where(p => !p.Blocking).Select(p => p.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            if (verdict != "changes" && ReviewPoints.AnyNotAddressed([.. earlier.Where(p => !kept.Contains(p.Id))], report))
             {
                 throw new FlightException("an earlier point is answered not addressed, which keeps the review at changes: give `changes`, or answer it with one of the four ends: addressed (with where), not work, node's own, or deferred (with a reason)");
             }
             answers = [.. ReviewPoints.ParseAnswers(report).Select(ReviewPoints.ToStored)];
+        }
+        if (NotBlockingKept(pr, review, verdict, report, findings) is { } called)
+        {
+            throw new FlightException(called);
         }
         // The verdict is kept as given, on one's own PR too: only the GitHub event is forced to COMMENT there (see Event).
         var login = await github.LoginAsync(cancellationToken);
@@ -89,6 +95,7 @@ public sealed partial class PrReviews
             Rounds = [.. review.Rounds ?? [], RoundOf(review, verdict, report, anchored, answers)],
             // Read once: it belongs to this round only (pilot #1936).
             FixUntouched = null, FixUntouchedHead = null,
+            FixRanSince = false,
         };
         await WriteDraftAsync(reviewed, login, cancellationToken);
 
@@ -198,6 +205,7 @@ public sealed partial class PrReviews
             Findings = text.ToString().TrimEnd(),
             Answers = answers,
             FixUntouched = review.FixUntouched,
+            AfterFix = review.FixRanSince,
         };
 
         void Append(string heading, IEnumerable<PrFinding> under)
@@ -288,6 +296,8 @@ public sealed partial class PrReviews
             state.UpdatePrReview(review, row => row with { PostRetryAt = null });
             if (posted)
             {
+                // As a post at the verdict does: the fixer of a changes verdict, or of the points a pass left, starts now it is out.
+                await FixAfterPostAsync(pr, cancellationToken);
                 continue;
             }
             var sentUnanswered = Of(pr) is { PostedId: null, PostingAt: not null };

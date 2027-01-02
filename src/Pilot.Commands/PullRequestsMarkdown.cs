@@ -32,7 +32,7 @@ internal static class PullRequestsMarkdown
     /// does not know the card's id, so it names the flight); any other PR, <c>pilot review fix</c>. Null for a row whose review passed or is not there.
     /// </summary>
     internal static string? Hint(PullRequestRow pr) =>
-        pr.Review != PullRequestReview.Changes ? null
+        PullRequestShown.Of(pr).Review != PullRequestReview.Changes ? null
         : pr.Flight is { } code ? $"review asks for changes: answer {code}'s review-changes card with Fix the review's findings (pilot cards lists it)"
         : $"review asks for changes: pilot review fix {pr.Repo}#{pr.Number}";
 
@@ -41,7 +41,7 @@ internal static class PullRequestsMarkdown
     private static string Stamp(PullRequestsRow row, string repo, string? thisNode, DateTimeOffset now, string lead) =>
         row.ReadStamp(repo, thisNode, now) is { } words ? lead + words : "";
 
-    private static string Review(PullRequestRow pr) => pr.Review is { } review ? $"review {PullRequestReview.Word(review)}" : "";
+    private static string Review(PullRequestRow pr) => PullRequestShown.Of(pr).Review is { } review ? $"review {PullRequestReview.Word(review)}" : "";
 
     // The row's note (the read is rate-limited), then a line for each org that could not be read.
     private static string Errors(PullRequestsRow row, Func<string, string> text) =>
@@ -81,7 +81,7 @@ internal static class PullRequestsMarkdown
                 foreach (var pr in group.PullRequests)
                 {
                     var more = new[] { pr.Flight, pr.Author, Review(pr), $"updated {Age(pr.UpdatedAt, now)}" }.Where(s => !string.IsNullOrEmpty(s));
-                    text.AppendLine($"      #{pr.Number} {pr.Title}  {pr.Label}  {string.Join("  ", more)}");
+                    text.AppendLine($"      #{pr.Number} {pr.Title}  {PullRequestShown.Of(pr).State}  {string.Join("  ", more)}");
                     if (Hint(pr) is { } hint)
                     {
                         text.AppendLine($"          -> {hint}");
@@ -120,8 +120,9 @@ internal static class PullRequestsMarkdown
                 {
                     var label = Markdown.Text($"#{pr.Number} {pr.Title}");
                     var link = $"[{label}]({(pr.Url.Contains(' ') ? $"<{pr.Url}>" : pr.Url)})";
-                    var review = pr.Review is null ? "" : pr.ReviewUrl is { } url ? $"[{PullRequestReview.Word(pr.Review)}]({url})" : PullRequestReview.Word(pr.Review);
-                    text.AppendLine($"| {Markdown.Text(pr.Label)} | {link} | {Markdown.Text(pr.Flight ?? "")} | {Markdown.Text(pr.Author ?? "")} | {review} | {Age(pr.UpdatedAt, now)} |");
+                    var shown = PullRequestShown.Of(pr);
+                    var review = shown.Review is null ? "" : pr.ReviewUrl is { } url ? $"[{PullRequestReview.Word(shown.Review)}]({url})" : PullRequestReview.Word(shown.Review);
+                    text.AppendLine($"| {Markdown.Text(shown.State)} | {link} | {Markdown.Text(pr.Flight ?? "")} | {Markdown.Text(pr.Author ?? "")} | {review} | {Age(pr.UpdatedAt, now)} |");
                 }
                 text.AppendLine();
                 // Under the table, a bullet a PR: a line between rows would end it.

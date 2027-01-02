@@ -242,6 +242,30 @@ public sealed class PrClosedIssueTests : PrFixTestsBase
         (await _reviews.WhyNoFixerAsync(Seven, Row, Ct)).ShouldNotBeNull().ShouldContain("#31");
     }
 
+    [Fact]
+    public async Task NoFixerStartsOnThePointsOfAPassedPrWhoseIssuesAreAllClosedUntilItIsKeptOpen()
+    {
+        _github.ClosingIssues[Target] = [31];
+        _github.CloseOnGitHub(WidgetClone, 31);
+        _github.Summary = GhAnswers.ChecksOf(ChoiceStatus.Failing, 1, 1, "build", "https://github.com/acme/widget/actions/runs/1/job/2");
+        (await Run(Verbs.ReviewPr, Target, "controller")).Error.ShouldBeNull();
+
+        (await Run(Verbs.PrVerdict, Target, Row.Reviewer, "approve", "Fine.\n\n## Not blocking\n- the title could be shorter in README.md:2\n")).Error.ShouldBeNull();
+        Fixers.ShouldBeEmpty("the verdict's own pass");
+        await _reviews.SweepAsync(Ct);
+        await _reviews.SweepAsync(Ct);
+
+        Fixers.ShouldBeEmpty("nor does a sweep start one");
+        _github.Merged.ShouldBeEmpty();
+        Flags.ShouldHaveSingleItem();
+        _state.Cards(openOnly: true).ShouldNotContain(c => c.Kind == PrReviews.PointsWaitingKind);
+
+        (await Run(Verbs.KeepPr, Target, "controller")).Error.ShouldBeNull();
+        await _reviews.SweepAsync(Ct);
+
+        Fixers.ShouldHaveSingleItem("kept open, its points are made");
+    }
+
     /// <summary>
     /// The PR watch's read answers for a PR it did not find open: no call of its own, as after a node start, when the in-memory
     /// not-open marks are gone and every review row was read again (DE1, 2026-11-30: ClosingIssuesAsync x238 in one quarter). A read

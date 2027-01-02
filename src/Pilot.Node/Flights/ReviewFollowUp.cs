@@ -111,11 +111,13 @@ public static partial class ReviewFollowUp
         var points = ReviewPoints.Number(ordered).ToDictionary(p => p.Id, StringComparer.OrdinalIgnoreCase);
         // The latest answer to each point, across the rounds in order.
         var latest = new Dictionary<string, ReviewPointAnswer>(StringComparer.OrdinalIgnoreCase);
+        var answeredBy = new Dictionary<string, ReviewRound>(StringComparer.OrdinalIgnoreCase);
         foreach (var round in ordered)
         {
             foreach (var answer in round.Answers ?? [])
             {
                 latest[answer.Id] = answer;
+                answeredBy[answer.Id] = round;
             }
         }
         var items = new List<Item>();
@@ -140,6 +142,13 @@ public static partial class ReviewFollowUp
                     case "not addressed" when passedAnyway:
                         items.Add(PassedOver(point.Id, point.Text, $"pass anyway{by}: not addressed"));
                         break;
+                    // A pass at the head a not-blocking point was raised at leaves it open: still a point to make, never a hold with no fixer (pilot #2072).
+                    case "not addressed" when !point.Blocking && answeredBy[point.Id] is { Verdict: ReviewState.Passed } pass
+                        && ordered.Any(r => r.Round == point.Round && string.Equals(r.Head, pass.Head, StringComparison.OrdinalIgnoreCase)):
+                    {
+                        items.Add(new Item(point.Id, point.Text, "not blocking, and not made at the head it was raised at", SettleFor("making the point, or a decision to leave it", point.Text, "")));
+                        break;
+                    }
                     case "not addressed":
                         notAddressed.Add(point.Id);
                         break;

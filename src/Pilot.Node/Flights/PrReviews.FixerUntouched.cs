@@ -37,7 +37,7 @@ public sealed partial class PrReviews
     {
         RecordFixUntouched(pr, untouched, head);
         // Counted once the fixer is ended (the row no longer names it), so a folder held open and tried again next sweep is not counted twice (pilot #1734).
-        if (review.FixingConflict != true && Of(pr) is { FixPushes: { } pushedSoFar } pushedRow)
+        if (review.FixingConflict != true && review.FixerAdopted != true && Of(pr) is { FixPushes: { } pushedSoFar } pushedRow)
         {
             state.PutPrReview(pushedRow with { FixPushes = pushedSoFar + 1 });
         }

@@ -104,11 +104,11 @@ public abstract class PrRecheckTestsBase : IDisposable
     private protected PrReviewRow? Review() => _state.PrReviews().FirstOrDefault(r => r.Number == 7);
 
     /// <summary>A PR reviewed with review-pr at its head, the verdict in (approve unless asked otherwise), the recheck label on it.</summary>
-    private protected async Task<PrReviewRow> ReviewedAsync(string verdict = "approve")
+    private protected async Task<PrReviewRow> ReviewedAsync(string verdict = "approve", string report = "Fine.")
     {
         (await _reviews.RunAsync(new CommandRequest { Verb = Verbs.ReviewPr, Target = "pr/acme/widget#7", Who = "controller" }, Ct)).Error.ShouldBeNull();
         var reviewer = Review().ShouldNotBeNull().Reviewer;
-        (await _reviews.RunAsync(new CommandRequest { Verb = Verbs.PrVerdict, Target = "pr/acme/widget#7", Args = [verdict, "Fine."], Who = reviewer }, Ct)).Error.ShouldBeNull();
+        (await _reviews.RunAsync(new CommandRequest { Verb = Verbs.PrVerdict, Target = "pr/acme/widget#7", Args = [verdict, report], Who = reviewer }, Ct)).Error.ShouldBeNull();
         _github.LabelCalls.Clear();
         _github.SetLabels(7, PilotMarks.Recheck);
         return Review().ShouldNotBeNull();

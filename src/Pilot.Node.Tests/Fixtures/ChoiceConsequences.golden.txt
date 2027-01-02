@@ -535,6 +535,9 @@ pr-fixer-work-patched [Handled]
 pr-marks-refused [Handled]
   (no choice names a verb in its raising call)
 
+pr-points-waiting [ForYou]
+  fix-pr: Starts a fixer on the pull request's branch with the findings as its brief. You see its commits, then a new review.
+
 pr-ready [Ring]
   merge: Queues the pull request to merge once its checks pass. You see it merged on the flight, which then lands.
 
@@ -552,6 +555,9 @@ pr-recheck-conflicts [ForYou]
   (no choice names a verb in its raising call)
 
 pr-recheck-failed [ForYou]
+  (no choice names a verb in its raising call)
+
+pr-recheck-unsaid [ForYou]
   (no choice names a verb in its raising call)
 
 pr-review-design [Ring]
@@ -603,6 +609,7 @@ pr-review-wait [ForYou]
   merge: Queues the pull request to merge once its checks pass. You see it merged on the flight, which then lands.
 
 pr-review-waiting [Handled|ForYou]
+  fix-pr: Starts a fixer on the pull request's branch with the findings as its brief. You see its commits, then a new review.
   review-pr: Starts a reviewer on the pull request at its current commit. You see its verdict on the card.
 
 pr-waits-for-legs [Handled]

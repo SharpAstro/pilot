@@ -92,6 +92,7 @@ public static class PullRequestReview
     {
         null => "none",
         Reviewing => "in progress",
+        PrMark.Points => "points left",
         _ => review,
     };
 
@@ -170,6 +171,13 @@ public sealed record PullRequestRow
 
     /// <summary>Whether it comes from a fork (GitHub's <c>isCrossRepository</c>); null from a store written before it was read.</summary>
     public bool? Fork { get; init; }
+
+    /// <summary>
+    /// Where pilot's work on it stands (<see cref="PrMark"/>): the label the node wrote last for its head, else the <c>pilot:</c> label among <see cref="Labels"/>
+    /// where the status of that head agrees (<see cref="PrMark.OfLabels"/>).
+    /// Null from a node before it kept one, or when it has neither. Read it through <see cref="PullRequestShown"/>.
+    /// </summary>
+    public string? Mark { get; init; }
 
     /// <summary>The names of the labels on it (the first 20 GitHub gives): what the node's recheck looks for, and a page could show.</summary>
     public string[] Labels { get; init => field = value ?? []; } = [];
@@ -264,7 +272,7 @@ public sealed record PullRequestsRow
         var parts = new List<string> { $"{prs.Count} open" };
         void Count(PullRequestKind kind, string words)
         {
-            if (prs.Count(p => p.Kind == kind) is > 0 and var n)
+            if (prs.Count(p => PullRequestShown.Of(p).Kind == kind) is > 0 and var n)
             {
                 parts.Add($"{n} {words}");
             }
@@ -356,9 +364,9 @@ public sealed record PullRequestsRow
     public PullRequestGroup[] Groups(bool needsMeOnly = false) =>
     [
         .. PullRequests
-            .Where(p => !needsMeOnly || p.NeedsMe)
+            .Where(p => !needsMeOnly || PullRequestShown.Of(p).NeedsMe)
             .GroupBy(p => p.Repo, StringComparer.OrdinalIgnoreCase)
-            .Select(g => new PullRequestGroup(g.First().Repo, [.. g.OrderBy(p => PullRequestStates.Rank(p.Kind)).ThenByDescending(p => p.UpdatedAt).ThenBy(p => p.Number)]))
+            .Select(g => new PullRequestGroup(g.First().Repo, [.. g.OrderBy(p => PullRequestShown.Of(p).Rank).ThenByDescending(p => p.UpdatedAt).ThenBy(p => p.Number)]))
             .OrderBy(g => g.Repo, StringComparer.OrdinalIgnoreCase),
     ];
 
@@ -420,7 +428,7 @@ public sealed record PullRequestsRow
             foreach (var pr in row.PullRequests)
             {
                 prs[pr.Url] = prs.TryGetValue(pr.Url, out var newer)
-                    ? newer with { Flight = newer.Flight ?? pr.Flight, Review = newer.Review ?? pr.Review, ReviewUrl = newer.ReviewUrl ?? pr.ReviewUrl }
+                    ? newer with { Flight = newer.Flight ?? pr.Flight, Review = newer.Review ?? pr.Review, Mark = newer.Mark ?? pr.Mark, ReviewUrl = newer.ReviewUrl ?? pr.ReviewUrl }
                     : pr;
             }
         }

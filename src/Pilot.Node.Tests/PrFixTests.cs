@@ -552,7 +552,7 @@ public sealed class PrFixTests2 : PrFixTestsBase
 
     [Fact]
     [Trait("Category", "Slow")]
-    public async Task AFixerStartedOnAPassingReviewsPointsThatEndsWithoutAPushRingsOnceAndTheNextOneClosesTheCard()
+    public async Task AFixerStartedOnAPassingReviewsPointsThatEndsWithoutAPushRingsOnceAndFixItStartsTheNextAndClosesTheCard()
     {
         await ApprovedWithAPointLeft();
         await _reviews.SweepAsync(Ct);
@@ -561,7 +561,13 @@ public sealed class PrFixTests2 : PrFixTestsBase
         _state.PutSession(FixerSession(SessionState.Ended));
         await _reviews.SweepAsync(Ct);
 
-        // The points are still unmade, so the next sweep's start is a second fixer, and the card that told the person to press Fix it is closed.
+        await _reviews.SweepAsync(Ct);
+
+        // The points are still unmade, but the node starts one fixer per head (pilot #2021): the card stands until the person presses Fix it.
+        Fixers.Length.ShouldBe(1);
+        _state.Cards(openOnly: true).Count(c => c.Kind == PrReviews.FixEndedKind).ShouldBe(1);
+        (await Run(Verbs.FixPr, "acme/widget#7", "controller")).Error.ShouldBeNull();
+
         Fixers.Length.ShouldBe(2);
         Row.FixRound.ShouldBe(2);
         _state.Cards().Count(c => c.Kind == PrReviews.FixEndedKind).ShouldBe(1, "the no-push end rang once");

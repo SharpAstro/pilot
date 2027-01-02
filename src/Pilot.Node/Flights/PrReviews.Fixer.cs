@@ -37,6 +37,11 @@ public sealed partial class PrReviews
         }
         if (flight is not null && !asksDesign || review.Verdict != "changes" && !asksDesign)
         {
+            // A passing review that left points starts their fixer as soon as it is posted, whatever its checks or merge state say (pilot #2021).
+            if (flight is null)
+            {
+                await FixPointsAfterPostAsync(pr, review, cancellationToken);
+            }
             return;
         }
         // The second read's verdict is about to decide or ring: a comment made since the first review's post, while the read ran (or the node was
@@ -135,6 +140,10 @@ public sealed partial class PrReviews
         catch (NoFixerNeededException ex)
         {
             await SayNoFixerNeededAsync(ex);
+        }
+        catch (ReviewedHeadMovedException)
+        {
+            ReviewMovedHeadLater(pr);
         }
         catch (FlightException ex) when (ex is not AnnouncedFlightException)
         {
@@ -253,6 +262,11 @@ public sealed partial class PrReviews
             SettleDecided(pr, review, decided, WhyNoFixerAtHead(Of(pr) ?? review) is { } held
                 ? $"no fixer starts: {held}"
                 : "the start was refused, and the card for that says why");
+        }
+        catch (ReviewedHeadMovedException) when (flight is null)
+        {
+            ReviewMovedHeadLater(pr);
+            SettleDecided(pr, review, decided, "the head moved past the review, so the new head is reviewed first");
         }
         catch (FlightException ex)
         {
@@ -511,58 +525,6 @@ public sealed partial class PrReviews
         return fixerStart;
     }
 
-    // A question of design answered, once: the findings asked, the options the design card offered (its choices that are not the free
-    // Answer), the option picked or the free text, and the words as the reason. On a flight's PR the flight is the subject. A card of
-    // several questions has one button for all their recommended answers, so its options are the reviewer's, each question's by its choice.
-    private Task RecordDesignAsync(PrRef pr, FlightRow? flight, PrReviewRow review, CommandRequest command, string? given, string words, CancellationToken cancellationToken)
-    {
-        var target = Verbs.PrTarget(pr.Repo, pr.Number);
-        var questions = review.Findings.Select(DesignQuestion.Parse).OfType<DesignQuestion>().ToList();
-        var options = questions.Count > 1 ? DesignQuestion.OptionLabels(questions) : state.Cards().Where(c => c.Kind == DesignKind && c.Subject == target)
-            // The option's words are the answer its button sends: the label is only its letter (Pick option A).
-            .SelectMany(c => c.Choices).Where(c => c.AsksFor is null).Select(c => c.Args.FirstOrDefault() ?? c.Label).Distinct().ToArray();
-        var byKind = command.Autopilot ? DecisionByKinds.NodeRules
-            : command.PersonsWord is not null || Standing.Of(command, state, "").Kind == StandingKind.Person ? DecisionByKinds.Person
-            : DecisionByKinds.Node;
-        return PostDesignDecisionAsync(pr, flight, review, given, command.Who, byKind, words.Length > 0 ? words : "the author's answer on the PR", options, cancellationToken);
-    }
-
-    // The same record with no command behind it: the node took the option that reaches the criteria, so nothing was pressed or typed.
-    // With no design card to read the options off, they are the reviewer's own, each question's options by their choice.
-    private Task RecordDesignAsync(PrRef pr, FlightRow? flight, PrReviewRow review, string? given, string? by, string byKind, string reason, CancellationToken cancellationToken) =>
-        PostDesignDecisionAsync(pr, flight, review, given, by, byKind, reason,
-            DesignQuestion.OptionLabels(review.Findings.Select(DesignQuestion.Parse).OfType<DesignQuestion>()), cancellationToken);
-
-    private async Task PostDesignDecisionAsync(PrRef pr, FlightRow? flight, PrReviewRow review, string? given, string? by, string byKind, string reason, string[] options, CancellationToken cancellationToken)
-    {
-        var target = Verbs.PrTarget(pr.Repo, pr.Number);
-        var answer = (given ?? "").Trim();
-        var decision = state.RecordDecision(flight is null ? target : Verbs.FlightTarget(flight.Code), DecisionKinds.Design,
-            string.Join('\n', review.Findings.Where(IsDesign).Select(f => f.ToString())), options, answer.Length > 0 ? answer : "answered",
-            by ?? "", byKind, reason);
-        // Off the state lock; a comment that cannot be posted is a card, never a failed answer.
-        await new DesignDecisionMirror(state, github).PostAsync(decision, pr, flight, TrackedClone(pr) ?? review.ClonePath, cancellationToken);
-    }
-
-    /// <summary>
-    /// The answer a PR's conversation gives a review's design question: the newest comment by gh's login, or by the PR's author where they
-    /// have a say in the repo (<see cref="RepoVoices"/>), made after the review was posted (or finished), or null.
-    /// </summary>
-    private async Task<string?> AnswerCommentAsync(PrRef pr, PrReviewRow review, CancellationToken cancellationToken)
-    {
-        // A question held for a second read is answered by a comment since the FIRST review's post, not the second read's own start or post (pilot #1855).
-        var since = review.DesignAskedAt ?? review.PostingAt ?? review.FinishedAt ?? review.StartedAt;
-        var login = await github.LoginAsync(cancellationToken);
-        var comments = await github.PrCommentsAsync(TrackedClone(pr) ?? review.ClonePath, pr.Number, cancellationToken);
-        return comments
-            .Where(c => c.CreatedAt > since && c.Body.Trim().Length > 0
-                && (string.Equals(c.Author, login, StringComparison.OrdinalIgnoreCase)
-                    || string.Equals(c.Author, review.Author, StringComparison.OrdinalIgnoreCase) && RepoVoices.HaveASay(c.Association)))
-            .OrderByDescending(c => c.CreatedAt)
-            .Select(c => c.Body.Trim())
-            .FirstOrDefault();
-    }
-
     /// <summary>
     /// Starts the one fixer of a PR: its branch fetched, a worktree <c>&lt;clone&gt;/.claude/worktrees/fix-&lt;repo&gt;-&lt;n&gt;</c> on it,
     /// a session briefed with the review. Refused for a repo the node does not track, a PR a flight owns, one that is not
@@ -590,7 +552,9 @@ public sealed partial class PrReviews
         }
         if (WaitsForSlot(pr, fix: true, Models.Model(RoleModels.Worker), conflict: conflict))
         {
-            return $"queued: the fixer of {pr} waits for a free Opus slot";
+            return ReviewWaits(pr)
+                ? $"no fixer queued: a review of {pr} waits to start and comes first"
+                : $"queued: the fixer of {pr} waits for a free Opus slot";
         }
         var read = await github.PullRequestOfAsync(pr.Repo, pr.Number, cancellationToken);
         if (!string.Equals(read.State, "OPEN", StringComparison.OrdinalIgnoreCase))
@@ -612,7 +576,7 @@ public sealed partial class PrReviews
         if (read.Head.Length > 0 && review.Head.Length > 0 && !string.Equals(read.Head, review.Head, StringComparison.OrdinalIgnoreCase)
             && !(due && await IsSavedFixersPushAsync(pr, review, read, clone, cancellationToken)))
         {
-            throw new FlightException($"{pr}'s head is {CommitRefs.Short(read.Head)} now, not {CommitRefs.Short(review.Head)} its review read: a review of the new head comes first");
+            throw new ReviewedHeadMovedException($"{pr}'s head is {CommitRefs.Short(read.Head)} now, not {CommitRefs.Short(review.Head)} its review read: a review of the new head comes first");
         }
         // One fixer per PR, judged from the session store and not only from the row (tianwen#2490 had four).
         if (LiveFixersOf(Of(pr) ?? review) is { Count: > 0 } liveFixers)
@@ -756,12 +720,14 @@ public sealed partial class PrReviews
         var fixing = review with
         {
             Fixer = fixer, FixWorktree = worktree,
+            FixerAdopted = null, FixRanSince = conflict ? review.FixRanSince : true,
             FixerDue = null, FixerDueConflict = null, FixStatedEnd = null,
             FixResumedHead = due && !string.Equals(read.Head, review.Head, StringComparison.OrdinalIgnoreCase) ? read.Head : null,
             // A fixer saved for a reboot goes on with the round it was on: the reboot spends none.
             FixRound = conflict ? review.FixRound : due ? Math.Max(1, review.FixRound ?? 1) : (review.FixRound ?? 0) + 1,
             FixPushes = conflict ? review.FixPushes : review.FixPushes ?? (review.FixRound is null or 0 ? 0 : null),
             FixingConflict = conflict ? true : null, ConflictTriedHead = conflict ? read.Head : review.ConflictTriedHead,
+            PointsFixerHead = !conflict && MakesPointsWords(review) ? review.Head : review.PointsFixerHead,
             FixWorktreeBorrowed = borrowed ? true : null, FixDetached = detached ? true : null, FixResumedWork = resumedWork, FixLeftWorktree = null, FixLeftSuperseded = null,
             FixEndedBefore = (Of(pr) ?? review).FixEndedBefore, FixSuperseded = (Of(pr) ?? review).FixSuperseded, FixHeldCard = null, FixHeldKey = null,
             // An earlier fixer's patch (pilot #1513) goes into this fixer's brief and is cleared with it, so no later fixer is told of it again.
@@ -769,6 +735,7 @@ public sealed partial class PrReviews
             FixCarriedPatchBase = (Of(pr) ?? review).FixCarriedPatchBase,
         };
         string job;
+        var (baseConflicts, failed) = conflict ? (false, null) : await FixerStartFactsAsync(read, clone, cancellationToken);
         IReadOnlyList<FindingThread> threads = [];
         var counting = new object();
         Slots.Begin("fix-pr:" + fixer, counting, fixer, null, AdmissionRole.Fixer, Models.Model(RoleModels.Worker));
@@ -777,7 +744,7 @@ public sealed partial class PrReviews
             var rebootRead = RebootFileOfPr(fixing, "fixer");
             threads = await ThreadsOfAsync(fixing, clone, cancellationToken);
             job = ReadOnStart(rebootRead, await workers.StartAsync(new WorkerStart(fixer, clone, plane,
-                Briefs.FixPr(fixing, branch, CiShape.Of(worktree), rebootRead is { } rf ? (RebootPrep.ReadPathOf(rf.File), rf.Text) : null, threads),
+                Briefs.FixPr(fixing, branch, CiShape.Of(worktree), rebootRead is { } rf ? (RebootPrep.ReadPathOf(rf.File), rf.Text) : null, threads, baseConflicts, failed),
                 Models.Model(RoleModels.Worker), Models.Effort(RoleModels.Worker), Reason: SessionStartReasons.PrFix, Pr: pr.Number), cancellationToken));
         }
         catch (FlightException)
@@ -802,7 +769,7 @@ public sealed partial class PrReviews
         }
         var answered = chose ?? StoredChoice(review);
         SettleDesign(pr.Repo, pr.Number, AnsweredCause(answered, "the fixer started on it"), review.Url, $"{fixer} is making the changes the answer calls for", answered);
-        state.CloseCardsThatWentThrough(Verbs.PrTarget(pr.Repo, pr.Number), "a fixer started", FixOfferKind, NoFixerKind, DesignKind, FixCappedKind, FixFailedKind, FixEndedKind, conflict ? WaitKind : FixEndedKind);
+        state.CloseCardsThatWentThrough(Verbs.PrTarget(pr.Repo, pr.Number), "a fixer started", FixOfferKind, NoFixerKind, DesignKind, FixCappedKind, FixFailedKind, FixEndedKind, PointsWaitingKind, conflict ? WaitKind : FixEndedKind);
         state.RaiseCard(CardBin.Handled, FixStartedKind, Verbs.PrTarget(pr.Repo, pr.Number),
             conflict ? $"Started {fixer} on {pr}'s branch to resolve its conflict with {read.Base}" : $"Started {fixer} on {pr}'s branch",
             conflict ? $"The review passed, but {read.Base} and the branch conflict. It merges {read.Base} in and resolves the conflict, on branch {branch} in {worktree}; its push is reviewed afresh and queued."

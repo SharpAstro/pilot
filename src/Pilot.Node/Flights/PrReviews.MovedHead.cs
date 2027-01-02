@@ -16,13 +16,13 @@ public sealed partial class PrReviews
 
     /// <summary>
     /// A passed hand PR whose head is not the reviewed one, or that goes into another base than it was reviewed against (GitHub's read confirmed
-    /// it). A move by the base only (update branch, a merge of the base, documentation) carries the pass to the new head, as a flight's does, and
+    /// it). A move by the base only (update branch, a merge of the base, documentation) carries a pass with no points left to make to the new head, as a flight's does, and
     /// so does a base where the PR brings the very files that were read; any other move starts the review of the new head, in a repo the node tracks. Never while a fixer is on the PR or waits for a slot (<see cref="TendFixerAsync"/> reviews its push), and
     /// a review with a question of design is never carried: its new head is reviewed afresh. A repo the node does not track keeps the note and
     /// starts nothing, and so does a PR from a fork, whose pass is carried nowhere: what its author pushes is the person's to read. Returns what
     /// <see cref="DecideQueueAsync"/> returns; <paramref name="mayStart"/> is false outside the sweep's lock.
     /// </summary>
-    private async Task<string?> MovedHeadAsync(PrReviewRow review, PullRequest read, bool mayStart, CancellationToken cancellationToken)
+    private async Task<QueueHold?> MovedHeadAsync(PrReviewRow review, PullRequest read, bool mayStart, CancellationToken cancellationToken)
     {
         var pr = PrRef.Of(review.Repo, review.Number);
         var target = Verbs.PrTarget(review.Repo, review.Number);
@@ -44,7 +44,8 @@ public sealed partial class PrReviews
         {
             return null;
         }
-        if (!review.Findings.Any(IsDesign) && await DescribeMovedAsync(review, read, cancellationToken) is { Repinnable: true } words && words.Relation != HeadRelation.Unknown)
+        // A pass with points a fixer is still to make goes to no other head: that head is read instead, and its review says what is left (pilot #2022).
+        if (!review.Findings.Any(IsDesign) && !await PointsToMakeAsync(review, cancellationToken) && await DescribeMovedAsync(review, read, cancellationToken) is { Repinnable: true } words && words.Relation != HeadRelation.Unknown)
         {
             return await DecideQueueAsync(await CarryPassAsync(review, read, words, cancellationToken), mayStart, cancellationToken);
         }
@@ -142,6 +143,7 @@ public sealed partial class PrReviews
         {
             return;
         }
+        await ReviewPushedAfterChangesAsync(listed, cancellationToken);
         foreach (var review in state.PrReviews().Where(r => r is { Verdict: "approve" or "comment", QueuedAt: null, State: not PrReviewState.Reviewing, QueueNote: not null, WaitingFor: null }).ToArray())
         {
             var target = Verbs.PrTarget(review.Repo, review.Number);
