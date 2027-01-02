@@ -1,5 +1,8 @@
+using DIR.Lib;
+using Layout = DIR.Lib.Layout;
 using Pilot.Contracts;
 using Pilot.Ui;
+using SharpAstro.Png;
 using Shouldly;
 using Xunit;
 
@@ -45,12 +48,43 @@ public sealed class RemoteNodeTests
     [Fact]
     public void WhyItIsNotReachedRemotelyEitherIsInItsRow()
     {
-        var down = RowOf(Remote with { Connected = false, DownSince = Live.At, NotRemotely = "not on this network, and not reached remotely: No network" });
+        var down = RowOf(Remote with { Connected = false, DownSince = Live.At, NotRemotely = "remotely: No network" });
 
-        down.StateLines.ShouldBe([$"last heard {Live.At.ToLocalTime():HH:mm}", "(not on this network, and not reached remotely: No network)"]);
+        down.StateLines.ShouldBe([$"last heard {Live.At.ToLocalTime():HH:mm}", "(remotely: No network)"]);
         // The two are paired as before.
         down.ConnectWord.ShouldBeNull();
         (down.ThroughRelay, down.WhereWords).ShouldBe((false, "192.168.1.20:47731"));
+    }
+
+    /// <summary>Connected remotely, and out of reach on both ways, as the Fleet page has them. PILOT_TEST_CAPTURE_DIR keeps the frames.</summary>
+    [Theory]
+    [InlineData(760, false)]
+    [InlineData(1280, false)]
+    [InlineData(1280, true)]
+    public void BothAreReadInFullOnTheFleetPage(int width, bool night)
+    {
+        const int Height = 420;
+        const string Why = "remotely: SE1 is off, or does not allow remote connections";
+        var here = FleetLine.From("node.sock", here: true, canCommand: true, null, Remote with { ThroughRelay = false, Node = Info with { MachinePrefix = "LE1", MachineName = "LAPTOP-1" }, Account = "ada@example.org", Stream = "s0" }, Live.At);
+        var away = RowOf(Remote with { Connected = false, DownSince = Live.At, NotRemotely = Why, Node = Info with { MachinePrefix = "SE1", MachineName = "LAPTOP-2" } });
+        using var renderer = new RgbaImageRenderer((uint)width, Height);
+        var chrome = new PilotChrome<RgbaImage>(renderer, new SessionsView<RgbaImage>(renderer)) { FontPath = SessionsCapture.FontPath };
+        chrome.Show(PilotPage.Fleet);
+        chrome.Night.On = night;
+        chrome.Nodes.Choices = [NodeMark.For("a", here: true, Remote with { Node = Info with { MachinePrefix = "LE1" } }), NodeMark.For("b", here: false, Remote)];
+        var screen = new FleetScreen([here, RowOf(Remote), away], Live.At);
+
+        var arranged = Layout.Engine.Arrange(chrome.Fleet.Tree(screen), new Rect<float>(0, 0, width, Height), new PixelMeasureContext<RgbaImage>(renderer, SessionsCapture.FontPath, 1f));
+        var texts = arranged.Select(a => a.Node).OfType<Layout.Node.Leaf>().Select(leaf => leaf.Content).OfType<Layout.Content.Text>().Select(text => text.Value).ToArray();
+        texts.ShouldContain("connected remotely · encrypted");
+        texts.ShouldContain($"({Why})");
+        TextOverlap.Faults(arranged).Select(f => f.Line).Where(f => f.Contains("remotely", StringComparison.Ordinal)).ShouldBeEmpty();
+
+        if (Environment.GetEnvironmentVariable("PILOT_TEST_CAPTURE_DIR") is { Length: > 0 } folder)
+        {
+            chrome.Render(new SessionsScreen([], "test", Live.At), null, null, null, screen, new RectF32(0, 0, width, Height));
+            File.WriteAllBytes(Path.Combine(folder, $"remote-fleet-{width}{(night ? "-night" : "")}.png"), PngWriter.Encode(renderer.Surface.Pixels, width, Height));
+        }
     }
 
     [Fact]
@@ -108,6 +142,6 @@ public sealed class RemoteNodeTests
         await Until(() => feed.Summary(Live.At).NotRemotely is not null);
 
         var summary = feed.Summary(Live.At);
-        (summary.NotRemotely, summary.Refused).ShouldBe(("not on this network, and not reached remotely: No network", null));
+        (summary.NotRemotely, summary.Refused).ShouldBe(("remotely: No network", null));
     }
 }

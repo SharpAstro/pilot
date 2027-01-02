@@ -80,6 +80,6 @@ public sealed class RemoteCommandLineTests : IDisposable
         var (exit, nodes) = await TypeAsync(away, "nodes");
 
         exit.ShouldBe(0, nodes);
-        nodes.ShouldContain("DU1  not on this network, and not reached remotely: DU1 is not connected to the relay: it is off, or remote connections are not allowed there");
+        nodes.ShouldContain("DU1  not on this network, and not reached remotely: DU1 is off, or does not allow remote connections");
     }
 }

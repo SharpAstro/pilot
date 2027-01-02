@@ -182,7 +182,7 @@ public sealed class RemoteCallerTests
 
         await world.AtNodeAsync(Verbs.Set, RemoteKeys.Setting, "off");
         await RemoteWorld.UntilAsync(() => world.Relay.Has == 0, () => "it still waits at the relay");
-        (await WhyAsync()).ShouldBe(Not + "DU1 is not connected to the relay: it is off, or remote connections are not allowed there");
+        (await WhyAsync()).ShouldBe(Not + "DU1 is off, or does not allow remote connections");
     }
 
     [Fact]

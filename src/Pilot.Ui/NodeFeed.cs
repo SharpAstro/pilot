@@ -617,7 +617,7 @@ internal sealed class NodeFeed : IAsyncDisposable
                     _mirror = new NodeMirror();
                 }
                 var refused = (SealedRefusedException.In(ex) ?? (Exception?)unpaired)?.Message;
-                var notRemotely = RemoteWayException.In(ex) is { } no ? $"not on this network, and not reached remotely: {no.Remotely}" : null;
+                var notRemotely = RemoteWayException.In(ex) is { } no ? $"remotely: {no.Remotely}" : null;
                 // What a node showed that shows this machine nothing any more is on no page, not even as its last word.
                 SetStatus((refused ?? notRemotely ?? Problem) is { } problem
                     ? $"no node on {At}: {problem}; retrying every {_retry.TotalSeconds:0}s"

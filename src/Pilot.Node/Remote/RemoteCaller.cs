@@ -80,7 +80,7 @@ internal sealed class RemoteCaller : IDisposable
             if (place.Socket is null)
             {
                 refused = place.State == RemoteStates.Refused;
-                why = place.Status == HttpStatusCode.NotFound ? $"{name} is not connected to the relay: it is off, or remote connections are not allowed there" : place.Line;
+                why = place.Status == HttpStatusCode.NotFound ? $"{name} is off, or does not allow remote connections" : place.Line;
             }
             else
             {

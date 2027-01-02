@@ -3,6 +3,9 @@
 A paired device can reach this computer's pilot from another network: the laptop in the office, later the phone. It is
 off until you allow it, and one switch ends it.
 
+On the laptop there is nothing new to open. Its pilot window and its command line look for this computer on their network
+first, and go through the relay when it is not there ([Connecting from a laptop](#connecting-from-a-laptop)).
+
 ## How a device gets in
 
 Your devices are paired at home, by typing a code on each. That pairing gives each of the two a key that the other knows.
@@ -42,6 +45,34 @@ sent before can be sent again.
 
 What came remotely says so: on a card, in the decisions, and in front of the words that the watchtower reads. It never
 counts as your own word, so the watchtower does nothing on it that it may only do on yours.
+
+## Connecting from a laptop
+
+The laptop needs two things, once: it is signed in with GitHub, and registered with the relay. Both are steps in its own
+settings, under "Remote connections". Its switch can stay off, which is for the other way round.
+
+From then on:
+
+- **It looks on its own network first**, for a second and a half. Less is possible remotely, so the direct way is taken
+  wherever there is one.
+- **The relay comes next, by itself.** The laptop's own pilot connects, as it has the login and the certificate. The
+  window and the command line get the connection from it. So no other program there needs the login, and no other computer
+  may ask it for a connection.
+- **The window says so.** This computer is called "DU1 (remote)" in the bar on every page, and its row on the Fleet page
+  says "connected remotely". What is not possible remotely is not offered, or says that it works only on the same network.
+  What waits for your approval says where and until when, in the place where you pressed it.
+- **The command line works as at home:** `pilot --node DU1 status`. `pilot nodes` says that the computer is connected
+  remotely, or why it is not reached.
+- **A change of network ends what is open**, and the laptop looks again, on its own network first. So at home it is back on
+  the direct way by itself.
+- **When it does not work**, the row says why: no network, the relay or this computer refuses the laptop, or this computer
+  is off or does not allow remote connections. The relay is then asked again after 3 seconds, and each time after twice as
+  long, up to a minute; after a refusal it starts with 20 seconds and goes up to 3 minutes.
+
+An assistant on the laptop can read what you can read there. It cannot command this computer remotely.
+
+The first copy of a busy computer's state has some megabytes, and is packed on the way. After a break only what changed is
+sent.
 
 ## What waits for your approval
 
