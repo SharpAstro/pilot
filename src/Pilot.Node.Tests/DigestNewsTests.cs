@@ -1,5 +1,6 @@
 using Pilot.Contracts;
 using Pilot.Node.Flights;
+using Pilot.Node.Sessions;
 using Pilot.Node.Tests.Sessions;
 using Pilot.Node.Updates;
 using Shouldly;
@@ -185,6 +186,16 @@ public sealed class DigestNewsTests
 
         // The Stale part exists for a flight open 5 days; its key names the subject and the word that follows it.
         News(card).ShouldContain(k => k.StartsWith("stale:PIL5, ", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void AUsageHighLineIsNoItem()
+    {
+        // #2307: the title holds the percent, so every percent of a 5-hour window read as news.
+        _state.RaiseCard(CardBin.Handled, UsageReader.HighKind, Verbs.NodeTarget, "5-hour usage is at 91%; it resets at 23:20", "detail");
+        _state.RaiseCard(CardBin.Handled, UsageReader.HighKind, Verbs.NodeTarget, "5-hour usage now reads 92%; it resets at 23:20", "detail");
+
+        News(Raise()).ShouldBeEmpty();
     }
 
     [Fact]

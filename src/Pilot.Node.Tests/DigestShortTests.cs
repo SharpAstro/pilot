@@ -1,5 +1,7 @@
+using System.Globalization;
 using Pilot.Contracts;
 using Pilot.Node.Flights;
+using Pilot.Node.Sessions;
 using Pilot.Node.Tests.Sessions;
 using Shouldly;
 using Xunit;
@@ -46,6 +48,74 @@ public sealed class DigestShortTests
         lines.ShouldContain("- A planner was started afresh (5 times)");
         lines.ShouldContain("- PIL9's PR #9 was queued");
         lines.Count(l => l.Contains("started afresh", StringComparison.Ordinal)).ShouldBe(1);
+    }
+
+    private static readonly DateTimeOffset Reset = Start.AddHours(3);
+
+    // One read of the server as the node's usage reader takes it, a minute after the last: the reader raises the lines the digest reads.
+    private void Read(UsageReader reader, double used, DateTimeOffset reset)
+    {
+        _time.Advance(TimeSpan.FromMinutes(1));
+        reader.Read(new UsageRow { FiveHour = new UsageWindow { UsedPercent = used, ResetsAt = reset }, ReadAt = _time.GetUtcNow(), Source = "server" });
+    }
+
+    private UsageReader Reader() => new(_state, "no-rate-limits-file", _time);
+
+    private string UsageLine(int percent, DateTimeOffset reset) =>
+        $"- 5-hour usage reached {percent}% in the window ending {TimeZoneInfo.ConvertTime(reset, _time.LocalTimeZone).ToString("HH:mm", CultureInfo.InvariantCulture)}";
+
+    private string[] Handled() => [.. Lines().SkipWhile(l => l != "Handled:").Skip(1).TakeWhile(l => l.StartsWith("- ", StringComparison.Ordinal))];
+
+    [Fact]
+    public void AFiveHourWindowReadUpToFullIsOneLineWithItsHighestFigureAndReset()
+    {
+        var reader = Reader();
+        _state.RaiseCard(CardBin.Handled, "merge-queued", "flight/PIL1", "PIL1's PR #1 was queued", "detail");
+        for (var used = 91; used <= 100; used++)
+        {
+            // The status line writes a window's reset to the second, the server to the minute: one window all the same.
+            Read(reader, used, Reset.AddSeconds(used % 2));
+        }
+        for (var i = 2; i <= 7; i++)
+        {
+            _time.Advance(TimeSpan.FromMinutes(1));
+            _state.RaiseCard(CardBin.Handled, "line", $"flight/PIL{i}", $"Line {i}", "detail");
+        }
+
+        Handled().ShouldBe(["- PIL1's PR #1 was queued", UsageLine(100, Reset), "- Line 2", "- Line 3", "- Line 4", "- Line 5", "- Line 6", "- Line 7"]);
+        Detail().ShouldNotContain("more (pilot cards --all)");
+    }
+
+    [Fact]
+    public void AWindowThatFellBackUnderTheLimitStillSaysItsHighestFigure()
+    {
+        var reader = Reader();
+        Read(reader, 95, Reset);
+        Read(reader, 40, Reset);
+
+        Handled().ShouldBe([UsageLine(95, Reset)]);
+        // The highest figure is the window's, also when it was read before this digest's stretch.
+        new Digest(_state, _time).Compose(Start.AddMinutes(1), Start.AddHours(1)).Detail.ShouldContain(UsageLine(95, Reset));
+    }
+
+    [Fact]
+    public void TwoFiveHourWindowsAreTwoLines()
+    {
+        var reader = Reader();
+        Read(reader, 92, Reset);
+        Read(reader, 97, Reset.AddHours(5));
+
+        Handled().ShouldBe([UsageLine(92, Reset), UsageLine(97, Reset.AddHours(5))]);
+    }
+
+    [Fact]
+    public void AUsageCardFromBeforeItsCauseIsListedByItsTitle()
+    {
+        const string title = "5-hour usage is at 91%; it resets at 23:20";
+        _state.RaiseCard(CardBin.Handled, UsageReader.HighKind, Verbs.NodeTarget, title, "detail");
+        _state.RaiseCard(CardBin.Handled, UsageReader.HighKind, Verbs.NodeTarget, title, "detail");
+
+        Handled().ShouldBe([$"- {title} (2 times)"]);
     }
 
     [Fact]

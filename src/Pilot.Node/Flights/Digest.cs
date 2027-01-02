@@ -111,7 +111,8 @@ public sealed class Digest(NodeState state, TimeProvider time) : BackgroundServi
     /// version numbers: the set only filters the Handled bin, so a failed update (a For-you or Ring card) stays news as an open card. The branch
     /// sweep's kind is not here, since only its quiet lines are routine (<see cref="LandedBranchSweep.IsQuietLine"/>). A disk sweep (its title
     /// holds the size freed), a fresh watchtower and its wait to start are routine too (#2236); a low disk, a failed start and anything that
-    /// rings are open cards, so still news.
+    /// rings are open cards, so still news. A 5-hour usage line is routine (#2307): its title holds the percent, so every percent of a window that
+    /// runs high read as news, and there is nothing to do about one (the node holds starts and resumes the workers once the window resets).
     /// </summary>
     public static IReadOnlySet<string> RoutineHandledKinds { get; } = new HashSet<string>(StringComparer.Ordinal)
     {
@@ -119,6 +120,7 @@ public sealed class Digest(NodeState state, TimeProvider time) : BackgroundServi
         PeerAway.Kind, PeerAway.Returned, IdleMaintenance.Kind, FlightArchiveSweep.SummaryKind,
         NodeUpdater.Kind,
         DiskSweep.Kind, Watchtower.Started, Watchtower.Waits,
+        Sessions.UsageReader.HighKind,
     };
 
     // The words StaleSection.Line writes after the subject; keep in step with it.
@@ -268,10 +270,20 @@ public sealed class Digest(NodeState state, TimeProvider time) : BackgroundServi
         }
         text.AppendLine(handled.Count == 0 ? "Handled: nothing." : "Handled:");
         // The same line again (a planner started afresh, a merge queued) is one line with its count: the list says what happened, not how often (#713).
-        var groups = handled.GroupBy(c => c.Title, StringComparer.Ordinal).ToList();
+        // A 5-hour usage line holds its percent in its title, so one window read high would be a line per percent: its cards are one line by the
+        // reset in their cause, with the highest figure the window had (#2307). A usage card from before the cause is listed by its title.
+        var groups = handled.GroupBy(c => (Window: UsageWindowOf(c), Title: UsageWindowOf(c) is null ? c.Title : null)).ToList();
         foreach (var group in groups.Take(MaxLines))
         {
-            text.AppendLine(group.Count() == 1 ? $"- {group.Key}" : $"- {group.Key} ({group.Count()} times)");
+            if (group.Key.Window is { } window)
+            {
+                var highest = cards.Max(c => c.Bin == CardBin.Handled && UsageWindowOf(c) == window
+                    && Sessions.UsageReader.TryReadHighCause(c.Cause, out _, out var percent) ? percent : 0);
+                var ends = TimeZoneInfo.ConvertTime(window, time.LocalTimeZone).ToString("HH:mm", CultureInfo.InvariantCulture);
+                text.AppendLine($"- 5-hour usage reached {highest}% in the window ending {ends}");
+                continue;
+            }
+            text.AppendLine(group.Count() == 1 ? $"- {group.Key.Title}" : $"- {group.Key.Title} ({group.Count()} times)");
         }
         if (groups.Skip(MaxLines).Sum(g => g.Count()) is var rest and > 0)
         {
@@ -348,6 +360,10 @@ public sealed class Digest(NodeState state, TimeProvider time) : BackgroundServi
         }
         return lines;
     }
+
+    // The reset of the 5-hour window a usage line is about, null for every other card.
+    private static DateTimeOffset? UsageWindowOf(CardRow card) =>
+        card.Kind == Sessions.UsageReader.HighKind && Sessions.UsageReader.TryReadHighCause(card.Cause, out var reset, out _) ? reset : null;
 
     // A goal verb the node ran for a session reads as the verb ("Run go-around flight/PIL5/leg for x?" is go-around), not as "Run it".
     private static string DoneOf(DecisionRow d) =>

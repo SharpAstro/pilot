@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using Pilot.Contracts;
 
@@ -21,6 +22,36 @@ public sealed class UsageReader(NodeState state, string file, TimeProvider time)
     public Flights.TurnOutage? Outage { get; set; }
 
     public const string HighKind = "usage-high";
+
+    // A 5-hour line's cause, "usage-high:<the window's reset, Unix seconds>:<percent>": the digest lists one line per window from it (#2307).
+    // It holds nothing back. The start gate's index (StartGate.EnsureIndexed) reads every Handled cause of the shape "key:number:number",
+    // so it lists these lines too, under the key "usage-high": no start asks under that key, as a start's key is "<verb> <target>".
+    // The reset is put on the minute, as one window's reads can differ by seconds between the server and the status line. The percent is
+    // written as the title writes it.
+    private const string HighCauseLead = HighKind + ":";
+
+    private static string HighCause(DateTimeOffset reset, double used) =>
+        string.Create(CultureInfo.InvariantCulture, $"{HighCauseLead}{Contracts.UsageWindow.ToMinute(reset).ToUnixTimeSeconds()}:{used:0}");
+
+    /// <summary>The window and percent a 5-hour line's cause says, or false for any other cause (a line from before #2307 has its title).</summary>
+    public static bool TryReadHighCause(string? cause, out DateTimeOffset reset, out int percent)
+    {
+        reset = default;
+        percent = 0;
+        if (cause is null || !cause.StartsWith(HighCauseLead, StringComparison.Ordinal))
+        {
+            return false;
+        }
+        var rest = cause.AsSpan(HighCauseLead.Length);
+        var colon = rest.IndexOf(':');
+        if (colon < 0 || !long.TryParse(rest[..colon], NumberStyles.None, CultureInfo.InvariantCulture, out var seconds)
+            || !int.TryParse(rest[(colon + 1)..], NumberStyles.None, CultureInfo.InvariantCulture, out percent))
+        {
+            return false;
+        }
+        reset = DateTimeOffset.FromUnixTimeSeconds(seconds);
+        return true;
+    }
 
     /// <summary>The 5-hour share past which a card says workers will stop soon.</summary>
     public double HighPercent { get; init; } = 90;
@@ -138,14 +169,14 @@ public sealed class UsageReader(NodeState state, string file, TimeProvider time)
             if (used < HighPercent)
             {
                 state.RaiseCard(CardBin.Handled, HighKind, Verbs.NodeTarget, $"5-hour usage now reads {used:0}%; {reset}",
-                    $"the 5-hour window is under {HighPercent:0}% again ({say})");
+                    $"the 5-hour window is under {HighPercent:0}% again ({say})", cause: HighCause(at, used));
                 _warnedFor = null;
             }
             else if (Math.Round(used) != _highShown)
             {
                 _highShown = Math.Round(used);
                 state.RaiseCard(CardBin.Handled, HighKind, Verbs.NodeTarget, $"5-hour usage now reads {used:0}%; {reset}",
-                    $"workers stop when it runs out; the node resumes them once it resets ({say})");
+                    $"workers stop when it runs out; the node resumes them once it resets ({say})", cause: HighCause(at, used));
             }
             return;
         }
@@ -157,7 +188,7 @@ public sealed class UsageReader(NodeState state, string file, TimeProvider time)
         _highShown = Math.Round(used);
         // A reset-only notice: nothing to decide, the node resumes the workers itself, so it is a Handled line.
         state.RaiseCard(CardBin.Handled, HighKind, Verbs.NodeTarget, $"5-hour usage is at {used:0}%; {reset}",
-            $"workers stop when it runs out; the node resumes them once it resets ({say})");
+            $"workers stop when it runs out; the node resumes them once it resets ({say})", cause: HighCause(at, used));
     }
 
     /// <summary>The usage in <paramref name="path"/>, or null when it is missing, half written or of another shape.</summary>

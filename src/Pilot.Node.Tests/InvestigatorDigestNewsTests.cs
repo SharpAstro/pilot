@@ -1,5 +1,6 @@
 using Pilot.Contracts;
 using Pilot.Node.Flights;
+using Pilot.Node.Sessions;
 using Pilot.Node.Tests.Sessions;
 using Pilot.Node.Updates;
 using Shouldly;
@@ -115,6 +116,34 @@ public sealed class InvestigatorDigestNewsTests
         Tick();
         RoutineLines();
         SelfUpdatesAndBranchesLine();
+        if (merged)
+        {
+            _state.RaiseCard(CardBin.Handled, "merge-queued", "flight/PIL9", "PIL9's PR #9 was queued", "detail");
+        }
+        Tick();
+        _digest.Raise(_time.GetUtcNow());
+
+        _investigator.Look();
+        await _investigator.SettledAsync();
+
+        _workers.Started.Count.ShouldBe(runs);
+    }
+
+    // #2307: a 5-hour window that runs high writes a line per percent, and one more when a read is under the limit again.
+    [Theory]
+    [InlineData(false, 1)]
+    [InlineData(true, 2)]
+    public async Task AHighFiveHourWindowIsNoNewsButAMergeLineBesideItIs(bool merged, int runs)
+    {
+        await DecidedDigest();
+        Tick();
+        RoutineLines();
+        string[] titles = ["5-hour usage is at 91%; it resets at 23:20", "5-hour usage now reads 92%; it resets at 23:20",
+            "5-hour usage now reads 99%; it resets at 23:20", "5-hour usage now reads 40%; it resets at 23:20"];
+        foreach (var title in titles)
+        {
+            _state.RaiseCard(CardBin.Handled, UsageReader.HighKind, Verbs.NodeTarget, title, "detail");
+        }
         if (merged)
         {
             _state.RaiseCard(CardBin.Handled, "merge-queued", "flight/PIL9", "PIL9's PR #9 was queued", "detail");

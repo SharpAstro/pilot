@@ -96,6 +96,9 @@ design-mirror-failed [Handled]
 design-oversize [ForYou]
   open-pr: Pushes the flight's branch and opens its pull request if it has none. You see its checks and review on the flight.
 
+designer-held [Handled]
+  (no choice names a verb in its raising call)
+
 designer-say-failed [ForYou]
   design-say: Sends your words to the design's session, which answers in its chat. You see its reply there.
 
@@ -211,6 +214,9 @@ investigation-start [Handled]
 
 investigator-bound [Ring]
   allow-investigations: Allows more investigations today. You see the next one start.
+
+investigator-held [Handled]
+  (no choice names a verb in its raising call)
 
 investigator-ring [Ring]
   tell: Sends your words to the watchtower, which answers in its chat. You see its reply there.

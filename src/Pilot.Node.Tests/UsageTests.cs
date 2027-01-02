@@ -406,6 +406,9 @@ public sealed class UsageTests : IDisposable
         Lines().Length.ShouldBe(3);
         Lines().Last().Title.ShouldStartWith("5-hour usage now reads 40%");
         Lines().Last().Detail.ShouldNotBeNull().ShouldContain($"figures read {at.ToLocalTime():HH:mm} from the server");
+        // #2307: each of the three raises (first past the limit, moved, under again) says its window and percent to the digest.
+        var window = Reset.ToUnixTimeSeconds();
+        Lines().Select(c => c.Cause).ShouldBe([$"usage-high:{window}:92", $"usage-high:{window}:95", $"usage-high:{window}:40"]);
     }
 
     private CardRow[] Lines() => [.. _state.Cards().Where(c => c.Kind == UsageReader.HighKind).OrderBy(c => c.RungAt).ThenBy(c => c.Id, StringComparer.Ordinal)];
